@@ -1061,7 +1061,7 @@ public final class LUIAppleBackend {
             return AnyView(EmptyView())
         }
         let v = registration.viewFactory(
-            LUIAppleExtensionViewContext(nodeID: nodeID, backend: self)
+            LUIAppleExtensionViewContext(nodeID: nodeID, backend: self, eventOwner: model)
         )
         if ProcessInfo.processInfo.environment["LOGSEQ_PERF"] != nil,
            nodeID < 700 {
@@ -1514,23 +1514,45 @@ public final class LUIAppleBackend {
         name: String,
         values: [String: LUIExtensionValue]
     ) throws {
+        try performExtensionEvent(node: node, name: name, values: values, from: nil)
+    }
+
+    private func isCurrentExtensionEventOwner(_ model: LUIExtensionNodeModel) -> Bool {
+        extensionModels[model.id] === model && !pendingCommitDropped.contains(model.id)
+    }
+
+    func performExtensionEvent(
+        node: Int,
+        name: String,
+        values: [String: LUIExtensionValue],
+        from source: LUIExtensionNodeModel?
+    ) throws {
+        if let source, !isCurrentExtensionEventOwner(source) { return }
         guard let model = extensionModels[node],
               let registration = extensionRegistry.registration(model.identifier),
-              let event = registration.events.first(where: { $0.name == name }) else {
+              let eventSchema = registration.events.first(where: { $0.name == name }) else {
             throw invalid("unknown extension event")
         }
-        let fields = Dictionary(uniqueKeysWithValues: event.fields.map { ($0.name, $0) })
+        let fields = Dictionary(uniqueKeysWithValues: eventSchema.fields.map { ($0.name, $0) })
         guard values.allSatisfy({ name, value in
             fields[name]?.kind.accepts(value.wireValue) == true
-        }), event.fields.allSatisfy({ !$0.isRequired || values[$0.name] != nil }) else {
+        }), eventSchema.fields.allSatisfy({ !$0.isRequired || values[$0.name] != nil }) else {
             throw invalid("invalid extension event payload")
         }
-        emit(.extension(
+        let event = LUIEvent.extension(
             node: node,
             identifier: model.identifier,
             name: name,
             values: values
-        ))
+        )
+        if let source {
+            emit(event) { [weak self] in
+                guard let self else { return false }
+                return isCurrentExtensionEventOwner(source) && isCurrentExtensionEventOwner(model)
+            }
+        } else {
+            emit(event)
+        }
     }
 
     func performToggle(node: Int, checked: Bool) throws {

@@ -267,6 +267,13 @@ public final class LUIAppleExtensionRegistry {
 public struct LUIAppleExtensionViewContext {
     public let nodeID: Int
     let backend: LUIAppleBackend
+    private weak var eventOwner: LUIExtensionNodeModel?
+
+    init(nodeID: Int, backend: LUIAppleBackend, eventOwner: LUIExtensionNodeModel?) {
+        self.nodeID = nodeID
+        self.backend = backend
+        self.eventOwner = eventOwner
+    }
 
     /// Check at action delivery time, including actions that began before a drawer drag.
     /// This does not suppress state updates sent through `emit`.
@@ -326,8 +333,9 @@ public struct LUIAppleExtensionViewContext {
         backend.extensionModel(id: nodeID)?.identifier
     }
 
+    /// Deliver an event while the extension that created the context is retained.
     public func emit(name: String, values: [String: LUIExtensionValue] = [:]) throws {
-        try backend.performExtensionEvent(node: nodeID, name: name, values: values)
+        try emit(on: nodeID, name: name, values: values)
     }
 
     /// Children of any node in the tree — lets composite native views walk
@@ -343,7 +351,8 @@ public struct LUIAppleExtensionViewContext {
     /// composite native component (e.g. a native sidebar replacing hidden
     /// DOM rows) fire a descendant's handlers.
     public func emit(on nodeID: Int, name: String, values: [String: LUIExtensionValue] = [:]) throws {
-        try backend.performExtensionEvent(node: nodeID, name: name, values: values)
+        guard let eventOwner else { return }
+        try backend.performExtensionEvent(node: nodeID, name: name, values: values, from: eventOwner)
     }
 
     /// A context rooted at any node in the tree — lets a composite view
@@ -351,7 +360,7 @@ public struct LUIAppleExtensionViewContext {
     /// properties and emit through the context API for nodes that are not
     /// its direct child.
     public func context(of nodeID: Int) -> LUIAppleExtensionViewContext {
-        LUIAppleExtensionViewContext(nodeID: nodeID, backend: backend)
+        LUIAppleExtensionViewContext(nodeID: nodeID, backend: backend, eventOwner: eventOwner)
     }
 
     /// The full view of any node in the tree — for bail-out rows inside a

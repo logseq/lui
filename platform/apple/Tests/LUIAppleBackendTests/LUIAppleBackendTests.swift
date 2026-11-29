@@ -4156,6 +4156,47 @@ struct LUISwiftUIBackendTests {
         ))
     }
 
+    @Test("replaced extension contexts cannot emit into a reused node ID")
+    func extensionEventsRespectRetainedIdentity() throws {
+        var context: LUIAppleExtensionViewContext?
+        defer { context = nil }
+        let registry = LUIAppleExtensionRegistry()
+        try registry.register(LUIAppleExtension(
+            identifier: "editor-leaf", fingerprint: "editor-leaf-v1",
+            events: [.init(name: "changed")]
+        ) {
+            context = $0
+            return AnyView(EmptyView())
+        })
+        let backend = try LUIAppleBackend(extensionRegistry: registry)
+        let snapshot = """
+        {"generation":1,"ops":[
+          {"op":"create-extension","id":1,"identifier":"editor-leaf","fingerprint":"editor-leaf-v1"}
+        ]}
+        """
+        try backend.apply(json: snapshot)
+        _ = backend.extensionView(nodeID: 1)
+        let original = try #require(context)
+        var events: [LUIEvent] = []
+        backend.onEvent = { events.append($0) }
+        let changed = LUIEvent.extension(node: 1, identifier: "editor-leaf", name: "changed", values: [:])
+
+        try original.emit(name: "changed")
+        backend.withDeferredEventDelivery {
+            #expect(throws: Never.self) {
+                try original.emit(name: "changed")
+                try backend.applySnapshot(json: snapshot)
+            }
+        }
+        try original.context(of: 1).emit(on: 1, name: "changed")
+        #expect(events == [changed])
+
+        _ = backend.extensionView(nodeID: 1)
+        let replacement = try #require(context)
+        try replacement.emit(name: "changed")
+        #expect(events == [changed, changed])
+    }
+
     @Test("standard-child extensions can render any retained direct child")
     func extensionCanRenderASelectedDirectChild() throws {
         var renderedChildIDs: [Int] = []
