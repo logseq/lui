@@ -4419,15 +4419,21 @@ let test_portal_submenu_close_restores_trigger_highlight () =
       ops =
         [ CreateNode (5, Popover); InsertChild (1, 5, 1);
           SetProp (5, RoleValue, StringValue "menu");
-          SetProp (5, AnchorTarget, StringValue "type-trigger");
-          CreateNode (6, MenuItem); InsertChild (5, 6, 0);
+          SetProp (5, AnchorTarget, StringValue "type-trigger") ] };
+  sync ();
+  Lui_store.apply_batch store
+    { generation = 3;
+      ops =
+        [ CreateNode (6, MenuItem); InsertChild (5, 6, 0);
           SetProp (6, TextValue, StringValue "Number") ] };
   sync ();
-  Alcotest.(check int) "portal submenu owns its first row" 6 (Ui.hl_item ui);
-  Lui_store.apply_batch store { generation = 3; ops = [ DropNode 5 ] };
+  Alcotest.(check int) "loading portal submenu owns its first row" 6 (Ui.hl_item ui);
+  Lui_store.apply_batch store { generation = 4; ops = [ DropNode 5 ] };
   sync ();
   Alcotest.(check int)
-    "closing the portal submenu restores its anchor row" 4 (Ui.hl_item ui)
+    "closing the portal submenu restores its anchor row" 4 (Ui.hl_item ui);
+  Alcotest.(check int)
+    "closing the portal submenu restores anchor focus" 4 (Ui.focused ui)
 
 let test_menu_keyboard_scope () =
   let store =

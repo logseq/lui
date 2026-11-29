@@ -1247,18 +1247,33 @@ module Ui = struct
          let inside_menu target menu =
            target <> 0 && (target = menu || Lui_query.is_desc store target menu)
          in
-         if previous_scope <> 0 && scope <> 0 then begin
-           let target =
-             if Lui_query.is_desc store scope previous_scope then Some scope
+         let rec owner_menu id =
+           match Lui_store.parent store id with
+           | None -> None
+           | Some parent
+             when Lui_paint.menu_kind store parent (Lui_store.kind store parent) ->
+               Some parent
+           | Some parent -> owner_menu parent
+         in
+         if scope <> 0 then begin
+           let lineage =
+             if previous_scope <> 0 && Lui_query.is_desc store scope previous_scope
+             then Some (previous_scope, scope)
              else
                match anchor_target scope with
-               | Some target when inside_menu target previous_scope -> Some target
-               | _ -> None
+               | Some target -> (
+                   match owner_menu target with
+                   | Some parent
+                     when previous_scope = 0 || parent = previous_scope
+                          || inside_menu target previous_scope ->
+                       Some (parent, target)
+                   | _ -> None)
+               | None -> None
            in
-           match target with
-           | Some target ->
+           match lineage with
+           | Some (parent, target) ->
                t.menu_lineage <-
-                 (scope, previous_scope, target)
+                 (scope, parent, target)
                  :: List.filter (fun (child, _, _) -> child <> scope) t.menu_lineage
            | None -> ()
          end;
@@ -1282,7 +1297,7 @@ module Ui = struct
            let focused = Lui_focus.focused t.focus in
            let path =
              match closing_target with
-             | Some target -> [target; focused]
+             | Some target -> [focused; target]
              | None -> [focused]
            in
            t.gesture <- Lui_gesture.menu_hover store t.gesture ~menu:scope path;
