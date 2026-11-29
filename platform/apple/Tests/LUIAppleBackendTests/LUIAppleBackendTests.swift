@@ -4156,7 +4156,7 @@ struct LUISwiftUIBackendTests {
         ))
     }
 
-    @Test("replaced extension contexts cannot emit into a reused node ID")
+    @Test("extension events require the original retained source and target")
     func extensionEventsRespectRetainedIdentity() throws {
         var context: LUIAppleExtensionViewContext?
         defer { context = nil }
@@ -4171,7 +4171,8 @@ struct LUISwiftUIBackendTests {
         let backend = try LUIAppleBackend(extensionRegistry: registry)
         let snapshot = """
         {"generation":1,"ops":[
-          {"op":"create-extension","id":1,"identifier":"editor-leaf","fingerprint":"editor-leaf-v1"}
+          {"op":"create-extension","id":1,"identifier":"editor-leaf","fingerprint":"editor-leaf-v1"},
+          {"op":"create-extension","id":2,"identifier":"editor-leaf","fingerprint":"editor-leaf-v1"}
         ]}
         """
         try backend.apply(json: snapshot)
@@ -4180,6 +4181,21 @@ struct LUISwiftUIBackendTests {
         var events: [LUIEvent] = []
         backend.onEvent = { events.append($0) }
         let changed = LUIEvent.extension(node: 1, identifier: "editor-leaf", name: "changed", values: [:])
+
+        backend.withDeferredEventDelivery {
+            #expect(throws: Never.self) {
+                try original.emit(on: 2, name: "changed")
+                try backend.apply(json: """
+                {"generation":2,"ops":[
+                  {"op":"detach-subtree","id":2},
+                  {"op":"create-extension","id":2,"identifier":"editor-leaf","fingerprint":"editor-leaf-v1"}
+                ]}
+                """)
+                try original.emit(name: "changed")
+            }
+        }
+        #expect(events == [changed])
+        events.removeAll()
 
         try original.emit(name: "changed")
         backend.withDeferredEventDelivery {
