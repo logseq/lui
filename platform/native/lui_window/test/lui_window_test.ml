@@ -4393,6 +4393,48 @@ let test_submenu_keyboard_and_typeahead () =
   handle (Input.Text_input "l");
   Alcotest.(check int) "Prefix expires between inputs" 7 (Ui.focused ui)
 
+let test_portal_submenu_close_restores_trigger_highlight () =
+  let store =
+    store_of
+      [ CreateNode (1, Root);
+        CreateNode (2, Popover); InsertChild (1, 2, 0);
+        SetProp (2, RoleValue, StringValue "menu");
+        CreateNode (3, MenuItem); InsertChild (2, 3, 0);
+        SetProp (3, TextValue, StringValue "First");
+        CreateNode (4, MenuItem); InsertChild (2, 4, 1);
+        SetProp (4, TextValue, StringValue "Type");
+        SetProp (4, AccessibilityIdentifier, StringValue "type-trigger") ]
+  in
+  let ui = Ui.create () and rects = Rects.create () in
+  let sync () = ignore (Ui.store_changed ui store) in
+  let handle input =
+    ignore (Ui.handle ui store rects input);
+    sync ()
+  in
+  sync ();
+  handle (key Input.Arrow_down);
+  Alcotest.(check int) "parent menu reaches the trigger" 4 (Ui.hl_item ui);
+  Lui_store.apply_batch store
+    { generation = 2;
+      ops =
+        [ CreateNode (5, Popover); InsertChild (1, 5, 1);
+          SetProp (5, RoleValue, StringValue "menu");
+          SetProp (5, AnchorTarget, StringValue "type-trigger") ] };
+  sync ();
+  Lui_store.apply_batch store
+    { generation = 3;
+      ops =
+        [ CreateNode (6, MenuItem); InsertChild (5, 6, 0);
+          SetProp (6, TextValue, StringValue "Number") ] };
+  sync ();
+  Alcotest.(check int) "loading portal submenu owns its first row" 6 (Ui.hl_item ui);
+  Lui_store.apply_batch store { generation = 4; ops = [ DropNode 5 ] };
+  sync ();
+  Alcotest.(check int)
+    "closing the portal submenu restores its anchor row" 4 (Ui.hl_item ui);
+  Alcotest.(check int)
+    "closing the portal submenu restores anchor focus" 4 (Ui.focused ui)
+
 let test_menu_keyboard_scope () =
   let store =
     store_of
@@ -5263,6 +5305,7 @@ let () =
           Alcotest.test_case "select keyboard lifecycle" `Quick test_select_keyboard_lifecycle;
           Alcotest.test_case "menu trigger keyboard lifecycle" `Quick test_menu_trigger_keyboard_lifecycle;
           Alcotest.test_case "submenu keyboard and typeahead" `Quick test_submenu_keyboard_and_typeahead;
+          Alcotest.test_case "portal submenu close focus" `Quick test_portal_submenu_close_restores_trigger_highlight;
           Alcotest.test_case "nested menu keyboard scope" `Quick test_menu_keyboard_scope;
           Alcotest.test_case "menu activation text commit" `Quick test_menu_activation_text_commit;
           Alcotest.test_case "scrollbar paint" `Quick
