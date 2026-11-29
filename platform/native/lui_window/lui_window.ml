@@ -575,6 +575,7 @@ module Ui = struct
     tooltip_explicit_index : (int, int) Hashtbl.t;
     mutable tooltip_scan_rev : int;
     mutable menu_scope : int;
+    mutable menu_lineage : (int * int * int) list;
     mutable menu_typeahead_deadline : float;
     mutable menu_reveal : int; (* Initial highlight waiting for layout geometry. *)
     mutable menu_picker : int;
@@ -637,7 +638,7 @@ module Ui = struct
       tooltip_layout_dirty = false;
       tooltip_direct_index = Hashtbl.create 8;
       tooltip_explicit_index = Hashtbl.create 8; tooltip_scan_rev = -1;
-      menu_scope = 0; menu_typeahead_deadline = 0.; menu_reveal = 0; menu_picker = 0; pending_picker = None;
+      menu_scope = 0; menu_lineage = []; menu_typeahead_deadline = 0.; menu_reveal = 0; menu_picker = 0; pending_picker = None;
       menu_space_commit = false; suppress_return_commit = false; keyboard_input = true; overlay_edit = None;
       scrolled = Hashtbl.create 8;
       scroll_metrics = Hashtbl.create 8;
@@ -1238,10 +1239,58 @@ module Ui = struct
            else if not t.keyboard_input && Lui_overlay.ordinary_row_menu store scope
            then Lui_gesture.menu_state Lui_gesture.initial scope
            else Lui_gesture.menu_open store ~menu:scope;
-         if scope <> 0 && previous_scope <> 0
-            && Lui_query.is_desc store previous_scope scope then
-           t.gesture <- Lui_gesture.menu_hover store t.gesture ~menu:scope
-             [Lui_focus.focused t.focus];
+         let anchor_target menu =
+           match Lui_store.string_prop store menu "anchor-target" with
+           | Some identifier -> Lui_store.find_identifier store identifier
+           | None -> None
+         in
+         let inside_menu target menu =
+           target <> 0 && (target = menu || Lui_query.is_desc store target menu)
+         in
+         if previous_scope <> 0 && scope <> 0 then begin
+           let target =
+             if Lui_query.is_desc store scope previous_scope then Some scope
+             else
+               match anchor_target scope with
+               | Some target when inside_menu target previous_scope -> Some target
+               | _ -> None
+           in
+           match target with
+           | Some target ->
+               t.menu_lineage <-
+                 (scope, previous_scope, target)
+                 :: List.filter (fun (child, _, _) -> child <> scope) t.menu_lineage
+           | None -> ()
+         end;
+         if scope = 0 then t.menu_lineage <- [];
+         let closing_target =
+           match
+             List.find_opt
+               (fun (child, parent, _) ->
+                 child = previous_scope && parent = scope)
+               t.menu_lineage
+           with
+           | Some (_, _, target) -> Some target
+           | None -> None
+         in
+         let nested_close =
+           scope <> 0 && previous_scope <> 0
+           && (Lui_query.is_desc store previous_scope scope
+               || Option.is_some closing_target)
+         in
+         if nested_close then begin
+           let focused = Lui_focus.focused t.focus in
+           let path =
+             match closing_target with
+             | Some target -> [target; focused]
+             | None -> [focused]
+           in
+           t.gesture <- Lui_gesture.menu_hover store t.gesture ~menu:scope path;
+           t.menu_lineage <-
+             List.filter
+               (fun (child, _, _) -> child <> previous_scope)
+               t.menu_lineage
+         end;
          (match t.pending_picker with
           | Some (picker, Input.Arrow_up) when picker = t.menu_picker
               && not (List.exists (fun id -> bool_prop store id "selected")

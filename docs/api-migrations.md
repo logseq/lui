@@ -4226,3 +4226,16 @@ missing closing quote made the whole injected script a JavaScript syntax
 error before either the success or error path could execute. The OCaml API,
 event tags, result encoding and supported runtime libraries are unchanged;
 no application migration is required.
+
+## Native portal submenu focus restoration
+
+Native SDL menu navigation now remembers the parent menu and anchor target of
+an anchored submenu popover when that submenu opens. This matters for reactive
+submenus mounted through the popup portal: when the submenu is removed, the
+retained tree no longer contains enough ancestry to infer the parent menu.
+Closing such a submenu now restores keyboard highlight to the anchoring menu
+row instead of resetting to the parent menu's first row.
+
+The behavior requires the submenu popover to use an explicit `anchor-target`
+identifier. Structurally nested trigger-owned menus are unchanged, and no
+wire-contract or application migration is required.
