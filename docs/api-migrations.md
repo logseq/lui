@@ -1,5 +1,19 @@
 # LUI API migration guide
 
+### Apple extension callbacks follow their retained event source
+
+`LUIAppleExtensionViewContext.emit` ignores callbacks whose originating
+extension has been removed or replaced, including after a snapshot reuses a
+node ID. This also applies to `emit(on:…)` and to contexts derived with
+`context(of:)`. Deferred context events are discarded if the source or the
+selected target is replaced before delivery. Current contexts still validate
+event names and payloads. There are no signature or wire changes.
+
+For example, an async native editor callback can capture the context passed to
+its view factory and call `try context.emit(name: "selection-changed")`. After
+snapshot recovery, use the replacement view's context for new work and dispose
+the old view's observers through the platform lifecycle.
+
 ### Android sheet hardware back is event-only
 
 Android modal sheets no longer let Material dismiss the native sheet before
