@@ -212,6 +212,24 @@ let test_state_flags () =
   check bool "focusable prop" true (st 7).focusable;
   check bool "column not focusable default" false (st 8).focusable
 
+let test_password_contents_are_private () =
+  let store = Lui_store.create () in
+  apply store
+    [ CreateNode (1, Button);
+      CreateNode (2, SecureField);
+      CreateNode (3, Input);
+      InsertChild (1, 2, 0);
+      InsertChild (1, 3, 1);
+      SetProp (2, TextValue, StringValue "fixture text");
+      SetProp (2, AccessibilityLabel, StringValue "Password");
+      SetProp (3, InputType, StringValue "password");
+      SetProp (3, TextValue, StringValue "fixture text") ];
+  let tree = Lui_a11y.of_store store in
+  check (list (option string)) "only explicit label is served"
+    [ None; Some "Password"; None ] (List.map (name_of tree) [ 1; 2; 3 ]);
+  check (list bool) "password values are omitted" [ true; true ]
+    (List.map (fun id -> (find_exn tree id).value = None) [ 2; 3 ])
+
 let test_value () =
   let t = Lui_store.create () in
   apply t
@@ -551,6 +569,7 @@ let () =
       ( "state",
         [ test_case "tri-state checked" `Quick test_checked_states;
           test_case "flags" `Quick test_state_flags;
+          test_case "password contents are private" `Quick test_password_contents_are_private;
           test_case "value" `Quick test_value ] );
       ( "tree",
         [ test_case "inert subtree" `Quick test_inert_subtree;

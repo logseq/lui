@@ -260,6 +260,13 @@ let name_props =
 
 let description_props = [ "title"; "description"; "meta" ]
 
+let compute_password store id kind =
+  kind = "secure-field"
+  || (match prop store id "input-type" with
+      | Some (StringValue "password") -> true
+      | _ -> false)
+  || bool_prop store id "password"
+
 (* ---------- visibility ---------- *)
 
 let self_hidden store id =
@@ -307,7 +314,8 @@ let accumulate_text store id =
   let rec walk cid =
     if not (self_hidden store cid) then begin
       (match prop store cid "text" with
-       | Some (StringValue s) when s <> "" ->
+       | Some (StringValue s) when s <> "" &&
+           not (compute_password store cid (Lui_store.kind store cid)) ->
          if Buffer.length buf > 0 then Buffer.add_char buf ' ';
          Buffer.add_string buf s
        | _ -> ());
@@ -355,13 +363,6 @@ let compute_disabled store id =
    | Some (BoolValue false) -> true
    | _ -> false)
   || bool_prop store id "disabled"
-
-let compute_password store id kind =
-  kind = "secure-field"
-  || (match prop store id "input-type" with
-      | Some (StringValue "password") -> true
-      | _ -> false)
-  || bool_prop store id "password"
 
 let compute_state store id kind role focused =
   let disabled = compute_disabled store id in
@@ -424,8 +425,13 @@ let compute_node_a11y t id =
     else begin
       let kind = Lui_store.node_kind n in
       let role = compute_role t.store id kind in
+      let state = compute_state t.store id kind role t.focused in
       let name =
-        match first_string t.store id name_props with
+        let props =
+          if state.password then List.filter (( <> ) "text") name_props
+          else name_props
+        in
+        match first_string t.store id props with
         | Some _ as s -> s
         | None ->
           if composite_role role then accumulate_text t.store id else None
@@ -441,8 +447,8 @@ let compute_node_a11y t id =
           role;
           name;
           description = first_string t.store id description_props;
-          state = compute_state t.store id kind role t.focused;
-          value = compute_value t.store id role;
+          state;
+          value = if state.password then None else compute_value t.store id role;
           parent = Lui_store.node_parent n;
           children;
           ext_id = Lui_store.node_ext_id n }

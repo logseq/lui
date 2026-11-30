@@ -17,6 +17,12 @@ Component and Text interfaces directly. Code decoding raw messages can
 test the Visible state with bit 30 of the first word, and should read
 `DoAction`'s boolean before assuming it accepted the request.
 
+The native semantic tree omits the contents of password fields from
+names and values, including names derived from descendant text. Give
+an input an explicit label such as `accessibility_label:"Password"`.
+AT-SPI serves empty Text content for these fields and still exposes
+their accessible name and password role.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit

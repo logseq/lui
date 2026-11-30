@@ -324,7 +324,7 @@ let actions_of (n : Lui_a11y.node_a11y) =
   !acts
 
 let text_of (n : Lui_a11y.node_a11y) =
-  if not (text_role n.role) then None
+  if n.state.password || not (text_role n.role) then None
   else
     match n.value with
     | Some { Lui_a11y.text = Some s; _ } -> Some s
