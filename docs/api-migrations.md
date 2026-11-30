@@ -44,7 +44,7 @@ Standard AT-SPI clients can write `Value.CurrentValue` using
 
 The native semantic tree omits the contents of password fields from
 names and values, including names derived from descendant text. Give
-an input an explicit label such as `secure_field ~label:"Password" ()`.
+an input an explicit label such as `secure_field ~label:"Password" []`.
 AT-SPI serves empty Text content for these fields and still exposes
 their accessible name and password role.
 
