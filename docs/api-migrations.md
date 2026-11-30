@@ -1,5 +1,29 @@
 # LUI API migration guide
 
+### Experimental native textareas can use an external editor model
+
+Register a mounted textarea with `Lui_window.Ui.register_textarea ui store
+~node controller`. The controller supplies a UTF-8 text and directed selection
+snapshot, receives synchronous edit and selection proposals, and can handle
+key-down events before native defaults. For example, use
+`{ snapshot = read_editor; propose = apply_proposal;
+focus_changed = report_focus; key_down = handle_key }` for an editor model
+that handles its own history. The textarea still shapes and paints text,
+handles native marked text and clipboard, and positions the caret.
+
+Registered textareas send edits through the controller instead of
+`TextChanged`. Replacement offsets index bytes in `previous_text`, and
+selection offsets index bytes in the proposed result. The host rereads the
+snapshot after each proposal. Native programmatic `Ui.set_selection` also
+requests selection through the controller. A handled Space consumes the
+separate ASCII space commit. Existing unregistered textareas continue to
+dispatch `TextChanged`.
+
+Call `Ui.sync_textarea ui store ~node` after programmatic editor changes,
+`Ui.reveal_textarea_caret ui store` after layout when an edit moved the
+caret, and the cancellation function returned by registration before
+destroying the editor. The driver supplies OS window focus separately.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit
