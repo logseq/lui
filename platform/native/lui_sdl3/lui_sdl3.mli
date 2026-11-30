@@ -217,6 +217,11 @@ module Event :
     val create : unit -> t
     val of_event : event -> t
     val value : t -> event
+
+    val unsafe_ptr : t -> nativeint
+    (** Address of the raw [SDL_Event], for synchronous native consumers
+        after polling or waiting. Keep [t] alive while using the address. *)
+
     val map_pointer : (float -> float -> float * float) -> t -> t
   end
 val poll_event : Event.t option -> bool

@@ -1,11 +1,10 @@
-(** Native web views embedded as OS subviews over rects of the host
-    window.
+(** Native web views placed within rects of the host window.
 
     A [t] is a real platform web view — WKWebView on macOS, WebKitGTK
-    on Linux, WebView2 on Windows — placed over the host window at a
-    rect the host's layout engine recomputes every frame
-    ({!layout_webview}). The web view is an OS-level overlay: it does
-    not rasterize into the host's scene, it simply covers the rect.
+    on Linux/X11, WPE WebKit on Linux/Wayland, WebView2 on Windows —
+    placed at a rect the host recomputes with {!layout_webview}.
+    Wayland hosts paint frames and route input to the web view via the
+    composited interface. The other backends present OS-level overlays.
 
     The interface is identical on every platform. Where a platform
     backend cannot provide a feature it degrades, never crashes:
@@ -35,16 +34,15 @@ type rect = {
 val rect : float -> float -> float -> float -> rect
 
 type host_window = private nativeint
-(** A platform window handle: NSWindow* on macOS, an X11 window id on
-    Linux, an HWND on Windows. Obtain one from an SDL window with
+(** A platform window handle: NSWindow* on macOS, an X11 window id or
+    Wayland surface on Linux, an HWND on Windows. Obtain one with
     {!host_of_sdl_window}. *)
 
 val host_of_sdl_window : nativeint -> host_window
 (** [host_of_sdl_window p] takes the raw [SDL_Window*] of an SDL3 host
     window ([Lui_sdl3.unsafe_ptr_of_window]) and resolves the platform
     window handle via [SDL_GetWindowProperties]. Raises [Failure] when SDL
-    cannot report a native handle or the window manager is unsupported
-    (e.g. Wayland on Linux). *)
+    cannot report a native handle. *)
 
 val host_main_window : unit -> host_window
 (** The app's main window, for single-window hosts that do not keep the
@@ -99,8 +97,24 @@ val create : host_window -> rect -> opts -> t
     [host]. [opts.source] starts loading immediately. Raises [Failure]
     when the platform backend is unavailable. *)
 
+val is_composited : t -> bool
+(** Whether the host paints the view and forwards its input. *)
+
+val take_rgba_frame : t -> (int * int * bytes) option
+(** The latest unread frame as width, height, and tightly packed
+    premultiplied RGBA. Call after {!pump}. *)
+
+val set_focus : t -> bool -> unit
+(** Notify a composited view that the host transferred keyboard focus. *)
+
+val dispatch_sdl_event : t -> nativeint -> bool
+(** Send the SDL pointer, scroll or key event at this address to a
+    composited view. The host must first choose the focused view or hit
+    test in logical window coordinates. Use a live, polled [SDL_Event]. *)
+
 val backend_name : unit -> string
-(** ["wkwebview"], ["webkit2gtk"], ["webview2"], or ["none"]. *)
+(** ["wkwebview"], ["webkit2gtk"], ["wpe-webkit"], ["webview2"], or
+    ["none"]. Initialize SDL video before querying its Linux backend. *)
 
 val destroy : t -> unit
 (** Detaches and releases the view. Idempotent; the handle must not be

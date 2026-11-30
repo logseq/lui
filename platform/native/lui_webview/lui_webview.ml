@@ -71,6 +71,12 @@ external c_set_frame : nativeint -> float -> float -> float -> float -> unit
 external c_frame : nativeint -> float * float * float * float
   = "lui_wv_frame"
 external c_set_visible : nativeint -> bool -> unit = "lui_wv_set_visible"
+external c_is_composited : nativeint -> bool = "lui_wv_is_composited"
+external c_take_rgba_frame : nativeint -> (int * int * bytes) option
+  = "lui_wv_take_rgba_frame"
+external c_set_focus : nativeint -> bool -> unit = "lui_wv_set_focus"
+external c_dispatch_sdl_event : nativeint -> nativeint -> bool
+  = "lui_wv_dispatch_sdl_event"
 external c_capture : nativeint -> string = "lui_wv_capture"
 external c_next_event : nativeint -> (int * string * string) option
   = "lui_wv_next_event"
@@ -158,6 +164,11 @@ let user_agent t =
   else t.ua
 
 let set_visible t v = check t; c_set_visible t.native v
+
+let is_composited t = live t && c_is_composited t.native
+let take_rgba_frame t = if live t then c_take_rgba_frame t.native else None
+let set_focus t focused = check t; c_set_focus t.native focused
+let dispatch_sdl_event t event = live t && c_dispatch_sdl_event t.native event
 
 let layout_webview t r =
   if live t then c_set_frame t.native r.x r.y r.w r.h

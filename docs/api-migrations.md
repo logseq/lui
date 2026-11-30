@@ -1,5 +1,26 @@
 # LUI API migration guide
 
+### Compositing webviews on Linux Wayland
+
+After SDL initializes video, `Lui_webview.backend_name ()` reports
+`"wpe-webkit"` for Wayland. Embedding requires the WPE WebKit, libwpe and
+WPEBackend-fdo runtime libraries. Create an embed from
+`Lui_webview.host_of_sdl_window (Lui_sdl3.unsafe_ptr_of_window window)`.
+X11 and other overlay backends continue to position their own subviews.
+
+If `Lui_webview.is_composited view` returns true, call `Lui_webview.pump ()`
+and then `Lui_webview.take_rgba_frame view` in the host loop. On
+`Some (w, h, pixels)`, create or update a premultiplied RGBA scene image
+at the view's logical frame, clipped to the visible part of the host.
+`None` leaves the previously painted frame intact. Use
+`Lui_webview.set_focus view focused` when transferring keyboard focus.
+For a pointer or wheel hit, or a keyboard event targeting the focused view,
+call `Lui_webview.dispatch_sdl_event view (Lui_sdl3.Event.unsafe_ptr event)`
+synchronously and keep the polled event live through the call. A `true`
+result means the view consumed that SDL event. Native overlays keep their
+existing input ownership. The WPE event adapter currently handles mouse,
+wheel and keyboard events. SDL IME composition is unsupported on WPE.
+
 ### Linux AT-SPI component geometry
 
 Call `Lui_ax_linux.on_component_geometry bridge ~bounds ~window_origin`
