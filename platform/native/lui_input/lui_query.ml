@@ -333,6 +333,9 @@ let container_navigation_enabled store id =
   && event_supported store id (NavigationKey (id, "ArrowDown", false))
 
 (* Pointer and keyboard focus use the same control eligibility. *)
+let pressable_text store id =
+  kind_name store id = "text" && bool_prop store id "press-enabled"
+
 let focus_candidate store id =
   event_supported store id (ev_text id)
   || match kind_name store id with
@@ -340,6 +343,7 @@ let focus_candidate store id =
      | "radio" | "slider" | "number-stepper" | "select" | "combobox"
      | "menu-item" | "menu-trigger" | "link" | "bottom-tab" -> true
      | "list-item" -> bool_prop store id "press-enabled" || bool_prop store id "toggle-enabled"
+     | "text" -> bool_prop store id "press-enabled"
      | "row" | "box" -> container_navigation_enabled store id
      | _ -> false
 
@@ -361,6 +365,11 @@ let press_target store path =
     select_activation store path
       (fun s id -> Lui_store.bool_prop s id "press-enabled")
   with
+  | Some id when pressable_text store id ->
+    (* Keep an inner link or control as the pointer target even when its
+       activation is handled by the host instead of a typed Press handler. *)
+    select_activation store path
+      (fun s candidate -> candidate = id || focus_candidate s candidate)
   | Some id -> Some id
   | None ->
     select_activation store path

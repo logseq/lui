@@ -2501,6 +2501,34 @@ let test_tab_activation () =
   press_field s rects ui 5. 40.;
   Alcotest.(check bool) "ptr focus" false (Ui.focus_visible ui)
 
+let test_pressable_text_activation () =
+  let store =
+    store_of
+      [ CreateNode (1, Root); CreateNode (2, Text); CreateNode (3, Text);
+        CreateNode (4, Link); InsertChild (1, 2, 0); InsertChild (1, 3, 1);
+        InsertChild (3, 4, 0); SetProp (3, PressEnabled, BoolValue true) ]
+  in
+  let rects = Rects.create () in
+  let ui = Ui.create () in
+  let handle = Ui.handle ui store rects in
+  ignore (handle (key Input.Tab));
+  Alcotest.(check int) "tab skips static text and reaches the inline control"
+    3 (Ui.focused ui);
+  List.iter (fun k ->
+    (match handle (key k) with
+     | [ Dispatch (Press 3) ] -> ()
+     | _ -> Alcotest.fail "the focused inline control should activate");
+    (match handle (Input.Key_down (k, Input.mods_none, true)) with
+     | [] -> ()
+     | _ -> Alcotest.fail "holding the key should not activate again"))
+    [ Input.Return; Input.Space ];
+  ignore (handle (key Input.Tab));
+  Alcotest.(check int) "tab reaches the nested link" 4 (Ui.focused ui);
+  ignore (handle (key ~mods:shift Input.Tab));
+  Alcotest.(check int) "reverse tab returns to the inline control" 3 (Ui.focused ui);
+  Alcotest.(check (option int)) "a nested link owns its own pointer press"
+    (Some 4) (Lui_query.press_target store [ 4; 3; 1 ])
+
 let test_input_time_kind () =
   Alcotest.(check bool) "time is admitted by the typed input contract" true
     (Lui_protocol.property_value_supported_for_kind Input InputType (StringValue "time"));
@@ -5397,6 +5425,7 @@ let () =
       ( "keys",
         [ Alcotest.test_case "focus ring modality" `Quick test_focus_ring_modality;
           Alcotest.test_case "tab activation" `Quick test_tab_activation;
+          Alcotest.test_case "pressable text activation" `Quick test_pressable_text_activation;
           Alcotest.test_case "button navigation keys" `Quick test_button_navigation_keys;
           Alcotest.test_case "negative tabindex" `Quick test_negative_tabindex;
           Alcotest.test_case "time input kind" `Quick test_input_time_kind;

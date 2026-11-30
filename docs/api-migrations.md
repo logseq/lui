@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+### Pressable inline text on SDL hosts
+
+`Lui_elements.text ~on_press:(fun () -> activate ()) children` now enters
+native Tab traversal and exposes a button accessibility role, matching the
+Web pressable text semantics. Enter and Space dispatch one press per key
+hold. Text without a press handler remains static. A nested focusable control
+keeps its own pointer activation inside pressable text.
+
 ### Compositing webviews on Linux Wayland
 
 After SDL initializes video, `Lui_webview.backend_name ()` reports

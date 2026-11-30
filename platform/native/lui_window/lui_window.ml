@@ -2008,7 +2008,7 @@ module Ui = struct
          on_component_input ();
          acts:=Dispatch event::!acts
        end
-     | Input.Key_down (key, mods, _repeat) ->
+     | Input.Key_down (key, mods, repeat) ->
        (* While marked text is on screen the keys belong to the
           IME — SDL filters most of them already; this gate is the
           belt. *)
@@ -2019,6 +2019,10 @@ module Ui = struct
             clipboard/undo stay host-side (no wire event exists). *)
          let prim = mods.Input.ctrl || mods.Input.meta in
          (match key with
+          | (Input.Return | Input.Space)
+              when repeat && Lui_query.pressable_text store (focused t) ->
+            on_component_input ();
+            t.suppress_space_commit <- key = Input.Space
           | Input.Escape ->
             if t.tooltip_open <> 0 then close_tooltip_now t ~warm:false
             else if Lui_drag.active t.drag then begin
