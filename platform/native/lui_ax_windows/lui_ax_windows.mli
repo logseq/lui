@@ -62,14 +62,17 @@ val set_focused : t -> int -> unit
 val clear_focused : t -> unit
 (** Route focus through {!Lui_a11y} and push the resulting changes. *)
 
-type text_editor = { text : string; editable : bool }
+type text_editor = { text : string; anchor : int; caret : int; editable : bool }
 
-val set_text_editor : t -> (int * text_editor) option -> unit
+val set_text_editor : ?line_starts:int list -> ?bounds:(int * int * rect) list ->
+  t -> (int * text_editor) option -> unit
 (** Publish an active custom editor on its extension node as a UIA Edit
-    control with ValuePattern. The host supplies its current text and
-    editability, handles [Set_value] from [drain_actions], and provides
-    the visible editor's bounds through [frame_of]. Pass [None] when the
-    custom editor is no longer active. *)
+    control with ValuePattern, TextPattern and TextPattern2. [anchor],
+    [caret], [line_starts] and the bounds endpoints are UTF-8 byte offsets
+    into [text]. Supply visual line starts and clipped text bounds in client
+    pixels when layout is current. The host handles [Set_value] and
+    [Set_text_selection] from [drain_actions] and supplies the visible editor
+    frame through [frame_of]. Pass [None] when the editor is no longer active. *)
 
 val wm_getobject : native_window -> nativeint -> nativeint ->
   nativeint
@@ -89,13 +92,15 @@ type action =
   | Scroll_to_visible
   | Expand
   | Collapse
+  | Set_text_selection of { source : string; location : int; length : int }
 
 val drain_actions : t -> (int * action) list
 (** Actions assistive technology performed on the elements since the
     last call — invoke/toggle presses, range increments and
     decrements, focus, text set on fields, expand/collapse on tree
-    items and combo boxes, scroll-into-view. Poll each event-loop
-    turn. *)
+    items and combo boxes, scroll-into-view, and selection. The selection's
+    [location] and [length] count UTF-16 code units. Apply it only if the
+    editor is still active and [source] still matches. Poll each event-loop turn. *)
 
 (** {2 Control type mapping} *)
 

@@ -164,6 +164,8 @@ let test_actions () =
     | Scroll_to_visible -> "scroll"
     | Expand -> "expand"
     | Collapse -> "collapse"
+    | Set_text_selection { location; length; _ } ->
+      Printf.sprintf "select:%d:%d" location length
   in
   let acts = List.map (fun (i, a) -> (i, desc_of a)) acts in
   check bool "invoke -> press" true (List.mem (2, "press") acts);

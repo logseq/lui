@@ -4703,3 +4703,31 @@ ValuePattern reports the element as unavailable once the projection clears.
 Lui_ax_windows.set_text_editor bridge (Some (editor_id, { text; editable }));
 Lui_ax_windows.set_focused bridge editor_id
 ```
+
+### Windows custom editor TextPattern
+
+`Lui_ax_windows.text_editor` now requires `anchor` and `caret` in UTF-8 byte
+offsets. Set `anchor = caret` when there is no selection. Call
+`set_text_editor` with the current editor content and selection. Supply visual
+`line_starts` and clipped `bounds` in client pixels when layout is current.
+With no layout, navigation uses the text's hard line breaks and range geometry
+is unavailable.
+
+The active projection exposes TextPattern and TextPattern2 alongside
+ValuePattern. A range tracks its endpoints across selection and layout changes.
+Clients reacquire ranges after a text edit, and retained ranges report an
+unavailable element after projection withdrawal. Text changes and selection
+changes emit the corresponding UIA text events. Text ranges expose the same
+effective read-only state as ValuePattern, which continues to emit its read-only
+property event for changes on the active projection.
+
+```ocaml
+Lui_ax_windows.set_text_editor ~line_starts ~bounds bridge
+  (Some (editor_id, { text; anchor; caret; editable }));
+Lui_ax_windows.set_focused bridge editor_id
+```
+
+Handle `Set_text_selection { source; location; length }` while draining actions.
+Apply it only to the active editor when `source` still matches and the editor
+accepts selection changes. Convert the UTF-16 endpoints `location` and
+`location + length` to UTF-8 boundaries before updating the selection.
