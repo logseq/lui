@@ -110,7 +110,8 @@ val ax_role_of : Lui_a11y.node_a11y -> string * string
     become secure text fields). *)
 
 val actions_of : Lui_a11y.node_a11y -> int
-(** Bitmask of the actions a node offers: 1 press, 2 increment,
+(** Role- and state-derived action mask before any host-provided
+    [~pressable] predicate: 1 press, 2 increment,
     4 decrement, 8 focus, 16 set-value, 32 scroll-to-visible,
     64 disclose. *)
 
