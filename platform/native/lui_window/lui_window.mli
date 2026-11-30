@@ -441,7 +441,7 @@ module Ui : sig
       model. Register on the UI domain and cancel on unmount. Both
       [propose] and [key_down] run synchronously and may update the model.
       The host reads [snapshot] again before applying further input.
-      Handling Space also suppresses its separate ASCII space commit.
+      Handling Space or Return suppresses the corresponding native text commit.
       Other translated text arrives independently of the physical key.
       The controller owns edit history. Normal textarea text and selection
       events are replaced by [propose] while registered. Native marked text,
