@@ -36,13 +36,13 @@ static cairo_antialias_t lui_cairo_antialias(void)
   return CAIRO_ANTIALIAS_SUBPIXEL;
 }
 
-static int lui_font_is_color_font(PangoFont *font)
+static int lui_font_has_flag(PangoFont *font, const char *flag)
 {
   if (!PANGO_IS_FC_FONT(font)) return 0;
   FcPattern *pat = pango_fc_font_get_pattern(PANGO_FC_FONT(font));
   FcBool b = FcFalse;
   return pat != NULL &&
-    FcPatternGetBool(pat, FC_COLOR, 0, &b) == FcResultMatch &&
+    FcPatternGetBool(pat, flag, 0, &b) == FcResultMatch &&
     b == FcTrue;
 }
 
@@ -928,6 +928,27 @@ CAMLprim value lui_pango_truncate(value vfont, value vstr, value vwidth,
 
 /* ---------------------------------------------------------- rasterize */
 
+static int lui_draw_gray_outline(cairo_surface_t *surface,
+                                cairo_scaled_font_t *font,
+                                const cairo_glyph_t *glyph)
+{
+  cairo_t *cr = cairo_create(surface);
+  cairo_set_scaled_font(cr, font);
+  cairo_set_antialias(cr, CAIRO_ANTIALIAS_GRAY);
+  cairo_glyph_path(cr, glyph, 1);
+  /* An outline font can still contain individual bitmap-only glyphs. */
+  double left, top, right, bottom;
+  cairo_path_extents(cr, &left, &top, &right, &bottom);
+  int has_outline = cairo_status(cr) == CAIRO_STATUS_SUCCESS &&
+    right > left && bottom > top;
+  if (has_outline) {
+    cairo_set_source_rgba(cr, 1., 1., 1., 1.);
+    cairo_fill(cr);
+  }
+  cairo_destroy(cr);
+  return has_outline;
+}
+
 /* rasterize : font -> glyph id -> scale -> dx -> shade -> bitmap option
    A bitmap is (left, top, w, h, color, bytes): the pixel box relative to
    the glyph's origin, and coverage (1 byte per pixel) or premultiplied
@@ -969,8 +990,15 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
   cairo_font_options_t *opts = cairo_font_options_create();
   cairo_scaled_font_get_font_options(src, opts);
   cairo_antialias_t aa = lui_cairo_antialias();
+  int color_font = lui_font_has_flag(h->font, FC_COLOR);
+  int gray_outline = aa == CAIRO_ANTIALIAS_GRAY && !color_font &&
+    lui_font_has_flag(h->font, FC_OUTLINE);
   cairo_font_options_set_antialias(opts, aa);
   cairo_font_options_set_subpixel_order(opts, CAIRO_SUBPIXEL_ORDER_RGB);
+  /* Pango shapes with fractional advances. Slight hinting reduces
+     horizontal distortion while keeping the glyph aligned vertically. */
+  if (gray_outline)
+    cairo_font_options_set_hint_style(opts, CAIRO_HINT_STYLE_SLIGHT);
   cairo_scaled_font_t *sf =
     cairo_scaled_font_create(cairo_scaled_font_get_font_face(src),
                              &m, &identity, opts);
@@ -988,8 +1016,7 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
     CAMLreturn(Val_int(0));
   }
 
-  int subpixel = aa == CAIRO_ANTIALIAS_SUBPIXEL &&
-    !lui_font_is_color_font(h->font);
+  int subpixel = aa == CAIRO_ANTIALIAS_SUBPIXEL && !color_font;
   int pad = subpixel ? 2 : 1;
   int left = (int)floor(ext.x_bearing + dx) - pad;
   int top = (int)floor(ext.y_bearing) - pad;
@@ -1004,13 +1031,17 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
 
   cairo_surface_t *surface =
     cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, hgt);
-  cairo_t *cr = cairo_create(surface);
-  cairo_set_scaled_font(cr, sf);
-  cairo_set_source_rgba(cr, 1., 1., 1., 1.);
   g.x = dx - (double)left;
   g.y = -(double)top;
-  cairo_show_glyphs(cr, &g, 1);
-  cairo_destroy(cr);
+  /* Cairo's cached grayscale masks snap to integer x coordinates.
+     Filling the outline preserves the atlas slot's fractional x. */
+  if (!(gray_outline && lui_draw_gray_outline(surface, sf, &g))) {
+    cairo_t *cr = cairo_create(surface);
+    cairo_set_scaled_font(cr, sf);
+    cairo_set_source_rgba(cr, 1., 1., 1., 1.);
+    cairo_show_glyphs(cr, &g, 1);
+    cairo_destroy(cr);
+  }
   cairo_surface_flush(surface);
   cairo_scaled_font_destroy(sf);
 

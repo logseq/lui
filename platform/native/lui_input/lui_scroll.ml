@@ -231,11 +231,17 @@ let scroll_ancestor store id =
 
 (* Reveal [id] inside its nearest scrollable ancestor — minimal
    reveal on both axes (a clipped column scrolls horizontally too). *)
-let scroll_show env store st id =
+let scroll_show ?within env store st id =
   match scroll_ancestor store id with
   | None -> (st, [])
   | Some a ->
-    let ar = env.content_rect a and nr = env.content_rect id in
+    let ar = env.content_rect a and node = env.content_rect id in
+    let nr =
+      match within with
+      | None -> node
+      | Some (r : Lui_scene.rect) ->
+          { r with x = node.x +. r.x; y = node.y +. r.y }
+    in
     if rect_empty ar || rect_empty nr then (st, [])
     else begin
       let reveal lo hi off view =

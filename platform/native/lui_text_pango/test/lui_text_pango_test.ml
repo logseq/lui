@@ -282,6 +282,30 @@ let test_rasterize_subpixel () =
       (Bytes.to_string a.pixels = Bytes.to_string b.pixels)
   | _ -> Alcotest.fail "expected bitmaps"
 
+let test_rasterize_gray_fractional_position () =
+  let f = create ~families:[ "DejaVu Sans" ] ~size:20. () in
+  let id = glyph_id_of f 'r' in
+  let ink_x dx =
+    match rasterize ~dx f id with
+    | None -> Alcotest.fail "expected a bitmap"
+    | Some b ->
+      Alcotest.(check bool) "grayscale bitmap" false b.color;
+      let ink = ref 0. and moment = ref 0. in
+      Bytes.iteri (fun i byte ->
+        let coverage = float (Char.code byte) in
+        ink := !ink +. coverage;
+        moment := !moment +. coverage *. float (b.left + (i mod b.w)))
+        b.pixels;
+      !moment /. !ink
+  in
+  let previous = Option.value ~default:"" (Sys.getenv_opt "LUI_TEXT_ANTIALIAS") in
+  Unix.putenv "LUI_TEXT_ANTIALIAS" "gray";
+  Fun.protect ~finally:(fun () -> Unix.putenv "LUI_TEXT_ANTIALIAS" previous)
+    (fun () ->
+      let shift = ink_x 0.25 -. ink_x 0. in
+      Alcotest.(check bool) "ink moves within the pixel" true
+        (shift > 0.1 && shift < 0.4))
+
 let test_rasterize_scale () =
   let f = create ~families:[ "DejaVu Sans" ] ~size:20. () in
   let id = glyph_id_of f 'A' in
@@ -933,6 +957,7 @@ let () =
             test_rasterize_subpixel_coverage;
           test_case "determinism" `Quick test_rasterize_determinism;
           test_case "subpixel" `Quick test_rasterize_subpixel;
+          test_case "gray fractional position" `Quick test_rasterize_gray_fractional_position;
           test_case "scale" `Quick test_rasterize_scale;
           test_case "invalid" `Quick test_rasterize_invalid;
           test_case "positions" `Quick test_subpixel_positions;
