@@ -1736,6 +1736,7 @@ module Ui = struct
                | None -> 0
              in
              let moved = focus <> Lui_focus.focused t.focus in
+             let selection = t.selection in
              focus_move t store focus;
              (if moved then emit_all [ Focus_changed focus ]);
              (* Selection: click sets the caret, shift-click
@@ -1753,12 +1754,12 @@ module Ui = struct
                   Lui_selection.arm_drag
                     (Lui_selection.clear t.selection) focus
               end
-              else if focus = 0 &&
+              else if (focus = 0 || Lui_query.pressable_text store focus) &&
                 List.exists
                   (fun i -> Lui_query.selectable_text store i) path
               then begin
                 let s', m =
-                  Lui_selection.press (hooks t) store rects t.selection
+                  Lui_selection.press (hooks t) store rects selection
                     ~path ~clicks ~shift:mods.Input.shift ~x:dx ~y:dy
                 in
                 t.selection <- s';
@@ -1814,6 +1815,12 @@ module Ui = struct
           t.selection <- Lui_selection.clear_drag t.selection;
           run m
         | Input.Left ->
+          let selected_by_press =
+            Lui_selection.drag_id t.selection <> 0
+            && match Lui_selection.text t.selection with
+               | Some (anchor, start, head, stop) -> anchor <> head || start <> stop
+               | None -> false
+          in
           t.selection <- Lui_selection.clear_drag t.selection;
           t.drag <- Lui_drag.clear_arm t.drag;
           let p, up_acts =
@@ -1836,7 +1843,9 @@ module Ui = struct
             | None -> 0
           in
           (let n = Lui_pointer.pressed t.pointer in
-           if n <> 0 && release = n then begin
+           if n <> 0 && release = n
+              && not (selected_by_press && Lui_query.pressable_text store n)
+           then begin
              (* Click detail bubbles through the actual hit's ancestors,
                 preserving its class for delegated container handlers. *)
              (match path with

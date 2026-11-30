@@ -2389,6 +2389,30 @@ let test_static_select () =
        (String.length t > 5 && String.sub t 0 5 = "hello")
    | _ -> Alcotest.fail "expected copy of selection")
 
+let test_pressable_text_selection () =
+  let store = sel_text_store () in
+  Lui_store.apply_batch store
+    { generation = 2; ops = [ SetProp (3, PressEnabled, BoolValue true) ] };
+  let rects = Rects.create () in
+  Layout.refresh store rects ~width:200 ~height:100 ~scale:1.
+    ~measure:Layout.default_measure;
+  let ui = Ui.create () in
+  let handle = Ui.handle ui store rects in
+  let r = Rects.get rects 3 in
+  let y = r.y +. 2. and left = r.x +. 2. and right = r.x +. 27. in
+  ignore (handle (Input.Button_down (left, y, Input.Left, 1, Input.mods_none)));
+  ignore (handle (Input.Move (right, y)));
+  let release = handle (Input.Button_up (right, y, Input.Left, Input.mods_none)) in
+  (match handle (key ~mods:meta (Input.Other 6)) with
+   | [ Clipboard_write text ] when String.starts_with ~prefix:"hel" text -> ()
+   | _ -> Alcotest.fail "dragging pressable text should leave a copyable selection");
+  Alcotest.(check bool) "a selection drag does not activate the text" false
+    (List.mem (Press 3) (press_actions release));
+  ignore (handle (Input.Button_down (left, y, Input.Left, 1, Input.mods_none)));
+  let click = handle (Input.Button_up (left, y, Input.Left, Input.mods_none)) in
+  Alcotest.(check bool) "a click still activates the text" true
+    (List.mem (Press 3) (press_actions click))
+
 (* Column with three selectable text siblings (3, 5, 6) separated by
    a non-selectable line (4) — the bound the cross-node selection
    tests below exercise. *)
@@ -5410,6 +5434,7 @@ let () =
       ( "selection",
         [ Alcotest.test_case "shift+all" `Quick test_sel_shift_and_all;
           Alcotest.test_case "static text" `Quick test_static_select;
+          Alcotest.test_case "pressable static text" `Quick test_pressable_text_selection;
           Alcotest.test_case "siblings" `Quick test_sel_siblings ] );
       ( "clipboard",
         [ Alcotest.test_case "cut/copy/paste" `Quick test_clipboard_cycle;
