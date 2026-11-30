@@ -57,6 +57,57 @@ Lui_text_dwrite.Cache.layout_spans cache ~width:180. ~line_height:24.
 Use byte offsets covering exactly one U+FFFC. Paint the host-owned content for
 runs with `rinline = true` using the geometry of the placeholder glyph.
 
+### Modal ownership for anchored native popovers
+
+Native dialogs, sheets and modal drawers keep their input scope while a
+popover is open. A portaled popover with an `anchor-target` inside the modal
+participates in that scope for pointer presses, Tab, list navigation, and
+assistive input. The target can itself be inside another owned popover.
+For example, set `anchor-target` to the identifier of a button inside a dialog
+when mounting its popup in an external overlay layer.
+Use `At_target { x; y; owner = "dialog-editor" }` for a popover positioned
+by viewport coordinates, such as editor autocomplete at the caret. Its
+`owner` identifies the input owner and leaves the viewport position intact.
+
+Native hosts dispatching assistive input can call
+`Lui_window.Ui.accepts_accessibility_input ui store id` before acting on a
+node. Opening an unrelated light overlay no longer permits pointer or
+keyboard input outside the modal. A backdrop press dismisses an owned
+light-dismissible popover and consumes the press. Escape dismisses the
+top overlay in the modal scope. Permanent overlay layers are skipped.
+
+Custom native input hosts must apply the dismissal actions even on a
+consumed press. Replace a bare `` `Swallow `` case with:
+
+```ocaml
+match Lui_overlay.press store overlay path with
+| next, `Swallow actions ->
+    apply_overlay_actions next actions
+| next, `Proceed actions ->
+    apply_overlay_actions next actions;
+    forward_press path
+```
+
+Existing calls to `Lui_overlay.top_scan store ~open_menu` still work.
+Permanent light layers are now skipped. Use
+`Lui_overlay.top_scan ~modal_only:true store ~open_menu` to find the
+top modal and `Lui_overlay.top_scan ~scope:modal_id store ~open_menu`
+to find the top overlay within it.
+
+Linux hosts that can decline AT-SPI focus requests should use the checked
+handler to return their decision to the caller:
+
+```ocaml
+Lui_ax_linux.on_focus_request_checked bridge (fun id ->
+  if Lui_window.Ui.accepts_accessibility_input ui store id then begin
+    focus_node id;
+    true
+  end else false)
+```
+
+The existing unit-returning handler still acknowledges every invocation.
+Without a handler, `GrabFocus` returns false.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit
