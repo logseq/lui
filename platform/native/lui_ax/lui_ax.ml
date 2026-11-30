@@ -19,6 +19,7 @@ type native_view = nativeint
 
 type text_editor = { text : string; anchor : int; caret : int; editable : bool }
 type text_bounds = (int * int * rect) list
+module Node_map = Map.Make (Int)
 
 (* Descriptor pushed to the ObjC side per changed node, as a tuple: the
    C stub reads fields positionally, so the order is fixed with
@@ -31,12 +32,12 @@ type text_bounds = (int * int * rect) list
    22 disclosure level (-1), 23 mark char, 24 invalid,
    25 action mask, 26 textual, 27 value settable, 28 outline item,
    29 custom text editor, 30 visual line starts in UTF-16,
-   31 optional UTF-16 bounds (start, end, view rect). *)
+   31 optional UTF-16 bounds (start, end, view rect), 32 custom action name. *)
 type ax_desc =
   string * string * string * string * int * float * string * bool *
   float * bool * float * bool * int * int * int * int * string *
   string * int * int * int * int * int * string * bool * int * bool *
-  bool * bool * bool * int array * (int * int * rect) array option
+  bool * bool * bool * int array * (int * int * rect) array option * string
 
 (* Row sets pushed for list/table/outline containers; fields read
    positionally by the C stub: 0 row ids, 1 visible row ids,
@@ -51,6 +52,7 @@ type t = {
   pressable : Lui_a11y.node_a11y -> bool;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
   mutable text_editor : (int * (text_editor * int list * text_bounds option)) option;
+  mutable custom_actions : string Node_map.t;
 }
 
 external c_attach : native_view -> int = "lui_ax_attach"
@@ -444,7 +446,9 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
      | _ -> [||]),
     (match editor with
      | Some (editor, _, Some bounds) -> Some (utf16_bounds editor.text bounds)
-     | _ -> None) )
+     | _ -> None),
+    (if n.state.disabled then ""
+     else Option.value (Node_map.find_opt n.id t.custom_actions) ~default:"") )
 
 (* ---------- bridge ---------- *)
 
@@ -490,6 +494,7 @@ let push_changed t changed =
         c_post t.id id notif_destroyed;
         c_remove t.id id;
         Hashtbl.remove t.pushed id;
+        t.custom_actions <- Node_map.remove id t.custom_actions;
         layout := true
       | _ -> ())
     snapshot;
@@ -545,7 +550,7 @@ let push_changed t changed =
 let attach ?(pressable = fun _ -> false) ~frame_of a11y view =
   let id = c_attach view in
   let t = { id; a11y; view; frame_of; pressable; pushed = Hashtbl.create 64;
-            text_editor = None } in
+            text_editor = None; custom_actions = Node_map.empty } in
   let ids =
     List.map (fun (n : Lui_a11y.node_a11y) -> n.Lui_a11y.id)
       (Lui_a11y.flatten a11y)
@@ -576,6 +581,16 @@ let refresh_frames t =
 
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
+
+let set_custom_actions t actions =
+  let next = List.fold_left (fun names (id, name) ->
+    if name <> "" && Option.is_some (Lui_a11y.find t.a11y id)
+    then Node_map.add id name names else names) Node_map.empty actions in
+  let changed = Node_map.merge (fun _ old name ->
+    if old = name then None else Some ()) t.custom_actions next in
+  t.custom_actions <- next;
+  if not (Node_map.is_empty changed) then
+    push_changed t (List.map fst (Node_map.bindings changed))
 
 let set_text_editor ?(line_starts = []) ?bounds t next =
   let next = match next with
@@ -615,6 +630,7 @@ type action =
   | Collapse
   | Set_text_selection of { source : string; location : int; length : int }
   | Replace_text_selection of string
+  | Custom_action
 
 let action_of_code = function
   | 0 -> Press
@@ -624,6 +640,7 @@ let action_of_code = function
   | 5 -> Scroll_to_visible
   | 6 -> Expand
   | 7 -> Collapse
+  | 10 -> Custom_action
   | _ -> Set_value ""
 
 let drain_actions t =

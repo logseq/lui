@@ -32,7 +32,8 @@ enum {
   LUI_AX_EXPAND,         /* open a collapsible row */
   LUI_AX_COLLAPSE,       /* close a collapsible row */
   LUI_AX_SET_TEXT_SELECTION,
-  LUI_AX_REPLACE_TEXT_SELECTION
+  LUI_AX_REPLACE_TEXT_SELECTION,
+  LUI_AX_CUSTOM_ACTION
 };
 
 /* Bits of LuiAxElement.luiActions — keep in sync with lui_ax.ml. */
@@ -70,6 +71,7 @@ typedef struct {
 @property(nonatomic) BOOL luiCustomTextEditor;
 @property(nonatomic) NSArray<NSNumber *> *luiLineStarts;
 @property(nonatomic) NSData *luiTextBounds;
+@property(nonatomic, copy) NSString *luiCustomActionName;
 - (void)luiApplySelectedTextRange:(NSRange)range;
 - (void)luiApplyCustomValue:(NSString *)value;
 @end
@@ -149,6 +151,24 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
 {
   if (![self luiHas:LUI_AX_BIT_PRESS]) return NO;
   lui_enqueue(self, LUI_AX_PRESS, nil);
+  return YES;
+}
+
+- (NSArray<NSAccessibilityCustomAction *> *)accessibilityCustomActions
+{
+  if (self.luiCustomActionName.length == 0) return nil;
+  return @[[[NSAccessibilityCustomAction alloc]
+    initWithName:self.luiCustomActionName
+    target:self
+    selector:@selector(luiPerformCustomAction:)]];
+}
+
+- (BOOL)luiPerformCustomAction:(NSAccessibilityCustomAction *)action
+{
+  LuiAxBridge *bridge = self.luiBridge;
+  if (bridge == nil || bridge.elements[@(self.luiNodeId)] != self ||
+      ![self.luiCustomActionName isEqualToString:action.name]) return NO;
+  lui_enqueue(self, LUI_AX_CUSTOM_ACTION, nil);
   return YES;
 }
 
@@ -635,6 +655,7 @@ CAMLprim value lui_ax_apply(value vb, value vid, value vd)
       el.luiTextual = Bool_val(Field(vd, 26));
       el.luiValueSettable = Bool_val(Field(vd, 27));
       el.luiOutlineItem = Bool_val(Field(vd, 28));
+      el.luiCustomActionName = lui_nsstr(Field(vd, 32));
     }
   }
   CAMLreturn(Val_unit);
