@@ -841,20 +841,20 @@ let test_custom_text_editor () =
     (call ~iargs:[|2; 3|] "Text" "GetStringAtOffset");
   Ax.on_text_edit_request bridge (fun id ~source edit ->
     match id, source, edit with
-    | 2, "aé🦊\nxy", Replace (3, 3, "é") ->
-      Some { editor with text = "aéé🦊\nxy"; anchor = 5; caret = 5; line_starts = [] }
+    | 2, "aé🦊\nxy", Replace (1, 1, "é") ->
+      Some { editor with text = "aéé🦊\nxy"; anchor = 3; caret = 3; line_starts = [] }
     | _ -> None);
   ignore (Ax.drain_events bridge);
   expect "insert forwards byte offset and honors byte length" [Ax.DBool true]
-    (call ~iargs:[|2; 2|] ~sargs:[|"é!"|] "EditableText" "InsertText");
-  expect "caret reads the accepted snapshot" [Ax.DInt 3]
+    (call ~iargs:[|1; 2|] ~sargs:[|"é!"|] "EditableText" "InsertText");
+  expect "caret reads the accepted snapshot" [Ax.DInt 2]
     (call "Text" "GetCaretOffset");
   expect "invalid range is rejected" [Ax.DBool false]
     (call ~iargs:[|1; 99|] "EditableText" "DeleteText");
-  check bool "insert event carries the character offset and length" true
+  check bool "insert event disambiguates the edit offset in repeated text" true
     (List.exists (function
       | Ax.Object_event { member = "TextChanged"; detail = "insert";
-                          detail1 = 2; detail2 = 1; any = D_str "é"; _ } -> true
+                          detail1 = 1; detail2 = 1; any = D_str "é"; _ } -> true
       | _ -> false) (Ax.drain_events bridge));
   Ax.set_text_editor bridge (Some (2, { editor with
     text = "café\u{00a0}noir"; anchor = 0; caret = 0; line_starts = [] }));

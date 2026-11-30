@@ -973,10 +973,11 @@ let text_change t (s : served) ?(offset = 0) ~old ~new_ () =
            detail2 = char_count new_;
            any = D_str new_ })
 
-let editor_text_change t s old new_ =
+let editor_text_change t s ?edit_start old new_ =
   let old_len = String.length old and new_len = String.length new_ in
+  let prefix_limit = Option.value ~default:(min old_len new_len) edit_start in
   let rec prefix pos =
-    if pos < old_len && pos < new_len
+    if pos < prefix_limit && pos < old_len && pos < new_len
        && fst (decode_at old pos) = fst (decode_at new_ pos)
     then prefix (next_boundary old pos) else pos
   in
@@ -997,7 +998,7 @@ let emit_text_event t (s : served) member detail1 =
   push t (Object_event { path = s.path; iface = evt_object; member;
                          detail = ""; detail1; detail2 = 0; any = D_unit })
 
-let diff_served t s (n : Lui_a11y.node_a11y) =
+let diff_served t s ?edit_start (n : Lui_a11y.node_a11y) =
   let o = s.node in
   let atspi_role, new_states, interfaces, actions, editor, new_text = node_profile t n in
   if o.Lui_a11y.name <> n.name then prop_change t s "accessible-name";
@@ -1034,7 +1035,7 @@ let diff_served t s (n : Lui_a11y.node_a11y) =
                any = D_unit }))
     (List.sort_uniq compare (s.states @ new_states));
   (match s.editor, editor, s.text, new_text with
-   | Some _, Some _, Some a, Some b when a <> b -> editor_text_change t s a b
+   | Some _, Some _, Some a, Some b when a <> b -> editor_text_change t s ?edit_start a b
    | None, None, Some a, Some b when a <> b -> text_change t s ~old:a ~new_:b ()
    | None, None, None, Some b -> text_change t s ~old:"" ~new_:b ()
    | None, None, Some a, None -> text_change t s ~old:a ~new_:"" ()
@@ -1135,18 +1136,20 @@ let sync t =
   | Some a -> update t (Lui_a11y.sync a)
   | None -> ()
 
-let set_text_editor t editor =
+let publish_text_editor t ?edit_start editor =
   if t.text_editor <> editor then begin
     let old = Option.map fst t.text_editor and next = Option.map fst editor in
     t.text_editor <- editor;
     let refresh id =
       Option.iter (fun s ->
         Option.iter (fun changed -> push t (Cache_add (cache_item_of t changed)))
-          (diff_served t s s.node)) (Hashtbl.find_opt t.objs id)
+          (diff_served t s ?edit_start s.node)) (Hashtbl.find_opt t.objs id)
     in
     if old <> next then Option.iter refresh old;
     Option.iter refresh next
   end
+
+let set_text_editor t editor = publish_text_editor t editor
 
 (* ---------- focus ---------- *)
 
@@ -1759,7 +1762,12 @@ let apply_text_edit t s edit =
   match s.editor with
   | Some editor when not s.node.state.disabled ->
     (match t.cb_text_edit s.id ~source:editor.text edit with
-     | Some next -> set_text_editor t (Some (s.id, next)); true
+     | Some next ->
+       let edit_start = match edit with
+         | Replace (start, _, _) | Cut (start, _) | Paste start -> Some start
+         | Select _ | Copy _ -> None in
+       publish_text_editor t ?edit_start (Some (s.id, next));
+       true
      | None -> false)
   | _ -> false
 
