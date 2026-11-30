@@ -62,6 +62,8 @@ enum {
 @interface LuiAxElement ()
 @property(nonatomic, weak) LuiAxBridge *luiBridge;
 @property(nonatomic) BOOL luiCustomTextEditor;
+@property(nonatomic) BOOL luiHasPendingSelectedTextRange;
+@property(nonatomic) NSRange luiPendingSelectedTextRange;
 - (void)luiApplySelectedTextRange:(NSRange)range;
 - (void)luiApplyCustomValue:(NSString *)value;
 @end
@@ -264,7 +266,8 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
   if (!self.luiCustomTextEditor || !self.luiValueSettable ||
       ![selectedText isKindOfClass:[NSString class]]) return;
   NSString *text = self.accessibilityValue;
-  NSRange range = self.accessibilitySelectedTextRange;
+  NSRange range = self.luiHasPendingSelectedTextRange
+    ? self.luiPendingSelectedTextRange : self.accessibilitySelectedTextRange;
   if (![text isKindOfClass:[NSString class]] || range.location > text.length
       || range.length > text.length - range.location) return;
   lui_enqueue_range(self, LUI_AX_REPLACE_TEXT_SELECTION, selectedText, range);
@@ -272,6 +275,7 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
 
 - (void)luiApplySelectedTextRange:(NSRange)range
 {
+  self.luiHasPendingSelectedTextRange = NO;
   [super setAccessibilitySelectedTextRange:range];
 }
 
@@ -288,7 +292,8 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
       || range.length > text.length - range.location
       || !lui_scalar_boundary(text, range.location)
       || !lui_scalar_boundary(text, range.location + range.length)) return;
-  [self luiApplySelectedTextRange:range];
+  self.luiPendingSelectedTextRange = range;
+  self.luiHasPendingSelectedTextRange = YES;
   lui_enqueue_range(self, LUI_AX_SET_TEXT_SELECTION, text, range);
 }
 
