@@ -20,8 +20,10 @@ publish a custom editor. A replacement host branch has the shape:
 ```
 
 Convert the UTF-16 range with `Lui_ax.utf8_offset_of_utf16` before comparing
-it with host text. Selection notifications can also follow a text-only editor
-update because the same UTF-8 byte range may denote a different UTF-16 range.
+it with host text. A write whose start or end splits a UTF-16 surrogate pair
+leaves the current selection unchanged and enqueues no callback. Selection
+notifications can also follow a text-only editor update because the same
+UTF-8 byte range may denote a different UTF-16 range.
 
 ### Native custom editors accept selected-text replacement
 
