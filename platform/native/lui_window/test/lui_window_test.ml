@@ -524,19 +524,22 @@ let test_controlled_textarea () =
   let model : Ui.textarea_snapshot ref =
     ref { Ui.text = "A😀"; selection = { anchor = 1; head = 5 } }
   in
-  let proposals = ref [] and focus = ref [] in
+  let proposals = ref [] and focus = ref [] and accept = ref false in
   let cancel =
     Ui.register_textarea ui store ~node:4
       { snapshot = (fun () -> !model);
-        propose = (fun p -> proposals := p :: !proposals);
+        propose = (fun p ->
+          proposals := p :: !proposals;
+          if !accept then
+            model := { Ui.text = "rewritten"; selection = { anchor = 3; head = 1 } });
         focus_changed = (fun focused -> focus := focused :: !focus);
-        key_down = (fun _ _ ~repeat:_ -> false) }
+        key_down = (fun key _ ~repeat:_ -> key = Input.Space) }
   in
   Ui.set_focused ui store 4;
   let actions = Ui.handle ui store rects (Input.Text_input "Z") in
   (match !proposals with
    | [ { previous_text = "A😀"; edit = Some { from_ = 1; to_ = 5; insert = "Z" };
-         selection = { anchor = 2; head = 2 } } ] -> ()
+         selection = { anchor = 2; head = 2 }; source = `Typing } ] -> ()
    | _ -> Alcotest.fail "expected a single replacement and its collapsed selection");
   Alcotest.(check bool)
     "controlled edit emits no legacy text or selection events" true
@@ -548,11 +551,30 @@ let test_controlled_textarea () =
   Alcotest.(check string) "editing shadow restores authoritative text" "A😀" (Ui.shadow ui);
   Alcotest.(check (pair int int)) "editing shadow restores directed selection"
     (1, 5) (Ui.sel_anchor ui, Ui.caret ui);
+  proposals := [];
+  ignore (Ui.handle ui store rects (Input.Key_down (Input.Space, Input.mods_none, false)));
+  ignore (Ui.handle ui store rects (Input.Text_input " "));
+  Alcotest.(check int) "a consumed Space suppresses its native commit" 0 (List.length !proposals);
+  accept := true;
+  ignore (Ui.handle ui store rects (Input.Paste "paste"));
+  accept := false;
+  ignore (Ui.handle ui store rects (Input.Text_input "x"));
+  (match !proposals with
+   | { previous_text = "rewritten"; edit = Some { from_ = 1; to_ = 3; insert = "x" };
+       source = `Typing; _ }
+     :: [{ previous_text = "A😀"; source = `Paste; _ }] -> ()
+   | _ -> Alcotest.fail "the next edit uses the controller's accepted snapshot");
+  Ui.set_focused ui store 0;
+  Lui_store.apply_op store (SetProp (4, TextValue, StringValue "patched"));
+  ignore (Ui.store_changed ui store);
+  Alcotest.(check (option string)) "an unfocused leaf retains authoritative text"
+    (Some "rewritten") (Lui_store.string_prop store 4 "text");
+  Ui.set_focused ui store 4;
   Lui_store.apply_op store (CreateNode (4, Textarea));
   ignore (Ui.store_changed ui store);
   cancel ();
   Alcotest.(check (list bool)) "replacement ends the focused registration"
-    [false; true] !focus
+    [false; true; false; true] !focus
 
 let test_text_input_and_keys () =
   let s, rects = ui_store_fresh () in

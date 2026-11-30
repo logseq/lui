@@ -1092,7 +1092,10 @@ module Ui = struct
           t.textareas []
       in
       List.iter (fun (node, registration) -> unregister_textarea t store ~node registration)
-        detached
+        detached;
+      Hashtbl.iter (fun node _ ->
+        if node <> focused t then sync_textarea t store ~node)
+        t.textareas
     end;
     sync_textarea t store ~node:(focused t);
     if Lui_store.revision store = t.sync_rev
