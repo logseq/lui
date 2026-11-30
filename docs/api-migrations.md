@@ -28,6 +28,8 @@ modal input scope. Call `Ui.open_accessible_menu ui store id` after
 that check to activate a menu trigger. To report a refused focus
 request to AT-SPI, register `on_focus_request_checked` with a callback
 returning `false` for blocked nodes.
+Light overlays above a modal, such as a permanent popover layer or
+toast, leave the modal focus scope in place.
 
 `Text.GetStringAtOffset` now uses AT-SPI granularity values. Request
 sentence with 2, line with 3, and paragraph with 4. The bridge uses hard

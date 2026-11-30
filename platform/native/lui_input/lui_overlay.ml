@@ -74,11 +74,12 @@ let overlay_dismissible store id =
 
 (* Topmost overlay = last overlay-kind node in paint (preorder)
    order; returns (id, modal, dismiss-admitted). *)
-let top_scan store ~open_menu =
+let top_scan ?(modal_only = false) store ~open_menu =
   let top = ref None in
   Lui_store.iter_preorder store (fun id ->
     match overlay_class store id with
     | `none -> ()
+    | `light when modal_only -> ()
     | _ when menu_hidden store ~open_menu id -> ()
     | _ when Lui_store.inert_in_chain store id
              || not (Lui_store.anchor_available store id) -> ()
@@ -103,7 +104,7 @@ let inside_anchor store overlay path =
 
 (* Modal focus-trap scope for focusables/tab order. *)
 let modal_scope store st =
-  match top_scan store ~open_menu:st.open_menu with
+  match top_scan ~modal_only:true store ~open_menu:st.open_menu with
   | Some (ov, true, _) -> Some ov
   | _ -> None
 
