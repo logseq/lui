@@ -819,6 +819,48 @@ let test_focus_events () =
 
 (* ---------- attributes ---------- *)
 
+let test_custom_text_editor () =
+  let store = Lui_store.create () in
+  apply store [ CreateNode (1, Column); CreateExtension (2, "editor", "fp");
+                InsertChild (1, 2, 0) ];
+  let bridge = Ax.create () in
+  Ax.attach bridge (Lui_a11y.of_store store);
+  let call ?(iargs = [||]) ?(sargs = [||]) iface member =
+    Ax.handle_call bridge
+      (call ~path:(Ax.path_of 2) ~iface:("org.a11y.atspi." ^ iface)
+         ~member ~iargs ~sargs ()) in
+  let editor : Ax.text_editor =
+    { text = "aé🦊\nxy"; anchor = 1; caret = 7; editable = true;
+      line_starts = [0; 3; 8]; bounds = [] } in
+  Ax.set_text_editor bridge (Some (2, editor));
+  Ax.set_focus bridge 2;
+  let expect name wanted actual = check bool name true (actual = Ax.Value wanted) in
+  expect "selection uses character offsets" [Ax.DInt 1; Ax.DInt 3]
+    (call ~iargs:[|0|] "Text" "GetSelection");
+  expect "visual line uses character offsets" [Ax.DStr "🦊\n"; Ax.DInt 2; Ax.DInt 4]
+    (call ~iargs:[|2; 3|] "Text" "GetStringAtOffset");
+  Ax.on_text_edit_request bridge (fun id ~source edit ->
+    match id, source, edit with
+    | 2, "aé🦊\nxy", Replace (3, 3, "é") ->
+      Some { editor with text = "aéé🦊\nxy"; anchor = 5; caret = 5; line_starts = [] }
+    | _ -> None);
+  ignore (Ax.drain_events bridge);
+  expect "insert forwards byte offset and honors byte length" [Ax.DBool true]
+    (call ~iargs:[|2; 2|] ~sargs:[|"é!"|] "EditableText" "InsertText");
+  expect "caret reads the accepted snapshot" [Ax.DInt 3]
+    (call "Text" "GetCaretOffset");
+  expect "invalid range is rejected" [Ax.DBool false]
+    (call ~iargs:[|1; 99|] "EditableText" "DeleteText");
+  check bool "insert event carries the character offset and length" true
+    (List.exists (function
+      | Ax.Object_event { member = "TextChanged"; detail = "insert";
+                          detail1 = 2; detail2 = 1; any = D_str "é"; _ } -> true
+      | _ -> false) (Ax.drain_events bridge));
+  Ax.set_text_editor bridge None;
+  (match call ~sargs:[|"stale"|] "EditableText" "SetTextContents" with
+   | Ax.Error _ -> ()
+   | _ -> fail "blurred extension still accepts text edits")
+
 let test_attributes () =
   let t = Lui_store.create () in
   apply t
@@ -874,6 +916,7 @@ let () =
           test_case "method table" `Quick test_served_calls;
           test_case "component geometry" `Quick test_component_geometry;
           test_case "text calls" `Quick test_text_calls;
+          test_case "custom text editor" `Quick test_custom_text_editor;
           test_case "action+value callbacks" `Quick
             test_action_and_value_callbacks ] );
       ( "update",
