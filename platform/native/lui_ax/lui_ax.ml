@@ -590,7 +590,8 @@ let set_text_editor ?(line_starts = []) ?(bounds = []) t next =
     | Some (id, (editor, _, _)) when
         (match old with
          | Some (old_id, (previous, _, _)) ->
-           id <> old_id || editor.anchor <> previous.anchor
+           id <> old_id || editor.text <> previous.text
+           || editor.anchor <> previous.anchor
            || editor.caret <> previous.caret
          | None -> true) ->
       c_post t.id id notif_text_selection
@@ -609,6 +610,7 @@ type action =
   | Expand
   | Collapse
   | Set_text_selection of { source : string; location : int; length : int }
+  | Replace_text_selection of { replacement : string; location : int; length : int }
 
 let action_of_code = function
   | 0 -> Press
@@ -626,5 +628,6 @@ let drain_actions t =
       (id, (match code with
             | 4 -> Set_value text
             | 8 -> Set_text_selection { source = text; location; length }
+            | 9 -> Replace_text_selection { replacement = text; location; length }
             | c -> action_of_code c)))
     (Array.to_list (c_drain t.id))
