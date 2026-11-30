@@ -205,14 +205,7 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               print(f'LUI_IOS_SIMULATOR={device["udid"]}', file=env)
           PYTHON
-      - name: Cache SwiftPM build
-        uses: actions/cache@v4
-        with:
-          path: .build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.swift') }}-${{ github.sha }}
-          restore-keys: |
-            swiftpm-${{ runner.os }}-${{ hashFiles('Package.swift') }}-
-      - run: make test-apple
+      - uses: ./.github/actions/test-apple
       - uses: ./.github/actions/setup-lui-ocaml
         with:
           scope: compiler
@@ -222,6 +215,7 @@ jobs:
         run: bash tooling/test/build_bounded_virtual_fixture.sh "$RUNNER_TEMP/lui-bounded-native-fixture"
       - name: Actual OCaml and SwiftUI bounded-row lifecycle
         env:
+          LUI_SWIFT_INCREMENTAL_FILE_HASHING: '1'
           LUI_APPLE_BOUNDED_LIBRARY: ${{ runner.temp }}/lui-bounded-native-fixture/liblui_bounded_virtual.dylib
         run: python3 tooling/test/run_apple_tests.py --filter LUISparseVirtualNativeTests
       - name: Compile iOS backend and tests
