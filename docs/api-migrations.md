@@ -1,5 +1,19 @@
 # LUI API migration guide
 
+### Linux AT-SPI component geometry
+
+Call `Lui_ax_linux.on_component_geometry bridge ~bounds ~window_origin`
+to publish current bounds. Return component rectangles in window
+coordinates and query the current SDL window position with
+`Result.to_option (Lui_sdl3.get_window_position window)`. Convert drawable
+layout units to SDL window units before returning rectangles. An unavailable
+desktop origin leaves screen positions unknown and window-relative geometry
+available. Hosts without a bounds provider continue to return empty bounds.
+
+`GetPosition` and `GetSize` now return two separate D-Bus integers
+(`ii`), as defined by AT-SPI. `GetExtents` continues to return a rectangle
+struct, with screen, window or parent-relative coordinates.
+
 ### The Linux accessibility bridge registers at the desktop root
 
 `Lui_ax_linux.connect` sends the AT-SPI Socket `Embed` call to the

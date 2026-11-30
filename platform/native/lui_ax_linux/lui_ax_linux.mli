@@ -171,6 +171,16 @@ val attach : t -> Lui_a11y.t -> unit
     call [connect] to start serving. *)
 
 val a11y : t -> Lui_a11y.t option
+
+type rect = { x : int; y : int; width : int; height : int }
+
+val on_component_geometry :
+  t -> bounds:(int -> rect option) -> window_origin:(unit -> (int * int) option)
+  -> unit
+(** Provides current component bounds in SDL window coordinates and the
+    window's origin in the same units on the desktop. Return [None] for
+    components without layout and for platforms without a window origin. *)
+
 val update : t -> int list -> unit
 (** [update t changed] applies one [Lui_a11y.update] result (the ids
     whose records changed) to the served objects and queues the

@@ -642,6 +642,8 @@ type call = {
 
 type reply = Value of dvalue list | Error of string * string
 
+type rect = { x : int; y : int; width : int; height : int }
+
 type t = {
   toolkit_name : string;
   toolkit_version : string;
@@ -654,6 +656,8 @@ type t = {
   mutable trans : transport;
   conn : int ref;
   pending : event Queue.t;
+  mutable bounds : int -> rect option;
+  mutable window_origin : unit -> (int * int) option;
   mutable cb_action : int -> string -> bool;
   mutable cb_focus : int -> bool;
   mutable cb_caret : int -> int -> bool;
@@ -703,12 +707,18 @@ let create ?(toolkit_name = "lui") ?(toolkit_version = "") () =
     trans = Offline;
     conn = ref 0;
     pending = Queue.create ();
+    bounds = (fun _ -> None);
+    window_origin = (fun () -> None);
     cb_action = (fun _ _ -> false);
     cb_focus = (fun _ -> false);
     cb_caret = (fun _ _ -> false);
     cb_value = (fun _ _ -> false) }
 
 let a11y t = t.a11y
+
+let on_component_geometry t ~bounds ~window_origin =
+  t.bounds <- bounds;
+  t.window_origin <- window_origin
 
 let parent_role_of t (n : Lui_a11y.node_a11y) =
   match n.parent with
@@ -1258,8 +1268,9 @@ let iface_table : (string * ififace) list =
           [ { mname = "GetExtents"; mins = [ ("coordType", "u") ];
               mouts = [ ("", "(iiii)") ] };
             { mname = "GetPosition"; mins = [ ("coordType", "u") ];
-              mouts = [ ("", "(ii)") ] };
-            { mname = "GetSize"; mins = []; mouts = [ ("", "(ii)") ] };
+              mouts = [ ("x", "i"); ("y", "i") ] };
+            { mname = "GetSize"; mins = [];
+              mouts = [ ("width", "i"); ("height", "i") ] };
             { mname = "GetLayer"; mins = []; mouts = [ ("", "u") ] };
             { mname = "GetMDIZOrder"; mins = []; mouts = [ ("", "n") ] };
             { mname = "GetAlpha"; mins = []; mouts = [ ("", "d") ] };
@@ -1566,6 +1577,27 @@ let unknown_member c =
     ( "org.freedesktop.DBus.Error.UnknownMethod",
       c.iface ^ "." ^ c.member )
 
+let component_position t s ~coordinate_type r =
+  match coordinate_type with
+  | 0 ->
+    Option.map (fun (x, y) -> (x + r.x, y + r.y)) (t.window_origin ())
+  | 1 -> Some (r.x, r.y)
+  | 2 ->
+    (match s.parent with
+     | Some id ->
+       Option.map (fun parent -> (r.x - parent.x, r.y - parent.y)) (t.bounds id)
+     | None -> Some (r.x, r.y))
+  | _ -> None
+
+let geometry t s coordinate_type =
+  match t.bounds s.id with
+  | None -> (0, 0, 0, 0)
+  | Some r ->
+    let x, y =
+      Option.value ~default:(-1, -1) (component_position t s ~coordinate_type r)
+    in
+    (x, y, r.width, r.height)
+
 let obj_call t s (c : call) : reply =
   let n = s.node in
   match c.iface, c.member with
@@ -1671,18 +1703,35 @@ let obj_call t s (c : call) : reply =
      | _ -> Value [ DBool false ])
   (* --- Component --- *)
   | i, "GetExtents" when i = itf_component ->
-    (* On-screen geometry needs the layout tree, which the a11y model
-       does not carry yet; zeros are the honest answer until bounds are
-       plumbed through. *)
-    Value [ DStruct [ DInt 0; DInt 0; DInt 0; DInt 0 ] ]
+    if Array.length c.iargs <> 1 || c.iargs.(0) < 0 || c.iargs.(0) > 2
+    then invalid_args "coordinate type"
+    else
+      let x, y, w, h = geometry t s c.iargs.(0) in
+      Value [ DStruct [ DInt x; DInt y; DInt w; DInt h ] ]
   | i, "GetPosition" when i = itf_component ->
-    Value [ DStruct [ DInt 0; DInt 0 ] ]
+    if Array.length c.iargs <> 1 || c.iargs.(0) < 0 || c.iargs.(0) > 2
+    then invalid_args "coordinate type"
+    else
+      let x, y, _, _ = geometry t s c.iargs.(0) in
+      Value [ DInt x; DInt y ]
   | i, "GetSize" when i = itf_component ->
-    Value [ DStruct [ DInt 0; DInt 0 ] ]
+    let _, _, w, h = geometry t s 1 in
+    Value [ DInt w; DInt h ]
   | i, "GetLayer" when i = itf_component -> Value [ DUInt 3 ]
   | i, "GetMDIZOrder" when i = itf_component -> Value [ DN16 0 ]
   | i, "GetAlpha" when i = itf_component -> Value [ DDbl 1.0 ]
-  | i, "Contains" when i = itf_component -> Value [ DBool false ]
+  | i, "Contains" when i = itf_component ->
+    if Array.length c.iargs <> 3 || c.iargs.(2) < 0 || c.iargs.(2) > 2
+    then invalid_args "point and coordinate type"
+    else
+      let contains r =
+        Option.exists
+          (fun (x, y) ->
+             let px = c.iargs.(0) and py = c.iargs.(1) in
+             px >= x && px < x + r.width && py >= y && py < y + r.height)
+          (component_position t s ~coordinate_type:c.iargs.(2) r)
+      in
+      Value [ DBool (Option.exists contains (t.bounds s.id)) ]
   | i, "GetAccessibleAtPoint" when i = itf_component ->
     Value [ DStruct [ DStr ""; DObj "/org/a11y/atspi/null" ] ]
   | i, "GetAccessible" when i = itf_component ->
