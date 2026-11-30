@@ -710,7 +710,8 @@ let test_update_press_interfaces () =
       CreateNode (2, Text);
       SetProp (2, Enabled, BoolValue false);
       InsertChild (1, 2, 0) ];
-  let br = Ax.create ~pressable:(fun n -> n.Lui_a11y.id = 2) () in
+  let eligible = ref true in
+  let br = Ax.create ~pressable:(fun n -> n.Lui_a11y.id = 2 && !eligible) () in
   Ax.attach br (Lui_a11y.of_store t);
   let cached_press evs =
     List.find_map
@@ -722,12 +723,14 @@ let test_update_press_interfaces () =
   in
   check (option bool) "initially disabled" (Some false)
     (cached_press (Ax.drain_events br));
-  List.iter (fun enabled ->
-    apply t [ SetProp (2, Enabled, BoolValue enabled) ];
-    Ax.sync br;
-    check (option bool) "refresh cached action" (Some enabled)
-      (cached_press (Ax.drain_events br)))
-    [ true; false ]
+  apply t [ SetProp (2, Enabled, BoolValue true) ];
+  Ax.sync br;
+  check (option bool) "cached action after enable" (Some true)
+    (cached_press (Ax.drain_events br));
+  eligible := false;
+  Ax.update br [ 2 ];
+  check (option bool) "cached action after host-only change" (Some false)
+    (cached_press (Ax.drain_events br))
 
 let test_update_props () =
   let t = Lui_store.create () in

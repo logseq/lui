@@ -71,6 +71,9 @@ Lui_ax_linux.on_action_request bridge (fun id action ->
 The bridge reevaluates the predicate when it serves a new node or updates
 an existing node's semantic record. If eligibility changes only in host
 state, call `Lui_ax_linux.update bridge affected_ids` to refresh those nodes.
+When the interface list changes, the bridge emits `Cache.AddAccessible`
+for the existing object path. Clients that keep their own cache should
+replace the cached entry for that path.
 
 ### Linux AT-SPI component geometry
 
