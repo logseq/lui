@@ -5,10 +5,21 @@
 Linux hosts that publish their own AT-SPI application and use GTK only for
 clipboard and file dialogs can call
 `Lui_shell_linux.scope_gtk_accessibility_to_dialogs ()` before the first
-shell probe. The GTK adaptor then registers while an Open or Save dialog
-runs. The main application's AT-SPI registration remains active throughout.
-Hosts that display other GTK widgets should keep the default GTK bridge
-lifetime.
+shell probe. The GTK adaptor registers on the AT-SPI bus when the
+in-process GTK chooser maps. A chooser served by a desktop portal uses
+the portal backend's accessibility support. The main application's
+AT-SPI registration remains active throughout. Hosts that display other
+GTK widgets should keep the default GTK bridge lifetime.
+
+```ocaml
+let init_shell ~log_warning =
+  if not (Lui_shell_linux.scope_gtk_accessibility_to_dialogs ()) then
+    log_warning "GTK accessibility lifetime was set by an earlier shell probe";
+  Lui_shell_linux.gui_available ()
+```
+
+`gui_available ()` is the first shell probe in this example. A false
+result from the opt-in leaves the already-probed GTK behavior in place.
 
 ### The Linux accessibility bridge registers at the desktop root
 
