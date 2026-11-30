@@ -580,6 +580,36 @@ let test_text_calls () =
          | _ -> false)
        evs)
 
+let test_custom_actions () =
+  let store = Lui_store.create () in
+  apply store [CreateNode (1, Link)];
+  let bridge = Ax.create () in
+  Ax.attach bridge (Lui_a11y.of_store store);
+  let call ?(index = 0) member =
+    value (Ax.handle_call bridge
+      (call ~path:(Ax.path_of 1) ~iface:(itf ^ "Action")
+         ~member ~iargs:[|index|] ())) in
+  let invoked = ref [] in
+  Ax.on_action bridge (fun _ name -> invoked := name :: !invoked);
+  Ax.set_custom_actions bridge [1, [
+    { Ax.action = { name = "edit"; description = "Edit this item" };
+      localized_name = "Edit item" }
+  ]];
+  check string "default action name" "press" (single dstr (call "GetName"));
+  check string "custom action name" "edit" (single dstr (call ~index:1 "GetName"));
+  check string "localized custom action" "Edit item"
+    (single dstr (call ~index:1 "GetLocalizedName"));
+  check bool "bulk action query uses the localized label" true
+    (call "GetActions" = [Ax.DArr ("(sss)", [
+        Ax.DStruct [Ax.DStr "press"; Ax.DStr "Activate the control"; Ax.DStr ""];
+        Ax.DStruct [Ax.DStr "Edit item"; Ax.DStr "Edit this item"; Ax.DStr ""]
+      ])]);
+  check bool "invoke default action" true (single dbool (call "DoAction"));
+  check bool "invoke secondary action" true (single dbool (call ~index:1 "DoAction"));
+  check (list string) "callbacks receive machine-readable IDs" ["edit"; "press"] !invoked;
+  Ax.set_custom_actions bridge [];
+  check bool "removed action cannot be called" false (single dbool (call ~index:1 "DoAction"))
+
 let test_action_and_value_callbacks () =
   let t = Lui_store.create () in
   apply t
@@ -933,6 +963,7 @@ let () =
           test_case "component geometry" `Quick test_component_geometry;
           test_case "text calls" `Quick test_text_calls;
           test_case "custom text editor" `Quick test_custom_text_editor;
+          test_case "host custom actions" `Quick test_custom_actions;
           test_case "action+value callbacks" `Quick
             test_action_and_value_callbacks ] );
       ( "update",

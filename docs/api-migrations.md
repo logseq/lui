@@ -1,5 +1,25 @@
 # LUI API migration guide
 
+### Named actions in the Linux accessibility bridge
+
+Use `Lui_ax_linux.set_custom_actions` to publish a snapshot keyed by
+semantic node ID. The bridge appends these actions to the existing AT-SPI
+Action list, preserving the default action at index zero. Enabled nodes
+with a custom action now advertise Action, and interface changes refresh
+the existing accessible object. Built-in action names take precedence.
+
+```ocaml
+Lui_ax_linux.set_custom_actions bridge
+  [ id, [ { action = { name = "edit"; description = translated_edit_description };
+            localized_name = translated_edit_label } ] ]
+```
+
+Handle `"edit"` in the existing `on_action_request` callback.
+`GetName` returns this machine-readable ID. `GetLocalizedName` and
+`GetActions` return the localized label, and `GetDescription` returns the
+supplied description. Omit a node from the next snapshot to withdraw its
+custom actions.
+
 ### Compositing webviews on Linux Wayland
 
 After SDL initializes video, `Lui_webview.backend_name ()` reports

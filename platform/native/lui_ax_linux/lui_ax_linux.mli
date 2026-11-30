@@ -105,6 +105,8 @@ val interfaces_of : Lui_a11y.node_a11y -> string list
 
 type action = { name : string; description : string }
 
+type custom_action = { action : action; localized_name : string }
+
 val actions_of : Lui_a11y.node_a11y -> action list
 (** Named actions a node exposes: role activation ("press"/"toggle")
     first, then expansion state ("expand"/"contract"). *)
@@ -286,6 +288,15 @@ val on_action : t -> (int -> string -> unit) -> unit
 
 val on_action_request : t -> (int -> string -> bool) -> unit
 (** Registers an action invoker that returns whether it accepted the action. *)
+
+val set_custom_actions : t -> (int * custom_action list) list -> unit
+(** Replace the complete snapshot of actions supplied by the host. Actions
+    on enabled nodes follow built-in actions and remain in the given order.
+    Supply one entry per node and distinct machine-readable names per node.
+    Names already used by a built-in action are ignored. [on_action_request]
+    receives the machine-readable name. The localized name and description
+    are served to AT-SPI clients. Pass an empty list to withdraw all custom
+    actions. *)
 
 val on_focus_request : t -> (int -> unit) -> unit
 (** Called when an AT asks the bridge to move focus to a node
