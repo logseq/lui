@@ -1108,8 +1108,10 @@ static IRawElementProviderFragmentRootVtbl g_frag_root_vtbl = {
 static HRESULT STDMETHODCALLTYPE invoke_Invoke(IInvokeProvider *This)
 {
   axw_node *n = NODE_OF(This, i_invoke);
-  if (DEAD(n)) return UIA_E_ELEMENTNOTAVAILABLE;
-  queue_push(n->bridge, ACT_PRESS, n->id, NULL);
+  HRESULT hr = provider_enter(n, PAT_INVOKE);
+  if (FAILED(hr)) return hr;
+  queue_action(n->bridge, (axw_action){.code = ACT_PRESS, .node_id = n->id});
+  LeaveCriticalSection(&n->bridge->lock);
   return S_OK;
 }
 
@@ -1726,6 +1728,13 @@ CAMLprim value lui_axw_remove(value vid, value vid2)
       }
   }
   n->alive = 0;
+  if (id < AXW_FRAME_ID) {
+    /* A replacement companion can reuse this id before the host polls. */
+    for (i = 0; i < b->q_count; i++) {
+      axw_action *a = &b->queue[(b->q_head + i) % b->q_cap];
+      if (a->node_id == id && a->code == ACT_PRESS) a->code = -1;
+    }
+  }
   map_remove(b, id);
   LeaveCriticalSection(&b->lock);
   axw_release(n); /* drop the bridge ref; clients may still hold refs */

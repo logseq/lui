@@ -4862,7 +4862,8 @@ has no pointer hit target or keyboard focus. The original element keeps its
 own patterns, so a hyperlink's Invoke still opens the link.
 
 The specification replaces the previous one. Call it with an empty list
-when the commands are unavailable. Handle `Custom_action` from
+when the commands are unavailable. Withdrawing a button discards its pending
+invocations. Handle `Custom_action` from
 `drain_actions` using the original node id and recheck whether the command
 still applies. Existing hosts that do not publish secondary commands can
 ignore the new action.

@@ -304,8 +304,11 @@ let test_secondary_invoke () =
       (drain_actions t = [ 8, Press; 8, Custom_action ]);
     probe_invoke t button;
     set_custom_actions t [];
-    check bool "withdrawn companion drops pending invocation" true (drain_actions t = []);
-    check bool "withdrawn companion is gone" false (probe_pattern t button pattern_invoke))
+    check bool "withdrawn companion is gone" false (probe_pattern t button pattern_invoke);
+    set_custom_actions t [ 8, "Edit block again" ];
+    probe_invoke t button;
+    check bool "only the replacement companion's invocation survives" true
+      (drain_actions t = [ 8, Custom_action ]))
 
 let test_detach_safe () =
   let _, win, t = attach_test () in
