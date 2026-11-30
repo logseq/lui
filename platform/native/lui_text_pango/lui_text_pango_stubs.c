@@ -928,6 +928,27 @@ CAMLprim value lui_pango_truncate(value vfont, value vstr, value vwidth,
 
 /* ---------------------------------------------------------- rasterize */
 
+static int lui_draw_gray_outline(cairo_surface_t *surface,
+                                cairo_scaled_font_t *font,
+                                const cairo_glyph_t *glyph)
+{
+  cairo_t *cr = cairo_create(surface);
+  cairo_set_scaled_font(cr, font);
+  cairo_set_antialias(cr, CAIRO_ANTIALIAS_GRAY);
+  cairo_glyph_path(cr, glyph, 1);
+  /* An outline font can still contain individual bitmap-only glyphs. */
+  double left, top, right, bottom;
+  cairo_path_extents(cr, &left, &top, &right, &bottom);
+  int has_outline = cairo_status(cr) == CAIRO_STATUS_SUCCESS &&
+    right > left && bottom > top;
+  if (has_outline) {
+    cairo_set_source_rgba(cr, 1., 1., 1., 1.);
+    cairo_fill(cr);
+  }
+  cairo_destroy(cr);
+  return has_outline;
+}
+
 /* rasterize : font -> glyph id -> scale -> dx -> shade -> bitmap option
    A bitmap is (left, top, w, h, color, bytes): the pixel box relative to
    the glyph's origin, and coverage (1 byte per pixel) or premultiplied
@@ -1004,22 +1025,19 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
 
   cairo_surface_t *surface =
     cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, hgt);
-  cairo_t *cr = cairo_create(surface);
-  cairo_set_scaled_font(cr, sf);
-  cairo_set_source_rgba(cr, 1., 1., 1., 1.);
   g.x = dx - (double)left;
   g.y = -(double)top;
-  if (aa == CAIRO_ANTIALIAS_GRAY && !color_font &&
-      lui_font_has_flag(h->font, FC_OUTLINE)) {
-    /* Cairo's cached grayscale masks snap to integer x coordinates.
-       Filling the outline preserves the atlas slot's fractional x. */
-    cairo_set_antialias(cr, CAIRO_ANTIALIAS_GRAY);
-    cairo_glyph_path(cr, &g, 1);
-    cairo_fill(cr);
-  } else {
+  /* Cairo's cached grayscale masks snap to integer x coordinates.
+     Filling the outline preserves the atlas slot's fractional x. */
+  if (!(aa == CAIRO_ANTIALIAS_GRAY && !color_font &&
+        lui_font_has_flag(h->font, FC_OUTLINE) &&
+        lui_draw_gray_outline(surface, sf, &g))) {
+    cairo_t *cr = cairo_create(surface);
+    cairo_set_scaled_font(cr, sf);
+    cairo_set_source_rgba(cr, 1., 1., 1., 1.);
     cairo_show_glyphs(cr, &g, 1);
+    cairo_destroy(cr);
   }
-  cairo_destroy(cr);
   cairo_surface_flush(surface);
   cairo_scaled_font_destroy(sf);
 
