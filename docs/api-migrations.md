@@ -18,8 +18,8 @@ for `Set_text_selection` even if they do not publish a custom editor.
 A native `box`, `row`, or `column` that opts into press handling now has
 button semantics by default, including `AXPress` on macOS. For example,
 an application can register a row's existing activation with
-`row ~on_press:open_page [text title]` and keep a supported explicit role
-override where one is already set. Retained toggle buttons publish their
+`list_item ~on_press:open_page ~text:title []` and keep a supported explicit
+role override where one is already set. Retained toggle buttons publish their
 `selected` property as the checked state when no explicit checked value
 is present. On macOS, changes to that state, or to the selected state of
 an explicit tab, notify accessibility clients of an AX value change.
