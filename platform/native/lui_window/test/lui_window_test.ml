@@ -510,6 +510,50 @@ let test_textarea_return_inserts_newline () =
   | [ TextChanged (4, "ab\nc") ] -> ()
   | _ -> Alcotest.fail "expected text after the newline"
 
+let test_controlled_textarea () =
+  let ops =
+    List.map
+      (function
+        | CreateNode (4, TextField) -> CreateNode (4, Textarea)
+        | op -> op)
+      demo_ops
+  in
+  let store = store_of ops in
+  let rects = Rects.create () in
+  let ui = Ui.create () in
+  let model : Ui.textarea_snapshot ref =
+    ref { Ui.text = "A😀"; selection = { anchor = 1; head = 5 } }
+  in
+  let proposals = ref [] and focus = ref [] in
+  let cancel =
+    Ui.register_textarea ui store ~node:4
+      { snapshot = (fun () -> !model);
+        propose = (fun p -> proposals := p :: !proposals);
+        focus_changed = (fun focused -> focus := focused :: !focus);
+        key_down = (fun _ _ ~repeat:_ -> false) }
+  in
+  Ui.set_focused ui store 4;
+  let actions = Ui.handle ui store rects (Input.Text_input "Z") in
+  (match !proposals with
+   | [ { previous_text = "A😀"; edit = Some { from_ = 1; to_ = 5; insert = "Z" };
+         selection = { anchor = 2; head = 2 } } ] -> ()
+   | _ -> Alcotest.fail "expected a single replacement and its collapsed selection");
+  Alcotest.(check bool)
+    "controlled edit emits no legacy text or selection events" true
+    (List.for_all (function
+      | TextChanged _ | TextEdit _ | SelectionChanged _ -> false
+      | _ -> true) (press_actions actions));
+  Alcotest.(check (option string)) "store retains authoritative text"
+    (Some "A😀") (Lui_store.string_prop store 4 "text");
+  Alcotest.(check string) "editing shadow restores authoritative text" "A😀" (Ui.shadow ui);
+  Alcotest.(check (pair int int)) "editing shadow restores directed selection"
+    (1, 5) (Ui.sel_anchor ui, Ui.caret ui);
+  Lui_store.apply_op store (CreateNode (4, Textarea));
+  ignore (Ui.store_changed ui store);
+  cancel ();
+  Alcotest.(check (list bool)) "replacement ends the focused registration"
+    [false; true] !focus
+
 let test_text_input_and_keys () =
   let s, rects = ui_store_fresh () in
   let ui = Ui.create () in
@@ -1019,6 +1063,34 @@ let test_wheel_x () =
   ignore (Ui.scroll_show ui s 4);
   Alcotest.(check (float 0.001)) "x reveal" 200.
     (Ui.scroll_offset_x ui 2)
+
+let test_reveal_textarea_caret () =
+  let s =
+    store_of [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Textarea);
+               InsertChild (1, 2, 0); InsertChild (2, 3, 0) ]
+  in
+  let ui = Ui.create () in
+  let head = ref 0 in
+  let cancel =
+    Ui.register_textarea ui s ~node:3
+      { snapshot = (fun () -> { text = "a\nb"; selection = { anchor = !head; head = !head } });
+        propose = ignore; focus_changed = ignore; key_down = (fun _ _ ~repeat:_ -> false) }
+  in
+  Ui.set_focused ui s 3;
+  Ui.set_content_rect ui (function
+    | 2 -> rect 0. 0. 100. 100.
+    | 3 -> rect 0. 10. 100. 240.
+    | _ -> Rects.zero);
+  Ui.set_caret_ops ui (fun _ _ _ ~lw:_ ~lh:_ ->
+    { c_before = Fun.id; c_after = Fun.id; c_up = Fun.id; c_down = Fun.id;
+      c_rect = (fun at -> 5., (if at = 0 then 5. else 180.), 20.) });
+  Ui.set_scroll_cap ui 2 150.;
+  ignore (Ui.reveal_textarea_caret ui s);
+  Alcotest.(check (float 0.001)) "already visible" 0. (Ui.scroll_offset ui 2);
+  head := 3;
+  ignore (Ui.reveal_textarea_caret ui s);
+  Alcotest.(check (float 0.001)) "minimally reveal the updated caret" 110. (Ui.scroll_offset ui 2);
+  cancel ()
 
 let wheel_chain_fixture scale =
   let store =
@@ -5156,6 +5228,8 @@ let () =
           Alcotest.test_case "time input kind" `Quick test_input_time_kind;
           Alcotest.test_case "submit on blur" `Quick test_submit_on_blur;
           Alcotest.test_case "textarea newline" `Quick test_textarea_return_inserts_newline;
+          Alcotest.test_case "controlled textarea" `Quick test_controlled_textarea;
+          Alcotest.test_case "reveal controlled caret" `Quick test_reveal_textarea_caret;
           Alcotest.test_case "control keys" `Quick test_control_keys ] );
       ( "list",
         [ Alcotest.test_case "typeahead" `Quick test_list_typeahead;

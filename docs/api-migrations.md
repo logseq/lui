@@ -1,5 +1,38 @@
 # LUI API migration guide
 
+### Experimental native textareas can use an external editor model
+
+Register a mounted textarea with `Lui_window.Ui.register_textarea ui store
+~node controller`. The controller returns a UTF-8 text and directed selection
+snapshot, receives synchronous edit and selection proposals, and can consume
+key-down events before textarea defaults. The host rereads the snapshot after
+every proposal, including rejected edits. The textarea still handles hit
+testing, caret and selection paint, clipboard and native marked text.
+The controller owns undo and redo.
+
+```ocaml
+let cancel =
+  Lui_window.Ui.register_textarea ui store ~node
+    { snapshot = read_editor; propose = apply_editor_proposal;
+      focus_changed = report_node_focus; key_down = handle_editor_key }
+```
+
+Use `Ui.sync_textarea ui store ~node` after programmatic editor changes. For
+example, an editor key binding can publish follow-up changes from a deferred
+update callback. After layout, `Ui.reveal_textarea_caret ui store` uses the
+driver's shaped caret geometry to reveal the focused controlled textarea's
+caret in its nearest scrollable ancestor. Use the textarea's `label` and
+`accessibility_identifier` for native semantics. Call `cancel ()` on unmount
+before disposing the editor.
+A store change also detaches registrations whose native leaf was removed or
+recreated.
+
+Registered textareas deliver edits and selections only through the controller.
+They suppress `TextChanged`, `TextEdit` and `SelectionChanged` dispatches.
+Proposals use byte offsets in UTF-8, with the replacement range relative to
+`previous_text` and the selection relative to the proposed result. Existing
+textarea callbacks and the wire schema require no migration.
+
 ### Textareas can observe native selection changes
 
 `textarea` now accepts `~on_selection_change`, receiving `{ anchor; head }` as byte offsets into the UTF-8 text whenever the native editing caret or selection changes, and `~on_edit`, receiving `{ from_; to_; insert }` byte offsets plus the inserted UTF-8 text for each precise host splice. Registering these callbacks sets the new `selection-enabled` and `edit-enabled` wire properties; text inputs that only use `on_input` do not receive the extra events. The experimental native host emits selection events for keyboard, pointer, paste/IME and model-correction movement, and edit events for host insertions, deletions, replacements, paste and IME commits. Undo/redo also emits a minimal precise replacement when `edit-enabled` is set, followed by the compatibility `TextChanged`. `SelectionChanged` and `TextEdit` are admitted for the other editable text-input kinds as well, although the public constructor callbacks are currently exposed only on `textarea`; they are appended after the existing protocol events, so all existing event constructor ordinals are unchanged. Applications that do not need selection tracking or precise edits require no migration; for example, use `textarea ~on_selection_change:(fun selection -> save_selection selection.anchor selection.head) ~on_edit:(fun edit -> apply_edit edit.from_ edit.to_ edit.insert) []`. Applications that consume `on_edit` should normally not also apply `on_input` for the same edit, because the compatibility `TextChanged` event is still emitted.
