@@ -308,6 +308,10 @@ let interfaces_of (n : Lui_a11y.node_a11y) =
 
 type action = { name : string; description : string }
 
+type custom_action = { action : action; localized_name : string }
+
+module Int_map = Map.Make (Int)
+
 let actions_of (n : Lui_a11y.node_a11y) =
   let acts = ref [] in
   (match n.Lui_a11y.role with
@@ -646,7 +650,7 @@ type served = {
   mutable atspi_role : int;
   mutable states : int list;
   mutable interfaces : string list;
-  mutable actions : action list;
+  mutable actions : custom_action list;
   mutable text : string option;
   mutable caret : int;
   mutable editor : text_editor option;
@@ -684,6 +688,7 @@ type t = {
   mutable bounds : int -> rect option;
   mutable window_origin : unit -> (int * int) option;
   mutable cb_action : int -> string -> bool;
+  mutable custom_actions : custom_action list Int_map.t;
   mutable cb_focus : int -> bool;
   mutable cb_caret : int -> int -> bool;
   mutable text_editor : (int * text_editor) option;
@@ -739,6 +744,7 @@ let create ?(toolkit_name = "lui") ?(toolkit_version = "")
     bounds = (fun _ -> None);
     window_origin = (fun () -> None);
     cb_action = (fun _ _ -> false);
+    custom_actions = Int_map.empty;
     cb_focus = (fun _ -> false);
     cb_caret = (fun _ _ -> false);
     text_editor = None;
@@ -773,14 +779,27 @@ let served_role (n : Lui_a11y.node_a11y) =
 
 let action_profile t (n : Lui_a11y.node_a11y) =
   let interfaces = interfaces_of n and actions = actions_of n in
-  if n.state.disabled || List.exists (fun (a : action) -> a.name = "press") actions
-     || not (t.pressable n)
-  then interfaces, actions
-  else
-    let interfaces =
-      if List.mem "Action" interfaces then interfaces else interfaces @ ["Action"]
-    in
-    interfaces, { name = "press"; description = "Activate the control" } :: actions
+  let builtin_actions =
+    if not n.state.disabled
+       && not (List.exists (fun (a : action) -> a.name = "press") actions)
+       && t.pressable n
+    then { name = "press"; description = "Activate the control" } :: actions
+    else actions
+  in
+  let custom =
+    if n.state.disabled then [] else
+      Option.value (Int_map.find_opt n.id t.custom_actions) ~default:[]
+      |> List.filter (fun custom ->
+        not (List.exists (fun (a : action) -> a.name = custom.action.name) builtin_actions))
+  in
+  let interfaces =
+    if not (List.mem "Action" interfaces) && (builtin_actions <> [] || custom <> [])
+    then interfaces @ ["Action"]
+    else interfaces
+  in
+  let builtin = List.map (fun action -> { action; localized_name = action.name })
+      builtin_actions in
+  interfaces, builtin @ custom
 
 let node_profile t (n : Lui_a11y.node_a11y) =
   let interfaces, actions = action_profile t n in
@@ -1135,6 +1154,15 @@ let sync t =
   match t.a11y with
   | Some a -> update t (Lui_a11y.sync a)
   | None -> ()
+
+let set_custom_actions t actions =
+  let next = List.fold_left (fun map (id, actions) ->
+    if actions = [] then map else Int_map.add id actions map) Int_map.empty actions in
+  let changed = Int_map.merge (fun _ old next ->
+    if old = next then None else Some ()) t.custom_actions next in
+  t.custom_actions <- next;
+  if not (Int_map.is_empty changed) then
+    Option.iter (fun _ -> update t (List.map fst (Int_map.bindings changed))) t.a11y
 
 let publish_text_editor t ?edit_start editor =
   if t.text_editor <> editor then begin
@@ -1970,18 +1998,20 @@ let obj_call t s (c : call) : reply =
      | Some a ->
        Value
          [ DStr
-             (if c.member = "GetDescription" then a.description
-              else a.name) ]
+             (match c.member with
+              | "GetDescription" -> a.action.description
+              | "GetLocalizedName" -> a.localized_name
+              | _ -> a.action.name) ]
      | None -> invalid_args "action index out of range")
   | i, "GetKeyBinding" when i = itf_action -> Value [ DStr "" ]
   | i, "GetActions" when i = itf_action ->
-    Value [ DArr ("(sss)", List.map (fun (a : action) ->
-      DStruct [ DStr a.name; DStr a.description; DStr "" ]) s.actions) ]
+    Value [ DArr ("(sss)", List.map (fun a ->
+      DStruct [ DStr a.localized_name; DStr a.action.description; DStr "" ]) s.actions) ]
   | i, "DoAction" when i = itf_action ->
     let idx = if Array.length c.iargs > 0 then c.iargs.(0) else -1 in
     (match action_at s idx with
        | Some a when not s.node.state.disabled ->
-         Value [ DBool (t.cb_action s.id a.name) ]
+         Value [ DBool (t.cb_action s.id a.action.name) ]
      | _ -> Value [ DBool false ])
   (* --- Component --- *)
   | i, "GetExtents" when i = itf_component ->
@@ -2413,4 +2443,5 @@ let destroy t =
   Hashtbl.reset t.objs;
   t.a11y <- None;
   t.text_editor <- None;
+  t.custom_actions <- Int_map.empty;
   t.roots <- []

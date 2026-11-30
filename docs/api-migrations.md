@@ -1,5 +1,26 @@
 # LUI API migration guide
 
+### Named actions in the Linux accessibility bridge
+
+Use `Lui_ax_linux.set_custom_actions` to publish a snapshot keyed by
+semantic node ID. The bridge appends these actions to the existing AT-SPI
+Action list, preserving an existing default action at index zero. If a
+node has no built-in actions, its first custom action is the default. Enabled nodes
+with a custom action now advertise Action, and interface changes refresh
+the existing accessible object. Built-in action names take precedence.
+
+```ocaml
+Lui_ax_linux.set_custom_actions bridge
+  [ id, [ { action = { name = "edit"; description = translated_edit_description };
+            localized_name = translated_edit_label } ] ]
+```
+
+Handle `"edit"` in the existing `on_action_request` callback.
+`GetName` returns this machine-readable ID. `GetLocalizedName` and
+`GetActions` return the localized label, and `GetDescription` returns the
+supplied description. Omit a node from the next snapshot to withdraw its
+custom actions.
+
 ### Pressable inline text on SDL hosts
 
 `Lui_elements.text ~on_press:(fun () -> activate ()) children` now enters
