@@ -4638,6 +4638,10 @@ reporting its focus. Handle `Lui_ax_windows.Set_value` for the active node
 through your editor's normal input path. Clear the projection when the
 editor loses focus.
 
+While a control exposes ValuePattern, changes to its effective read-only
+status raise `ValuePattern.IsReadOnlyProperty` notifications. A retained
+ValuePattern reports the element as unavailable once the projection clears.
+
 ```ocaml
 Lui_ax_windows.set_text_editor bridge (Some (editor_id, { text; editable }));
 Lui_ax_windows.set_focused bridge editor_id

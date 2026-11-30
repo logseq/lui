@@ -125,6 +125,7 @@ let prop_level = 30154
 let prop_full_description = 30159
 let prop_is_dialog = 30174
 let prop_value = 30045
+let prop_value_is_read_only = 30046
 let prop_range_value = 30047
 let prop_expand_state = 30070
 let prop_is_selected = 30079
@@ -410,6 +411,13 @@ let notifications_of ~old ~cur =
              V_bool (not o.state.disabled),
              V_bool (not n.state.disabled) ),
          On_element);
+    if textual_role o.role && textual_role n.role then begin
+      let was_read_only = o.state.read_only || o.state.disabled in
+      let is_read_only = n.state.read_only || n.state.disabled in
+      if was_read_only <> is_read_only then
+        add (Prop (prop_value_is_read_only, V_bool was_read_only,
+                   V_bool is_read_only), On_element)
+    end;
     (match o.value, n.value with
      | Some ov, Some nv when ov.numeric <> nv.numeric ->
        (match range_role n.role with
