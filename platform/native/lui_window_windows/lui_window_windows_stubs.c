@@ -311,7 +311,7 @@ static void push_ime_composition(HWND hwnd, LPARAM lp)
 
 /* lui_ax_windows' WM_GETOBJECT entry point, linked from the
    lui_ax_windows library's own stubs into this same executable. */
-extern value lui_axw_get_object(value hwnd, value wp, value lp);
+extern LRESULT lui_axw_return_provider(HWND hwnd, WPARAM wp, LPARAM lp);
 
 static WCHAR pending_surrogate = 0;
 
@@ -329,12 +329,8 @@ static LRESULT CALLBACK lww_wndproc(HWND hwnd, UINT msg, WPARAM wp,
 {
   switch (msg) {
   case WM_GETOBJECT: {
-    value r = lui_axw_get_object(
-        caml_copy_nativeint((intnat)(uintptr_t)hwnd),
-        caml_copy_nativeint((intnat)wp),
-        caml_copy_nativeint((intnat)lp));
-    if (Nativeint_val(r) != 0)
-      return (LRESULT)Nativeint_val(r);
+    LRESULT result = lui_axw_return_provider(hwnd, wp, lp);
+    if (result) return result;
     return DefWindowProcW(hwnd, msg, wp, lp);
   }
   case WM_ERASEBKGND:

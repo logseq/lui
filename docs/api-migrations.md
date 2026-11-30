@@ -73,6 +73,181 @@ When a host assigns autofocus before attaching the Linux bridge,
 call `Lui_a11y.set_focused tree id` before `Lui_ax_linux.attach`
 so the first cache snapshot includes that focus.
 
+### AppKit custom editors can publish visual lines
+
+Pass `~line_starts:[0; …]` to `Lui_ax.set_text_editor` with sorted UTF-8
+byte offsets of the first character of each visual line. Include hard line
+starts and the empty final line after a trailing newline. The bridge exposes
+the corresponding UTF-16 ranges through AppKit. Omit the argument during
+composition or when the layout belongs to different text to use logical
+lines.
+
+To support bounds queries, pass `~bounds:[first, last, rect; …]` to the
+same call. Use UTF-8 byte spans and clip each rectangle in view points.
+Several rectangles may describe one span. A zero-length span can supply
+the current caret, including a zero-width rectangle with positive height.
+The bridge unions intersecting visible rectangles and converts them to
+screen coordinates when AppKit queries the range. Both editable and
+read-only editors can supply geometry.
+
+Existing hosts can omit `~bounds` to keep returning the editor frame for
+range bounds queries. Pass `~bounds:[]` to return empty range bounds when
+the text is clipped or when composition or stale layout makes geometry
+unavailable.
+
+### AppKit can expose an extension's active text editor
+
+macOS hosts with an editor implemented by a LUI extension can pass its
+authoritative text and selection to `Lui_ax.set_text_editor`, for example
+`Lui_ax.set_text_editor bridge (Some (node, { text; anchor; caret; editable = true }))`.
+Supply the editor's frame through the bridge's existing `frame_of` callback
+and pass `None` when the editor closes. The snapshot uses UTF-8 byte offsets.
+The new `Set_text_selection` action returns UTF-16 offsets and the text
+snapshot they refer to. Check that snapshot against the current text and use
+`Lui_ax.utf8_offset_of_utf16` before applying the selection to your model.
+Hosts that match every action from `Lui_ax.drain_actions` must add branches
+for `Set_text_selection` and `Replace_text_selection` even if they do not
+publish a custom editor. A replacement host branch has the shape:
+
+```ocaml
+| Lui_ax.Replace_text_selection replacement ->
+    replace_current_selection replacement
+```
+
+Convert `Set_text_selection` UTF-16 ranges with `Lui_ax.utf8_offset_of_utf16`
+before comparing them with host text. A range write whose start or end splits
+a UTF-16 surrogate pair leaves the current selection unchanged and enqueues
+no callback. Selection notifications can also follow a text-only editor update
+because the same UTF-8 byte range may denote a different UTF-16 range.
+
+### Native custom editors accept selected-text replacement
+
+macOS custom editor accessibility elements now accept direct `AXSelectedText`
+writes in addition to selected-range writes. The bridge enqueues
+`Replace_text_selection` with the replacement string; hosts apply it to the
+editor selection current when the action is drained, after any queued
+selection write. Existing `Set_text_selection` behavior is unchanged.
+
+### Native accessibility follows press handlers and toggle-button state
+
+A native `box`, `row`, or `column` that opts into press handling now has
+button semantics by default, including `AXPress` on macOS. For example,
+an application can register a plain row's existing activation with
+`column ~on_press_detail:(fun _ -> open_page ()) [text ~value:title []]` and
+keep a supported explicit role override where one is already set. Retained
+toggle buttons publish their
+`selected` property as the checked state when no explicit checked value
+is present. On macOS, changes to that state, or to the selected state of
+an explicit tab, notify accessibility clients of an AX value change.
+
+### WebView2 delivers asynchronous JavaScript results
+
+On Windows, callbacks registered with `Lui_webview.call_async` now receive
+the serialized JavaScript result after the host pumps and drains events.
+For example, `call_async view "return document.title" on_title` delivers
+the JSON string to `on_title`. A script with no return value delivers
+`null`. If the script throws, the callback receives a JSON string with
+the `Error: ` prefix, such as `"Error: Error: failed"` for
+`throw new Error('failed')`.
+Keep registering callbacks with the same `call_async` signature. If a callback
+expects a specific result type, decode the JSON and handle `null` and
+`Error: ` strings before processing that type.
+
+### Windows hosts can forward UI Automation requests
+
+Win32 hosts that attach `Lui_ax_windows` to their own HWND can forward
+`WM_GETOBJECT` to `lui_axw_return_provider(hwnd, wparam, lparam)` in C.
+Return a nonzero result from the window procedure and pass a zero result
+to the original handler. This entry point can run with the OCaml runtime
+lock released. The OCaml `wm_getobject` function remains available.
+
+On the HWND's UI thread, add the following to its window procedure:
+
+```c
+extern LRESULT lui_axw_return_provider(HWND, WPARAM, LPARAM);
+
+/* Inside the message handler, before calling the original procedure. */
+if (message == WM_GETOBJECT) {
+  LRESULT result = lui_axw_return_provider(hwnd, wparam, lparam);
+  if (result != 0) return result;
+}
+```
+
+Give `frame_of` client-pixel coordinates, applying the host's DPI scale
+first if its layout uses logical units. The bridge maps client pixels to
+screen coordinates.
+
+### DirectWrite supports measured inline objects and line limits
+
+DirectWrite now accepts the same inline-object metrics, line height and cached
+line limit as the macOS and Pango text engines. Existing layout calls keep their
+natural line height and full line count. For literal records, use
+`sobject = None` in ordinary span styles and `rinline = false` in ordinary
+glyph runs. Prefer updating `default_style` when constructing a style.
+
+```ocaml
+let style =
+  { Lui_text_dwrite.default_style with
+    sobject = Some { object_width = 28.; object_ascent = 16.; object_descent = 6. } }
+in
+Lui_text_dwrite.Cache.layout_spans cache ~width:180. ~line_height:24.
+  ~max_lines:2 font [{ text = "A\xef\xbf\xbcB"; range = (1, 4); style }]
+```
+
+Use byte offsets covering exactly one U+FFFC. Paint the host-owned content for
+runs with `rinline = true` using the geometry of the placeholder glyph.
+
+### Modal ownership for anchored native popovers
+
+Native dialogs, sheets and modal drawers keep their input scope while a
+popover is open. A portaled popover with an `anchor-target` inside the modal
+participates in that scope for pointer presses, Tab, list navigation, and
+assistive input. The target can itself be inside another owned popover.
+For example, set `anchor-target` to the identifier of a button inside a dialog
+when mounting its popup in an external overlay layer.
+Use `At_target { x; y; owner = "dialog-editor" }` for a popover positioned
+by viewport coordinates, such as editor autocomplete at the caret. Its
+`owner` identifies the input owner and leaves the viewport position intact.
+
+Native hosts dispatching assistive input can call
+`Lui_window.Ui.accepts_accessibility_input ui store id` before acting on a
+node. Opening an unrelated light overlay no longer permits pointer or
+keyboard input outside the modal. A backdrop press dismisses an owned
+light-dismissible popover and consumes the press. Escape dismisses the
+top overlay in the modal scope. Permanent overlay layers are skipped.
+
+Custom native input hosts must apply the dismissal actions even on a
+consumed press. Replace a bare `` `Swallow `` case with:
+
+```ocaml
+match Lui_overlay.press store overlay path with
+| next, `Swallow actions ->
+    apply_overlay_actions next actions
+| next, `Proceed actions ->
+    apply_overlay_actions next actions;
+    forward_press path
+```
+
+Existing calls to `Lui_overlay.top_scan store ~open_menu` still work.
+Permanent light layers are now skipped. Use
+`Lui_overlay.top_scan ~modal_only:true store ~open_menu` to find the
+top modal and `Lui_overlay.top_scan ~scope:modal_id store ~open_menu`
+to find the top overlay within it.
+
+Linux hosts that can decline AT-SPI focus requests should use the checked
+handler to return their decision to the caller:
+
+```ocaml
+Lui_ax_linux.on_focus_request_checked bridge (fun id ->
+  if Lui_window.Ui.accepts_accessibility_input ui store id then begin
+    focus_node id;
+    true
+  end else false)
+```
+
+The existing unit-returning handler still acknowledges every invocation.
+Without a handler, `GrabFocus` returns false.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit
