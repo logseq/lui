@@ -345,10 +345,11 @@ type pointer_detail = {
   target_class : string;
 }
 
-(* New variants must be appended at the end (before ExtensionEvent):
-   JS hosts match events by constructor ordinal (the melange TAG), so
-   inserting one in the middle shifts every later tag and breaks the
-   bridge. Keep the same order in schema/components.json. *)
+(* New variants must be appended at the end: JS hosts match events by
+   constructor ordinal (the melange TAG), so inserting one in the middle
+   shifts every later tag and breaks the bridge. [ExtensionEvent] keeps
+   its existing ordinal; schema entries marked [afterExtension] are
+   appended after it in schema/components.json order. *)
 type event =
   | Press of int
   | LongPress of int
@@ -382,6 +383,7 @@ type event =
   | FocusWithinChanged of int * bool
   | ExtensionEvent of int * string * string * wire_value String_map.t
   | VirtualRetention of int * int * string
+  | SelectionChanged of int * int * int
 
 type patch_op =
   | CreateNode of int * node_kind
@@ -443,6 +445,7 @@ let event_node event =
   | ScrollEdges (node, _, _)
   | VirtualWindow (node, _, _, _, _)
   | VirtualRetention (node, _, _)
+  | SelectionChanged (node, _, _)
   | ExtensionEvent (node, _, _, _) -> node
 
 let modal_surface kind = kind = Dialog || kind = Drawer || kind = Sheet
@@ -532,7 +535,7 @@ let event_supported kind event =
     (List.mem key
       ["ArrowLeft";"ArrowRight";"ArrowUp";"ArrowDown";"Home";"End";"PageUp";"PageDown"]
     || (kind = Row || kind = Box) && List.mem key ["Enter";" ";"Escape"])
-  | TextChanged _ ->
+  | TextChanged _ | SelectionChanged _ ->
     (match kind with
     | TextField
     | SecureField

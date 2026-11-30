@@ -26,6 +26,7 @@ type scroll_completed = Lui_event_payloads.scroll_completed = { token : int; out
 type range = Lui_event_payloads.range = { first : int; last : int }
 type scroll_edges = Lui_event_payloads.scroll_edges = { at_start : bool; at_end : bool }
 type navigation = Lui_event_payloads.navigation = Previous | Next | Key of navigation_key
+type selection = Lui_event_payloads.selection = { anchor : int; head : int }
 type visible_range = Lui_event_payloads.visible_range = Range of range | Edges of scroll_edges
 
 (** Closed vocabularies from the wire schema: every parameter that only
@@ -2990,6 +2991,7 @@ val textarea :
   ?disabled:bool ->
   ?disabled_signal:bool Signal.signal ->
   ?on_input:(string -> unit) ->
+  ?on_selection_change:(selection -> unit) ->
   ?on_submit:(unit -> unit) ->
   ?on_navigate:(navigation -> unit) ->
   ?on_context_menu:(pointer_detail -> unit) ->

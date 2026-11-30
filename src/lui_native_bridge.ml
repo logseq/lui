@@ -252,6 +252,8 @@ let register ~(register_named : registrar) prefix bridge =
   register "long_press" (node (fun id -> LongPress id));
   register "text_changed" (fun id text ->
       dispatch_event bridge (TextChanged (id, text)));
+  register "selection_changed" (fun id anchor head ->
+      dispatch_event bridge (SelectionChanged (id, anchor, head)));
   register "submit" (node (fun id -> Submit id));
   register "navigate_previous" (node (fun id -> NavigatePrevious id));
   register "navigate_next" (node (fun id -> NavigateNext id));

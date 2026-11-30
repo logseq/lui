@@ -373,6 +373,7 @@ type event =
   | FocusWithinChanged of int * bool
   | ExtensionEvent of int * string * string * wire_value String_map.t
   | VirtualRetention of int * int * string
+  | SelectionChanged of int * int * int
 
 type patch_op =
   | CreateNode of int * node_kind

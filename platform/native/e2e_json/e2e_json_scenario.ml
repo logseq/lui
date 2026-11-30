@@ -179,6 +179,8 @@ let event_json (e : event) : J.t =
   | Press id -> `Assoc [ k "press"; n id ]
   | LongPress id -> `Assoc [ k "long-press"; n id ]
   | DoublePress id -> `Assoc [ k "double-press"; n id ]
+  | SelectionChanged (id, anchor, head) ->
+    `Assoc [ k "selection-changed"; n id; "anchor", `Int anchor; "head", `Int head ]
   | TextChanged (id, s) ->
     `Assoc [ k "text-changed"; n id; ("text", `String s) ]
   | NavigatePrevious id -> `Assoc [ k "navigate-previous"; n id ]

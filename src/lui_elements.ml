@@ -23,6 +23,7 @@ type scroll_completed = Lui_event_payloads.scroll_completed = { token : int; out
 type range = Lui_event_payloads.range = { first : int; last : int }
 type scroll_edges = Lui_event_payloads.scroll_edges = { at_start : bool; at_end : bool }
 type navigation = Lui_event_payloads.navigation = Previous | Next | Key of navigation_key
+type selection = Lui_event_payloads.selection = { anchor : int; head : int }
 type visible_range = Lui_event_payloads.visible_range = Range of range | Edges of scroll_edges
 
 (* Closed vocabularies from the wire schema: fixed-value props are typed as
@@ -710,6 +711,7 @@ let is_long_press = function LongPress _ -> true | _ -> false
 let is_double_press = function DoublePress _ -> true | _ -> false
 let is_change = function Change _ -> true | _ -> false
 let is_input = function TextChanged _ -> true | _ -> false
+let is_selection_change = function SelectionChanged _ -> true | _ -> false
 let is_navigate = function
   | NavigatePrevious _ | NavigateNext _ | NavigationKey _ -> true
   | _ -> false
@@ -776,6 +778,11 @@ let register_input context node handler =
   enable context node PointerEnabled;
   require_event_supported context node (TextChanged (node, "")) "input";
   ignore (on_event context node is_input (typed_handler "on_input" Lui_event_payloads.on_input handler))
+
+let register_selection_change context node handler =
+  enable context node ChangeEnabled;
+  require_event_supported context node (SelectionChanged (node, 0, 0)) "selection-change";
+  ignore (on_event context node is_selection_change (typed_handler "on_selection_change" Lui_event_payloads.on_selection_change handler))
 
 let register_submit context node handler =
   enable context node PointerEnabled;
@@ -2227,7 +2234,7 @@ let search_field ?style ?key ?grow ?padding ?padding_horizontal ?padding_vertica
   mount_children context node children;
   node
 
-let textarea ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?placeholder ?placeholder_signal ?label ?autofocus ?submit_on_enter ?submit_on_blur ?read_only ?read_only_signal ?disabled ?disabled_signal ?on_input ?on_submit ?on_navigate ?on_context_menu ?transition (children : t list) : t =
+let textarea ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?placeholder ?placeholder_signal ?label ?autofocus ?submit_on_enter ?submit_on_blur ?read_only ?read_only_signal ?disabled ?disabled_signal ?on_input ?on_selection_change ?on_submit ?on_navigate ?on_context_menu ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.textarea context in
   apply_universal ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -2248,6 +2255,7 @@ let textarea ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?
      enable context node ChangeEnabled;
      register_input context node handler
    | None -> ());
+  Option.iter (register_selection_change context node) on_selection_change;
   (match on_submit with
    | Some handler ->
      enable context node SubmitEnabled;
