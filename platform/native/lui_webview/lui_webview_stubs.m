@@ -739,7 +739,7 @@ static void lui_wpe_ime_focus_out(void *context)
   if (!w) return;
   lui_wpe_ime_reset(context);
   w->editable = false;
-  w->caret = (SDL_Rect){0};
+  /* WebKit can suppress an unchanged cursor area after refocus. */
 }
 
 static void lui_wpe_ime_cursor_area(void *context, int x, int y, int width,
