@@ -17,6 +17,8 @@ type rect = { x : float; y : float; w : float; h : float }
 type native_view = nativeint
 (** A raw NSView pointer. *)
 
+type text_editor = { text : string; anchor : int; caret : int; editable : bool }
+
 (* Descriptor pushed to the ObjC side per changed node, as a tuple: the
    C stub reads fields positionally, so the order is fixed with
    lui_ax_objc.m —
@@ -26,12 +28,13 @@ type native_view = nativeint
    14 index (-1 none), 15 selected (-1/0/1), 16 placeholder, 17 help,
    18 num chars (-1 none), 19 sel loc, 20 sel len, 21 disclosed (-1/0/1),
    22 disclosure level (-1), 23 mark char, 24 invalid,
-   25 action mask, 26 textual, 27 value settable, 28 outline item. *)
+   25 action mask, 26 textual, 27 value settable, 28 outline item,
+   29 custom text editor. *)
 type ax_desc =
   string * string * string * string * int * float * string * bool *
   float * bool * float * bool * int * int * int * int * string *
   string * int * int * int * int * int * string * bool * int * bool *
-  bool * bool
+  bool * bool * bool
 
 (* Row sets pushed for list/table/outline containers; fields read
    positionally by the C stub: 0 row ids, 1 visible row ids,
@@ -44,6 +47,7 @@ type t = {
   view : native_view;
   frame_of : int -> rect option;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
+  mutable text_editor : (int * text_editor) option;
 }
 
 external c_attach : native_view -> int = "lui_ax_attach"
@@ -56,7 +60,7 @@ external c_remove : int -> int -> unit = "lui_ax_remove"
 external c_finish : int -> int array -> bool -> unit = "lui_ax_finish"
 external c_post : int -> int -> string -> unit = "lui_ax_post"
 external c_set_focus : int -> int -> unit = "lui_ax_set_focus"
-external c_drain : int -> (int * int * string) array = "lui_ax_drain"
+external c_drain : int -> (int * int * string * int * int) array = "lui_ax_drain"
 
 (* ---------- notification names ---------- *)
 
@@ -66,6 +70,7 @@ let notif_title = "AXTitleChanged"
 let notif_focused = "AXFocusedUIElementChanged"
 let notif_selected_rows = "AXSelectedRowsChanged"
 let notif_expanded = "AXExpandedChanged"
+let notif_text_selection = "AXSelectedTextChanged"
 (* AXLayoutChanged is posted by the C side from [finish], not per node. *)
 
 (* ---------- role mapping ---------- *)
@@ -158,21 +163,30 @@ let y_flip ~container_height r =
 (* Length of a UTF-8 string in UTF-16 code units, which is what
    AXNumberOfCharacters counts. Astral code points take 2 units; stray
    bytes count 1 each. *)
-let utf16_length s =
-  let n = String.length s in
-  let i = ref 0 and u = ref 0 in
-  while !i < n do
-    let c = Char.code (String.unsafe_get s !i) in
-    let w =
-      if c < 0x80 then 1
-      else if c < 0xE0 then 2
-      else if c < 0xF0 then 3
-      else 4
-    in
-    u := !u + (if w = 4 then 2 else 1);
-    i := !i + w
-  done;
-  !u
+let utf16_offset s limit =
+  let rec loop i units =
+    if i >= String.length s || i >= limit then units
+    else
+      let code = String.get_utf_8_uchar s i in
+      let next = i + Uchar.utf_decode_length code in
+      if next > limit then units
+      else loop next (units + if Uchar.to_int (Uchar.utf_decode_uchar code) > 0xffff
+                             then 2 else 1)
+  in
+  loop 0 0
+
+let utf16_length s = utf16_offset s (String.length s)
+
+let utf8_offset_of_utf16 s offset =
+  let rec loop i units =
+    if units = offset then Some i
+    else if units > offset || i >= String.length s then None
+    else
+      let code = String.get_utf_8_uchar s i in
+      loop (i + Uchar.utf_decode_length code)
+        (units + if Uchar.to_int (Uchar.utf_decode_uchar code) > 0xffff then 2 else 1)
+  in
+  if offset < 0 then None else loop 0 0
 
 (* ---------- action mask ---------- *)
 
@@ -226,6 +240,7 @@ let notifications_of ~old ~cur =
     (* the state of a toggle is part of its AX value *)
     if o.Lui_a11y.value <> n.Lui_a11y.value
        || o.state.checked <> n.state.checked
+       || (n.role = Tab && o.state.selected <> n.state.selected)
     then add (notif_value, On_element);
     if o.name <> n.name then add (notif_title, On_element);
     if n.state.focused && not o.state.focused then
@@ -294,6 +309,20 @@ let mark_of (n : Lui_a11y.node_a11y) =
   | Some Lui_a11y.Mixed -> "-"
   | _ -> ""
 
+let editor_at t id =
+  match t.text_editor with
+  | Some (editor_id, editor) when editor_id = id -> Some editor
+  | _ -> None
+
+let project_editor t (n : Lui_a11y.node_a11y) =
+  match editor_at t n.id with
+  | Some editor when n.role = Extension ->
+    { n with role = Text_area;
+      state = { n.state with focusable = true; read_only = not editor.editable };
+      value = Some { text = Some editor.text; numeric = None;
+                     minimum = None; maximum = None } }
+  | _ -> n
+
 let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
   let open Lui_a11y in
   let role, subrole = ax_role_of n in
@@ -331,6 +360,15 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
     | None -> (false, 0., false, 0.)
   in
   let textual = textual_role n.role in
+  let editor = editor_at t n.id in
+  let loc, len =
+    match editor with
+    | None -> 0, 0
+    | Some editor ->
+      let a = utf16_offset editor.text editor.anchor
+      and c = utf16_offset editor.text editor.caret in
+      min a c, abs (a - c)
+  in
   let expanded =
     match n.state.expanded with Some b -> if b then 1 else 0 | None -> -1
   in
@@ -353,8 +391,8 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
     "",
     opt n.description,
     (if textual && vtag = 2 then utf16_length vstr else -1),
-    0,
-    0,
+    loc,
+    len,
     (if n.role = Outline_item then expanded else -1),
     disclosure_level t n,
     (if n.role = Menu_item then mark_of n else ""),
@@ -362,7 +400,8 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
     actions_of n,
     textual,
     textual && (not n.state.read_only) && not n.state.disabled,
-    n.role = Outline_item )
+    n.role = Outline_item,
+    Option.is_some editor )
 
 (* ---------- bridge ---------- *)
 
@@ -395,7 +434,8 @@ let push_changed t changed =
   let snapshot =
     List.map
       (fun id ->
-        (id, Hashtbl.find_opt t.pushed id, Lui_a11y.find t.a11y id))
+        (id, Hashtbl.find_opt t.pushed id,
+         Option.map (project_editor t) (Lui_a11y.find t.a11y id)))
       changed
   in
   (* removals first: the destroyed notification posts on the dying
@@ -461,7 +501,8 @@ let push_changed t changed =
 
 let attach ~frame_of a11y view =
   let id = c_attach view in
-  let t = { id; a11y; view; frame_of; pushed = Hashtbl.create 64 } in
+  let t = { id; a11y; view; frame_of; pushed = Hashtbl.create 64;
+            text_editor = None } in
   let ids =
     List.map (fun (n : Lui_a11y.node_a11y) -> n.Lui_a11y.id)
       (Lui_a11y.flatten a11y)
@@ -493,6 +534,31 @@ let refresh_frames t =
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
 
+let set_text_editor t next =
+  let next = match next with
+    | Some (id, _) ->
+      (match Lui_a11y.find t.a11y id with
+       | Some { role = Extension; _ } -> next
+       | _ -> None)
+    | None -> None in
+  let old = t.text_editor in
+  if old <> next then begin
+    t.text_editor <- next;
+    let ids = List.sort_uniq Int.compare
+        (List.filter_map (Option.map fst) [old; next]) in
+    push_changed t ids;
+    match next with
+    | Some (id, editor) when
+        (match old with
+         | Some (old_id, previous) ->
+           id <> old_id || editor.text <> previous.text
+           || editor.anchor <> previous.anchor
+           || editor.caret <> previous.caret
+         | None -> true) ->
+      c_post t.id id notif_text_selection
+    | _ -> ()
+  end
+
 (* ---------- actions ---------- *)
 
 type action =
@@ -504,6 +570,8 @@ type action =
   | Scroll_to_visible
   | Expand
   | Collapse
+  | Set_text_selection of { source : string; location : int; length : int }
+  | Replace_text_selection of string
 
 let action_of_code = function
   | 0 -> Press
@@ -517,8 +585,10 @@ let action_of_code = function
 
 let drain_actions t =
   List.map
-    (fun (id, code, text) ->
+    (fun (id, code, text, location, length) ->
       (id, (match code with
             | 4 -> Set_value text
+            | 8 -> Set_text_selection { source = text; location; length }
+            | 9 -> Replace_text_selection text
             | c -> action_of_code c)))
     (Array.to_list (c_drain t.id))

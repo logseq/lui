@@ -1,5 +1,50 @@
 # LUI API migration guide
 
+### AppKit can expose an extension's active text editor
+
+macOS hosts with an editor implemented by a LUI extension can pass its
+authoritative text and selection to `Lui_ax.set_text_editor`, for example
+`Lui_ax.set_text_editor bridge (Some (node, { text; anchor; caret; editable = true }))`.
+Supply the editor's frame through the bridge's existing `frame_of` callback
+and pass `None` when the editor closes. The snapshot uses UTF-8 byte offsets.
+The new `Set_text_selection` action returns UTF-16 offsets and the text
+snapshot they refer to. Check that snapshot against the current text and use
+`Lui_ax.utf8_offset_of_utf16` before applying the selection to your model.
+Hosts that match every action from `Lui_ax.drain_actions` must add branches
+for `Set_text_selection` and `Replace_text_selection` even if they do not
+publish a custom editor. A replacement host branch has the shape:
+
+```ocaml
+| Lui_ax.Replace_text_selection replacement ->
+    replace_current_selection replacement
+```
+
+Convert `Set_text_selection` UTF-16 ranges with `Lui_ax.utf8_offset_of_utf16`
+before comparing them with host text. A range write whose start or end splits
+a UTF-16 surrogate pair leaves the current selection unchanged and enqueues
+no callback. Selection notifications can also follow a text-only editor update
+because the same UTF-8 byte range may denote a different UTF-16 range.
+
+### Native custom editors accept selected-text replacement
+
+macOS custom editor accessibility elements now accept direct `AXSelectedText`
+writes in addition to selected-range writes. The bridge enqueues
+`Replace_text_selection` with the replacement string; hosts apply it to the
+editor selection current when the action is drained, after any queued
+selection write. Existing `Set_text_selection` behavior is unchanged.
+
+### Native accessibility follows press handlers and toggle-button state
+
+A native `box`, `row`, or `column` that opts into press handling now has
+button semantics by default, including `AXPress` on macOS. For example,
+an application can register a plain row's existing activation with
+`column ~on_press_detail:(fun _ -> open_page ()) [text ~value:title []]` and
+keep a supported explicit role override where one is already set. Retained
+toggle buttons publish their
+`selected` property as the checked state when no explicit checked value
+is present. On macOS, changes to that state, or to the selected state of
+an explicit tab, notify accessibility clients of an AX value change.
+
 ### WebView2 delivers asynchronous JavaScript results
 
 On Windows, callbacks registered with `Lui_webview.call_async` now receive
