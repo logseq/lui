@@ -1052,6 +1052,8 @@ static value lui_shape_run(struct lui_run *r, float x,
   CAMLlocal5(vrun, vglyphs, vg, vfont, tmp);
   UINT32 nglyphs = r->nglyphs;
 
+  /* The collector and the OCaml font each release their own reference. */
+  if (r->face != NULL) IDWriteFontFace_AddRef(r->face);
   vfont = lui_wrap(r->face, r->em_size, NULL, NULL);
 
   UINT32 *first = malloc((size_t)(nglyphs ? nglyphs : 1)
