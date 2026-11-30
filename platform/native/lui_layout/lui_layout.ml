@@ -2025,17 +2025,26 @@ let refine_popups ctx =
               pstyle.margin.vertical pstyle.margin in
           let current = Lui_flex.absolute_layout node in
           let defined = function Lui_flex.Unset | Lui_flex.Auto -> false | _ -> true in
+          let edge_len named axis (edges : Lui_flex.edges) =
+            if defined named then named
+            else if defined axis then axis
+            else edges.all
+          in
+          let left_len = edge_len pstyle.position.left pstyle.position.horizontal pstyle.position
+          and right_len = edge_len pstyle.position.right pstyle.position.horizontal pstyle.position
+          and top_len = edge_len pstyle.position.top pstyle.position.vertical pstyle.position
+          and bottom_len = edge_len pstyle.position.bottom pstyle.position.vertical pstyle.position in
+          let x_fixed = defined left_len || defined right_len
+          and y_fixed = defined top_len || defined bottom_len in
           let x =
-            if defined pstyle.position.left then
-              len_px ~owner:ctx.vw pstyle.position.left
-            else if defined pstyle.position.right then
-              ctx.vw -. current.w -. len_px ~owner:ctx.vw pstyle.position.right
+            if defined left_len then len_px ~owner:ctx.vw left_len
+            else if defined right_len then
+              ctx.vw -. current.w -. len_px ~owner:ctx.vw right_len
             else current.x
           and y =
-            if defined pstyle.position.top then
-              len_px ~owner:ctx.vh pstyle.position.top
-            else if defined pstyle.position.bottom then
-              ctx.vh -. current.h -. len_px ~owner:ctx.vh pstyle.position.bottom
+            if defined top_len then len_px ~owner:ctx.vh top_len
+            else if defined bottom_len then
+              ctx.vh -. current.h -. len_px ~owner:ctx.vh bottom_len
             else current.y
           in
           let left = x -. pr.x -. bor_l -. ml
@@ -2043,12 +2052,21 @@ let refine_popups ctx =
           Hashtbl.replace fixed_rects sid { current with Lui_flex.x = x; y };
           Lui_flex.set_style node
             { pstyle with
-              width = Pt current.w;
-              height = Pt current.h;
               position =
-                { Lui_flex.edges_auto with left = Pt left; top = Pt top } }
+                { Lui_flex.edges_auto with
+                  left = (if x_fixed then Pt left else left_len);
+                  right = (if x_fixed then Unset else right_len);
+                  top = (if y_fixed then Pt top else top_len);
+                  bottom = (if y_fixed then Unset else bottom_len) } }
       | _ -> ())
     fixed;
+  if fixed <> [] then begin
+    Hashtbl.iter (Hashtbl.replace placed) fixed_rects;
+    List.iter
+      (fun ((_, sid) as popup) ->
+        if not (popup_has_edges ctx.store sid) then refine popup)
+      ordered
+  end;
   fixed <> []
 
 (* Union of the frame children's absolute rect edges — the extent the

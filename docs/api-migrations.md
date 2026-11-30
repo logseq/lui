@@ -4258,3 +4258,9 @@ row instead of resetting to the parent menu's first row.
 The behavior requires the submenu popover to use an explicit `anchor-target`
 identifier. Structurally nested trigger-owned menus are unchanged, and no
 wire-contract or application migration is required.
+
+## Native fixed inset containing block
+
+Native `position: fixed` elements with explicit `inset`/`inset-*` edges now resolve those edges against the viewport even when their retained parent is a collapsed overlay wrapper. This matches the web containing-block contract and makes bottom/right-pinned shell surfaces visible. Applications that need parent-relative placement should use `position: absolute`; `absolute` keeps the existing parent-containing-block behavior.
+
+The conversion only affects axes with authored inset edges. Anchor-driven popup placement is unchanged when the popup itself does not carry fixed insets.
