@@ -1,5 +1,14 @@
 # LUI API migration guide
 
+### Registered native extensions keep standard box decoration
+
+Native registered extension renderers now receive the extension node's explicit
+standard box decoration (`background`, border, corner radius, and shadow
+families) underneath their custom paint. Previously registering a renderer
+silently discarded those props even though the extension schema admits them.
+Applications do not need source migration; remove any custom renderer paint that
+only duplicated the node's declared box decoration.
+
 ### Native modal scrims escape card overflow clipping
 
 Native `dialog`, `sheet`, `drawer`, and `modal` surfaces now paint their
