@@ -21,13 +21,21 @@ type native_view = nativeint
 type t
 (** An attached bridge: one [Lui_a11y] tree on one view. *)
 
-val attach : frame_of:(int -> rect option) -> Lui_a11y.t ->
+val attach : ?pressable:(Lui_a11y.node_a11y -> bool) ->
+  frame_of:(int -> rect option) -> Lui_a11y.t ->
   native_view -> t
 (** [attach ~frame_of a11y view] creates the element mirror and posts an
     initial AXLayoutChanged on [view]. [frame_of id] returns the node's
     rect in the view's coordinate space (points); the bridge converts it
     to screen coordinates. When the view is not flipped ([isFlipped]
-    false), flip layout rects into its space with {!y_flip}. *)
+    false), flip layout rects into its space with {!y_flip}.
+
+    [pressable node] can opt an enabled element into AXPress without
+    changing its role or pointer and keyboard behavior. The predicate is
+    evaluated when the node's accessibility descriptor is published.
+    A host predicate should depend on the node snapshot and metadata that
+    is stable for its mounted lifetime. Handle the resulting [Press] in
+    [drain_actions] and check the target is still eligible before acting. *)
 
 val detach : t -> unit
 (** Destroys every element (posting AXUIElementDestroyed) and frees the

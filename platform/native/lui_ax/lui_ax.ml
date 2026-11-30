@@ -48,6 +48,7 @@ type t = {
   a11y : Lui_a11y.t;
   view : native_view;
   frame_of : int -> rect option;
+  pressable : Lui_a11y.node_a11y -> bool;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
   mutable text_editor : (int * (text_editor * int list * text_bounds option)) option;
 }
@@ -429,7 +430,10 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
     disclosure_level t n,
     (if n.role = Menu_item then mark_of n else ""),
     false,
-    actions_of n,
+    (let actions = actions_of n in
+     if actions land bit_press = 0 && not n.state.disabled && t.pressable n
+     then actions lor bit_press
+     else actions),
     textual,
     textual && (not n.state.read_only) && not n.state.disabled,
     n.role = Outline_item,
@@ -538,9 +542,9 @@ let push_changed t changed =
     (Array.of_list (Lui_a11y.root_ids t.a11y))
     !layout
 
-let attach ~frame_of a11y view =
+let attach ?(pressable = fun _ -> false) ~frame_of a11y view =
   let id = c_attach view in
-  let t = { id; a11y; view; frame_of; pushed = Hashtbl.create 64;
+  let t = { id; a11y; view; frame_of; pressable; pushed = Hashtbl.create 64;
             text_editor = None } in
   let ids =
     List.map (fun (n : Lui_a11y.node_a11y) -> n.Lui_a11y.id)
