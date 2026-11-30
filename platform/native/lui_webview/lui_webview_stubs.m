@@ -64,7 +64,6 @@ typedef struct lui_wv_ev {
 typedef struct LuiWvCore {
   int dead;
   int loading, ready, failed;
-  int cap_done, cap_fail;
   lui_wv_ev *head, *tail;
 } LuiWvCore;
 
@@ -1084,6 +1083,7 @@ typedef struct {
   LuiWv *w;         /* valid only during create-time callbacks */
   LuiWvCore *core;  /* always valid; event callbacks use this */
   int tok;
+  int capture_state;  /* 0 pending, 1 success, -1 failure */
 } lui_h_t;
 
 static const GUID lui_iid_unknown =
@@ -1126,6 +1126,7 @@ static lui_h_t *lui_h_new(const lui_h_class *cls, LuiWv *w, int tok)
   h->w = w;
   h->core = w->core;
   h->tok = tok;
+  h->capture_state = 0;
   return h;
 }
 
@@ -1300,8 +1301,7 @@ static lui_hresult LUI_STDCALL lui_on_capture_done(void *self,
                                                  lui_hresult hr)
 {
   lui_h_t *h = (lui_h_t *)self;
-  if (hr != 0) h->core->cap_fail = 1;
-  h->core->cap_done = 1;
+  h->capture_state = SUCCEEDED(hr) ? 1 : -1;
   return 0;
 }
 
@@ -1575,20 +1575,22 @@ static value lui_win_capture(LuiWv *w)
   void *buf;
   unsigned long n;
   lui_h_t *h;
+  int captured = 0;
   s = caml_copy_string("");
   if (CreateStreamOnHGlobal(NULL, TRUE, &stm) != S_OK || stm == NULL)
     CAMLreturn(s);
-  w->core->cap_done = 0;
-  w->core->cap_fail = 0;
   h = lui_h_new(&lui_h_capture, w, 0);
   if (h != NULL) {
     /* CapturePreview(format 0 = PNG, IStream*, handler) */
     lui_hresult hr = LUI_CALL3(w->wv, LUI_WV_CAPTURE_PREVIEW, lui_hresult,
                                int, 0, IStream *, stm, void *, h);
+    if (SUCCEEDED(hr)) {
+      lui_win_pump_until(&h->capture_state);
+      captured = h->capture_state == 1;
+    }
     lui_h_release(h);
-    if (SUCCEEDED(hr)) lui_win_pump_until(&w->core->cap_done);
   }
-  if (w->core->cap_done && !w->core->cap_fail &&
+  if (captured &&
       GetHGlobalFromStream(stm, &hg) == 0 && hg != NULL &&
       (buf = GlobalLock(hg)) != NULL && (n = GlobalSize(hg)) > 0) {
     s = caml_alloc_initialized_string((mlsize_t)n, (const char *)buf);
