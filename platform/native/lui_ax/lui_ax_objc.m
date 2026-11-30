@@ -58,10 +58,17 @@ enum {
 @implementation LuiAxBridge
 @end
 
+typedef struct {
+  NSUInteger start;
+  NSUInteger end;
+  NSRect rect;
+} LuiTextBounds;
+
 @interface LuiAxElement ()
 @property(nonatomic, weak) LuiAxBridge *luiBridge;
 @property(nonatomic) BOOL luiCustomTextEditor;
 @property(nonatomic) NSArray<NSNumber *> *luiLineStarts;
+@property(nonatomic) NSData *luiTextBounds;
 - (void)luiApplySelectedTextRange:(NSRange)range;
 - (void)luiApplyCustomValue:(NSString *)value;
 @end
@@ -106,6 +113,11 @@ static void lui_enqueue_range(LuiAxElement *el, int code, NSString *text, NSRang
 static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
 {
   lui_enqueue_range(el, code, text, NSMakeRange(0, 0));
+}
+
+static NSRect lui_view_to_screen(NSView *view, NSRect rect)
+{
+  return [view.window convertRectToScreen:[view convertRect:rect toView:nil]];
 }
 
 /* ------------------------------------------------------------ element */
@@ -323,7 +335,25 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
 
 - (NSRect)accessibilityFrameForRange:(NSRange)range
 {
-  return self.accessibilityFrame;
+  if (!self.luiCustomTextEditor) return self.accessibilityFrame;
+  NSString *text = self.accessibilityValue;
+  if (range.location > text.length || range.length > text.length - range.location)
+    return NSZeroRect;
+
+  NSData *bounds = self.luiTextBounds;
+  const LuiTextBounds *pieces = bounds.bytes;
+  NSUInteger end = NSMaxRange(range);
+  NSRect rect = NSZeroRect;
+  for (NSUInteger i = 0; i < bounds.length / sizeof(*pieces); ++i) {
+    LuiTextBounds piece = pieces[i];
+    BOOL overlaps = range.length == 0
+      ? piece.start == range.location && piece.end == range.location
+      : piece.start < end && piece.end > range.location && piece.start < piece.end;
+    if (overlaps) rect = NSUnionRect(rect, piece.rect);
+  }
+  NSView *view = self.luiBridge.view;
+  if (NSIsEmptyRect(rect) || view.window == nil) return NSZeroRect;
+  return lui_view_to_screen(view, rect);
 }
 
 /* Attributes the property storage does not cover are served through the
@@ -482,7 +512,8 @@ CAMLprim value lui_ax_detach(value vb)
    18 nchars (-1), 19 sel_loc, 20 sel_len, 21 disclosed (-1/0/1),
    22 disclosure level (-1), 23 mark char, 24 invalid,
    25 action mask, 26 textual, 27 value settable, 28 outline item,
-   29 custom text editor, 30 visual line starts in UTF-16. */
+   29 custom text editor, 30 visual line starts in UTF-16,
+   31 UTF-16 bounds (start, end, view rect). */
 CAMLprim value lui_ax_apply(value vb, value vid, value vd)
 {
   CAMLparam3(vb, vid, vd);
@@ -506,6 +537,25 @@ CAMLprim value lui_ax_apply(value vb, value vid, value vd)
         el.luiLineStarts = starts;
       } else {
         el.luiLineStarts = nil;
+      }
+      value vbounds = Field(vd, 31);
+      mlsize_t numBounds = Wosize_val(vbounds);
+      if (numBounds > 0) {
+        NSMutableData *bounds = [NSMutableData dataWithLength:numBounds * sizeof(LuiTextBounds)];
+        LuiTextBounds *pieces = bounds.mutableBytes;
+        for (mlsize_t i = 0; i < numBounds; ++i) {
+          value piece = Field(vbounds, i);
+          value rect = Field(piece, 2);
+          pieces[i] = (LuiTextBounds){
+            .start = Long_val(Field(piece, 0)),
+            .end = Long_val(Field(piece, 1)),
+            .rect = NSMakeRect(Double_field(rect, 0), Double_field(rect, 1),
+                               Double_field(rect, 2), Double_field(rect, 3))
+          };
+        }
+        el.luiTextBounds = bounds;
+      } else {
+        el.luiTextBounds = nil;
       }
       el.accessibilityTitle = title.length > 0 ? title : nil;
       el.accessibilityLabel = label.length > 0 ? label : nil;
@@ -618,10 +668,7 @@ CAMLprim value lui_ax_set_frame(value vb, value vid, value vr)
       if (el != nil) {
         NSRect r = NSMakeRect(Double_field(vr, 0), Double_field(vr, 1),
                               Double_field(vr, 2), Double_field(vr, 3));
-        if (b.view != nil) {
-          r = [b.view convertRect:r toView:nil];
-          r = [b.view.window convertRectToScreen:r];
-        }
+        if (b.view != nil) r = lui_view_to_screen(b.view, r);
         el.accessibilityFrame = r;
       }
     }

@@ -9,6 +9,12 @@ the corresponding UTF-16 ranges through AppKit. Omit the argument during
 composition or when the layout belongs to different text to use logical
 lines. Existing hosts can keep their current calls.
 
+To support bounds queries, pass `~bounds:[first, last, rect; …]` to the
+same call. Use UTF-8 byte spans and clip each rectangle in view points.
+Several rectangles may describe one span. A zero-length span can supply
+the current caret. The bridge unions intersecting visible rectangles
+and converts them to screen coordinates when AppKit queries the range.
+
 ### AppKit can expose an extension's active text editor
 
 macOS hosts with an editor implemented by a LUI extension can pass its

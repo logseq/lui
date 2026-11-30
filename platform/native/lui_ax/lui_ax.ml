@@ -18,6 +18,7 @@ type native_view = nativeint
 (** A raw NSView pointer. *)
 
 type text_editor = { text : string; anchor : int; caret : int; editable : bool }
+type text_bounds = (int * int * rect) list
 
 (* Descriptor pushed to the ObjC side per changed node, as a tuple: the
    C stub reads fields positionally, so the order is fixed with
@@ -29,12 +30,13 @@ type text_editor = { text : string; anchor : int; caret : int; editable : bool }
    18 num chars (-1 none), 19 sel loc, 20 sel len, 21 disclosed (-1/0/1),
    22 disclosure level (-1), 23 mark char, 24 invalid,
    25 action mask, 26 textual, 27 value settable, 28 outline item,
-   29 custom text editor, 30 visual line starts in UTF-16. *)
+   29 custom text editor, 30 visual line starts in UTF-16,
+   31 UTF-16 bounds (start, end, view rect). *)
 type ax_desc =
   string * string * string * string * int * float * string * bool *
   float * bool * float * bool * int * int * int * int * string *
   string * int * int * int * int * int * string * bool * int * bool *
-  bool * bool * bool * int array
+  bool * bool * bool * int array * (int * int * rect) array
 
 (* Row sets pushed for list/table/outline containers; fields read
    positionally by the C stub: 0 row ids, 1 visible row ids,
@@ -47,7 +49,7 @@ type t = {
   view : native_view;
   frame_of : int -> rect option;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
-  mutable text_editor : (int * (text_editor * int list)) option;
+  mutable text_editor : (int * (text_editor * int list * text_bounds)) option;
 }
 
 external c_attach : native_view -> int = "lui_ax_attach"
@@ -193,6 +195,20 @@ let utf16_boundaries s offsets =
   in
   loop 0 0 [] offsets
 
+let utf16_bounds text bounds =
+  let offsets =
+    List.fold_left (fun acc (first, last, _) -> first :: last :: acc) [] bounds
+    |> List.sort_uniq Int.compare in
+  match utf16_boundaries text offsets with
+  | [] -> [||]
+  | indices ->
+    let by_offset = Hashtbl.create (List.length offsets) in
+    List.iter2 (Hashtbl.add by_offset) offsets indices;
+    Array.of_list (List.filter_map (fun (first, last, rect) ->
+      if first > last then None
+      else Some (Hashtbl.find by_offset first, Hashtbl.find by_offset last, rect))
+      bounds)
+
 let utf8_offset_of_utf16 s offset =
   let rec loop i units =
     if units = offset then Some i
@@ -332,7 +348,7 @@ let editor_at t id =
 
 let project_editor t (n : Lui_a11y.node_a11y) =
   match editor_at t n.id with
-  | Some (editor, _) when n.role = Extension ->
+  | Some (editor, _, _) when n.role = Extension ->
     { n with role = Text_area;
       state = { n.state with focusable = true; read_only = not editor.editable };
       value = Some { text = Some editor.text; numeric = None;
@@ -380,7 +396,7 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
   let loc, len =
     match editor with
     | None -> 0, 0
-    | Some (editor, _) ->
+    | Some (editor, _, _) ->
       let a = utf16_offset editor.text editor.anchor
       and c = utf16_offset editor.text editor.caret in
       min a c, abs (a - c)
@@ -419,8 +435,11 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
     n.role = Outline_item,
     Option.is_some editor,
     (match editor with
-     | Some (editor, (_ :: _ as starts)) when editor.editable ->
+     | Some (editor, (0 :: _ as starts), _) when editor.editable ->
        Array.of_list (utf16_boundaries editor.text starts)
+     | _ -> [||]),
+    (match editor with
+     | Some (editor, _, bounds) when editor.editable -> utf16_bounds editor.text bounds
      | _ -> [||]) )
 
 (* ---------- bridge ---------- *)
@@ -554,11 +573,11 @@ let refresh_frames t =
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
 
-let set_text_editor ?(line_starts = []) t next =
+let set_text_editor ?(line_starts = []) ?(bounds = []) t next =
   let next = match next with
     | Some (id, editor) ->
       (match Lui_a11y.find t.a11y id with
-       | Some { role = Extension; _ } -> Some (id, (editor, line_starts))
+       | Some { role = Extension; _ } -> Some (id, (editor, line_starts, bounds))
        | _ -> None)
     | None -> None in
   let old = t.text_editor in
@@ -568,9 +587,9 @@ let set_text_editor ?(line_starts = []) t next =
         (List.filter_map (Option.map fst) [old; next]) in
     push_changed t ids;
     match next with
-    | Some (id, (editor, _)) when
+    | Some (id, (editor, _, _)) when
         (match old with
-         | Some (old_id, (previous, _)) ->
+         | Some (old_id, (previous, _, _)) ->
            id <> old_id || editor.anchor <> previous.anchor
            || editor.caret <> previous.caret
          | None -> true) ->

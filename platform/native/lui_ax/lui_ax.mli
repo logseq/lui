@@ -51,14 +51,19 @@ val clear_focused : t -> unit
 (** Route focus through {!Lui_a11y} and push the resulting changes. *)
 
 type text_editor = { text : string; anchor : int; caret : int; editable : bool }
+type text_bounds = (int * int * rect) list
+(** UTF-8 byte spans with clipped rectangles in view points. An empty
+    span supplies the caret rectangle for that byte offset. *)
 
-val set_text_editor : ?line_starts:int list -> t -> (int * text_editor) option -> unit
+val set_text_editor :
+  ?line_starts:int list -> ?bounds:text_bounds -> t -> (int * text_editor) option -> unit
 (** Project the host's active custom editor onto an existing extension node.
     Offsets in the supplied snapshot are UTF-8 byte offsets into [text].
     Pass [None] when the editor closes. The host supplies the editor's
     on-screen rectangle through [frame_of]. [line_starts] contains sorted
     visual line starts beginning at byte zero, including hard line breaks.
-    Omit it when the current layout does not describe [text]. *)
+    Omit geometry when the current layout does not describe [text].
+    [bounds] contains the visible shaped text units and optional caret. *)
 
 (** {2 VoiceOver actions} *)
 
