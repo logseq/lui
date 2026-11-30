@@ -508,21 +508,25 @@ let () =
     (Lui_a11y.node_count a11y);
   (* AT invocations route through the same dispatch path as input. *)
   Lui_ax_linux.on_action_request ax (fun id name ->
-    match Lui_linux.a11y_event_of_action store id name with
-    | Some ev -> apply_actions [ Dispatch ev ]; true
-    | None -> false);
-  Lui_ax_linux.on_focus_request ax (fun id ->
-    if Lui_store.mem store id && node_enabled store id then begin
-      Ui.set_focused ui store id;
-      apply_actions [ Focus_changed id ]
-    end);
+    Ui.accepts_accessibility_input ui store id
+    && ((name = "press" && Ui.open_accessible_menu ui store id)
+        || match Lui_linux.a11y_event_of_action store id name with
+           | Some ev -> apply_actions [ Dispatch ev ]; true
+           | None -> false));
+  Lui_ax_linux.on_focus_request_checked ax (fun id ->
+    if Ui.accepts_accessibility_input ui store id then begin
+      Ui.set_focused ~kbd:true ui store id;
+      apply_actions [ Focus_changed id ];
+      true
+    end else false);
   Lui_ax_linux.on_caret_request ax (fun _id _offset -> false);
   Lui_ax_linux.on_value_request ax (fun id v ->
-    match Lui_linux.a11y_event_of_value store id v with
-    | Some ev -> (
-      try Lui_app.dispatch_event app ev
-      with Invalid_argument _ -> false)
-    | None -> false);
+    Ui.accepts_accessibility_input ui store id
+    && match Lui_linux.a11y_event_of_value store id v with
+       | Some ev -> (
+         try Lui_app.dispatch_event app ev
+         with Invalid_argument _ -> false)
+       | None -> false);
   (* Desktop shell: app name, a status item with a generated icon and
      a two-item menu (Show raises the window, Quit ends the loop), and
      a notification handler — all inert without a session bus or the

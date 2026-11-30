@@ -1067,6 +1067,24 @@ module Ui = struct
 
   let set_focused ?(kbd = false) t store id = focus_move ~kbd t store id
 
+  let accepts_accessibility_input t store id =
+    Lui_store.mem store id && Lui_query.chain_enabled store id
+    && Lui_focus.chain_visible store id
+    && not (Lui_store.inert_in_chain store id)
+    && match Lui_overlay.modal_scope store t.overlay with
+       | None -> true
+       | Some scope -> id = scope || Lui_query.is_desc store id scope
+
+  let open_accessible_menu t store id =
+    if kind_name store id <> "menu-trigger" then false
+    else
+      match Lui_overlay.open_owned_menu store t.overlay id with
+      | None -> false
+      | Some overlay ->
+        t.overlay <- overlay;
+        t.dirty <- true;
+        true
+
   (* Programmatic selection, the native counterpart of the DOM's
      setSelectionRange: focus the node when needed (which attaches the
      session), then place anchor and caret on UTF-8 boundaries of the

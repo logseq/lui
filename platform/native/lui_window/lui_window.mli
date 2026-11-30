@@ -394,6 +394,13 @@ module Ui : sig
       {!focus_visible}); the default is pointer/programmatic focus. *)
   val set_focused : ?kbd:bool -> t -> Lui_store.t -> int -> unit
 
+  val accepts_accessibility_input : t -> Lui_store.t -> int -> bool
+  (** Whether assistive input can reach a node in the active modal scope. *)
+
+  val open_accessible_menu : t -> Lui_store.t -> int -> bool
+  (** Opens the node's owned menu, if it is a menu trigger. Check
+      {!accepts_accessibility_input} first. *)
+
   (** Programmatic selection, the native counterpart of the DOM's
       [setSelectionRange]: focuses [id] when it is not focused, then
       sets the editable selection to [min anchor caret .. max anchor

@@ -275,6 +275,9 @@ val on_focus_request : t -> (int -> unit) -> unit
 (** Called when an AT asks the bridge to move focus to a node
     (Component:GrabFocus, or the focus action). *)
 
+val on_focus_request_checked : t -> (int -> bool) -> unit
+(** Like {!on_focus_request}, with a result for hosts that can decline focus. *)
+
 val on_caret_request : t -> (int -> int -> bool) -> unit
 (** Called when an AT asks to move the caret of a text node; returning
     [true] accepts (SetCaretOffset answer). *)

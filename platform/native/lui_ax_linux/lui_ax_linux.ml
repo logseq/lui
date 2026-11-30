@@ -653,7 +653,7 @@ type t = {
   conn : int ref;
   pending : event Queue.t;
   mutable cb_action : int -> string -> bool;
-  mutable cb_focus : int -> unit;
+  mutable cb_focus : int -> bool;
   mutable cb_caret : int -> int -> bool;
   mutable cb_value : int -> float -> bool;
 }
@@ -702,7 +702,7 @@ let create ?(toolkit_name = "lui") ?(toolkit_version = "") () =
     conn = ref 0;
     pending = Queue.create ();
     cb_action = (fun _ _ -> false);
-    cb_focus = (fun _ -> ());
+    cb_focus = (fun _ -> false);
     cb_caret = (fun _ _ -> false);
     cb_value = (fun _ _ -> false) }
 
@@ -1053,7 +1053,8 @@ let pending_count t = Queue.length t.pending
 
 let on_action_request t f = t.cb_action <- f
 let on_action t f = on_action_request t (fun id name -> f id name; true)
-let on_focus_request t f = t.cb_focus <- f
+let on_focus_request_checked t f = t.cb_focus <- f
+let on_focus_request t f = on_focus_request_checked t (fun id -> f id; true)
 let on_caret_request t f = t.cb_caret <- f
 let on_value_request t f = t.cb_value <- f
 
@@ -1684,11 +1685,7 @@ let obj_call t s (c : call) : reply =
   | i, "GetAccessible" when i = itf_component ->
     Value [ obj_ref_dvalue t s ]
   | i, "GrabFocus" when i = itf_component ->
-    if s.node.state.focusable then begin
-      t.cb_focus s.id;
-      Value [ DBool true ]
-    end
-    else Value [ DBool false ]
+    Value [ DBool (s.node.state.focusable && t.cb_focus s.id) ]
   | i, ("ScrollTo" | "ScrollToPoint" | "ScrollSubviewTo")
     when i = itf_component -> Value [ DBool false ]
   (* --- Text --- *)

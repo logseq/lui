@@ -22,6 +22,12 @@ Option.fold ~none:false ~some:dispatch (event_for id name))` if the
 host's event dispatcher returns whether it handled the event. Existing
 `on_action` callbacks accept each action they receive. Linux native
 activation also reaches double-press-only rows and detail-only checkboxes.
+Native hosts can check `Ui.accepts_accessibility_input ui store id`
+before handling an action, focus or value request. This applies the
+modal input scope. Call `Ui.open_accessible_menu ui store id` after
+that check to activate a menu trigger. To report a refused focus
+request to AT-SPI, register `on_focus_request_checked` with a callback
+returning `false` for blocked nodes.
 
 `Text.GetStringAtOffset` now uses AT-SPI granularity values. Request
 sentence with 2, line with 3, and paragraph with 4. The bridge uses hard
