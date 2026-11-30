@@ -15,8 +15,8 @@ Registered textareas send edits through the controller instead of
 `TextChanged`. Replacement offsets index bytes in `previous_text`, and
 selection offsets index bytes in the proposed result. The host rereads the
 snapshot after each proposal. Native programmatic `Ui.set_selection` also
-requests selection through the controller. A handled Space consumes the
-separate ASCII space commit. Existing unregistered textareas continue to
+requests selection through the controller. A handled Space or Return consumes
+the corresponding native text commit. Existing unregistered textareas continue to
 dispatch `TextChanged`.
 
 Call `Ui.sync_textarea ui store ~node` after programmatic editor changes,

@@ -539,7 +539,8 @@ let test_controlled_textarea () =
           if !accept then
             model := { Ui.text = "rewritten"; selection = { anchor = 3; head = 1 } });
         focus_changed = (fun focused -> focus := focused :: !focus);
-        key_down = (fun key _ ~repeat:_ -> key = Input.Space) }
+        key_down = (fun key mods ~repeat:_ ->
+          key = Input.Space || (key = Input.Return && mods.shift)) }
   in
   Ui.set_focused ui store 4;
   let actions = Ui.handle ui store rects (Input.Text_input "Z") in
@@ -561,6 +562,11 @@ let test_controlled_textarea () =
   ignore (Ui.handle ui store rects (Input.Key_down (Input.Space, Input.mods_none, false)));
   ignore (Ui.handle ui store rects (Input.Text_input " "));
   Alcotest.(check int) "a consumed Space suppresses its native commit" 0 (List.length !proposals);
+  let shift = { Input.mods_none with shift = true } in
+  ignore (Ui.handle ui store rects (Input.Key_down (Input.Return, shift, false)));
+  ignore (Ui.handle ui store rects (Input.Text_input "\r"));
+  Alcotest.(check int) "a consumed Shift-Enter suppresses its native commit"
+    0 (List.length !proposals);
   accept := true;
   ignore (Ui.handle ui store rects (Input.Paste "paste"));
   accept := false;

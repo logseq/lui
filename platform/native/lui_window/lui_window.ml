@@ -1945,6 +1945,7 @@ module Ui = struct
      | Input.Key_down (key, mods, repeat)
        when offer_textarea_key key mods ~repeat ->
        t.suppress_space_commit <- key = Input.Space;
+       t.suppress_return_commit <- key = Input.Return;
        on_component_input ()
      | Input.Key_down
          ((Input.Arrow_left | Input.Arrow_right | Input.Arrow_up | Input.Arrow_down
