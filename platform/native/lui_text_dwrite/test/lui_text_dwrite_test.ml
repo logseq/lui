@@ -303,7 +303,7 @@ let test_run_font_matches () =
 let fake_glyph x adv cluster = { id = 1; x; y = 0.; advance = adv; cluster }
 
 let fake_run start stop rtl glyphs =
-  { font = sys; start; stop; rtl; glyphs; rcolor = None; under = 0 }
+  { font = sys; start; stop; rtl; glyphs; rcolor = None; under = 0; rinline = false }
 
 let fake_line_r start stop runs =
   let w =

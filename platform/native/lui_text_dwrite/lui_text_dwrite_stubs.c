@@ -704,11 +704,23 @@ CAMLprim value lui_dwrite_family(value vfont)
 
 /* -------------------------------------------------------- run collect */
 
+/* Inline object contents are painted by the caller. Keep a glyph-shaped
+   placeholder in the run stream so caret and selection use the same advance. */
+enum { LUI_INLINE_GLYPH = UINT16_MAX };
+
+struct lui_inline {
+  IDWriteInlineObject iface;
+  struct lui_font *font;
+  UINT32 position;
+  float width, ascent, descent;
+};
+
 /* One shaped run handed to the renderer: font face, direction and
    positioned glyphs, all copied. [rcolor] holds the drawing effect's
    0xRRGGBBAA color or -1 for none; [under] the span's underline. */
 struct lui_run {
   IDWriteFontFace *face; /* a full reference */
+  const struct lui_inline *object;
   float em_size;
   int rtl;
   long long rcolor; /* wider than int: 0xRRGGBBAA can top INT32_MAX */
@@ -770,6 +782,65 @@ static ULONG STDMETHODCALLTYPE eff_release(IUnknown *This)
 }
 static const IUnknownVtbl lui_effect_vtbl = {
   eff_qi, eff_addref, eff_release
+};
+
+/* The span array owns these objects through the layout's release. */
+static HRESULT STDMETHODCALLTYPE inline_qi(IDWriteInlineObject *self,
+                                            REFIID iid, void **out)
+{
+  if (IsEqualIID(iid, &IID_IUnknown) ||
+      IsEqualIID(iid, &IID_IDWriteInlineObject)) {
+    *out = self;
+    return S_OK;
+  }
+  *out = NULL;
+  return E_NOINTERFACE;
+}
+
+static ULONG STDMETHODCALLTYPE inline_ref(IDWriteInlineObject *self)
+{
+  (void)self;
+  return 1;
+}
+
+static HRESULT STDMETHODCALLTYPE inline_draw(IDWriteInlineObject *self,
+  void *ctx, IDWriteTextRenderer *renderer, FLOAT x, FLOAT y,
+  WINBOOL sideways, WINBOOL rtl, IUnknown *effect)
+{
+  (void)self; (void)ctx; (void)renderer; (void)x; (void)y;
+  (void)sideways; (void)rtl; (void)effect;
+  return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE inline_metrics(IDWriteInlineObject *self,
+                                                  DWRITE_INLINE_OBJECT_METRICS *metrics)
+{
+  struct lui_inline *obj = (struct lui_inline *)self;
+  *metrics = (DWRITE_INLINE_OBJECT_METRICS){
+    obj->width, obj->ascent + obj->descent, obj->ascent, FALSE
+  };
+  return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE inline_overhang(IDWriteInlineObject *self,
+                                                   DWRITE_OVERHANG_METRICS *overhang)
+{
+  (void)self;
+  *overhang = (DWRITE_OVERHANG_METRICS){0};
+  return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE inline_breaks(IDWriteInlineObject *self,
+  DWRITE_BREAK_CONDITION *before, DWRITE_BREAK_CONDITION *after)
+{
+  (void)self;
+  *before = *after = DWRITE_BREAK_CONDITION_NEUTRAL;
+  return S_OK;
+}
+
+static const IDWriteInlineObjectVtbl lui_inline_vtbl = {
+  inline_qi, inline_ref, inline_ref, inline_draw, inline_metrics,
+  inline_overhang, inline_breaks
 };
 
 /* The UTF-16 unit index of the character containing byte [b]: the
@@ -912,8 +983,26 @@ static HRESULT STDMETHODCALLTYPE ren_inline(
   IDWriteInlineObject *obj, WINBOOL sideways, WINBOOL rtl,
   IUnknown *effect)
 {
-  (void)This; (void)ctx; (void)x; (void)y; (void)obj;
-  (void)sideways; (void)rtl; (void)effect;
+  (void)This; (void)ctx; (void)x; (void)y; (void)sideways;
+  if (obj->lpVtbl != &lui_inline_vtbl) return S_OK;
+  const struct lui_inline *object = (const struct lui_inline *)obj;
+  const UINT16 glyph = LUI_INLINE_GLYPH;
+  DWRITE_GLYPH_RUN run = {
+    .fontFace = object->font->face,
+    .fontEmSize = (FLOAT)object->font->size,
+    .glyphCount = 1,
+    .glyphIndices = &glyph,
+    .glyphAdvances = &object->width,
+    .bidiLevel = rtl ? 1 : 0
+  };
+  DWRITE_GLYPH_RUN_DESCRIPTION desc = {
+    .textPosition = object->position,
+    .stringLength = 1
+  };
+  int previous_count = lui_nruns;
+  lui_collect(&run, &desc, effect);
+  if (lui_nruns > previous_count)
+    lui_runs[previous_count].object = object;
   return S_OK;
 }
 
@@ -999,7 +1088,7 @@ static value lui_shape_run(struct lui_run *r, float x,
   if (p0 > (UINT32)nunits) p0 = (UINT32)nunits;
   if (p1 > (UINT32)nunits) p1 = (UINT32)nunits;
 
-  vrun = caml_alloc(7, 0);
+  vrun = caml_alloc(8, 0);
   Store_field(vrun, 0, vfont);
   Store_field(vrun, 1, Val_int(index[p0] + base));
   Store_field(vrun, 2, Val_int(index[p1] + base));
@@ -1013,6 +1102,7 @@ static value lui_shape_run(struct lui_run *r, float x,
     Store_field(vrun, 5, Val_int(0));
   }
   Store_field(vrun, 6, Val_int(r->under));
+  Store_field(vrun, 7, Val_bool(r->object != NULL));
   tmp = vrun;
   CAMLreturn(tmp);
 }
@@ -1098,6 +1188,12 @@ static value lui_lines_of_layout(struct lui_font *h,
     for (int i = 0; i < lui_nruns; i++) {
       if (rl[i] != (int)li) continue;
       struct lui_run *r = &lui_runs[i];
+      if (r->object != NULL) {
+        any = 1;
+        if (r->object->ascent > asc) asc = r->object->ascent;
+        if (r->object->descent > desc) desc = r->object->descent;
+        continue;
+      }
       if (r->face == NULL) continue;
       DWRITE_FONT_METRICS fm;
       IDWriteFontFace_GetMetrics(r->face, &fm);
@@ -1227,7 +1323,7 @@ CAMLprim value lui_dwrite_shape(value vfont, value vstr, value vwidth,
    -> line array
 
    Each span is (start_byte, stop_byte, font option, color option,
-   kern, underline) — ranges in BYTES relative to the segment [base]
+   kern, underline, inline object option) — ranges in bytes relative to the segment [base]
    counts from, the same convention [shape] uses. Byte ranges reach the
    layout as UTF-16 unit ranges through the same [index] map: the unit
    of the character each bound falls on, so a span clipped mid-
@@ -1287,9 +1383,11 @@ CAMLprim value lui_dwrite_shape_spans(value vfont, value vstr,
   mlsize_t nsp = Wosize_val(vspans);
   lui_effect *effects = calloc((size_t)(nsp ? nsp : 1),
                                sizeof(*effects));
-  if (effects == NULL) {
+  struct lui_inline *objects = calloc((size_t)(nsp ? nsp : 1),
+                                      sizeof(*objects));
+  if (effects == NULL || objects == NULL) {
     IDWriteTextLayout_Release(layout);
-    free(utext); free(index);
+    free(utext); free(index); free(effects); free(objects);
     caml_failwith("lui_text_dwrite: out of memory");
   }
 
@@ -1344,12 +1442,27 @@ CAMLprim value lui_dwrite_shape_spans(value vfont, value vstr,
     effects[i].under = under;
     IDWriteTextLayout_SetDrawingEffect(
       layout, (IUnknown *)&effects[i], rng);
+    value object = Field(sp, 6);
+    if (Is_block(object)) {
+      value metrics = Field(object, 0);
+      objects[i] = (struct lui_inline){
+        .iface = { (IDWriteInlineObjectVtbl *)&lui_inline_vtbl },
+        .font = h,
+        .position = rng.startPosition,
+        .width = (FLOAT)Double_field(metrics, 0),
+        .ascent = (FLOAT)Double_field(metrics, 1),
+        .descent = (FLOAT)Double_field(metrics, 2)
+      };
+      hr = IDWriteTextLayout_SetInlineObject(layout, &objects[i].iface, rng);
+      if (FAILED(hr)) break;
+    }
   }
 
-  vres = lui_lines_of_layout(h, layout, index, nunits, base);
-  IDWriteTextLayout_Release(layout);
+  if (SUCCEEDED(hr)) vres = lui_lines_of_layout(h, layout, index, nunits, base);
   if (layout1 != NULL) IDWriteTextLayout1_Release(layout1);
-  free(utext); free(index); free(effects);
+  IDWriteTextLayout_Release(layout);
+  free(utext); free(index); free(effects); free(objects);
+  if (FAILED(hr)) caml_failwith("lui_text_dwrite: unable to set inline object");
   CAMLreturn(vres);
 }
 
@@ -1611,6 +1724,7 @@ CAMLprim value lui_dwrite_rasterize(value vfont, value vid, value vscale,
   CAMLlocal3(vres, vbytes, vtup);
   struct lui_font *h = Lui_font_val(vfont);
   UINT16 id = (UINT16)Int_val(vid);
+  if (id == LUI_INLINE_GLYPH) CAMLreturn(Val_none);
   double s = Double_val(vscale);
   double dx = Double_val(vdx);
   /* [shade] would thicken masks by fill luminance on stacks that do

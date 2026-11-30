@@ -77,6 +77,8 @@ type run = {
   under : int;  (** underline style a {!span} set (0 none, 1 single,
                     2 thick, 9 double); painting it is the caller's
                     job *)
+  rinline : bool; (** Layout-only inline object; paint host-owned content
+                     in place of the placeholder glyph. *)
 }
 
 type line = {
@@ -160,6 +162,14 @@ val baseline : float -> float
 
 (** {3 Span styling} *)
 
+type inline_object = {
+  object_width : float;
+  object_ascent : float;
+  object_descent : float;
+}
+(** Finite, nonnegative object metrics in points. The span replaces exactly
+    one U+FFFC character in the shared UTF-8 text. *)
+
 type span_style = {
   sfont : font option;  (** replaces the base font (size is a font
                             property, so size changes come through it) *)
@@ -168,6 +178,7 @@ type span_style = {
                       letter-spacing *)
   sunder : int;  (** underline style: 0 none, 1 single, 2 thick,
                      9 double *)
+  sobject : inline_object option;
 }
 
 val default_style : span_style
@@ -252,17 +263,17 @@ type layout = private {
     top-left; they stay fractional so subpixel glyph positions drive
     hit-testing exactly. *)
 
-val layout : ?width:float -> ?rtl:bool -> ?breaks:int array -> font ->
+val layout : ?width:float -> ?rtl:bool -> ?breaks:int array -> ?line_height:float -> font ->
   string -> layout
 (** [layout f s] shapes [s] ({!width}/{!rtl} as in {!shape}) and stacks
     its lines. [breaks] overrides the cluster table (tests and
     foreign segmenters); default is {!graphemes}. *)
 
-val layout_spans : ?width:float -> ?rtl:bool -> ?breaks:int array ->
+val layout_spans : ?width:float -> ?rtl:bool -> ?breaks:int array -> ?line_height:float ->
   font -> span list -> layout
 (** [layout_spans f spans] is {!layout} over {!shape_spans}. *)
 
-val layout_of_lines : ?breaks:int array -> ?width:float -> ?rtl:bool ->
+val layout_of_lines : ?breaks:int array -> ?width:float -> ?rtl:bool -> ?line_height:float ->
   font -> string -> line array -> layout
 (** [layout_of_lines f s lines] stacks already-shaped [lines] — what
     caches and tests use to reuse a [shape] result. *)
@@ -343,14 +354,15 @@ module Cache : sig
       text exceeds [max_bytes] (default 64 KiB) are built but not
       kept: a giant paragraph can't evict everything else. *)
 
-  val layout : t -> ?rtl:bool -> ?width:float -> font -> string ->
+  val layout : t -> ?rtl:bool -> ?width:float -> ?line_height:float -> font -> string ->
     layout
-  val layout_spans : t -> ?rtl:bool -> ?width:float -> font ->
+  val layout_spans : t -> ?rtl:bool -> ?width:float -> ?line_height:float ->
+    ?max_lines:int -> font ->
     span list -> layout
   (** The cached builders; on a miss they shape like the top-level
       functions. *)
 
-  val measure : t -> ?rtl:bool -> ?width:float -> font -> string ->
+  val measure : t -> ?rtl:bool -> ?width:float -> ?line_height:float -> font -> string ->
     float * float
   (** [measure] is the entry's extent — a hit costs no shaping. *)
 
