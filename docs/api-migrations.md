@@ -1,5 +1,47 @@
 # LUI API migration guide
 
+### Experimental native textareas can use an external editor model
+
+Register a mounted textarea with `Lui_window.Ui.register_textarea ui store
+~node controller`. The controller returns a UTF-8 text and directed selection
+snapshot, receives synchronous edit and selection proposals, and can consume
+key-down events before textarea defaults. The host rereads the snapshot after
+every proposal, including rejected edits. The textarea still handles hit
+testing, caret and selection paint, clipboard and native marked text.
+The controller owns undo and redo.
+
+```ocaml
+let cancel =
+  Lui_window.Ui.register_textarea ui store ~node
+    { snapshot = read_editor; propose = apply_editor_proposal;
+      focus_changed = report_node_focus;
+      key_down = (fun key mods ~repeat ->
+        match key with
+        | Lui_window.Input.Space when handle_space mods ~repeat -> true
+        | _ -> handle_editor_key key mods ~repeat) }
+```
+
+Returning `true` for Space also consumes its separate ASCII space commit.
+
+Use `Ui.sync_textarea ui store ~node` after programmatic editor changes. For
+example, an editor key binding can publish follow-up changes from a deferred
+update callback. After layout, `Ui.reveal_textarea_caret ui store` uses the
+driver's shaped caret geometry to reveal the focused controlled textarea's
+caret in its nearest scrollable ancestor. Use the textarea's `label` and
+`accessibility_identifier` for native semantics. Call `cancel ()` on unmount
+before disposing the editor.
+A store change also detaches registrations whose native leaf was removed or
+recreated.
+
+Registered textareas deliver edits and selections only through the controller.
+They suppress `TextChanged`, `TextEdit` and `SelectionChanged` dispatches.
+Proposals use byte offsets in UTF-8, with the replacement range relative to
+`previous_text` and the selection relative to the proposed result. The
+`source` field distinguishes pasted text and IME commits from ordinary edits.
+The controller snapshot takes precedence over text patches while the leaf is
+registered, including while unfocused. Existing textarea callbacks and the
+wire schema require no migration.
+
 ### Native grapheme tables follow current Unicode data
 
 The native secure-field masking and editing boundary tables now use current Unicode grapheme-break data. This can change cluster boundaries for scripts or sequences that older tables misclassified; for example halfwidth `ｶﾞ` is treated as one grapheme for masking/deletion rather than two. Applications should not depend on the old per-code-point masking count.

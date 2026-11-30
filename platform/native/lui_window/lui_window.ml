@@ -529,6 +529,32 @@ module Ui = struct
     c_rect : int -> float * float * float;
   }
 
+  type textarea_snapshot = {
+    text : string;
+    selection : Lui_event_payloads.selection;
+  }
+
+  type textarea_edit_source = [ `Typing | `Paste | `Composition ]
+
+  type textarea_proposal = {
+    previous_text : string;
+    edit : Lui_event_payloads.edit option;
+    selection : Lui_event_payloads.selection;
+    source : textarea_edit_source;
+  }
+
+  type textarea_controller = {
+    snapshot : unit -> textarea_snapshot;
+    propose : textarea_proposal -> unit;
+    focus_changed : bool -> unit;
+    key_down : Input.key -> Input.mods -> repeat:bool -> bool;
+  }
+
+  type textarea_registration = {
+    leaf : Lui_store.node;
+    controller : textarea_controller;
+  }
+
   (* Layout-engine forwards for virtual-list math: item counts,
      content-space item rects (mounted or not), key → index lookup
      and the last fed viewport — the pieces scroll-target,
@@ -566,6 +592,7 @@ module Ui = struct
     mutable focus : Lui_focus.state;
     mutable blur_actions : action list;
     mutable session : Lui_text_input.state;
+    textareas : (int, textarea_registration) Hashtbl.t;
     mutable selection : Lui_selection.state;
     mutable gesture : Lui_gesture.state;
     mutable scroll : Lui_scroll.state;
@@ -582,8 +609,8 @@ module Ui = struct
     mutable pending_picker : (int * Input.key) option;
     mutable keyboard_input : bool;
     mutable overlay_edit : Lui_text_input.state option;
-    (* Space activation may dispose the menu before its text commit arrives. *)
-    mutable menu_space_commit : bool;
+    (* SDL can deliver a separate text commit after handled Space activation. *)
+    mutable suppress_space_commit : bool;
     (* Paint-hint channels for the retained fragment pass: scroll
        containers whose offset moved this frame (their whole subtree
        re-derives — ops embed shifted rects), containers whose
@@ -622,6 +649,7 @@ module Ui = struct
       focus = Lui_focus.initial;
       blur_actions = [];
       session = Lui_text_input.initial;
+      textareas = Hashtbl.create 4;
       selection = Lui_selection.initial;
       gesture = Lui_gesture.initial;
       scroll = Lui_scroll.initial;
@@ -632,7 +660,7 @@ module Ui = struct
       drag = Lui_drag.initial;
       overlay = Lui_overlay.initial;
       menu_scope = 0; menu_typeahead_deadline = 0.; menu_reveal = 0; menu_picker = 0; pending_picker = None;
-      menu_space_commit = false; keyboard_input = true; overlay_edit = None;
+      suppress_space_commit = false; keyboard_input = true; overlay_edit = None;
       scrolled = Hashtbl.create 8;
       scroll_metrics = Hashtbl.create 8;
       paint_snap =
@@ -685,6 +713,61 @@ module Ui = struct
      Lui_text_input.local_revision t.session,
      Lui_text_input.model_revision t.session)
   let sel_anchor t = Lui_text_input.anchor t.session
+
+  let textarea t store node =
+    match Hashtbl.find_opt t.textareas node with
+    | Some { leaf; controller }
+      when Option.exists (fun current -> current == leaf) (Lui_store.find_opt store node) ->
+      Some controller
+    | _ -> None
+
+  let sync_textarea t store ~node =
+    match textarea t store node with
+    | Some controller ->
+      let { text; selection = { anchor; head } } = controller.snapshot () in
+      if node = focused t then begin
+        if text <> shadow t || anchor <> sel_anchor t || head <> caret t then
+          t.dirty <- true;
+        t.session <- Lui_text_input.adopt_controlled t.session ~text ~anchor ~head
+      end;
+      if text <> Lui_query.text_of store node then begin
+        Lui_store.apply_op store (SetProp (node, TextValue, StringValue text));
+        t.dirty <- true
+      end
+    | _ -> ()
+
+  let unregister_textarea t store ~node registration =
+    match Hashtbl.find_opt t.textareas node with
+    | Some current when current == registration ->
+      Hashtbl.remove t.textareas node;
+      if node = focused t then begin
+        t.session <-
+          if Option.exists (fun leaf -> leaf == registration.leaf) (Lui_store.find_opt store node)
+          then Lui_text_input.release_control t.session
+          else Lui_text_input.attach t.session ~node ~text:(Lui_query.text_of store node);
+        t.dirty <- true;
+        registration.controller.focus_changed false
+      end
+    | _ -> ()
+
+  let register_textarea t store ~node controller =
+    let leaf =
+      match Lui_store.find_opt store node with
+      | Some leaf when Lui_store.node_kind leaf = "textarea" -> leaf
+      | _ -> invalid_arg "register_textarea: expected a mounted textarea"
+    in
+    Option.iter
+      (fun registration ->
+        if registration.leaf == leaf then
+          invalid_arg "register_textarea: node already has a controller";
+        unregister_textarea t store ~node registration)
+      (Hashtbl.find_opt t.textareas node);
+    let registration = { leaf; controller } in
+    Hashtbl.add t.textareas node registration;
+    if node = focused t then controller.focus_changed true;
+    sync_textarea t store ~node;
+    fun () -> unregister_textarea t store ~node registration
+
   let sel_text t = Lui_selection.text t.selection
   let focus_visible t = Lui_focus.kbd_visible t.focus
   let hl_item t = Lui_gesture.hl t.gesture
@@ -897,7 +980,12 @@ module Ui = struct
         t.session <-
           Lui_text_input.attach t.session ~node:id
             ~text:(if id = 0 then "" else Lui_query.text_of store id);
-        t.selection <- Lui_selection.clear t.selection
+        t.selection <- Lui_selection.clear t.selection;
+        Option.iter (fun controller -> controller.focus_changed false)
+          (textarea t store previous);
+        Option.iter (fun controller -> controller.focus_changed true)
+          (textarea t store id);
+        sync_textarea t store ~node:id
       end;
       t.dirty <- true
     end
@@ -936,6 +1024,32 @@ module Ui = struct
   and perform_all t store m_acts =
     List.concat_map (perform t store) m_acts
 
+  let apply_text ?(source = `Typing) t store session actions =
+    let node = Lui_text_input.node session in
+    let previous_text = shadow t in
+    t.session <- session;
+    match textarea t store node with
+    | None -> perform_all t store actions
+    | Some controller ->
+      let edit = List.find_map (function
+        | `Dispatch (TextEdit (_, from_, to_, insert)) ->
+          Some ({ from_; to_; insert } : Lui_event_payloads.edit)
+        | _ -> None) actions in
+      let changed_selection = List.exists (function
+        | `Dispatch (SelectionChanged _) -> true
+        | _ -> false) actions in
+      if Option.is_some edit || changed_selection then begin
+        let selection = { Lui_event_payloads.anchor = sel_anchor t; head = caret t } in
+        Fun.protect
+          ~finally:(fun () -> sync_textarea t store ~node)
+          (fun () -> controller.propose { previous_text; edit; selection; source })
+      end;
+      perform_all t store
+        (List.filter (function
+         | `Dispatch (TextEdit _ | TextChanged _ | SelectionChanged _)
+         | `Mirror_text _ -> false
+         | _ -> true) actions)
+
   let ime_surrounding t store =
     let id = focused t in
     if not (Lui_text_input.accepts_edits store id && node_enabled store id)
@@ -946,12 +1060,12 @@ module Ui = struct
              selection = { start = min caret anchor; stop = max caret anchor } }
 
   let ime_replace t store range text =
+    sync_textarea t store ~node:(focused t);
     match ime_surrounding t store with
     | None -> []
     | Some _ ->
       let session, actions = Lui_text_input.replace_committed store t.session range text in
-      t.session <- session;
-      perform_all t store actions
+      apply_text ~source:`Composition t store session actions
 
   (* The text a copy/cut puts on the clipboard: the static
      selection's joined string, else the focused editable's
@@ -987,6 +1101,21 @@ module Ui = struct
     end else []
 
   let sync t store =
+    if Lui_store.revision store <> t.sync_rev then begin
+      let detached =
+        Hashtbl.fold
+          (fun node registration detached ->
+            if Option.is_some (textarea t store node) then detached
+            else (node, registration) :: detached)
+          t.textareas []
+      in
+      List.iter (fun (node, registration) -> unregister_textarea t store ~node registration)
+        detached;
+      Hashtbl.iter (fun node _ ->
+        if node <> focused t then sync_textarea t store ~node)
+        t.textareas
+    end;
+    sync_textarea t store ~node:(focused t);
     if Lui_store.revision store = t.sync_rev
        && Lui_overlay.open_menu t.overlay = t.sync_menu
        && Lui_scroll.epoch t.scroll = t.sync_scroll_epoch
@@ -1007,7 +1136,8 @@ module Ui = struct
       t.sync_menu <- Lui_overlay.open_menu t.overlay;
       run (Lui_focus.sync_dead store t.focus);
       (let n = Lui_focus.focused t.focus in
-       if n <> 0 && Lui_query.retains_text store n then begin
+       if n <> 0 && not (Hashtbl.mem t.textareas n)
+          && Lui_query.retains_text store n then begin
          let s', m =
            Lui_text_input.sync_model store t.session
              ~model_text:(Lui_query.text_of store n)
@@ -1030,7 +1160,8 @@ module Ui = struct
        | 0, Some edit ->
            if List.exists (function `Focus (id, _) -> id = Lui_text_input.node edit | _ -> false) m
               && Lui_focus.focused t.focus = Lui_text_input.node edit then
-             t.session <- Lui_text_input.restore_edit t.session edit;
+             if not (Hashtbl.mem t.textareas (Lui_focus.focused t.focus)) then
+               t.session <- Lui_text_input.restore_edit t.session edit;
            t.overlay_edit <- None
        | _ -> ());
       (let id = Lui_overlay.top t.overlay in
@@ -1215,17 +1346,30 @@ module Ui = struct
     let suppress_space =
       match input with
       | Input.Text_input s ->
-        let pending = t.menu_space_commit in
-        t.menu_space_commit <- false;
+        let pending = t.suppress_space_commit in
+        t.suppress_space_commit <- false;
         pending && s = " "
       | Input.Key_down _ | Input.Button_down _ ->
-        t.menu_space_commit <- false;
+        t.suppress_space_commit <- false;
         false
       | _ -> false
     in
     let acts = ref [] in
     let emit_all l = acts := List.rev_append l !acts in
     let run m_acts = emit_all (perform_all t store m_acts) in
+    let run_text ?source session actions =
+      emit_all (apply_text ?source t store session actions)
+    in
+    let offer_textarea_key key mods ~repeat =
+      let node = focused t in
+      if Lui_text_input.composing t.session || not (node_enabled store node) then false
+      else
+        match textarea t store node with
+        | None -> false
+        | Some controller ->
+          Fun.protect ~finally:(fun () -> sync_textarea t store ~node)
+            (fun () -> controller.key_down key mods ~repeat)
+    in
     let resize_split x =
       let pointer,update=Lui_pointer.resize store t.pointer ~x in
       t.pointer <- pointer;
@@ -1291,8 +1435,7 @@ module Ui = struct
                   Lui_text_input.point_move (hooks t) store rects
                     t.session ~x:dx ~y:dy
                 in
-                t.session <- s';
-                run m
+                run_text s' m
               | None -> t.dirty <- true)
            end else begin
              let path = hit_path ?spatial store rects ~x:dx ~y:dy in
@@ -1364,8 +1507,7 @@ module Ui = struct
                   Lui_text_input.press (hooks t) store rects t.session
                     ~x:dx ~y:dy ~clicks ~shift:mods.Input.shift
                 in
-                t.session <- s';
-                run m;
+                run_text s' m;
                 t.selection <-
                   Lui_selection.arm_drag
                     (Lui_selection.clear t.selection) focus
@@ -1505,11 +1647,12 @@ module Ui = struct
        run m;
        emit_all (sync_menu_focus t store ~kbd:true)
      | Input.Text_input s ->
+       if Hashtbl.mem t.textareas (focused t) then on_component_input ();
+       let source = if (ime t).Lui_ime.active then `Composition else `Typing in
        let s', m =
          Lui_text_input.feed_ime store t.session (`Commit s)
        in
-       t.session <- s';
-       run m
+       run_text ~source s' m
      | Input.Text_editing _ when Option.is_some (active_menu t store)
          && kind_name store (focused t) <> "combobox" ->
        on_component_input ()
@@ -1533,8 +1676,7 @@ module Ui = struct
        if s <> "" && Lui_text_input.accepts_edits store (focused t)
        then begin
          let s', m = Lui_text_input.insert store t.session s in
-         t.session <- s';
-         run m
+         run_text ~source:`Paste s' m
        end
      | Input.Key_down ((Input.Arrow_left | Input.Arrow_right) as key, mods, _)
        when not (mods.Input.ctrl || mods.Input.meta || mods.Input.alt)
@@ -1561,7 +1703,7 @@ module Ui = struct
              | Input.Other scan -> Option.is_some (Input.char_of_scancode scan)
              | _ -> false) ->
        on_component_input ();
-       t.menu_space_commit <- key = Input.Space;
+       t.suppress_space_commit <- key = Input.Space;
        let submenu =
          match key with
          | Input.Return | Input.Space ->
@@ -1580,6 +1722,10 @@ module Ui = struct
             t.gesture <- g;
             run m;
             emit_all (sync_menu_focus t store ~kbd:true))
+     | Input.Key_down (key, mods, repeat)
+       when offer_textarea_key key mods ~repeat ->
+       t.suppress_space_commit <- key = Input.Space;
+       on_component_input ()
      | Input.Key_down
          ((Input.Arrow_left | Input.Arrow_right | Input.Arrow_up | Input.Arrow_down
           | Input.Home | Input.End | Input.Page_up | Input.Page_down
@@ -1649,8 +1795,7 @@ module Ui = struct
                container *)
             if Lui_text_input.editable store (focused t) then begin
               let s', m = Lui_text_input.select_all store t.session in
-              t.session <- s';
-              run m
+              run_text s' m
             end else begin
               let s', m =
                 Lui_selection.select_all store t.selection
@@ -1671,8 +1816,7 @@ module Ui = struct
                  acts := Clipboard_write s :: !acts;
                  if Lui_text_input.accepts_edits store (focused t) then begin
                    let s', m = Lui_text_input.insert store t.session "" in
-                   t.session <- s';
-                   run m
+                   run_text s' m
                  end
                | None -> ())
           | Input.Other 25 when prim ->
@@ -1683,8 +1827,7 @@ module Ui = struct
               let s', m =
                 Lui_text_input.undo store t.session ~shift:mods.Input.shift
               in
-              t.session <- s';
-              run m
+              run_text s' m
             end
           | Input.Tab ->
             let dir = if mods.Input.shift then -1 else 1 in
@@ -1718,7 +1861,7 @@ module Ui = struct
                 && not (Lui_store.inert_in_chain store (focused t)) ->
               Option.iter (fun overlay ->
                 on_component_input ();
-                t.menu_space_commit <- key = Input.Space;
+                t.suppress_space_commit <- key = Input.Space;
                 t.overlay <- overlay;
                 t.dirty <- true)
                 (Lui_overlay.open_owned_menu store t.overlay (focused t))
@@ -1731,8 +1874,7 @@ module Ui = struct
                 Lui_text_input.key (hooks t) store rects t.session
                   ~k:(conv_key key) ~mods:(conv_mods mods) ~prim
               in
-              t.session <- s';
-              run m
+              run_text s' m
             end
             else if Lui_focus.focused t.focus <> 0 && not focused_list then begin
               let g', m =
@@ -1743,7 +1885,7 @@ module Ui = struct
               t.gesture <- g';
               if m <> [] then begin
                 on_component_input ();
-                t.menu_space_commit <- key = Input.Space
+                t.suppress_space_commit <- key = Input.Space
               end;
               run m
             end else begin
@@ -1943,6 +2085,22 @@ module Ui = struct
     let s', m = Lui_scroll.scroll_show (senv t) store t.scroll id in
     set_scroll t s';
     perform_all t store m
+
+  let reveal_textarea_caret t store =
+    let node = focused t in
+    match textarea t store node, t.caret_ops with
+    | Some _, Some caret_ops ->
+      sync_textarea t store ~node;
+      let r = t.content_rect node in
+      if Lui_scene.rect_empty r then []
+      else
+        let ops = caret_ops store node (shadow t) ~lw:r.w ~lh:r.h in
+        let x, y, h = ops.c_rect (caret t) in
+        let within = Lui_scene.rect x y 2. (Float.max 2. h) in
+        let scroll, actions = Lui_scroll.scroll_show ~within (senv t) store t.scroll node in
+        set_scroll t scroll;
+        perform_all t store actions
+    | _ -> []
 
   (* Repaint pacing: the open menu changing under a fixed layout
      needs a layout invalidation before the next frame. *)
