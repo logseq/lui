@@ -19,7 +19,7 @@
     window procedure expects. *)
 
 type rect = { x : float; y : float; w : float; h : float }
-(** A rect in the host window's client coordinate space (points). *)
+(** A rect in the host window's client coordinate space (pixels). *)
 
 type native_window = nativeint
 (** A raw HWND. *)
@@ -31,8 +31,8 @@ val attach : frame_of:(int -> rect option) -> Lui_a11y.t ->
   native_window -> t
 (** [attach ~frame_of a11y hwnd] creates the provider tree and
     registers [hwnd] so WM_GETOBJECT answers with it. [frame_of id]
-    returns the node's rect in client coordinates (points); the bridge
-    converts it to screen pixels with the window's DPI. *)
+    returns the node's rect in client pixels; the bridge converts it to
+    screen coordinates. *)
 
 val detach : t -> unit
 (** Disconnects every provider (UIA clients see them die) and frees
@@ -282,7 +282,7 @@ val probe_scroll_into_view : t -> int -> unit
 
 val probe_hit_test : t -> float -> float -> int
 (** [probe_hit_test t x y] asks the fragment root which element sits
-    at the client-space point [(x, y)] (points, like [frame_of]
+    at the client-space point [(x, y)] (pixels, like [frame_of]
     rects). Returns its node id, or [-1]. *)
 
 val probe_focused : t -> int
