@@ -317,8 +317,12 @@ static HRESULT STDMETHODCALLTYPE text_range_expand(ITextRangeProvider *iface, en
   if (anchor == length && length > 0 &&
       !(unit == TextUnit_Line && unit_start(r->node, unit, anchor) == anchor))
     anchor--;
-  r->start = unit_start(r->node, unit, anchor);
-  r->end = unit_next(r->node, unit, r->start);
+  int start = unit_start(r->node, unit, anchor);
+  if (r->start == r->end || start != r->start ||
+      (r->end != length && unit_start(r->node, unit, r->end) != r->end)) {
+    r->start = start;
+    r->end = unit_next(r->node, unit, start);
+  }
   LeaveCriticalSection(&r->node->bridge->lock);
   return S_OK;
 }
@@ -408,7 +412,8 @@ static HRESULT STDMETHODCALLTYPE text_range_bounds(ITextRangeProvider *iface, SA
       axw_text_box *box = &n->text_boxes[i];
       if (box->start >= r->end || box->end <= r->start) continue;
       if (count && rects[count - 1].top == box->rect.top &&
-          rects[count - 1].bottom == box->rect.bottom) {
+          rects[count - 1].bottom == box->rect.bottom &&
+          rects[count - 1].right >= box->rect.left && rects[count - 1].left <= box->rect.right) {
         RECT *rect = &rects[count - 1];
         rect->left = min(rect->left, box->rect.left);
         rect->right = max(rect->right, box->rect.right);
@@ -470,11 +475,13 @@ static int move_position(const axw_node *n, enum TextUnit unit, int *position, i
                          BOOL stay_in_unit)
 {
   int moved = 0, length = text_length(n);
+  int forward = count > 0 && *position < length ? unit_start(n, unit, *position) : *position;
   while (count != 0) {
     int next;
     if (count > 0) {
-      next = unit_next(n, unit, *position);
+      next = unit_next(n, unit, forward);
       if (stay_in_unit && next == length) break;
+      forward = next;
     } else {
       next = previous_unit(n, unit, *position);
     }
@@ -500,8 +507,10 @@ static HRESULT STDMETHODCALLTYPE text_range_move(ITextRangeProvider *iface, enum
     BOOL degenerate = r->start == r->end;
     int position = degenerate ? r->start : unit_start(r->node, unit, r->start);
     *out = move_position(r->node, unit, &position, count, !degenerate);
-    r->start = position;
-    r->end = degenerate ? position : unit_next(r->node, unit, position);
+    if (*out) {
+      r->start = position;
+      r->end = degenerate ? position : unit_next(r->node, unit, position);
+    }
   }
   LeaveCriticalSection(&r->node->bridge->lock);
   return S_OK;
@@ -715,7 +724,7 @@ static HRESULT STDMETHODCALLTYPE text_caret_range(ITextProvider2 *iface, WINBOOL
   *out = NULL;
   HRESULT hr = text_enter(n);
   if (FAILED(hr)) return hr;
-  *active = n->focused;
+  *active = n->focused && GetForegroundWindow() == n->bridge->hwnd;
   hr = new_text_range(n, n->text_caret, n->text_caret, out);
   LeaveCriticalSection(&n->bridge->lock);
   return hr;

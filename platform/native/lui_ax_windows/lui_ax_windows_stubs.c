@@ -219,6 +219,7 @@ struct axw_bridge {
   axw_action *queue;
   int q_head;
   int q_count;
+  unsigned next_text_revision;
   int q_cap;
   CRITICAL_SECTION lock;
 };
@@ -722,7 +723,7 @@ static void v_bstr(VARIANT *v, BSTR b)
 {
   if (!b) { V_VT(v) = VT_EMPTY; return; }
   V_VT(v) = VT_BSTR;
-  V_BSTR(v) = SysAllocString(b);
+  V_BSTR(v) = SysAllocStringLen(b, SysStringLen(b));
 }
 
 static HRESULT STDMETHODCALLTYPE simple_GetPropertyValue(
@@ -1314,7 +1315,7 @@ static HRESULT STDMETHODCALLTYPE value_get_Value(
   *pRetVal = NULL;
   if (DEAD(n) || !(n->patterns & PAT_VALUE)) return UIA_E_ELEMENTNOTAVAILABLE;
   if (n->value_tag == 2) {
-    if (n->value_str) *pRetVal = SysAllocString(n->value_str);
+    if (n->value_str) *pRetVal = SysAllocStringLen(n->value_str, SysStringLen(n->value_str));
   } else if (n->value_tag == 1) {
     char buf[32];
     _snprintf(buf, sizeof(buf), "%g", n->value_num);
@@ -1482,7 +1483,7 @@ static void node_apply_desc(axw_node *n, value desc)
     UINT len = SysStringLen(previous);
     if (((old_patterns ^ n->patterns) & PAT_TEXT) || len != SysStringLen(n->value_str) ||
         (len && memcmp(previous, n->value_str, len * sizeof(WCHAR))))
-      n->text_revision++;
+      n->text_revision = ++n->bridge->next_text_revision;
     apply_text_snapshot(n, Field(desc, 27));
   }
   SysFreeString(previous);
