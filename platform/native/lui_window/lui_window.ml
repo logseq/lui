@@ -617,6 +617,9 @@ module Ui = struct
     (* Shift+Enter navigation may consume the platform newline commit that
        follows the key event. *)
     mutable suppress_return_commit : bool;
+    (* A fresh keydown ends the previous hold. Keep the originating keys
+       across focus changes so their repeats cannot activate a new target. *)
+    mutable held_text_activation_keys : Input.key list;
     (* Paint-hint channels for the retained fragment pass: scroll
        containers whose offset moved this frame (their whole subtree
        re-derives — ops embed shifted rects), containers whose
@@ -670,7 +673,8 @@ module Ui = struct
       tooltip_direct_index = Hashtbl.create 8;
       tooltip_explicit_index = Hashtbl.create 8; tooltip_scan_rev = -1;
       menu_scope = 0; menu_lineage = []; menu_typeahead_deadline = 0.; menu_reveal = 0; menu_picker = 0; pending_picker = None;
-      suppress_space_commit = false; suppress_return_commit = false; keyboard_input = true; overlay_edit = None;
+      suppress_space_commit = false; suppress_return_commit = false;
+      held_text_activation_keys = []; keyboard_input = true; overlay_edit = None;
       scrolled = Hashtbl.create 8;
       scroll_metrics = Hashtbl.create 8;
       paint_snap =
@@ -1558,6 +1562,11 @@ module Ui = struct
 
   let handle ?spatial ?(on_component_input = fun () -> ()) t store rects input =
     (match input with
+     | Input.Key_down (key, _, false) ->
+         t.held_text_activation_keys <-
+           List.filter ((<>) key) t.held_text_activation_keys
+     | _ -> ());
+    (match input with
      | Input.Move _ | Input.Button_down _ | Input.Wheel _ | Input.Wheel_mods _ ->
          t.keyboard_input <- false
      | Input.Key_down _ -> t.keyboard_input <- true
@@ -1736,6 +1745,7 @@ module Ui = struct
                | None -> 0
              in
              let moved = focus <> Lui_focus.focused t.focus in
+             let selection = t.selection in
              focus_move t store focus;
              (if moved then emit_all [ Focus_changed focus ]);
              (* Selection: click sets the caret, shift-click
@@ -1753,12 +1763,12 @@ module Ui = struct
                   Lui_selection.arm_drag
                     (Lui_selection.clear t.selection) focus
               end
-              else if focus = 0 &&
+              else if (focus = 0 || Lui_query.pressable_text store focus) &&
                 List.exists
                   (fun i -> Lui_query.selectable_text store i) path
               then begin
                 let s', m =
-                  Lui_selection.press (hooks t) store rects t.selection
+                  Lui_selection.press (hooks t) store rects selection
                     ~path ~clicks ~shift:mods.Input.shift ~x:dx ~y:dy
                 in
                 t.selection <- s';
@@ -1814,6 +1824,12 @@ module Ui = struct
           t.selection <- Lui_selection.clear_drag t.selection;
           run m
         | Input.Left ->
+          let selected_by_press =
+            Lui_selection.drag_id t.selection <> 0
+            && match Lui_selection.text t.selection with
+               | Some (anchor, start, head, stop) -> anchor <> head || start <> stop
+               | None -> false
+          in
           t.selection <- Lui_selection.clear_drag t.selection;
           t.drag <- Lui_drag.clear_arm t.drag;
           let p, up_acts =
@@ -1836,7 +1852,9 @@ module Ui = struct
             | None -> 0
           in
           (let n = Lui_pointer.pressed t.pointer in
-           if n <> 0 && release = n then begin
+           if n <> 0 && release = n
+              && not (selected_by_press && Lui_query.pressable_text store n)
+           then begin
              (* Click detail bubbles through the actual hit's ancestors,
                 preserving its class for delegated container handlers. *)
              (match path with
@@ -1931,6 +1949,11 @@ module Ui = struct
          let s', m = Lui_text_input.insert t.session s in
          run_text ~source:`Paste s' m
        end
+     | Input.Key_down (key, _, true)
+       when List.mem key t.held_text_activation_keys ->
+       on_component_input ();
+       t.suppress_space_commit <- key = Input.Space;
+       t.suppress_return_commit <- key = Input.Return
      | Input.Key_down ((Input.Arrow_left | Input.Arrow_right) as key, mods, _)
        when not (mods.Input.ctrl || mods.Input.meta || mods.Input.alt)
          && t.menu_picker = 0 && Option.is_some (active_menu t store) ->
@@ -2008,7 +2031,7 @@ module Ui = struct
          on_component_input ();
          acts:=Dispatch event::!acts
        end
-     | Input.Key_down (key, mods, _repeat) ->
+     | Input.Key_down (key, mods, repeat) ->
        (* While marked text is on screen the keys belong to the
           IME — SDL filters most of them already; this gate is the
           belt. *)
@@ -2019,6 +2042,10 @@ module Ui = struct
             clipboard/undo stay host-side (no wire event exists). *)
          let prim = mods.Input.ctrl || mods.Input.meta in
          (match key with
+          | (Input.Return | Input.Space)
+              when repeat && Lui_query.pressable_text store (focused t) ->
+            on_component_input ();
+            t.suppress_space_commit <- key = Input.Space
           | Input.Escape ->
             if t.tooltip_open <> 0 then close_tooltip_now t ~warm:false
             else if Lui_drag.active t.drag then begin
@@ -2144,15 +2171,19 @@ module Ui = struct
               run_text s' m
             end
             else if Lui_focus.focused t.focus <> 0 && not focused_list then begin
+              let node = Lui_focus.focused t.focus in
               let g', m =
                 Lui_gesture.control_key store t.gesture
-                  ~node:(Lui_focus.focused t.focus)
+                  ~node
                   ~key:(conv_key key) ~mods:(conv_mods mods)
               in
               t.gesture <- g';
               if m <> [] then begin
                 on_component_input ();
-                t.suppress_space_commit <- key = Input.Space
+                t.suppress_space_commit <- key = Input.Space;
+                if (key = Input.Return || key = Input.Space)
+                   && Lui_query.pressable_text store node then
+                  t.held_text_activation_keys <- key :: t.held_text_activation_keys
               end;
               run m
             end else begin
