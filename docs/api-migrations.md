@@ -5,7 +5,10 @@
 On Windows, callbacks registered with `Lui_webview.call_async` now receive
 the serialized JavaScript result after the host pumps and drains events.
 For example, `call_async view "return document.title" on_title` delivers
-the JSON string to `on_title`. Existing calls need no migration.
+the JSON string to `on_title`. A script with no return value delivers
+`null`. If the script throws, the callback receives a JSON string with
+the `Error: ` prefix, such as `"Error: Error: failed"` for
+`throw new Error('failed')`.
 
 ### Registered native extensions keep standard box decoration
 

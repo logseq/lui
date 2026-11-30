@@ -1472,8 +1472,8 @@ static void lui_win_call_async(LuiWv *w, int tok, const char *js)
      web-message channel as "tok\njson" — decoded like other tag-4
      results. */
   const char *tmpl =
-    "(async()=>{try{var v=await(async()=>{%s})();"
-    "chrome.webview.postMessage('%d\\n'+JSON.stringify(v))}"
+    "(async()=>{try{var v=await(async()=>{\n%s\n})();"
+    "chrome.webview.postMessage('%d\\n'+(JSON.stringify(v) ?? 'null'))}"
     "catch(e){chrome.webview.postMessage("
     "'%d\\n'+JSON.stringify('Error: '+e))}})()";
   char *body = (char *)malloc(strlen(tmpl) + strlen(js) + 64);
