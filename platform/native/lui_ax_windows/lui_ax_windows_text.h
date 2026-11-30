@@ -16,23 +16,9 @@ typedef struct {
 
 static ITextRangeProviderVtbl g_text_range_vtbl;
 
-/* The slot can be detached while a client still holds a range. The
- * table lock makes taking the live bridge lock safe against recycling. */
 static HRESULT text_enter(axw_node *n)
 {
-  axw_bridge *b = n->bridge;
-  EnterCriticalSection(&g_bridges_lock);
-  if (!b->used) {
-    LeaveCriticalSection(&g_bridges_lock);
-    return UIA_E_ELEMENTNOTAVAILABLE;
-  }
-  EnterCriticalSection(&b->lock);
-  LeaveCriticalSection(&g_bridges_lock);
-  if (DEAD(n) || !(n->patterns & PAT_TEXT)) {
-    LeaveCriticalSection(&b->lock);
-    return UIA_E_ELEMENTNOTAVAILABLE;
-  }
-  return S_OK;
+  return provider_enter(n, PAT_TEXT);
 }
 
 static HRESULT range_enter(axw_text_range *r)

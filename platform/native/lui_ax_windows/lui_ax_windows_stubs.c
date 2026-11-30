@@ -641,6 +641,24 @@ IUNKNOWN_IMPL(ITextProvider2,                  i_text)
 
 #define DEAD(n) (!(n)->alive)
 
+/* Client-held providers can outlive the bridge slot and its lock. */
+static HRESULT provider_enter(axw_node *n, int pattern)
+{
+  axw_bridge *b = n->bridge;
+  EnterCriticalSection(&g_bridges_lock);
+  if (!b->used) {
+    LeaveCriticalSection(&g_bridges_lock);
+    return UIA_E_ELEMENTNOTAVAILABLE;
+  }
+  EnterCriticalSection(&b->lock);
+  LeaveCriticalSection(&g_bridges_lock);
+  if (DEAD(n) || (pattern && !(n->patterns & pattern))) {
+    LeaveCriticalSection(&b->lock);
+    return UIA_E_ELEMENTNOTAVAILABLE;
+  }
+  return S_OK;
+}
+
 /* ------------------------------------------------------------------ */
 /* IRawElementProviderSimple                                          */
 
@@ -733,8 +751,8 @@ static HRESULT STDMETHODCALLTYPE simple_GetPropertyValue(
   axw_bridge *b = n->bridge;
   if (!pRetVal) return E_POINTER;
   VariantInit(pRetVal);
-  if (DEAD(n)) return UIA_E_ELEMENTNOTAVAILABLE;
-  EnterCriticalSection(&b->lock);
+  HRESULT hr = provider_enter(n, 0);
+  if (FAILED(hr)) return hr;
   switch (propertyId) {
   case UIA_PROP_AUTOMATION_ID: {
     char buf[24];
@@ -810,7 +828,7 @@ static HRESULT STDMETHODCALLTYPE simple_GetPropertyValue(
       if (n->value_tag == 2) {
         V_VT(pRetVal) = VT_BSTR;
         V_BSTR(pRetVal) =
-            n->value_str ? SysAllocString(n->value_str) : NULL;
+            n->value_str ? SysAllocStringLen(n->value_str, SysStringLen(n->value_str)) : NULL;
       } else if (n->value_tag == 1) {
         char buf[32];
         _snprintf(buf, sizeof(buf), "%g", n->value_num);
@@ -1292,19 +1310,23 @@ static HRESULT STDMETHODCALLTYPE value_SetValue(
     IValueProvider *This, LPCWSTR val)
 {
   axw_node *n = NODE_OF(This, i_value);
-  char *utf8;
-  int len;
-  if (DEAD(n) || !(n->patterns & PAT_VALUE)) return UIA_E_ELEMENTNOTAVAILABLE;
-  if (n->read_only || !n->enabled) return UIA_E_ELEMENTNOTENABLED;
   if (!val) return E_INVALIDARG;
-  len = WideCharToMultiByte(CP_UTF8, 0, val, -1, NULL, 0, NULL, NULL);
-  if (len <= 0) return E_FAIL;
-  utf8 = (char *)malloc((size_t)len);
-  if (!utf8) return E_OUTOFMEMORY;
-  WideCharToMultiByte(CP_UTF8, 0, val, -1, utf8, len, NULL, NULL);
-  queue_push(n->bridge, ACT_SET_VALUE, n->id, utf8);
-  free(utf8);
-  return S_OK;
+  HRESULT hr = provider_enter(n, PAT_VALUE);
+  if (FAILED(hr)) return hr;
+  if (n->read_only || !n->enabled) hr = UIA_E_ELEMENTNOTENABLED;
+  else {
+    int len = WideCharToMultiByte(CP_UTF8, 0, val, -1, NULL, 0, NULL, NULL);
+    char *utf8 = len > 0 ? malloc((size_t)len) : NULL;
+    if (len <= 0) hr = E_FAIL;
+    else if (!utf8) hr = E_OUTOFMEMORY;
+    else {
+      WideCharToMultiByte(CP_UTF8, 0, val, -1, utf8, len, NULL, NULL);
+      queue_action(n->bridge, (axw_action){.code = ACT_SET_VALUE, .node_id = n->id,
+                                         .text = utf8, .text_size = len - 1});
+    }
+  }
+  LeaveCriticalSection(&n->bridge->lock);
+  return hr;
 }
 
 static HRESULT STDMETHODCALLTYPE value_get_Value(
@@ -1313,7 +1335,8 @@ static HRESULT STDMETHODCALLTYPE value_get_Value(
   axw_node *n = NODE_OF(This, i_value);
   if (!pRetVal) return E_POINTER;
   *pRetVal = NULL;
-  if (DEAD(n) || !(n->patterns & PAT_VALUE)) return UIA_E_ELEMENTNOTAVAILABLE;
+  HRESULT hr = provider_enter(n, PAT_VALUE);
+  if (FAILED(hr)) return hr;
   if (n->value_tag == 2) {
     if (n->value_str) *pRetVal = SysAllocStringLen(n->value_str, SysStringLen(n->value_str));
   } else if (n->value_tag == 1) {
@@ -1321,6 +1344,7 @@ static HRESULT STDMETHODCALLTYPE value_get_Value(
     _snprintf(buf, sizeof(buf), "%g", n->value_num);
     *pRetVal = bstr_of_utf8(buf);
   }
+  LeaveCriticalSection(&n->bridge->lock);
   return S_OK;
 }
 
@@ -1329,8 +1353,10 @@ static HRESULT STDMETHODCALLTYPE value_get_IsReadOnly(
 {
   axw_node *n = NODE_OF(This, i_value);
   if (!pRetVal) return E_POINTER;
-  if (DEAD(n) || !(n->patterns & PAT_VALUE)) return UIA_E_ELEMENTNOTAVAILABLE;
+  HRESULT hr = provider_enter(n, PAT_VALUE);
+  if (FAILED(hr)) return hr;
   *pRetVal = (n->read_only || !n->enabled) ? TRUE : FALSE;
+  LeaveCriticalSection(&n->bridge->lock);
   return S_OK;
 }
 
