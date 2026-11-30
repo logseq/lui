@@ -2530,9 +2530,13 @@ let test_pressable_text_activation () =
     store_of
       [ CreateNode (1, Root); CreateNode (2, Text); CreateNode (3, Text);
         CreateNode (4, Link); InsertChild (1, 2, 0); InsertChild (1, 3, 1);
-        InsertChild (3, 4, 0); SetProp (3, PressEnabled, BoolValue true) ]
+        InsertChild (3, 4, 0); SetProp (3, PressEnabled, BoolValue true);
+        SetProp (4, TextValue, StringValue "Reference");
+        SetProp (4, UrlValue, StringValue "https://example.com/reference") ]
   in
   let rects = Rects.create () in
+  Layout.refresh store rects ~width:200 ~height:100 ~scale:1.
+    ~measure:Layout.default_measure;
   let ui = Ui.create () in
   let handle = Ui.handle ui store rects in
   ignore (handle (key Input.Tab));
@@ -2550,8 +2554,14 @@ let test_pressable_text_activation () =
   Alcotest.(check int) "tab reaches the nested link" 4 (Ui.focused ui);
   ignore (handle (key ~mods:shift Input.Tab));
   Alcotest.(check int) "reverse tab returns to the inline control" 3 (Ui.focused ui);
-  Alcotest.(check (option int)) "a nested link owns its own pointer press"
-    (Some 4) (Lui_query.press_target store [ 4; 3; 1 ])
+  let r = Rects.get rects 4 in
+  let x = r.x +. 1. and y = r.y +. 1. in
+  ignore (handle (Input.Button_down (x, y, Input.Left, 1, Input.mods_none)));
+  Alcotest.(check int) "the pointer press belongs to the URL-only link"
+    4 (Ui.pressed ui);
+  let release = handle (Input.Button_up (x, y, Input.Left, Input.mods_none)) in
+  Alcotest.(check bool) "the nested click does not activate the outer text" false
+    (List.mem (Press 3) (press_actions release))
 
 let test_input_time_kind () =
   Alcotest.(check bool) "time is admitted by the typed input contract" true
