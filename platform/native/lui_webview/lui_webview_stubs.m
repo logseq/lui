@@ -83,9 +83,9 @@ typedef struct LuiWv {
   void *dpy;
   int visible;
 #elif defined(_WIN32)
-  void *env, *ctl, *wv;    /* COM interface pointers */
+  void *ctl, *wv;         /* COM interface pointers */
   void *hwnd;
-  void *hs;                /* lui_win_handlers block */
+  int com_initialized;
 #endif
 } LuiWv;
 
@@ -1012,57 +1012,14 @@ static value lui_gtk_capture(LuiWv *w)
 #elif defined(_WIN32)
 /* ========= Windows: WebView2 via LoadLibrary + minimal COM =========== */
 
-/* Minimal Win32 declarations — needed only when platform headers did not
-   already pull in <windows.h>; otherwise the real protos apply (and
-   windows.h macros like LoadLibraryW->LoadLibraryExW keep working). */
+#include <windows.h>
+#include <objbase.h>
 
 typedef long lui_hresult;
 typedef unsigned long lui_ulong;
 typedef void *lui_com;
 
 #define LUI_STDCALL __stdcall
-
-#ifndef WINAPI
-extern __declspec(dllimport) void *LUI_STDCALL LoadLibraryW(
-    const wchar_t *);
-extern __declspec(dllimport) void *LUI_STDCALL GetProcAddress(
-    void *, const char *);
-extern __declspec(dllimport) int LUI_STDCALL PeekMessageW(
-    void *, void *, unsigned, unsigned, unsigned);
-extern __declspec(dllimport) int LUI_STDCALL TranslateMessage(const void *);
-extern __declspec(dllimport) long LUI_STDCALL DispatchMessageW(
-    const void *);
-extern __declspec(dllimport) void LUI_STDCALL Sleep(unsigned long);
-extern __declspec(dllimport) int LUI_STDCALL MultiByteToWideChar(
-    unsigned, unsigned long, const char *, int, wchar_t *, int);
-extern __declspec(dllimport) int LUI_STDCALL WideCharToMultiByte(
-    unsigned, unsigned long, const wchar_t *, int, char *, int,
-    const char *, int *);
-extern __declspec(dllimport) long LUI_STDCALL GetHGlobalFromStream(
-    void *, void **);
-extern __declspec(dllimport) void *LUI_STDCALL GlobalLock(void *);
-extern __declspec(dllimport) unsigned long LUI_STDCALL GlobalSize(void *);
-extern __declspec(dllimport) int LUI_STDCALL GlobalUnlock(void *);
-extern __declspec(dllimport) long LUI_STDCALL CreateStreamOnHGlobal(
-    void *, int, void **);
-extern __declspec(dllimport) void LUI_STDCALL CoTaskMemFree(void *);
-#else
-/* <windows.h> came in via platform headers, which defines
-   WIN32_LEAN_AND_MEAN: that skips the COM headers, so the real
-   CoTaskMemFree / CreateStreamOnHGlobal / GetHGlobalFromStream protos
-   must be pulled in explicitly. */
-#include <objbase.h>
-#endif /* !WINAPI — no real Win32 headers in this TU */
-
-typedef struct {
-  void *hwnd;
-  unsigned msg;
-  uintptr_t w, l;
-  unsigned long time;
-  struct { long x, y; } pt;
-} lui_msg_t;
-
-typedef struct { long left, top, right, bottom; } lui_rect_t;
 
 /* COM: an interface pointer points at a vtbl pointer. */
 typedef struct { void **vt; } lui_obj_t;
@@ -1116,62 +1073,64 @@ static const unsigned char lui_iid_settings2[16] = {
 /* ---- the handlers we implement (IUnknown + Invoke) ---------------- */
 
 typedef struct {
-  void **vt;
+  void *vt[4];
+  GUID iid;
+} lui_h_class;
+
+typedef struct {
+  void *const *vt;
+  const GUID *iid;
+  LONG refs;
   LuiWv *w;         /* valid only during create-time callbacks */
   LuiWvCore *core;  /* always valid; event callbacks use this */
   int tok;
-  void *vt_next;
 } lui_h_t;
 
-static lui_hresult LUI_STDCALL lui_h_qi(void *self, const void *riid,
-                                       void **out)
-{
-  /* Each handler implements exactly one interface; answering any iid
-     keeps this free of GUID bookkeeping. */
-  (void)riid;
-  *out = self;
-  return 0;
-}
+static const GUID lui_iid_unknown =
+  { 0, 0, 0, { 0xc0, 0, 0, 0, 0, 0, 0, 0x46 } };
 
 static lui_ulong LUI_STDCALL lui_h_addref(void *self)
 {
-  (void)self;
-  return 2;
+  lui_h_t *h = self;
+  return InterlockedIncrement(&h->refs);
+}
+
+static lui_hresult LUI_STDCALL lui_h_qi(void *self, const GUID *iid,
+                                       void **out)
+{
+  const lui_h_t *h = self;
+  if (out == NULL) return E_POINTER;
+  *out = NULL;
+  if (!IsEqualGUID(iid, h->iid) && !IsEqualGUID(iid, &lui_iid_unknown))
+    return E_NOINTERFACE;
+  *out = self;
+  lui_h_addref(self);
+  return S_OK;
 }
 
 static lui_ulong LUI_STDCALL lui_h_release(void *self)
 {
-  (void)self;
-  return 1;
+  lui_h_t *h = self;
+  LONG refs = InterlockedDecrement(&h->refs);
+  if (refs == 0) free(h);
+  return refs;
 }
 
-static void **lui_h_vt(void *invoke)
-{
-  void **vt = (void **)malloc(4 * sizeof(void *));
-  if (vt == NULL) return NULL;
-  vt[0] = (void *)lui_h_qi;
-  vt[1] = (void *)lui_h_addref;
-  vt[2] = (void *)lui_h_release;
-  vt[3] = invoke;
-  return vt;
-}
-
-static lui_h_t *lui_h_new(void **vt, LuiWv *w, int tok, void *vt_next)
+static lui_h_t *lui_h_new(const lui_h_class *cls, LuiWv *w, int tok)
 {
   lui_h_t *h = (lui_h_t *)malloc(sizeof *h);
   if (h == NULL) return NULL;
-  h->vt = vt;
+  h->vt = cls->vt;
+  h->iid = &cls->iid;
+  h->refs = 1;
   h->w = w;
   h->core = w->core;
   h->tok = tok;
-  h->vt_next = vt_next;
   return h;
 }
 
-typedef struct {
-  void **env, **ctl, **nav_start, **nav_done, **msg, **script, **cap;
-  void *nav_start_obj, *nav_done_obj, *msg_obj;
-} lui_wv_handlers;
+static const lui_h_class lui_h_env, lui_h_ctl, lui_h_nav_start,
+  lui_h_nav_done, lui_h_msg, lui_h_script, lui_h_capture;
 
 static wchar_t *lui_u16(const char *utf8)
 {
@@ -1199,27 +1158,33 @@ static char *lui_u8(const wchar_t *u16)
   return s;
 }
 
+static void lui_win_pump_once(void);
+
 static void lui_win_pump_until(volatile int *flag)
 {
   int ticks = 10000;
-  while (!*flag && ticks-- > 0) {
-    lui_msg_t m;
-    if (PeekMessageW((void *)&m, NULL, 0, 0, 1 /*PM_REMOVE*/)) {
-      TranslateMessage((const void *)&m);
-      DispatchMessageW((const void *)&m);
-    } else {
-      Sleep(1);
-    }
-  }
+  while (!*flag && ticks-- > 0) lui_win_pump_once();
 }
 
 static void lui_win_pump(void)
 {
-  lui_msg_t m;
-  while (PeekMessageW((void *)&m, NULL, 0, 0, 1)) {
-    TranslateMessage((const void *)&m);
-    DispatchMessageW((const void *)&m);
+  MSG m;
+  while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
+    TranslateMessage(&m);
+    DispatchMessageW(&m);
   }
+}
+
+static lui_hresult lui_win_register(LuiWv *w, int method,
+                                    const lui_h_class *cls)
+{
+  lui_h_t *h = lui_h_new(cls, w, 0);
+  if (h == NULL) return E_OUTOFMEMORY;
+  int64_t token;
+  lui_hresult hr = LUI_CALL2(w->wv, method, lui_hresult,
+                             void *, h, int64_t *, &token);
+  lui_h_release(h);
+  return hr;
 }
 
 static lui_hresult LUI_STDCALL lui_on_ctl(void *self, lui_hresult hr,
@@ -1228,25 +1193,21 @@ static lui_hresult LUI_STDCALL lui_on_ctl(void *self, lui_hresult hr,
   lui_h_t *h = (lui_h_t *)self;
   LuiWv *w = h->w;
   LuiWvCore *core = h->core;
-  lui_wv_handlers *hs = (lui_wv_handlers *)w->hs;
-  if (hr != 0 || ctl == NULL) { core->failed = 1; return 0; }
+  if (FAILED(hr) || ctl == NULL) { core->failed = 1; return S_OK; }
+  LUI_CALL0(ctl, 1, lui_ulong);
   w->ctl = ctl;
-  /* get_CoreWebView2(&wv) */
-  LUI_CALL1(ctl, LUI_CTL_GET_WEBVIEW2, lui_hresult, void **, &w->wv);
-  if (w->wv != NULL) {
-    void *token = NULL;
-    LUI_CALL2(w->wv, LUI_WV_ADD_NAV_STARTING, lui_hresult,
-              void *, hs->nav_start_obj, void *, &token);
-    LUI_CALL2(w->wv, LUI_WV_ADD_NAV_COMPLETED, lui_hresult,
-              void *, hs->nav_done_obj, void *, &token);
-    LUI_CALL2(w->wv, LUI_WV_ADD_WEB_MESSAGE, lui_hresult,
-              void *, hs->msg_obj, void *, &token);
-  }
-  core->ready = 1;
-  return 0;
+  hr = LUI_CALL1(ctl, LUI_CTL_GET_WEBVIEW2, lui_hresult, void **, &w->wv);
+  if (SUCCEEDED(hr) && w->wv != NULL)
+    hr = lui_win_register(w, LUI_WV_ADD_NAV_STARTING, &lui_h_nav_start);
+  else hr = E_FAIL;
+  if (SUCCEEDED(hr))
+    hr = lui_win_register(w, LUI_WV_ADD_NAV_COMPLETED, &lui_h_nav_done);
+  if (SUCCEEDED(hr))
+    hr = lui_win_register(w, LUI_WV_ADD_WEB_MESSAGE, &lui_h_msg);
+  core->failed = FAILED(hr);
+  core->ready = SUCCEEDED(hr);
+  return S_OK;
 }
-
-static void lui_win_pump_once(void);
 
 static lui_hresult LUI_STDCALL lui_on_env(void *self, lui_hresult hr,
                                         lui_com env)
@@ -1255,14 +1216,14 @@ static lui_hresult LUI_STDCALL lui_on_env(void *self, lui_hresult hr,
   LuiWv *w = h->w;
   LuiWvCore *core = h->core;
   lui_h_t *ctl_h;
-  if (hr != 0 || env == NULL) { core->failed = 1; return 0; }
-  w->env = env;
-  ctl_h = lui_h_new((void **)h->vt_next, w, 0, NULL);
-  if (ctl_h == NULL) { core->failed = 1; return 0; }
-  /* CreateCoreWebView2Controller(HWND, handler*) */
-  LUI_CALL2(env, LUI_ENV_CREATE_CONTROLLER, lui_hresult,
-            void *, w->hwnd, void *, ctl_h);
-  return 0;
+  if (FAILED(hr) || env == NULL) { core->failed = 1; return S_OK; }
+  ctl_h = lui_h_new(&lui_h_ctl, w, 0);
+  if (ctl_h == NULL) { core->failed = 1; return S_OK; }
+  hr = LUI_CALL2(env, LUI_ENV_CREATE_CONTROLLER, lui_hresult,
+                 void *, w->hwnd, void *, ctl_h);
+  lui_h_release(ctl_h);
+  if (FAILED(hr)) core->failed = 1;
+  return S_OK;
 }
 
 static lui_hresult LUI_STDCALL lui_on_nav_start(void *self, lui_com wv_,
@@ -1332,7 +1293,6 @@ static lui_hresult LUI_STDCALL lui_on_script_done(void *self,
     else lui_wv_push(h->core, 4, tok, u);
     free(u);
   }
-  free(h);
   return 0;
 }
 
@@ -1345,28 +1305,27 @@ static lui_hresult LUI_STDCALL lui_on_capture_done(void *self,
   return 0;
 }
 
-static lui_wv_handlers *lui_handlers_new(void)
-{
-  lui_wv_handlers *hs = (lui_wv_handlers *)calloc(1, sizeof *hs);
-  if (hs == NULL) return NULL;
-  hs->env = lui_h_vt((void *)lui_on_env);
-  hs->ctl = lui_h_vt((void *)lui_on_ctl);
-  hs->nav_start = lui_h_vt((void *)lui_on_nav_start);
-  hs->nav_done = lui_h_vt((void *)lui_on_nav_done);
-  hs->msg = lui_h_vt((void *)lui_on_msg);
-  hs->script = lui_h_vt((void *)lui_on_script_done);
-  hs->cap = lui_h_vt((void *)lui_on_capture_done);
-  return hs;
-}
-
-static void lui_handlers_free(lui_wv_handlers *hs)
-{
-  if (hs == NULL) return;
-  free(hs->nav_start_obj); free(hs->nav_done_obj); free(hs->msg_obj);
-  free(hs->env); free(hs->ctl); free(hs->nav_start); free(hs->nav_done);
-  free(hs->msg); free(hs->script); free(hs->cap);
-  free(hs);
-}
+/* WebView2 callback interface IDs, as declared by WebView2.h. */
+#define LUI_HANDLER(name, invoke, d1, d2, d3, a, b, c, d, e, f, g, h) \
+  static const lui_h_class name = { \
+    { (void *)lui_h_qi, (void *)lui_h_addref, (void *)lui_h_release, \
+      (void *)invoke }, { d1, d2, d3, { a, b, c, d, e, f, g, h } } \
+  }
+LUI_HANDLER(lui_h_env, lui_on_env, 0x4e8a3389, 0xc9d8, 0x4bd2,
+            0xb6, 0xb5, 0x12, 0x4f, 0xee, 0x6c, 0xc1, 0x4d);
+LUI_HANDLER(lui_h_ctl, lui_on_ctl, 0x6c4819f3, 0xc9b7, 0x4260,
+            0x81, 0x27, 0xc9, 0xf5, 0xbd, 0xe7, 0xf6, 0x8c);
+LUI_HANDLER(lui_h_nav_start, lui_on_nav_start, 0x9adbe429, 0xf36d, 0x432b,
+            0x9d, 0xdc, 0xf8, 0x88, 0x1f, 0xbd, 0x76, 0xe3);
+LUI_HANDLER(lui_h_nav_done, lui_on_nav_done, 0xd33a35bf, 0x1c49, 0x4f98,
+            0x93, 0xab, 0x00, 0x6e, 0x05, 0x33, 0xfe, 0x1c);
+LUI_HANDLER(lui_h_msg, lui_on_msg, 0x57213f19, 0x00e6, 0x49fa,
+            0x8e, 0x07, 0x89, 0x8e, 0xa0, 0x1e, 0xcb, 0xd2);
+LUI_HANDLER(lui_h_script, lui_on_script_done, 0x49511172, 0xcc67, 0x4bca,
+            0x99, 0x23, 0x13, 0x71, 0x12, 0xf4, 0xc4, 0xcc);
+LUI_HANDLER(lui_h_capture, lui_on_capture_done, 0x697e05e9, 0x3d8f, 0x45fa,
+            0x96, 0xf4, 0x8f, 0xfe, 0x1e, 0xde, 0xda, 0xf5);
+#undef LUI_HANDLER
 
 typedef long (LUI_STDCALL *lui_wv2_create_fn)(void *, void *, void *,
                                              void *);
@@ -1385,51 +1344,52 @@ static void *lui_wv2_loader(void)
   return proc;
 }
 
+static void lui_win_destroy(LuiWv *w);
+
 static void lui_win_create(LuiWv *w, value vhost,
                            double x, double y, double ww, double hh)
 {
   lui_wv2_create_fn create_env;
-  lui_wv_handlers *hs;
   lui_h_t *eh;
   create_env = (lui_wv2_create_fn)lui_wv2_loader();
   if (create_env == NULL)
     lui_wv_die("WebView2Loader.dll not found (WebView2 runtime)");
   w->hwnd = (void *)(intnat)Nativeint_val(vhost);
-  hs = lui_handlers_new();
-  if (hs == NULL) caml_raise_out_of_memory();
-  w->hs = hs;
-  eh = lui_h_new(hs->env, w, 0, hs->ctl);
+  eh = lui_h_new(&lui_h_env, w, 0);
   if (eh == NULL) caml_raise_out_of_memory();
-  /* Persistent handler objects for the registered events (created
-     before the env dance so on_ctl can register them). */
-  hs->nav_start_obj = lui_h_new(hs->nav_start, w, 0, NULL);
-  hs->nav_done_obj = lui_h_new(hs->nav_done, w, 0, NULL);
-  hs->msg_obj = lui_h_new(hs->msg, w, 0, NULL);
-  if (hs->nav_start_obj == NULL || hs->nav_done_obj == NULL ||
-      hs->msg_obj == NULL)
-    caml_raise_out_of_memory();
-  /* CreateCoreWebView2EnvironmentWithOptions(exeFolder, userFolder,
-                                              options, handler) */
-  create_env(NULL, NULL, NULL, eh);
+  lui_hresult hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+  if (SUCCEEDED(hr)) {
+    w->com_initialized = 1;
+    hr = create_env(NULL, NULL, NULL, eh);
+  }
+  lui_h_release(eh);
+  if (FAILED(hr)) w->core->failed = 1;
   while (!w->core->ready && !w->core->failed)
     lui_win_pump_once();
-  if (w->core->failed || w->wv == NULL || w->ctl == NULL)
+  if (w->core->failed) {
+    w->core->dead = 1;
+    lui_win_destroy(w);
+    lui_wv_free_queue(w->core);
+    free(w);
     lui_wv_die("WebView2 controller creation failed");
+  }
   {
-    lui_rect_t r;
+    RECT r;
     r.left = (long)x; r.top = (long)y;
     r.right = (long)(x + ww); r.bottom = (long)(y + hh);
-    LUI_CALL1(w->ctl, LUI_CTL_PUT_BOUNDS, lui_hresult, lui_rect_t, r);
+    LUI_CALL1(w->ctl, LUI_CTL_PUT_BOUNDS, lui_hresult, RECT, r);
     LUI_CALL1(w->ctl, LUI_CTL_PUT_VISIBLE, lui_hresult, int, 1);
   }
 }
 
 static void lui_win_destroy(LuiWv *w)
 {
-  if (w->ctl != NULL)
+  if (w->ctl != NULL) {
     LUI_CALL0(w->ctl, LUI_CTL_CLOSE, lui_hresult);
-  lui_handlers_free((lui_wv_handlers *)w->hs);
-  w->hs = NULL;
+    LUI_CALL0(w->ctl, 2, lui_ulong);
+  }
+  if (w->wv != NULL) LUI_CALL0(w->wv, 2, lui_ulong);
+  if (w->com_initialized) CoUninitialize();
 }
 
 static void lui_win_load_url(LuiWv *w, const char *u)
@@ -1498,10 +1458,11 @@ static void lui_win_eval(LuiWv *w, const char *js)
   lui_h_t *h;
   wchar_t *s = lui_u16(js);
   if (s == NULL) return;
-  h = lui_h_new(((lui_wv_handlers *)w->hs)->script, w, 0, NULL);
+  h = lui_h_new(&lui_h_script, w, 0);
   if (h == NULL) { free(s); return; }
   LUI_CALL2(w->wv, LUI_WV_EXECUTE_SCRIPT, lui_hresult,
             wchar_t *, s, void *, h);
+  lui_h_release(h);
   free(s);
 }
 
@@ -1514,18 +1475,20 @@ static void lui_win_call_async(LuiWv *w, int tok, const char *js)
     "(async()=>{try{var v=await(async()=>{%s})();"
     "chrome.webview.postMessage('%d\\n'+JSON.stringify(v))}"
     "catch(e){chrome.webview.postMessage("
-    "'%d\\n\"Error: \"+e)}})()";
+    "'%d\\n'+JSON.stringify('Error: '+e))}})()";
   char *body = (char *)malloc(strlen(tmpl) + strlen(js) + 64);
   wchar_t *s;
   lui_h_t *h;
   if (body == NULL) caml_raise_out_of_memory();
   sprintf(body, tmpl, js, tok, tok);
   s = lui_u16(body);
-  h = lui_h_new(((lui_wv_handlers *)w->hs)->script, w, 0, NULL);
   free(body);
-  if (s == NULL || h == NULL) { free(s); free(h); return; }
+  if (s == NULL) return;
+  h = lui_h_new(&lui_h_script, w, 0);
+  if (h == NULL) { free(s); return; }
   LUI_CALL2(w->wv, LUI_WV_EXECUTE_SCRIPT, lui_hresult,
             wchar_t *, s, void *, h);
+  lui_h_release(h);
   free(s);
 }
 
@@ -1577,19 +1540,19 @@ static void lui_win_set_transparent(LuiWv *w, int on)
 static void lui_win_set_frame(LuiWv *w, double x, double y,
                               double ww, double hh)
 {
-  lui_rect_t r;
+  RECT r;
   r.left = (long)x; r.top = (long)y;
   r.right = (long)(x + ww); r.bottom = (long)(y + hh);
-  LUI_CALL1(w->ctl, LUI_CTL_PUT_BOUNDS, lui_hresult, lui_rect_t, r);
+  LUI_CALL1(w->ctl, LUI_CTL_PUT_BOUNDS, lui_hresult, RECT, r);
 }
 
 static value lui_win_frame(LuiWv *w)
 {
   CAMLparam0();
   CAMLlocal1(t);
-  lui_rect_t r;
+  RECT r;
   memset(&r, 0, sizeof r);
-  LUI_CALL1(w->ctl, LUI_CTL_GET_BOUNDS, lui_hresult, lui_rect_t *, &r);
+  LUI_CALL1(w->ctl, LUI_CTL_GET_BOUNDS, lui_hresult, RECT *, &r);
   t = caml_alloc_tuple(4);
   Store_field(t, 0, caml_copy_double((double)r.left));
   Store_field(t, 1, caml_copy_double((double)r.top));
@@ -1607,40 +1570,40 @@ static value lui_win_capture(LuiWv *w)
 {
   CAMLparam0();
   CAMLlocal1(s);
-  void *stm = NULL;
-  void *hg = NULL;
+  IStream *stm = NULL;
+  HGLOBAL hg = NULL;
   void *buf;
   unsigned long n;
   lui_h_t *h;
   s = caml_copy_string("");
-  if (CreateStreamOnHGlobal(NULL, 1, (void *)&stm) != 0 || stm == NULL)
+  if (CreateStreamOnHGlobal(NULL, TRUE, &stm) != S_OK || stm == NULL)
     CAMLreturn(s);
   w->core->cap_done = 0;
   w->core->cap_fail = 0;
-  h = lui_h_new(((lui_wv_handlers *)w->hs)->cap, w, 0, NULL);
+  h = lui_h_new(&lui_h_capture, w, 0);
   if (h != NULL) {
     /* CapturePreview(format 0 = PNG, IStream*, handler) */
-    LUI_CALL3(w->wv, LUI_WV_CAPTURE_PREVIEW, lui_hresult,
-              int, 0, void *, stm, void *, h);
-    lui_win_pump_until(&w->core->cap_done);
+    lui_hresult hr = LUI_CALL3(w->wv, LUI_WV_CAPTURE_PREVIEW, lui_hresult,
+                               int, 0, IStream *, stm, void *, h);
+    lui_h_release(h);
+    if (SUCCEEDED(hr)) lui_win_pump_until(&w->core->cap_done);
   }
-  if (!w->core->cap_fail &&
+  if (w->core->cap_done && !w->core->cap_fail &&
       GetHGlobalFromStream(stm, &hg) == 0 && hg != NULL &&
       (buf = GlobalLock(hg)) != NULL && (n = GlobalSize(hg)) > 0) {
     s = caml_alloc_initialized_string((mlsize_t)n, (const char *)buf);
     GlobalUnlock(hg);
   }
   LUI_CALL0(stm, LUI_STREAM_RELEASE, lui_ulong);
-  free(h);
   CAMLreturn(s);
 }
 
 static void lui_win_pump_once(void)
 {
-  lui_msg_t m;
-  if (PeekMessageW((void *)&m, NULL, 0, 0, 1)) {
-    TranslateMessage((const void *)&m);
-    DispatchMessageW((const void *)&m);
+  MSG m;
+  if (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
+    TranslateMessage(&m);
+    DispatchMessageW(&m);
   } else {
     Sleep(1);
   }

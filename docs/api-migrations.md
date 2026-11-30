@@ -1,5 +1,12 @@
 # LUI API migration guide
 
+### WebView2 delivers asynchronous JavaScript results
+
+On Windows, callbacks registered with `Lui_webview.call_async` now receive
+the serialized JavaScript result after the host pumps and drains events.
+For example, `call_async view "return document.title" on_title` delivers
+the JSON string to `on_title`. Existing calls need no migration.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit
