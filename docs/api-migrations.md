@@ -1,5 +1,27 @@
 # LUI API migration guide
 
+### AppKit custom editors can publish visual lines
+
+Pass `~line_starts:[0; …]` to `Lui_ax.set_text_editor` with sorted UTF-8
+byte offsets of the first character of each visual line. Include hard line
+starts and the empty final line after a trailing newline. The bridge exposes
+the corresponding UTF-16 ranges through AppKit. Omit the argument during
+composition or when the layout belongs to different text to use logical
+lines.
+
+To support bounds queries, pass `~bounds:[first, last, rect; …]` to the
+same call. Use UTF-8 byte spans and clip each rectangle in view points.
+Several rectangles may describe one span. A zero-length span can supply
+the current caret, including a zero-width rectangle with positive height.
+The bridge unions intersecting visible rectangles and converts them to
+screen coordinates when AppKit queries the range. Both editable and
+read-only editors can supply geometry.
+
+Existing hosts can omit `~bounds` to keep returning the editor frame for
+range bounds queries. Pass `~bounds:[]` to return empty range bounds when
+the text is clipped or when composition or stale layout makes geometry
+unavailable.
+
 ### AppKit can expose an extension's active text editor
 
 macOS hosts with an editor implemented by a LUI extension can pass its

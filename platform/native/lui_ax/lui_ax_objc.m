@@ -59,9 +59,17 @@ enum {
 @implementation LuiAxBridge
 @end
 
+typedef struct {
+  NSUInteger start;
+  NSUInteger end;
+  NSRect rect;
+} LuiTextBounds;
+
 @interface LuiAxElement ()
 @property(nonatomic, weak) LuiAxBridge *luiBridge;
 @property(nonatomic) BOOL luiCustomTextEditor;
+@property(nonatomic) NSArray<NSNumber *> *luiLineStarts;
+@property(nonatomic) NSData *luiTextBounds;
 - (void)luiApplySelectedTextRange:(NSRange)range;
 - (void)luiApplyCustomValue:(NSString *)value;
 @end
@@ -108,6 +116,10 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
   lui_enqueue_range(el, code, text, NSMakeRange(0, 0));
 }
 
+static NSRect lui_view_to_screen(NSView *view, NSRect rect)
+{
+  return [view.window convertRectToScreen:[view convertRect:rect toView:nil]];
+}
 
 static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
 {
@@ -305,6 +317,16 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
   if (!self.luiCustomTextEditor) return 0;
   NSString *text = self.accessibilityValue;
   if (index < 0 || (NSUInteger)index > text.length) return NSNotFound;
+  NSArray<NSNumber *> *starts = self.luiLineStarts;
+  if (starts.count > 0) {
+    NSUInteger lo = 0, hi = starts.count;
+    while (hi - lo > 1) {
+      NSUInteger mid = lo + (hi - lo) / 2;
+      if (starts[mid].integerValue <= index) lo = mid;
+      else hi = mid;
+    }
+    return (NSInteger)lo;
+  }
   NSInteger line = 0;
   for (NSUInteger i = 0; i < (NSUInteger)index; ++i)
     if ([text characterAtIndex:i] == '\n') ++line;
@@ -317,6 +339,14 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
   NSUInteger length = [value isKindOfClass:[NSString class]] ? [value length] : 0;
   if (!self.luiCustomTextEditor) return NSMakeRange(0, length);
   if (line < 0) return NSMakeRange(NSNotFound, 0);
+  NSArray<NSNumber *> *starts = self.luiLineStarts;
+  if (starts.count > 0) {
+    if ((NSUInteger)line >= starts.count) return NSMakeRange(NSNotFound, 0);
+    NSUInteger start = starts[(NSUInteger)line].unsignedIntegerValue;
+    NSUInteger end = (NSUInteger)line + 1 < starts.count
+      ? starts[(NSUInteger)line + 1].unsignedIntegerValue : length;
+    return NSMakeRange(start, end - start);
+  }
   NSString *text = value;
   NSUInteger start = 0;
   for (NSUInteger i = 0; i < length; ++i) {
@@ -330,7 +360,28 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
 
 - (NSRect)accessibilityFrameForRange:(NSRange)range
 {
-  return self.accessibilityFrame;
+  NSData *bounds = self.luiTextBounds;
+  if (!self.luiCustomTextEditor || bounds == nil) return self.accessibilityFrame;
+  NSString *text = self.accessibilityValue;
+  if (range.location > text.length || range.length > text.length - range.location)
+    return NSZeroRect;
+
+  const LuiTextBounds *pieces = bounds.bytes;
+  NSUInteger end = NSMaxRange(range);
+  CGRect rect = CGRectNull;
+  for (NSUInteger i = 0; i < bounds.length / sizeof(*pieces); ++i) {
+    LuiTextBounds piece = pieces[i];
+    BOOL overlaps = range.length == 0
+      ? piece.start == range.location && piece.end == range.location
+      : piece.start < end && piece.end > range.location && piece.start < piece.end;
+    if (overlaps && piece.rect.size.height > 0 &&
+        (piece.rect.size.width > 0 ||
+         (range.length == 0 && piece.rect.size.width == 0)))
+      rect = CGRectUnion(rect, NSRectToCGRect(piece.rect));
+  }
+  NSView *view = self.luiBridge.view;
+  if (CGRectIsNull(rect) || view.window == nil) return NSZeroRect;
+  return lui_view_to_screen(view, NSRectFromCGRect(rect));
 }
 
 /* Attributes the property storage does not cover are served through the
@@ -490,7 +541,8 @@ CAMLprim value lui_ax_detach(value vb)
    18 nchars (-1), 19 sel_loc, 20 sel_len, 21 disclosed (-1/0/1),
    22 disclosure level (-1), 23 mark char, 24 invalid,
    25 action mask, 26 textual, 27 value settable, 28 outline item,
-   29 custom text editor. */
+   29 custom text editor, 30 visual line starts in UTF-16,
+   31 optional UTF-16 bounds (start, end, view rect). */
 CAMLprim value lui_ax_apply(value vb, value vid, value vd)
 {
   CAMLparam3(vb, vid, vd);
@@ -505,6 +557,36 @@ CAMLprim value lui_ax_apply(value vb, value vid, value vd)
       el.accessibilityRole = lui_nsstr(Field(vd, 0));
       el.accessibilitySubrole = subrole.length > 0 ? subrole : nil;
       el.luiCustomTextEditor = Bool_val(Field(vd, 29));
+      value vstarts = Field(vd, 30);
+      mlsize_t count = Wosize_val(vstarts);
+      if (count > 0) {
+        NSMutableArray<NSNumber *> *starts = [NSMutableArray arrayWithCapacity:count];
+        for (mlsize_t i = 0; i < count; i++)
+          [starts addObject:@(Long_val(Field(vstarts, i)))];
+        el.luiLineStarts = starts;
+      } else {
+        el.luiLineStarts = nil;
+      }
+      value boundsOption = Field(vd, 31);
+      if (Is_block(boundsOption)) {
+        value vbounds = Field(boundsOption, 0);
+        mlsize_t numBounds = Wosize_val(vbounds);
+        NSMutableData *bounds = [NSMutableData dataWithLength:numBounds * sizeof(LuiTextBounds)];
+        LuiTextBounds *pieces = bounds.mutableBytes;
+        for (mlsize_t i = 0; i < numBounds; ++i) {
+          value piece = Field(vbounds, i);
+          value rect = Field(piece, 2);
+          pieces[i] = (LuiTextBounds){
+            .start = Long_val(Field(piece, 0)),
+            .end = Long_val(Field(piece, 1)),
+            .rect = NSMakeRect(Double_field(rect, 0), Double_field(rect, 1),
+                               Double_field(rect, 2), Double_field(rect, 3))
+          };
+        }
+        el.luiTextBounds = bounds;
+      } else {
+        el.luiTextBounds = nil;
+      }
       el.accessibilityTitle = title.length > 0 ? title : nil;
       el.accessibilityLabel = label.length > 0 ? label : nil;
       long vtag = Int_val(Field(vd, 4));
@@ -616,10 +698,7 @@ CAMLprim value lui_ax_set_frame(value vb, value vid, value vr)
       if (el != nil) {
         NSRect r = NSMakeRect(Double_field(vr, 0), Double_field(vr, 1),
                               Double_field(vr, 2), Double_field(vr, 3));
-        if (b.view != nil) {
-          r = [b.view convertRect:r toView:nil];
-          r = [b.view.window convertRectToScreen:r];
-        }
+        if (b.view != nil) r = lui_view_to_screen(b.view, r);
         el.accessibilityFrame = r;
       }
     }
