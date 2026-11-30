@@ -551,7 +551,8 @@ let set_text_editor t next =
     | Some (id, editor) when
         (match old with
          | Some (old_id, previous) ->
-           id <> old_id || editor.anchor <> previous.anchor
+           id <> old_id || editor.text <> previous.text
+           || editor.anchor <> previous.anchor
            || editor.caret <> previous.caret
          | None -> true) ->
       c_post t.id id notif_text_selection
