@@ -2034,10 +2034,8 @@ module Ui = struct
               (match active_sel_text t store with
                | Some s ->
                  acts := Clipboard_write s :: !acts;
-                 if not (bool_prop store (focused t) "read-only") then begin
-                   let s', m = Lui_text_input.splice t.session "" in
-                   run_text s' m
-                 end
+                 let s', m = Lui_text_input.splice t.session "" in
+                 run_text s' m
                | None -> ())
           | Input.Other 25 when prim ->
             if Lui_text_input.editable store (focused t)
