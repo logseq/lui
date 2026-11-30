@@ -690,16 +690,22 @@ static HRESULT STDMETHODCALLTYPE text_from_point(ITextProvider2 *iface, struct U
   ClientToScreen(n->bridge->hwnd, &origin);
   double x = point.x - origin.x, y = point.y - origin.y;
   double best = HUGE_VAL;
+  double best_edge = HUGE_VAL;
   int position = n->text_caret;
   for (int i = 0; i < n->text_box_count; i++) {
     axw_text_box *box = &n->text_boxes[i];
     RECT rect = box->rect;
     double dy = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
-    double dl = x - rect.left, dr = x - rect.right;
-    double distance = dy * dy + min(dl * dl, dr * dr);
-    if (distance < best) {
+    double dx = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+    double distance = dx * dx + dy * dy;
+    double dl = fabs(x - rect.left), dr = fabs(x - rect.right);
+    double edge = min(dl, dr);
+    /* A containing box has zero distance. Use the insertion edges for
+       ties (including overlapping boxes) and to choose the endpoint. */
+    if (distance < best || (distance == best && edge < best_edge)) {
       best = distance;
-      BOOL near_left = dl * dl <= dr * dr;
+      best_edge = edge;
+      BOOL near_left = dl <= dr;
       position = near_left != box->rtl ? box->start : box->end;
     }
   }

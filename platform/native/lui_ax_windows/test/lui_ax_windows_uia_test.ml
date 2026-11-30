@@ -12,6 +12,9 @@ external test_create_window : unit -> nativeint
 external test_destroy_window : nativeint -> unit
   = "axw_test_destroy_window"
 
+external select_from_point : int -> int -> float -> float -> bool
+  = "lui_axw_probe_select_from_point"
+
 let batch ops = { Lui_protocol.generation = 1; ops }
 let apply t ops = Lui_store.apply_batch t (batch ops)
 
@@ -240,6 +243,34 @@ let test_editor_projection_before_sync () =
     set_text_editor t None;
     check bool "withdrawal removes TextPattern" false (probe_pattern t id text_pattern))
 
+let test_range_from_point_prefers_containing_box () =
+  let store = build_store () in
+  let win = test_create_window () in
+  let open Lui_ax_windows in
+  let t = attach ~frame_of:rect (Lui_a11y.of_store store) win in
+  Fun.protect ~finally:(fun () -> teardown (win, t)) (fun () ->
+    let id = 8 and text = "ב\nA" in
+    apply store [ CreateExtension (id, "test-editor", ""); InsertChild (1, id, 0) ];
+    let bounds =
+      [ (2, 0, { x = 10.; y = 240.; w = 40.; h = 20. });
+        (3, 4, { x = 27.; y = 261.; w = 6.; h = 20. }) ]
+    in
+    set_text_editor ~bounds t (Some (id, { text; anchor = 0; caret = 0; editable = true }));
+    ignore (sync t);
+    let check_point y expected =
+      check bool "selected range from point" true (select_from_point (bridge_id t) id 28. y);
+      let selections =
+        drain_actions t
+        |> List.filter_map (function
+          | node, Set_text_selection { source; location; length }
+            when node = id && source = text -> Some (location, length)
+          | _ -> None)
+      in
+      check (list (pair int int)) "UTF-16 range" [expected, 0] selections
+    in
+    check_point 259. 1;
+    check_point 260.75 2)
+
 let test_detach_safe () =
   let _, win, t = attach_test () in
   teardown (win, t);
@@ -258,6 +289,9 @@ let () =
       ( "actions",
         [ test_case "drain" `Quick test_actions;
           test_case "focus + hit" `Quick test_focus_and_hit ] );
+      ( "text",
+        [ test_case "point prefers containing glyph" `Quick
+            test_range_from_point_prefers_containing_box ] );
       ( "lifecycle",
         [ test_case "publish editor before sync" `Quick test_editor_projection_before_sync;
           test_case "detach" `Quick test_detach_safe ] ) ]

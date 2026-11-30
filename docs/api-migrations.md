@@ -4771,6 +4771,8 @@ offsets. Set `anchor = caret` when there is no selection. Call
 `line_starts` and clipped `bounds` in client pixels when layout is current.
 For each bounds tuple, pass the source offsets at the visual left and right
 edges in that order, then the rectangle.
+`RangeFromPoint` uses the containing rectangle or the nearest rectangle
+when the point is outside the text, then uses its nearest visual edge.
 With no layout, navigation uses the text's hard line breaks and range geometry
 is unavailable.
 

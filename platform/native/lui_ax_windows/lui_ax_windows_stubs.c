@@ -2261,6 +2261,24 @@ CAMLprim value lui_axw_probe_focused(value vid)
   CAMLreturn(Val_int(id));
 }
 
+CAMLprim value lui_axw_probe_select_from_point(value vid, value vnode,
+                                                value vx, value vy)
+{
+  CAMLparam4(vid, vnode, vx, vy);
+  axw_bridge *b = bridge_of_id(Int_val(vid));
+  axw_node *n = b ? resolve(b, Int_val(vnode)) : NULL;
+  if (!n) CAMLreturn(Val_false);
+  POINT origin = {0, 0};
+  ClientToScreen(b->hwnd, &origin);
+  struct UiaPoint point = {origin.x + Double_val(vx), origin.y + Double_val(vy)};
+  ITextRangeProvider *range = NULL;
+  HRESULT hr = n->i_text.lpVtbl->RangeFromPoint(&n->i_text, point, &range);
+  if (FAILED(hr) || !range) CAMLreturn(Val_false);
+  hr = range->lpVtbl->Select(range);
+  range->lpVtbl->Release(range);
+  CAMLreturn(Val_bool(SUCCEEDED(hr)));
+}
+
 #else /* !_WIN32 — stubs that fail at runtime */
 
 #define AXW_STUB1(name)                                                 \
