@@ -2191,6 +2191,20 @@ let child_role_of store id kind unstyled =
         | _ -> Role_none)
       | _ -> Role_none)
 
+(* Modal scrims cover the viewport behind the card. They are not part of
+   the card's overflow box: web mounts the backdrop as a sibling of the
+   dialog, so overflow:hidden on the card must not clip the dimmed area. *)
+let modal_scrim_ops ctx store id kind =
+  match kind with
+  | "dialog" | "sheet" | "drawer" | "modal"
+    when not (kind = "drawer" && Lui_store.prop store id "selected" <> None) ->
+      let scrim_c = theme ctx "scrim" in
+      [ fill (rect ctx.viewport.x ctx.viewport.y ctx.viewport.w ctx.viewport.h)
+          (0., 0., 0., 0.) ~paint:Solid ~c1:scrim_c ~c2:scrim_c
+          ~grad:(0., 0., 0., 0.) ~border:(0., 0., 0., 0.)
+          ~bcolor:(color 0 0 0 0) ~dashed:false ~alpha:1. ]
+  | _ -> []
+
 (* Default surface treatment for kinds that arrive unstyled. Every
    aspect (fill, border, radius, shadow) defers to an explicit prop;
    when nothing is set the token palette supplies the whole look. *)
@@ -2406,21 +2420,7 @@ let default_chrome ctx store id st kind r rs alpha =
       then (12. *. s, 0., 0., 12. *. s)
       else rad (8. *. s)
     in
-    (* A modal surface dims the content it covers. An in-flow drawer
-       pane (carries [selected]) is not modal and gets no scrim. *)
-    let scrim =
-      if kind = "drawer" && Lui_store.prop store id "selected" <> None
-      then []
-      else
-        let scrim_c = theme ctx "scrim" in
-        [ fill (rect ctx.viewport.x ctx.viewport.y ctx.viewport.w
-                ctx.viewport.h)
-            (0., 0., 0., 0.) ~paint:Solid ~c1:scrim_c ~c2:scrim_c
-            ~grad:(0., 0., 0., 0.) ~border:(0., 0., 0., 0.)
-            ~bcolor:(color 0 0 0 0) ~dashed:false ~alpha:1. ]
-    in
-    scrim
-    @ (* Platform title chrome paints inside the top zone the layout
+    (* Platform title chrome paints inside the top zone the layout
        reserved — title_pad gives a 26pt title lane and a 15pt
        description lane (+12pt grabber lane on sheets), stacked on the
        view's top padding. The ink rects hand the whole width to the
@@ -3073,6 +3073,9 @@ let paint_enter ctx store scene alpha f =
     in
     if node_drawn then begin
       let own, down = paint_own ctx store id st kind f.f_rect rs alpha in
+      (* The modal backdrop is outside the card's overflow box even though
+         the native scene emits it from the dialog node. *)
+      emit scene (modal_scrim_ops ctx store id kind);
       if f.f_clips then begin
         (* Outer shadows escape the node's overflow clip, while ancestor
            clips still constrain them. Inset shadows and content stay inside. *)

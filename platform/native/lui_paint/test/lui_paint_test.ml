@@ -693,6 +693,25 @@ let test_scroll_surface_shadow_clip () =
       check bool "clip stack is balanced" true (!clips = []))
     [ 1.; 2. ]
 
+let test_modal_scrim_escapes_card_overflow () =
+  let t = store () in
+  apply t
+    [ Lui_protocol.CreateNode (1, Dialog);
+      SetProp (1, Overflow, StringValue "hidden") ];
+  let card = rect 40. 40. 100. 80. in
+  let h = hooks ~layout:(fun _ -> Lui_paint.placement_of_rect card) () in
+  let s = paint_with h t ~width:200 ~height:200 () in
+  let clips = ref [] and scrim_clips = ref None in
+  List.iter
+    (function
+      | Push_clip c -> clips := c.crect :: !clips
+      | Pop_clip -> clips := List.tl !clips
+      | Fill f when f.frect = rect 0. 0. 200. 200. && f.fcolor.a = 128 ->
+          scrim_clips := Some !clips
+      | _ -> ())
+    s.ops;
+  check bool "scrim outside card clip" true (!scrim_clips = Some [])
+
 let test_shadow_op () =
   let t = store () in
   apply t
@@ -2158,7 +2177,9 @@ let () =
          test_case "cull: promoted popup" `Quick test_cull_escape_popup;
          test_case "cull: dead clip" `Quick test_cull_dead_clip;
          test_case "cull: popup escapes dead clip" `Quick
-           test_cull_dead_clip_popup ]);
+           test_cull_dead_clip_popup;
+         test_case "modal scrim escapes card overflow" `Quick
+           test_modal_scrim_escapes_card_overflow ]);
       ("placement",
        [ test_case "absolute" `Quick test_position_absolute;
          test_case "relative" `Quick test_position_relative;
