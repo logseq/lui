@@ -1714,6 +1714,8 @@ CAMLprim value lui_shx_probe(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_gui(value a) {
   (void)a; return unsupported(); }
+CAMLprim value lui_shx_scope_gtk_accessibility_to_dialogs(value a) {
+  (void)a; return unsupported(); }
 CAMLprim value lui_shx_indicator(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_launcher(value a, value b, value c, value d,
