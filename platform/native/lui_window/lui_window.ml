@@ -1630,7 +1630,7 @@ module Ui = struct
        emit_all (sync_menu_focus t store ~kbd:true)
      | Input.Text_input s ->
        if Hashtbl.mem t.textareas (focused t) then on_component_input ();
-       let source = if Lui_text_input.composing t.session then `Composition else `Typing in
+       let source = if (ime t).Lui_ime.active then `Composition else `Typing in
        let s', m =
          Lui_text_input.feed_ime store t.session (`Commit s)
        in

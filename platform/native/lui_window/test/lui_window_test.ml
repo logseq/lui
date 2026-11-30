@@ -564,6 +564,13 @@ let test_controlled_textarea () =
        source = `Typing; _ }
      :: [{ previous_text = "A😀"; source = `Paste; _ }] -> ()
    | _ -> Alcotest.fail "the next edit uses the controller's accepted snapshot");
+  proposals := [];
+  ignore (Ui.handle ui store rects (Input.Text_editing ("か", 0, 0)));
+  ignore (Ui.handle ui store rects (Input.Text_editing ("", 0, 0)));
+  ignore (Ui.handle ui store rects (Input.Text_input "か"));
+  (match !proposals with
+   | [{ source = `Composition; edit = Some { insert = "か"; _ }; _ }] -> ()
+   | _ -> Alcotest.fail "clearing preedit keeps the following commit in the composition");
   Ui.set_focused ui store 0;
   Lui_store.apply_op store (SetProp (4, TextValue, StringValue "patched"));
   ignore (Ui.store_changed ui store);
