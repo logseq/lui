@@ -36,7 +36,7 @@ matches those offsets. Existing `Set_text_selection` behavior is unchanged.
 A native `box`, `row`, or `column` that opts into press handling now has
 button semantics by default, including `AXPress` on macOS. For example,
 an application can register a plain row's existing activation with
-`row ~on_press_detail:(fun _ -> open_page ()) [text ~value:title []]` and
+`column ~on_press_detail:(fun _ -> open_page ()) [text ~value:title []]` and
 keep a supported explicit role override where one is already set. Retained
 toggle buttons publish their
 `selected` property as the checked state when no explicit checked value
