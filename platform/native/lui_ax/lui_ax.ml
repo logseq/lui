@@ -226,6 +226,7 @@ let notifications_of ~old ~cur =
     (* the state of a toggle is part of its AX value *)
     if o.Lui_a11y.value <> n.Lui_a11y.value
        || o.state.checked <> n.state.checked
+       || (n.role = Tab && o.state.selected <> n.state.selected)
     then add (notif_value, On_element);
     if o.name <> n.name then add (notif_title, On_element);
     if n.state.focused && not o.state.focused then
