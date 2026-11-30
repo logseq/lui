@@ -1192,15 +1192,17 @@ let all_props t s iface =
       | None -> None)
     names
 
-let set_prop t iface prop v =
-  if iface = itf_application && prop = "Id" then begin
-    match v with
-    | DInt i | DUInt i | DN16 i ->
-      t.app_id <- i;
-      true
-    | _ -> false
-  end
-  else false
+let request_value t s v =
+  List.mem "Value" s.interfaces && not s.node.state.disabled
+  && not s.node.state.read_only && Float.is_finite v && t.cb_value s.id v
+
+let set_prop t s iface prop v =
+  match prop, v with
+  | "Id", (DInt i | DUInt i | DN16 i) when iface = itf_application ->
+    t.app_id <- i;
+    true
+  | "CurrentValue", DDbl v when iface = itf_value -> request_value t s v
+  | _ -> false
 
 (* ---------- introspection ---------- *)
 
@@ -1374,7 +1376,7 @@ let iface_table : (string * ififace) list =
       { iname = itf_value;
         iprops =
           [ { pname = "version"; ptype = "u"; paccess = "read" };
-            { pname = "CurrentValue"; ptype = "d"; paccess = "read" };
+            { pname = "CurrentValue"; ptype = "d"; paccess = "readwrite" };
             { pname = "MinimumValue"; ptype = "d"; paccess = "read" };
             { pname = "MaximumValue"; ptype = "d"; paccess = "read" };
             { pname = "MinimumIncrement"; ptype = "d"; paccess = "read" } ];
@@ -1591,7 +1593,7 @@ let obj_call t s (c : call) : reply =
         else if Array.length c.sargs > 2 then DStr c.sargs.(2)
         else DInt 0
       in
-      if set_prop t c.sargs.(0) c.sargs.(1) v then Value []
+      if set_prop t s c.sargs.(0) c.sargs.(1) v then Value []
       else
         Error
           ( "org.freedesktop.DBus.Error.PropertyReadOnly",
@@ -1750,8 +1752,7 @@ let obj_call t s (c : call) : reply =
     when i = itf_text -> Value [ DBool false ]
   (* --- Value --- *)
   | i, "SetCurrentValue" when i = itf_value ->
-    let v = if Array.length c.fargs > 0 then c.fargs.(0) else 0. in
-    Value [ DBool (t.cb_value s.id v) ]
+    Value [ DBool (Array.length c.fargs > 0 && request_value t s c.fargs.(0)) ]
   (* --- Application --- *)
   | i, "GetLocale" when i = itf_application ->
     Value [ DStr (locale ()) ]

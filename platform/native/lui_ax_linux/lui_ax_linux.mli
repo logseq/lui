@@ -280,7 +280,7 @@ val on_caret_request : t -> (int -> int -> bool) -> unit
     [true] accepts (SetCaretOffset answer). *)
 
 val on_value_request : t -> (int -> float -> bool) -> unit
-(** Called when an AT asks to set a numeric value (Value:SetCurrentValue);
+(** Called when an AT writes Value.CurrentValue or calls SetCurrentValue;
     returning [true] accepts and the served record updates on the next
     [update]. *)
 

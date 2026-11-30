@@ -28,6 +28,10 @@ sentence with 2, line with 3, and paragraph with 4. The bridge uses hard
 line breaks for line and paragraph ranges. The older `GetTextAtOffset`
 continues to use the separate boundary constants.
 
+Standard AT-SPI clients can write `Value.CurrentValue` using
+`Properties.Set` with a double variant. The bridge calls the same
+`on_value_request` callback as `Value.SetCurrentValue`.
+
 The native semantic tree omits the contents of password fields from
 names and values, including names derived from descendant text. Give
 an input an explicit label such as `accessibility_label:"Password"`.
