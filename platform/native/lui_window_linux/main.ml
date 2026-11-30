@@ -505,17 +505,19 @@ let () =
      | Lui_ax_linux.A11y_bus -> "a11y-bus")
     (Lui_a11y.node_count a11y);
   (* AT invocations route through the same dispatch path as input. *)
+  let accepts_input = Ui.accepts_accessibility_input ui store in
   Lui_ax_linux.on_action ax (fun id name ->
-    match Lui_linux.a11y_event_of_action store id name with
-    | Some ev -> apply_actions [ Dispatch ev ]
-    | None -> ());
+    if accepts_input id then
+      Option.iter (fun ev -> apply_actions [ Dispatch ev ])
+        (Lui_linux.a11y_event_of_action store id name));
   Lui_ax_linux.on_focus_request ax (fun id ->
-    if Lui_store.mem store id && node_enabled store id then begin
+    if accepts_input id then begin
       Ui.set_focused ui store id;
       apply_actions [ Focus_changed id ]
     end);
   Lui_ax_linux.on_caret_request ax (fun _id _offset -> false);
   Lui_ax_linux.on_value_request ax (fun id v ->
+    accepts_input id &&
     match Lui_linux.a11y_event_of_value store id v with
     | Some ev -> (
       try Lui_app.dispatch_event app ev
