@@ -159,9 +159,15 @@ type transport =
   | Session_bus   (** Serving on the session bus (a11y bus missing) *)
   | A11y_bus      (** Serving on the accessibility bus *)
 
-val create : ?toolkit_name:string -> ?toolkit_version:string -> unit -> t
+val create : ?toolkit_name:string -> ?toolkit_version:string ->
+  ?pressable:(Lui_a11y.node_a11y -> bool) -> unit -> t
 (** [create ()] is a bridge with no tree attached and no bus.  Pure:
-    never touches the transport, so it works on every platform. *)
+    never touches the transport, so it works on every platform.
+    [pressable] adds a host-implemented [press] action to enabled nodes
+    accepted by the predicate. It is evaluated when serving a new or
+    updated semantic node. Call [update] with the affected node ids when
+    eligibility changes only in host state. Handle the action with
+    [on_action_request]. *)
 
 val attach : t -> Lui_a11y.t -> unit
 (** [attach t a11y] binds the forest: every node becomes a served object
@@ -183,7 +189,7 @@ val on_component_geometry :
 
 val update : t -> int list -> unit
 (** [update t changed] applies one [Lui_a11y.update] result (the ids
-    whose records changed) to the served objects and queues the
+    whose records changed), or refreshes supplied ids, and queues the
     resulting events: ChildrenChanged add/remove on parents,
     AddAccessible/RemoveAccessible on the cache, StateChanged,
     PropertyChange (name/description/value/parent/role) and
