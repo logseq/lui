@@ -12,10 +12,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Full runs requested by hand get their own group so pushes cannot cancel them.
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref }}
   # feat/ml-backend: cancel stale push runs too — upstream lands commits
   # every few minutes, so a serialized queue just jams behind the oldest.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/feat/ml-backend' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/ml-backend') }}
 
 jobs:
   macos-coverage:
