@@ -172,6 +172,12 @@
       "events": [
         "SelectionChanged"
       ]
+    },
+    "on_edit": {
+      "payload": "edit",
+      "events": [
+        "TextEdit"
+      ]
     }
   },
   "eventCallbackOverrides": {
@@ -218,6 +224,10 @@
     "selection": {
       "event": "SelectionChanged",
       "fields": ["anchor", "head"]
+    },
+    "edit": {
+      "event": "TextEdit",
+      "fields": ["from_", "to_", "insert"]
     }
   },
   "eventPayloadVariants": {
@@ -2383,6 +2393,11 @@
       "lg": "SelectionEnabled",
       "wire": "selection-enabled",
       "swift": "selectionEnabled"
+    },
+    {
+      "lg": "EditEnabled",
+      "wire": "edit-enabled",
+      "swift": "editEnabled"
     }
   ],
   "events": [
@@ -2590,6 +2605,11 @@
     {
       "lg": "SelectionChanged",
       "fields": [":int", ":int", ":int"],
+      "afterExtension": true
+    },
+    {
+      "lg": "TextEdit",
+      "fields": [":int", ":int", ":int", ":string"],
       "afterExtension": true
     }
   ],

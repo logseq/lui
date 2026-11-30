@@ -318,6 +318,7 @@ type property =
   | VirtualRetentions
   | VirtualRetentionReleases
   | SelectionEnabled
+  | EditEnabled
 
 module Property_map =
   Map.Make
@@ -385,6 +386,7 @@ type event =
   | ExtensionEvent of int * string * string * wire_value String_map.t
   | VirtualRetention of int * int * string
   | SelectionChanged of int * int * int
+  | TextEdit of int * int * int * string
 
 type patch_op =
   | CreateNode of int * node_kind
@@ -447,6 +449,7 @@ let event_node event =
   | VirtualWindow (node, _, _, _, _)
   | VirtualRetention (node, _, _)
   | SelectionChanged (node, _, _)
+  | TextEdit (node, _, _, _)
   | ExtensionEvent (node, _, _, _) -> node
 
 let modal_surface kind = kind = Dialog || kind = Drawer || kind = Sheet
@@ -536,7 +539,7 @@ let event_supported kind event =
     (List.mem key
       ["ArrowLeft";"ArrowRight";"ArrowUp";"ArrowDown";"Home";"End";"PageUp";"PageDown"]
     || (kind = Row || kind = Box) && List.mem key ["Enter";" ";"Escape"])
-  | TextChanged _ | SelectionChanged _ ->
+  | TextChanged _ | SelectionChanged _ | TextEdit _ ->
     (match kind with
     | TextField
     | SecureField
@@ -638,6 +641,7 @@ let event_supported_for_lookup kind lookup event =
   match event with
   | FocusWithinChanged _ -> enabled FocusWithinEnabled && event_supported kind event
   | SelectionChanged _ -> enabled SelectionEnabled && event_supported kind event
+  | TextEdit _ -> enabled EditEnabled && event_supported kind event
   | (Press _ | PressModifiers _) when kind = Link -> enabled PressEnabled
   | NavigatePrevious _ | NavigateNext _ | NavigationKey _ ->
     enabled NavigateEnabled
@@ -1137,6 +1141,7 @@ let common_property_supported kind property =
   | LongPressEnabled -> kind = Button || kind = ToggleButton || kind = ListItem
   | ChangeEnabled -> event_supported kind (Change 0) || event_supported kind (TextChanged (0, "")) || event_supported kind (ValueChanged (0, 0.)) || tree_row_kind kind
   | SelectionEnabled -> event_supported kind (SelectionChanged (0, 0, 0))
+  | EditEnabled -> event_supported kind (TextEdit (0, 0, 0, ""))
   | ToggleEnabled -> event_supported kind (ToggleChanged (0, false)) || tree_row_kind kind
   | PressEnabled ->
     kind = Button
@@ -1750,6 +1755,7 @@ let property_value_supported property value =
   | LongPressEnabled, BoolValue _ -> true
   | ChangeEnabled, BoolValue _ -> true
   | SelectionEnabled, BoolValue _ -> true
+  | EditEnabled, BoolValue _ -> true
   | ToggleEnabled, BoolValue _ -> true
   | PressEnabled, BoolValue _ -> true
   | NavigateEnabled, BoolValue _

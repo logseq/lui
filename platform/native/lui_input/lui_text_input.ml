@@ -117,7 +117,7 @@ let set_caret st ~off ~extend =
 
 (* Splice [ins] over the current selection, pushing undo and
    emitting the resulting TextChanged. *)
-let splice_at st ~lo ~hi ins =
+let splice_at ?store st ~lo ~hi ins =
   let cur = st.text in
   let next =
     String.sub cur 0 lo ^ ins
@@ -141,31 +141,35 @@ let splice_at st ~lo ~hi ins =
                 local_rev = st.local_rev + 1;
                 dirty_since_model = true;
                 undo; redo = [] },
-      [ `Dispatch (TextChanged (st.node, next));
-        `Mirror_text (st.node, next);
-        `Repaint ] )
+      (match store with
+       | Some store when Lui_store.bool_prop store st.node "edit-enabled" ->
+         [ `Dispatch (TextEdit (st.node, lo, hi, ins)) ]
+       | _ -> [])
+      @ [ `Dispatch (TextChanged (st.node, next));
+          `Mirror_text (st.node, next);
+          `Repaint ] )
   end
 
-let splice st ins =
+let splice ?store st ins =
   let n = String.length st.text in
-  splice_at st ~lo:(min (sel_lo st) n) ~hi:(min (sel_hi st) n) ins
+  splice_at ?store st ~lo:(min (sel_lo st) n) ~hi:(min (sel_hi st) n) ins
 
-let delete_between st lo hi =
-  splice { st with anchor = lo; caret = hi } ""
+let delete_between ?store st lo hi =
+  splice ?store { st with anchor = lo; caret = hi } ""
 
 let replace_committed store st (range : Lui_ime.range) text =
   if not (Lui_ime.valid_range st.text range) then st, []
   else
     let before = st in
     let ime, _ = Lui_ime.feed_event st.ime (`Commit "") in
-    let st, actions = splice_at { st with ime } ~lo:range.start ~hi:range.stop text in
+    let st, actions = splice_at ~store { st with ime } ~lo:range.start ~hi:range.stop text in
     if actions = [] && (before.ime.active || before.caret <> st.caret || before.anchor <> st.anchor)
     then st, with_selection store before st [`Repaint]
     else st, with_selection store before st actions
 
 let insert store st s =
   let before = st in
-  let st, actions = splice st s in
+  let st, actions = splice ~store st s in
   (st, with_selection store before st actions)
 
 (* Host-side undo/redo of shadow edits — each replay is a local
@@ -273,19 +277,19 @@ let edit_key hooks store rects st ~(k : Lui_input.key)
        if (Lui_store.bool_prop store n "submit-on-enter" && not mods.shift)
           || mods.ctrl || mods.meta
        then (st, Lui_query.submit store n)
-       else if accepts_edits store n then splice st "\n"
+       else if accepts_edits store n then splice ~store st "\n"
        else (st, [])
      | _ -> (st, Lui_query.submit store n))
   | Lui_input.Backspace ->
     if not (accepts_edits store n) then (st, [])
-    else if sel_hi st > sel_lo st then splice st ""
-    else if caret > 0 then delete_between st (prev caret) caret
+    else if sel_hi st > sel_lo st then splice ~store st ""
+    else if caret > 0 then delete_between ~store st (prev caret) caret
     else (st, [])
   | Lui_input.Delete ->
     if not (accepts_edits store n) then (st, [])
-    else if sel_hi st > sel_lo st then splice st ""
+    else if sel_hi st > sel_lo st then splice ~store st ""
     else if caret < String.length cur then
-      delete_between st caret (next caret)
+      delete_between ~store st caret (next caret)
     else (st, [])
   | Lui_input.Arrow_left ->
     let dest =
@@ -350,7 +354,7 @@ let apply_ime store st actions =
            (match !st.node with
             | 0 -> [ `Repaint ]
             | n when Lui_query.node_enabled store n && accepts_edits store n ->
-              let st', acts = splice !st s in
+              let st', acts = splice ~store !st s in
               st := st';
               `Repaint :: acts
             | _ -> [ `Repaint ])

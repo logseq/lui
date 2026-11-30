@@ -7,6 +7,7 @@ type scroll_completed = { token : int; outcome : string }
 type range = { first : int; last : int }
 type scroll_edges = { at_start : bool; at_end : bool }
 type selection = { anchor : int; head : int }
+type edit = { from_ : int; to_ : int; insert : string }
 type navigation = Previous | Next | Key of navigation_key
 type visible_range = Range of range | Edges of scroll_edges
 
@@ -38,3 +39,4 @@ val on_pointer_enter : Lui_protocol.event -> unit option
 val on_pointer_leave : Lui_protocol.event -> unit option
 val on_focus_within : Lui_protocol.event -> bool option
 val on_selection_change : Lui_protocol.event -> selection option
+val on_edit : Lui_protocol.event -> edit option

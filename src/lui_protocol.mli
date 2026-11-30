@@ -316,6 +316,7 @@ type property =
   | VirtualRetentions
   | VirtualRetentionReleases
   | SelectionEnabled
+  | EditEnabled
 
 module Property_map : Map.S with type key = property
 
@@ -375,6 +376,7 @@ type event =
   | ExtensionEvent of int * string * string * wire_value String_map.t
   | VirtualRetention of int * int * string
   | SelectionChanged of int * int * int
+  | TextEdit of int * int * int * string
 
 type patch_op =
   | CreateNode of int * node_kind
