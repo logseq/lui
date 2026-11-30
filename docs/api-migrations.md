@@ -18,6 +18,8 @@ snapshot after each proposal. Native programmatic `Ui.set_selection` also
 requests selection through the controller. A handled Space or Return consumes
 the corresponding native text commit. Existing unregistered textareas continue to
 dispatch `TextChanged`.
+Cut on a registered read-only textarea copies the selection and keeps its
+text intact.
 
 Call `Ui.sync_textarea ui store ~node` after programmatic editor changes,
 `Ui.reveal_textarea_caret ui store` after layout when an edit moved the

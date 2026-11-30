@@ -567,6 +567,12 @@ let test_controlled_textarea () =
   ignore (Ui.handle ui store rects (Input.Text_input "\r"));
   Alcotest.(check int) "a consumed Shift-Enter suppresses its native commit"
     0 (List.length !proposals);
+  Lui_store.apply_op store (SetProp (4, ReadOnly, BoolValue true));
+  let primary = { Input.mods_none with ctrl = true; meta = true } in
+  ignore (Ui.handle ui store rects (Input.Key_down (Input.Other 27, primary, false)));
+  Alcotest.(check int) "cut does not propose a deletion in a read-only textarea"
+    0 (List.length !proposals);
+  Lui_store.apply_op store (SetProp (4, ReadOnly, BoolValue false));
   accept := true;
   ignore (Ui.handle ui store rects (Input.Paste "paste"));
   accept := false;

@@ -2030,12 +2030,16 @@ module Ui = struct
              | Some s -> acts := Clipboard_write s :: !acts
              | None -> ())
           | Input.Other 27 when prim ->
-            if Lui_text_input.editable store (focused t) then
+            let node = focused t in
+            if Lui_text_input.editable store node then
               (match active_sel_text t store with
                | Some s ->
                  acts := Clipboard_write s :: !acts;
-                 let s', m = Lui_text_input.splice t.session "" in
-                 run_text s' m
+                 if Option.is_none (textarea t store node)
+                    || not (bool_prop store node "read-only") then begin
+                   let s', m = Lui_text_input.splice t.session "" in
+                   run_text s' m
+                 end
                | None -> ())
           | Input.Other 25 when prim ->
             if Lui_text_input.editable store (focused t)
