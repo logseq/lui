@@ -703,6 +703,32 @@ let test_update_add_remove () =
          && e.Ax.detail1 = 1)
        (obj_events evs))
 
+let test_update_press_interfaces () =
+  let t = Lui_store.create () in
+  apply t
+    [ CreateNode (1, Column);
+      CreateNode (2, Text);
+      SetProp (2, Enabled, BoolValue false);
+      InsertChild (1, 2, 0) ];
+  let br = Ax.create ~pressable:(fun n -> n.Lui_a11y.id = 2) () in
+  Ax.attach br (Lui_a11y.of_store t);
+  let cached_press evs =
+    List.find_map
+      (function
+        | Ax.Cache_add ci when ci.path = Ax.path_of 2 ->
+          Some (List.mem "Action" ci.interfaces)
+        | _ -> None)
+      evs
+  in
+  check (option bool) "initially disabled" (Some false)
+    (cached_press (Ax.drain_events br));
+  List.iter (fun enabled ->
+    apply t [ SetProp (2, Enabled, BoolValue enabled) ];
+    Ax.sync br;
+    check (option bool) "refresh cached action" (Some enabled)
+      (cached_press (Ax.drain_events br)))
+    [ true; false ]
+
 let test_update_props () =
   let t = Lui_store.create () in
   apply t
@@ -849,6 +875,7 @@ let () =
             test_action_and_value_callbacks ] );
       ( "update",
         [ test_case "add/remove events" `Quick test_update_add_remove;
+          test_case "refresh cached press interface" `Quick test_update_press_interfaces;
           test_case "prop/state/text events" `Quick test_update_props;
           test_case "focus events" `Quick test_focus_events ] );
       ( "transport",

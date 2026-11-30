@@ -968,11 +968,13 @@ let diff_served t s (n : Lui_a11y.node_a11y) =
   s.atspi_role <- served_role n;
   s.states <- new_states;
   let interfaces, actions = action_profile t n in
+  let interfaces_changed = s.interfaces <> interfaces in
   s.interfaces <- interfaces;
   s.actions <- actions;
   s.text <- new_text;
   s.children <- n.children;
-  s.parent <- n.parent
+  s.parent <- n.parent;
+  if interfaces_changed then Some s else None
 
 let update t changed =
   let a =
@@ -1005,7 +1007,7 @@ let update t changed =
       push t (Cache_add (cache_item_of t s));
       window_events_for t s)
     (List.rev added);
-  List.iter (fun (s, n) -> diff_served t s n) (List.rev modified);
+  let refresh = List.filter_map (fun (s, n) -> diff_served t s n) (List.rev modified) in
   (* Root membership changes are children-changed on the synthetic
      application object. *)
   let new_roots = Lui_a11y.root_ids a in
@@ -1040,7 +1042,10 @@ let update t changed =
                any = D_ref (path_of c) }))
       added;
     t.roots <- new_roots
-  end
+  end;
+  (* libatspi updates a cached object's interfaces on AddAccessible.
+     Keep its identity: there is no RemoveAccessible for an interface change. *)
+  List.iter (fun s -> push t (Cache_add (cache_item_of t s))) refresh
 
 let sync t =
   match t.a11y with
