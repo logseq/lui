@@ -292,6 +292,7 @@ val on_action_request : t -> (int -> string -> bool) -> unit
 val set_custom_actions : t -> (int * custom_action list) list -> unit
 (** Replace the complete snapshot of actions supplied by the host. Actions
     on enabled nodes follow built-in actions and remain in the given order.
+    If there are no built-in actions, the first custom action is the default.
     Supply one entry per node and distinct machine-readable names per node.
     Names already used by a built-in action are ignored. [on_action_request]
     receives the machine-readable name. The localized name and description

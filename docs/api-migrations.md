@@ -4,7 +4,8 @@
 
 Use `Lui_ax_linux.set_custom_actions` to publish a snapshot keyed by
 semantic node ID. The bridge appends these actions to the existing AT-SPI
-Action list, preserving the default action at index zero. Enabled nodes
+Action list, preserving an existing default action at index zero. If a
+node has no built-in actions, its first custom action is the default. Enabled nodes
 with a custom action now advertise Action, and interface changes refresh
 the existing accessible object. Built-in action names take precedence.
 
