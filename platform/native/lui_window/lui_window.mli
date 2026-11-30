@@ -409,17 +409,20 @@ module Ui : sig
   val set_selection :
     t -> Lui_store.t -> int -> anchor:int -> caret:int -> action list
 
+  type textarea_selection = { anchor : int; head : int }
+  type textarea_edit = { from_ : int; to_ : int; insert : string }
+
   type textarea_snapshot = {
     text : string;
-    selection : Lui_event_payloads.selection;
+    selection : textarea_selection;
   }
 
   type textarea_edit_source = [ `Typing | `Paste | `Composition ]
 
   type textarea_proposal = {
     previous_text : string;
-    edit : Lui_event_payloads.edit option;
-    selection : Lui_event_payloads.selection;
+    edit : textarea_edit option;
+    selection : textarea_selection;
     source : textarea_edit_source;
   }
   (** Selection is directed and refers to the text after applying [edit].

@@ -520,17 +520,20 @@ module Ui = struct
     c_rect : int -> float * float * float;
   }
 
+  type textarea_selection = { anchor : int; head : int }
+  type textarea_edit = { from_ : int; to_ : int; insert : string }
+
   type textarea_snapshot = {
     text : string;
-    selection : Lui_event_payloads.selection;
+    selection : textarea_selection;
   }
 
   type textarea_edit_source = [ `Typing | `Paste | `Composition ]
 
   type textarea_proposal = {
     previous_text : string;
-    edit : Lui_event_payloads.edit option;
-    selection : Lui_event_payloads.selection;
+    edit : textarea_edit option;
+    selection : textarea_selection;
     source : textarea_edit_source;
   }
 
@@ -1200,10 +1203,10 @@ module Ui = struct
     | Some controller ->
       let edit = List.find_map (function
         | `Controlled_edit (from_, to_, insert) ->
-          Some ({ from_; to_; insert } : Lui_event_payloads.edit)
+          Some { from_; to_; insert }
         | _ -> None) actions in
       if Option.is_some edit || changed_selection then begin
-        let selection = { Lui_event_payloads.anchor = sel_anchor t; head = caret t } in
+        let selection = { anchor = sel_anchor t; head = caret t } in
         Fun.protect
           ~finally:(fun () -> sync_textarea t store ~node)
           (fun () -> controller.propose { previous_text; edit; selection; source })

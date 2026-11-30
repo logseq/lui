@@ -1,6 +1,3 @@
-type selection = { anchor : int; head : int }
-type edit = { from_ : int; to_ : int; insert : string }
-
 (* Generated from schema/components.json. Do not edit by hand. *)
 
 type pointer_detail = Lui_protocol.pointer_detail
