@@ -13,6 +13,17 @@ snapshot they refer to. Check that snapshot against the current text and use
 Hosts that match every action from `Lui_ax.drain_actions` must add a branch
 for `Set_text_selection` even if they do not publish a custom editor.
 
+### Native accessibility follows press handlers and toggle-button state
+
+A native `box`, `row`, or `column` that opts into press handling now has
+button semantics by default, including `AXPress` on macOS. For example,
+an application can register a row's existing activation with
+`row ~on_press:open_page [text title]` and keep a supported explicit role
+override where one is already set. Retained toggle buttons publish their
+`selected` property as the checked state when no explicit checked value
+is present. On macOS, changes to that state, or to the selected state of
+an explicit tab, notify accessibility clients of an AX value change.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit
