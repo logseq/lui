@@ -1,5 +1,9 @@
 # LUI API migration guide
 
+### Native textarea Return inserts multiline text
+
+In the experimental native host, Return inside a `textarea` now inserts a newline unless `submit-on-enter` is set or a Ctrl/Meta modifier requests submission. Shift+Return still inserts a newline when submission is enabled. Read-only textareas remain unchanged. This corrects editing behavior without any wire or constructor migration.
+
 ### Apple extension callbacks follow their retained event source
 
 `LUIAppleExtensionViewContext.emit` ignores callbacks whose originating
