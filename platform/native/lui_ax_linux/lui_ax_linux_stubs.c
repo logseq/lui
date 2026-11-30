@@ -405,16 +405,17 @@ CAMLprim value lui_ax_dbus_a11y_address(value vc)
 CAMLprim value lui_ax_dbus_embed(value vc, value vpath)
 {
   CAMLparam2(vc, vpath);
-  CAMLlocal2(vt, vs);
+  CAMLlocal3(vt, vname, vdesktop);
   conn_t *c = conn_of(vc);
-  DBusMessage *call, *rep;
+  DBusMessage *call, *rep = NULL;
   DBusMessageIter it, sub;
   DBusError err;
   const char *dname = "", *dpath = "";
   const char *self = p_dbus_bus_get_unique_name(c->conn);
   if (!self) self = "";
+  p_dbus_error_init(&err);
   call = p_dbus_message_new_method_call(
-      "org.a11y.atspi.Registry", "/org/a11y/atspi/registry",
+      "org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root",
       "org.a11y.atspi.Socket", "Embed");
   if (!call) goto done;
   p_dbus_message_iter_init_append(call, &it);
@@ -427,7 +428,6 @@ CAMLprim value lui_ax_dbus_embed(value vc, value vpath)
     p_dbus_message_iter_append_basic(&sub, DBUS_TYPE_OBJECT_PATH, &p);
   }
   p_dbus_message_iter_close_container(&it, &sub);
-  p_dbus_error_init(&err);
   rep = p_dbus_connection_send_with_reply_and_block(c->conn, call, 5000,
                                                     &err);
   if (rep && p_dbus_message_iter_init(rep, &it)
@@ -440,16 +440,16 @@ CAMLprim value lui_ax_dbus_embed(value vc, value vpath)
                == DBUS_TYPE_OBJECT_PATH)
       p_dbus_message_iter_get_basic(&sub, &dpath);
   }
-  if (rep) p_dbus_message_unref(rep);
-  if (p_dbus_error_is_set(&err)) p_dbus_error_free(&err);
 unref_done:
   p_dbus_message_unref(call);
 done:
+  vname = caml_copy_string(dname);
+  vdesktop = caml_copy_string(dpath);
+  if (rep) p_dbus_message_unref(rep);
+  if (p_dbus_error_is_set(&err)) p_dbus_error_free(&err);
   vt = caml_alloc_tuple(2);
-  vs = caml_copy_string(dname);
-  Store_field(vt, 0, vs);
-  vs = caml_copy_string(dpath);
-  Store_field(vt, 1, vs);
+  Store_field(vt, 0, vname);
+  Store_field(vt, 1, vdesktop);
   CAMLreturn(vt);
 }
 

@@ -188,6 +188,17 @@ let itf_socket = "org.a11y.atspi.Socket"
 let itf_properties = "org.freedesktop.DBus.Properties"
 let itf_introspectable = "org.freedesktop.DBus.Introspectable"
 let itf_peer = "org.freedesktop.DBus.Peer"
+
+let wire_interfaces = List.map (fun name -> "org.a11y.atspi." ^ name)
+
+(* AT-SPI serializes state sets as two 32-bit bit masks. *)
+let wire_states states =
+  let mask offset =
+    List.fold_left (fun mask state ->
+      let bit = state - offset in
+      if bit >= 0 && bit < 32 then mask lor (1 lsl bit) else mask) 0 states
+  in
+  [ mask 0; mask 32 ]
 let evt_object = "org.a11y.atspi.Event.Object"
 let evt_focus = "org.a11y.atspi.Event.Focus"
 let evt_window = "org.a11y.atspi.Event.Window"
@@ -1276,8 +1287,9 @@ let iface_table : (string * ififace) list =
               mouts = [ ("", "s") ] };
             { mname = "GetKeyBinding"; mins = [ ("index", "i") ];
               mouts = [ ("", "s") ] };
+            { mname = "GetActions"; mins = []; mouts = [ ("", "a(sss)") ] };
             { mname = "DoAction"; mins = [ ("index", "i") ];
-              mouts = [] } ] } );
+              mouts = [ ("", "b") ] } ] } );
     ( "Text",
       { iname = itf_text;
         iprops =
@@ -1584,7 +1596,7 @@ let obj_call t s (c : call) : reply =
   | i, "GetRelationSet" when i = itf_accessible ->
     Value [ DArr ("(ua(so))", []) ]
   | i, "GetState" when i = itf_accessible ->
-    Value [ DArr ("u", List.map (fun st -> DUInt st) s.states) ]
+    Value [ DArr ("u", List.map (fun st -> DUInt st) (wire_states s.states)) ]
   | i, "GetAttributes" when i = itf_accessible ->
     Value
       [ DDict
@@ -1593,7 +1605,7 @@ let obj_call t s (c : call) : reply =
   | i, "GetApplication" when i = itf_accessible ->
     Value [ DStruct [ DStr t.bus_name; DObj root_path ] ]
   | i, "GetInterfaces" when i = itf_accessible ->
-    Value [ DArr ("s", List.map (fun x -> DStr x) s.interfaces) ]
+    Value [ DArr ("s", List.map (fun x -> DStr x) (wire_interfaces s.interfaces)) ]
   (* --- Action --- *)
   | i, ("GetName" | "GetDescription" | "GetLocalizedName")
     when i = itf_action ->
@@ -1606,13 +1618,16 @@ let obj_call t s (c : call) : reply =
               else a.name) ]
      | None -> invalid_args "action index out of range")
   | i, "GetKeyBinding" when i = itf_action -> Value [ DStr "" ]
+  | i, "GetActions" when i = itf_action ->
+    Value [ DArr ("(sss)", List.map (fun (a : action) ->
+      DStruct [ DStr a.name; DStr a.description; DStr "" ]) s.actions) ]
   | i, "DoAction" when i = itf_action ->
     let idx = if Array.length c.iargs > 0 then c.iargs.(0) else -1 in
     (match action_at s idx with
-     | Some a ->
+     | Some a when not s.node.state.disabled ->
        t.cb_action s.id a.name;
-       Value []
-     | None -> invalid_args "action index out of range")
+       Value [ DBool true ]
+     | _ -> Value [ DBool false ])
   (* --- Component --- *)
   | i, "GetExtents" when i = itf_component ->
     (* On-screen geometry needs the layout tree, which the a11y model
@@ -1820,11 +1835,11 @@ let cache_get_items t =
         parent_ref_struct;
         DInt ci.index_in_parent;
         DInt ci.child_count;
-        DArr ("s", List.map (fun x -> DStr x) ci.interfaces);
+        DArr ("s", List.map (fun x -> DStr x) (wire_interfaces ci.interfaces));
         DStr ci.name;
         DUInt ci.role;
         DStr ci.description;
-        DArr ("u", List.map (fun st -> DUInt st) ci.states) ]
+        DArr ("u", List.map (fun st -> DUInt st) (wire_states ci.states)) ]
   in
   let s = root_obj t in
   let app_item =
@@ -1834,11 +1849,11 @@ let cache_get_items t =
         root_parent_dvalue t;
         DInt 0;
         DInt (List.length t.roots);
-        DArr ("s", List.map (fun x -> DStr x) s.interfaces);
+        DArr ("s", List.map (fun x -> DStr x) (wire_interfaces s.interfaces));
         DStr t.toolkit_name;
         DUInt role_application;
         DStr "";
-        DArr ("u", List.map (fun st -> DUInt st) s.states) ]
+        DArr ("u", List.map (fun st -> DUInt st) (wire_states s.states)) ]
   in
   DArr ("((so)(so)(so)iiassusau)", app_item :: List.map item_of items)
 
@@ -1962,8 +1977,8 @@ let emit_event t = function
     c_emit_cache_add !(t.conn) ci.path
       (Option.value ~default:"" ci.parent_path)
       ci.index_in_parent ci.child_count
-      (Array.of_list ci.interfaces) ci.name ci.role ci.description
-      (Array.of_list ci.states)
+      (Array.of_list (wire_interfaces ci.interfaces)) ci.name ci.role ci.description
+      (Array.of_list (wire_states ci.states))
   | Cache_remove p -> c_emit_cache_remove !(t.conn) p
   | Cache_ready -> c_emit_sig !(t.conn) cache_path itf_cache "Ready"
   | Focus_event p -> c_emit_num !(t.conn) p evt_focus "Focus" "" 0 0 0

@@ -1,5 +1,22 @@
 # LUI API migration guide
 
+### The Linux accessibility bridge registers at the desktop root
+
+`Lui_ax_linux.connect` sends the AT-SPI Socket `Embed` call to the
+desktop accessible root and reads its returned reference while the
+reply is still alive. Hosts continue to attach their semantic tree
+and pump the bridge as before. On a desktop with an AT-SPI registry,
+callers can use `Lui_ax_linux.desktop_ref bridge` after connecting to
+confirm registration without an API or wire migration.
+
+The bridge advertises fully qualified D-Bus interface names and packs
+state arrays as two 32-bit bit masks in accessible and cache replies.
+`Action.GetActions` lists the available actions and `Action.DoAction`
+returns a boolean. Standard AT-SPI clients can discover the Action,
+Component and Text interfaces directly. Code decoding raw messages can
+test the Visible state with bit 30 of the first word, and should read
+`DoAction`'s boolean before assuming it accepted the request.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit

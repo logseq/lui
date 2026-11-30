@@ -330,6 +330,21 @@ let test_served_calls () =
   Ax.attach br a;
   ignore (Ax.drain_events br);
   let call = call ~serial:1 in
+  (match value (Ax.handle_call br
+     (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Accessible") ~member:"GetInterfaces" ()))
+   with
+   | [ Ax.DArr ("s", interfaces) ] ->
+     check (list string) "qualified interfaces"
+       (List.map (( ^ ) itf) [ "Accessible"; "Component"; "Action" ])
+       (List.map dstr interfaces)
+   | _ -> fail "GetInterfaces");
+  (match value (Ax.handle_call br
+     (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Accessible") ~member:"GetState" ()))
+   with
+   | [ Ax.DArr ("u", [ Ax.DUInt lo; Ax.DUInt hi ]) ] ->
+     check bool "visible bit" true (lo land (1 lsl 30) <> 0);
+     check int "no high states" 0 hi
+   | _ -> fail "GetState");
   (* name / role *)
   check string "name"
     (single dstr
@@ -558,7 +573,7 @@ let test_action_and_value_callbacks () =
        (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Action")
           ~member:"DoAction" ~iargs:[| 0 |] ())
    with
-   | Ax.Value [] -> ()
+   | Ax.Value [ Ax.DBool true ] -> ()
    | _ -> fail "DoAction reply");
   check string "invoked press" "2:press" !invoked;
   (* action name + NActions property *)
