@@ -189,6 +189,22 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Start iOS simulator
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          import subprocess
+          data = json.loads(subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "--json"], text=True))
+          device = next(device for runtime, devices in data["devices"].items()
+              if runtime.rsplit(".", 1)[-1].startswith("iOS-")
+              for device in devices if device["name"].startswith("iPhone"))
+          if device["state"] != "Booted":
+              subprocess.run(["xcrun", "simctl", "boot", device["udid"]], check=True)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print(f'LUI_IOS_SIMULATOR={device["udid"]}', file=env)
+          PYTHON
       - name: Cache SwiftPM build
         uses: actions/cache@v4
         with:
@@ -214,24 +230,17 @@ jobs:
           -destination 'generic/platform=iOS Simulator'
           -derivedDataPath "$RUNNER_TEMP/lui-ios-build"
           build-for-testing
+      - uses: ./.github/actions/setup-uikit-release
       - name: Actual UIKit runtime checks
         run: |
+          xcrun simctl bootstatus "$LUI_IOS_SIMULATOR" -b
           python3 - <<'PYTHON'
-          import json
           import os
           import subprocess
           import sys
-          data = json.loads(subprocess.check_output(
-              ["xcrun", "simctl", "list", "devices", "available", "--json"], text=True))
-          device = next(device for runtime, devices in data["devices"].items()
-              if runtime.rsplit(".", 1)[-1].startswith("iOS-")
-              for device in devices if device["name"].startswith("iPhone"))
-          if device["state"] != "Booted":
-              subprocess.run(["xcrun", "simctl", "boot", device["udid"]], check=True)
-          subprocess.run(["xcrun", "simctl", "bootstatus", device["udid"], "-b"], check=True)
           for check in ("bounded-virtual-rows", "read-only-field-delegate"):
               subprocess.run([sys.executable, "platform/apple/Tests/RuntimeChecks/run-ios-check.py",
-                  check, "--simulator", device["udid"],
+                  check, "--simulator", os.environ["LUI_IOS_SIMULATOR"], "--reuse-backend-build",
                   "--diagnostics-dir", os.path.join(os.environ["RUNNER_TEMP"], "lui-uikit-diagnostics", check)],
                   check=True)
           PYTHON

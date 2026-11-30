@@ -1,0 +1,24 @@
+name: Warm UIKit Release cache
+
+# The native parity branch has no full CI push run. Seed its cache on trusted
+# base pushes so subsequent PRs can restore the exact UIKit build.
+on:
+  push:
+    branches: [native-parity-0.1-backports]
+    paths:
+      - 'platform/apple/Package.swift'
+      - 'platform/apple/Package.resolved'
+      - 'platform/apple/Sources/**'
+      - 'platform/apple/Tests/RuntimeChecks/build-ios-release.sh'
+      - '.github/actions/setup-uikit-release/**'
+      - '.github/workflows/warm-uikit-release.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-uikit-release
