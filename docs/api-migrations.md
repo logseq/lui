@@ -4592,3 +4592,25 @@ wire-contract or application migration is required.
 Native `position: fixed` elements with explicit `inset`/`inset-*` edges now resolve those edges against the viewport even when their retained parent is a collapsed overlay wrapper. This matches the web containing-block contract and makes bottom/right-pinned shell surfaces visible. Applications that need parent-relative placement should use `position: absolute`; `absolute` keeps the existing parent-containing-block behavior.
 
 The conversion only affects axes with authored inset edges. Anchor-driven popup placement is unchanged when the popup itself does not carry fixed insets.
+
+## macOS host-provided accessibility press actions
+
+`Lui_ax.attach` accepts an optional `~pressable` predicate. An enabled
+element selected by the host exposes `AXPress` with its existing role.
+The predicate runs when a descriptor is published, so any extra host
+metadata it reads must be stable for the element's mounted lifetime.
+
+```ocaml
+let bridge = Lui_ax.attach ~frame_of
+    ~pressable:(fun node -> node.Lui_a11y.role = Static_text
+                           && can_activate_document_text node.id)
+    a11y view
+
+let handle_action (id, action) =
+  match action with
+  | Lui_ax.Press when can_activate_document_text id -> activate_document_text id
+  | _ -> handle_existing_action (id, action)
+```
+
+Consume the action from `Lui_ax.drain_actions` and recheck eligibility at
+dispatch time. Hosts that omit the predicate keep the role-derived actions.
