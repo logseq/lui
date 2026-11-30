@@ -236,10 +236,20 @@ let undo store st ~shift =
             `Repaint ]))
   | _ -> (st, [])
 
+let clamp_grapheme_boundary text offset =
+  let offset = Lui_query.clamp_boundary text offset in
+  let bounds = Lui_paint.grapheme_bounds text in
+  let lo = ref 0 and hi = ref (Array.length bounds - 1) in
+  while !lo < !hi do
+    let mid = (!lo + !hi + 1) / 2 in
+    if bounds.(mid) <= offset then lo := mid else hi := mid - 1
+  done;
+  bounds.(!lo)
+
 let force_selection st ~anchor ~caret =
   { st with
-    caret = Lui_query.clamp_boundary st.text caret;
-    anchor = Lui_query.clamp_boundary st.text anchor }
+    caret = clamp_grapheme_boundary st.text caret;
+    anchor = clamp_grapheme_boundary st.text anchor }
 
 let select_all store st =
   let before = st in

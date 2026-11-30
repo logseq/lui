@@ -653,7 +653,10 @@ module Ui = struct
      does not dispatch SelectionChanged back to the application; the
      application is the source of the projection. *)
   let set_text_selection t store ~anchor ~caret =
-    if Lui_text_input.editable store (Lui_focus.focused t.focus) then begin
+    if Lui_text_input.editable store (Lui_focus.focused t.focus)
+       && (anchor <> Lui_text_input.anchor t.session
+           || caret <> Lui_text_input.caret t.session)
+    then begin
       let next = Lui_text_input.force_selection t.session ~anchor ~caret in
       if
         Lui_text_input.caret next <> Lui_text_input.caret t.session
