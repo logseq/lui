@@ -2481,10 +2481,13 @@ CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
     }
     SDL_Window *window = w->editable
         ? SDL_GetWindowFromID(e->key.windowID) : NULL;
-    /* SDL sends printable input separately. Keep navigation and shortcuts
-       on the raw key path, and match each suppressed press with its release. */
+    /* SDL sends printable text separately and can still report the raw
+       Return that confirms an IME candidate. Do not submit the web form
+       while marked text is active. Pair suppressed presses and releases. */
+    const bool confirming_preedit = w->preedit &&
+        (keycode == SDLK_RETURN || keycode == SDLK_KP_ENTER);
     if (down && window && SDL_TextInputActive(window) &&
-        lui_wpe_text_key(keycode, e->key.mod)) {
+        (confirming_preedit || lui_wpe_text_key(keycode, e->key.mod))) {
       if (tracked) w->suppressed_keys[scancode] = true;
       break;
     }
