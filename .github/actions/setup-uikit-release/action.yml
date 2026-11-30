@@ -1,0 +1,34 @@
+name: UIKit Release helper build
+description: Build or restore the exact iOS Simulator Swift archive and modules
+runs:
+  using: composite
+  steps:
+    - name: Identify UIKit Release toolchain
+      id: toolchain
+      shell: bash
+      run: |
+        xcode_build=$(xcodebuild -version)
+        sdk_build=$(xcrun --sdk iphonesimulator --show-sdk-build-version)
+        toolchain=$(printf '%s\n' "$xcode_build" "$sdk_build" | shasum -a 256 | cut -d' ' -f1)
+        echo "key=$toolchain" >> "$GITHUB_OUTPUT"
+    - name: Restore UIKit Release helper build
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          platform/apple/.build/arm64-apple-ios-simulator/release/Modules
+          platform/apple/.build/arm64-apple-ios-simulator/release/libLUIAppleBackendStatic.a
+        # The helper links these outputs directly, so require an exact match.
+        key: uikit-release-v1-${{ runner.arch }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('platform/apple/Package.swift', 'platform/apple/Package.resolved', 'platform/apple/Sources/**', 'platform/apple/Tests/RuntimeChecks/build-ios-release.sh') }}
+    - name: Build UIKit Release helper
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: bash platform/apple/Tests/RuntimeChecks/build-ios-release.sh --artifacts-only
+    - name: Save UIKit Release helper build
+      if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          platform/apple/.build/arm64-apple-ios-simulator/release/Modules
+          platform/apple/.build/arm64-apple-ios-simulator/release/libLUIAppleBackendStatic.a
+        key: ${{ steps.cache.outputs.cache-primary-key }}

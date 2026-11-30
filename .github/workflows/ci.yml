@@ -230,50 +230,20 @@ jobs:
           -destination 'generic/platform=iOS Simulator'
           -derivedDataPath "$RUNNER_TEMP/lui-ios-build"
           build-for-testing
-      - name: Identify UIKit Release toolchain
-        id: uikit-toolchain
-        run: |
-          xcode_build=$(xcodebuild -version)
-          sdk_build=$(xcrun --sdk iphonesimulator --show-sdk-build-version)
-          toolchain=$(printf '%s\n' "$xcode_build" "$sdk_build" | shasum -a 256 | cut -d' ' -f1)
-          echo "key=$toolchain" >> "$GITHUB_OUTPUT"
-      - name: Restore UIKit Release helper build
-        id: uikit-release
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            platform/apple/.build/arm64-apple-ios-simulator/release/Modules
-            platform/apple/.build/arm64-apple-ios-simulator/release/libLUIAppleBackendStatic.a
-          # The helper links these outputs directly, so require an exact match.
-          key: uikit-release-v1-${{ runner.arch }}-${{ steps.uikit-toolchain.outputs.key }}-${{ hashFiles('platform/apple/Package.swift', 'platform/apple/Package.resolved', 'platform/apple/Sources/**', 'platform/apple/Tests/RuntimeChecks/run-ios-check.py') }}
+      - uses: ./.github/actions/setup-uikit-release
       - name: Actual UIKit runtime checks
-        env:
-          LUI_IOS_RELEASE_CACHE_HIT: ${{ steps.uikit-release.outputs.cache-hit }}
         run: |
           xcrun simctl bootstatus "$LUI_IOS_SIMULATOR" -b
           python3 - <<'PYTHON'
           import os
           import subprocess
           import sys
-          reuse_backend = os.environ["LUI_IOS_RELEASE_CACHE_HIT"] == "true"
           for check in ("bounded-virtual-rows", "read-only-field-delegate"):
-              command = [sys.executable, "platform/apple/Tests/RuntimeChecks/run-ios-check.py",
-                  check, "--simulator", os.environ["LUI_IOS_SIMULATOR"],
-                  "--diagnostics-dir", os.path.join(os.environ["RUNNER_TEMP"], "lui-uikit-diagnostics", check)]
-              if reuse_backend:
-                  command.append("--reuse-backend-build")
-              subprocess.run(command, check=True)
-              reuse_backend = True
+              subprocess.run([sys.executable, "platform/apple/Tests/RuntimeChecks/run-ios-check.py",
+                  check, "--simulator", os.environ["LUI_IOS_SIMULATOR"], "--reuse-backend-build",
+                  "--diagnostics-dir", os.path.join(os.environ["RUNNER_TEMP"], "lui-uikit-diagnostics", check)],
+                  check=True)
           PYTHON
-      - name: Save UIKit Release helper build
-        # Publish successful builds on base refs so PRs can restore them.
-        if: github.event_name == 'push' && steps.uikit-release.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            platform/apple/.build/arm64-apple-ios-simulator/release/Modules
-            platform/apple/.build/arm64-apple-ios-simulator/release/libLUIAppleBackendStatic.a
-          key: ${{ steps.uikit-release.outputs.cache-primary-key }}
       - name: Preserve UIKit failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

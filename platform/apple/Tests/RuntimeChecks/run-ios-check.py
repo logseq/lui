@@ -73,9 +73,7 @@ def main():
         if not library.is_file() or not modules.is_dir():
             parser.error(f"iOS Simulator Release build missing under {build}")
     else:
-        run(["swift", "build", "--build-system", "native", "--package-path", str(ROOT), "--configuration", "release",
-             "--disable-sandbox", "--disable-keychain", "--product", "LUIAppleBackendStatic",
-             "--triple", "arm64-apple-ios17.0-simulator", "--sdk", sdk, "-Xswiftc", "-enable-testing"])
+        run(["bash", str(Path(__file__).with_name("build-ios-release.sh"))])
     with tempfile.TemporaryDirectory(prefix="lui-native-check-") as temporary:
         directory = Path(temporary)
         checkpoint_name = f"native-check-{uuid.uuid4().hex}.log"
