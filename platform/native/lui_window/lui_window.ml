@@ -647,6 +647,23 @@ module Ui = struct
   let set_caret_ops t f = t.caret_ops <- Some f
   let notify_layout t = t.rects_epoch <- t.rects_epoch + 1
   let set_content_rect t f = t.content_rect <- f
+  (* Host-side synchronization for platform-owned editor surfaces: an
+     application that owns an authoritative selection can project it into
+     the focused editable without manufacturing synthetic key input. This
+     does not dispatch SelectionChanged back to the application; the
+     application is the source of the projection. *)
+  let set_text_selection t store ~anchor ~caret =
+    if Lui_text_input.editable store (Lui_focus.focused t.focus) then begin
+      let next = Lui_text_input.force_selection t.session ~anchor ~caret in
+      if
+        Lui_text_input.caret next <> Lui_text_input.caret t.session
+        || Lui_text_input.anchor next <> Lui_text_input.anchor t.session
+      then begin
+        t.session <- next;
+        t.dirty <- true
+      end
+    end
+
   let set_vlist_hook t h = t.vlist_hook <- h
 
   (* ---- state accessors -------------------------------------------- *)

@@ -236,6 +236,11 @@ let undo store st ~shift =
             `Repaint ]))
   | _ -> (st, [])
 
+let force_selection st ~anchor ~caret =
+  { st with
+    caret = Lui_query.clamp_boundary st.text caret;
+    anchor = Lui_query.clamp_boundary st.text anchor }
+
 let select_all store st =
   let before = st in
   let st = { st with anchor = 0; caret = String.length st.text } in
