@@ -505,10 +505,10 @@ let () =
      | Lui_ax_linux.A11y_bus -> "a11y-bus")
     (Lui_a11y.node_count a11y);
   (* AT invocations route through the same dispatch path as input. *)
-  Lui_ax_linux.on_action ax (fun id name ->
+  Lui_ax_linux.on_action_request ax (fun id name ->
     match Lui_linux.a11y_event_of_action store id name with
-    | Some ev -> apply_actions [ Dispatch ev ]
-    | None -> ());
+    | Some ev -> apply_actions [ Dispatch ev ]; true
+    | None -> false);
   Lui_ax_linux.on_focus_request ax (fun id ->
     if Lui_store.mem store id && node_enabled store id then begin
       Ui.set_focused ui store id;

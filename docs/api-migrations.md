@@ -16,6 +16,12 @@ returns a boolean. Standard AT-SPI clients can discover the Action,
 Component and Text interfaces directly. Code decoding raw messages can
 test the Visible state with bit 30 of the first word, and should read
 `DoAction`'s boolean before assuming it accepted the request.
+`DoAction` returns `false` for invalid indices, disabled controls, and
+actions the host declines. Use `on_action_request bridge (fun id name ->
+Option.fold ~none:false ~some:dispatch (event_for id name))` if the
+host's event dispatcher returns whether it handled the event. Existing
+`on_action` callbacks accept each action they receive. Linux native
+activation also reaches double-press-only rows and detail-only checkboxes.
 
 The native semantic tree omits the contents of password fields from
 names and values, including names derived from descendant text. Give

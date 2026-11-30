@@ -652,7 +652,7 @@ type t = {
   mutable trans : transport;
   conn : int ref;
   pending : event Queue.t;
-  mutable cb_action : int -> string -> unit;
+  mutable cb_action : int -> string -> bool;
   mutable cb_focus : int -> unit;
   mutable cb_caret : int -> int -> bool;
   mutable cb_value : int -> float -> bool;
@@ -701,7 +701,7 @@ let create ?(toolkit_name = "lui") ?(toolkit_version = "") () =
     trans = Offline;
     conn = ref 0;
     pending = Queue.create ();
-    cb_action = (fun _ _ -> ());
+    cb_action = (fun _ _ -> false);
     cb_focus = (fun _ -> ());
     cb_caret = (fun _ _ -> false);
     cb_value = (fun _ _ -> false) }
@@ -1051,7 +1051,8 @@ let pending_count t = Queue.length t.pending
 
 (* ---------- callbacks ---------- *)
 
-let on_action t f = t.cb_action <- f
+let on_action_request t f = t.cb_action <- f
+let on_action t f = on_action_request t (fun id name -> f id name; true)
 let on_focus_request t f = t.cb_focus <- f
 let on_caret_request t f = t.cb_caret <- f
 let on_value_request t f = t.cb_value <- f
@@ -1624,9 +1625,8 @@ let obj_call t s (c : call) : reply =
   | i, "DoAction" when i = itf_action ->
     let idx = if Array.length c.iargs > 0 then c.iargs.(0) else -1 in
     (match action_at s idx with
-     | Some a when not s.node.state.disabled ->
-       t.cb_action s.id a.name;
-       Value [ DBool true ]
+       | Some a when not s.node.state.disabled ->
+         Value [ DBool (t.cb_action s.id a.name) ]
      | _ -> Value [ DBool false ])
   (* --- Component --- *)
   | i, "GetExtents" when i = itf_component ->

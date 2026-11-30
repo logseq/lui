@@ -266,7 +266,10 @@ val handle_call : t -> call -> reply
 
 val on_action : t -> (int -> string -> unit) -> unit
 (** [on_action t f] registers the host's action invoker: AT-triggered
-    DoAction on node id calls [f id action_name]. *)
+    DoAction on node id calls [f id action_name] and accepts the action. *)
+
+val on_action_request : t -> (int -> string -> bool) -> unit
+(** Registers an action invoker that returns whether it accepted the action. *)
 
 val on_focus_request : t -> (int -> unit) -> unit
 (** Called when an AT asks the bridge to move focus to a node
