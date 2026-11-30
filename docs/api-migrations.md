@@ -14,8 +14,14 @@ The controller owns undo and redo.
 let cancel =
   Lui_window.Ui.register_textarea ui store ~node
     { snapshot = read_editor; propose = apply_editor_proposal;
-      focus_changed = report_node_focus; key_down = handle_editor_key }
+      focus_changed = report_node_focus;
+      key_down = (fun key mods ~repeat ->
+        match key with
+        | Lui_window.Input.Space when handle_space mods ~repeat -> true
+        | _ -> handle_editor_key key mods ~repeat) }
 ```
+
+Returning `true` for Space also consumes its separate ASCII space commit.
 
 Use `Ui.sync_textarea ui store ~node` after programmatic editor changes. For
 example, an editor key binding can publish follow-up changes from a deferred
