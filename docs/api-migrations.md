@@ -23,8 +23,9 @@ For a pointer or wheel hit, or a keyboard event targeting the focused view,
 call `Lui_webview.dispatch_sdl_event view (Lui_sdl3.Event.unsafe_ptr event)`
 synchronously and keep the polled event live through the call. A `true`
 result means the backend accepted the event for delivery. Keep routing
-pointer motion and button releases to the original press target until
-all held buttons are released, even if the pointer leaves the view.
+pointer motion, additional button presses and button releases to the
+original press target until all held buttons are released, even if the
+pointer leaves the view.
 Clear this ownership when the view hides or the window loses focus.
 Native overlays keep their existing input ownership. The WPE event
 adapter currently handles mouse, wheel and keyboard events. SDL IME
