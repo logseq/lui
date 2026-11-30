@@ -54,7 +54,7 @@ let focusables store ~scope =
        &&
        match scope with
        | None -> true
-       | Some ov -> id = ov || Lui_query.is_desc store id ov)
+       | Some ov -> Lui_query.in_scope store ~scope:ov id)
     (Lui_store.preorder store)
 
 (* Next focusable in tab order; wraps. 0 when no focusable exists. *)
@@ -103,7 +103,7 @@ let scan_autofocus store st ~scope:ov_id =
       if !candidate = None && not (IntSet.mem id st.autofocus_seen)
          && Lui_query.node_enabled store id
          && Lui_query.focus_candidate store id
-         && (ov_id = 0 || id = ov_id || Lui_query.is_desc store id ov_id)
+         && Lui_query.in_scope store ~scope:ov_id id
       then candidate := Some id
     end);
   ({ st with autofocus_seen = refresh_seen st.autofocus_seen !now }, !candidate)
