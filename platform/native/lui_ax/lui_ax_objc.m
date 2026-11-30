@@ -655,10 +655,27 @@ CAMLprim value lui_ax_apply(value vb, value vid, value vd)
       el.luiTextual = Bool_val(Field(vd, 26));
       el.luiValueSettable = Bool_val(Field(vd, 27));
       el.luiOutlineItem = Bool_val(Field(vd, 28));
-      el.luiCustomActionName = lui_nsstr(Field(vd, 32));
     }
   }
   CAMLreturn(Val_unit);
+}
+
+/* Update the custom action without reapplying role-derived setters. */
+CAMLprim value lui_ax_set_custom_action(value vb, value vid, value vname)
+{
+  CAMLparam3(vb, vid, vname);
+  BOOL changed = NO;
+  @autoreleasepool {
+    int bid = (int)Int_val(vb);
+    LuiAxBridge *b = lui_bridge_at(bid);
+    LuiAxElement *el = lui_elem(b, bid, (int)Int_val(vid), 0);
+    if (el != nil) {
+      NSString *name = lui_nsstr(vname);
+      changed = ![(el.luiCustomActionName ?: @"") isEqualToString:name];
+      if (changed) el.luiCustomActionName = name;
+    }
+  }
+  CAMLreturn(Val_bool(changed));
 }
 
 /* link : bridge id -> node id -> parent id -> child ids -> unit.
@@ -887,6 +904,8 @@ CAMLprim value lui_ax_attach(value a) {
 CAMLprim value lui_ax_detach(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_ax_apply(value a, value b, value c) {
+  (void)a; (void)b; (void)c; return unsupported(); }
+CAMLprim value lui_ax_set_custom_action(value a, value b, value c) {
   (void)a; (void)b; (void)c; return unsupported(); }
 CAMLprim value lui_ax_link(value a, value b, value c, value d) {
   (void)a; (void)b; (void)c; (void)d; return unsupported(); }

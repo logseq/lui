@@ -4620,7 +4620,9 @@ dispatch time. Hosts that omit the predicate keep the role-derived actions.
 Use `Lui_ax.set_custom_actions` to give an enabled node one additional action
 with a localized name. Pass the current list of node IDs and names whenever
 eligibility changes. VoiceOver lists these actions alongside the existing
-actions. Hosts that do not publish custom actions retain their prior behavior.
+actions. Registrations for newly mounted store nodes take effect when the
+bridge synchronizes them. Hosts that do not publish custom actions retain
+their prior behavior.
 
 ```ocaml
 Lui_ax.set_custom_actions bridge

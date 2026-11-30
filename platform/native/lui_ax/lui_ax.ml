@@ -32,12 +32,12 @@ module Node_map = Map.Make (Int)
    22 disclosure level (-1), 23 mark char, 24 invalid,
    25 action mask, 26 textual, 27 value settable, 28 outline item,
    29 custom text editor, 30 visual line starts in UTF-16,
-   31 optional UTF-16 bounds (start, end, view rect), 32 custom action name. *)
+   31 optional UTF-16 bounds (start, end, view rect). *)
 type ax_desc =
   string * string * string * string * int * float * string * bool *
   float * bool * float * bool * int * int * int * int * string *
   string * int * int * int * int * int * string * bool * int * bool *
-  bool * bool * bool * int array * (int * int * rect) array option * string
+  bool * bool * bool * int array * (int * int * rect) array option
 
 (* Row sets pushed for list/table/outline containers; fields read
    positionally by the C stub: 0 row ids, 1 visible row ids,
@@ -58,6 +58,7 @@ type t = {
 external c_attach : native_view -> int = "lui_ax_attach"
 external c_detach : int -> unit = "lui_ax_detach"
 external c_apply : int -> int -> ax_desc -> unit = "lui_ax_apply"
+external c_set_custom_action : int -> int -> string -> bool = "lui_ax_set_custom_action"
 external c_link : int -> int -> int -> int array -> unit = "lui_ax_link"
 external c_set_rows : int -> int -> rows_desc -> unit = "lui_ax_set_rows"
 external c_set_frame : int -> int -> rect -> unit = "lui_ax_set_frame"
@@ -76,7 +77,7 @@ let notif_focused = "AXFocusedUIElementChanged"
 let notif_selected_rows = "AXSelectedRowsChanged"
 let notif_expanded = "AXExpandedChanged"
 let notif_text_selection = "AXSelectedTextChanged"
-(* AXLayoutChanged is posted by the C side from [finish], not per node. *)
+let notif_layout = "AXLayoutChanged"
 
 (* ---------- role mapping ---------- *)
 
@@ -446,11 +447,12 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
      | _ -> [||]),
     (match editor with
      | Some (editor, _, Some bounds) -> Some (utf16_bounds editor.text bounds)
-     | _ -> None),
-    (if n.state.disabled then ""
-     else Option.value (Node_map.find_opt n.id t.custom_actions) ~default:"") )
+     | _ -> None) )
 
 (* ---------- bridge ---------- *)
+
+let publish_custom_action t (n : Lui_a11y.node_a11y) name =
+  c_set_custom_action t.id n.id (if n.state.disabled then "" else name)
 
 let rows_of t (n : Lui_a11y.node_a11y) : rows_desc =
   let rows =
@@ -494,7 +496,6 @@ let push_changed t changed =
         c_post t.id id notif_destroyed;
         c_remove t.id id;
         Hashtbl.remove t.pushed id;
-        t.custom_actions <- Node_map.remove id t.custom_actions;
         layout := true
       | _ -> ())
     snapshot;
@@ -505,6 +506,9 @@ let push_changed t changed =
       | Some n ->
         if structure_changed ~old ~cur:(Some n) then layout := true;
         c_apply t.id id (desc_of t n);
+        (match Node_map.find_opt id t.custom_actions with
+         | Some name when publish_custom_action t n name -> layout := true
+         | _ -> ());
         (match t.frame_of id with
          | Some r -> c_set_frame t.id id r
          | None -> ());
@@ -567,6 +571,8 @@ let view t = t.view
 let bridge_id t = t.id
 
 let sync t =
+  let store = Lui_a11y.store t.a11y in
+  t.custom_actions <- Node_map.filter (fun id _ -> Lui_store.mem store id) t.custom_actions;
   let changed = Lui_a11y.sync t.a11y in
   push_changed t changed;
   changed
@@ -583,14 +589,19 @@ let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
 
 let set_custom_actions t actions =
+  let store = Lui_a11y.store t.a11y in
   let next = List.fold_left (fun names (id, name) ->
-    if name <> "" && Option.is_some (Lui_a11y.find t.a11y id)
+    if name <> "" && Lui_store.mem store id
     then Node_map.add id name names else names) Node_map.empty actions in
   let changed = Node_map.merge (fun _ old name ->
-    if old = name then None else Some ()) t.custom_actions next in
+    if old = name then None else Some (opt name)) t.custom_actions next in
   t.custom_actions <- next;
-  if not (Node_map.is_empty changed) then
-    push_changed t (List.map fst (Node_map.bindings changed))
+  let changed_layout = ref false in
+  Node_map.iter (fun id name ->
+    match Lui_a11y.find t.a11y id with
+    | Some n when publish_custom_action t n name -> changed_layout := true
+    | _ -> ()) changed;
+  if !changed_layout then c_post t.id (-1) notif_layout
 
 let set_text_editor ?(line_starts = []) ?bounds t next =
   let next = match next with
