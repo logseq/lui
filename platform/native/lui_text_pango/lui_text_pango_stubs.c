@@ -995,8 +995,8 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
     lui_font_has_flag(h->font, FC_OUTLINE);
   cairo_font_options_set_antialias(opts, aa);
   cairo_font_options_set_subpixel_order(opts, CAIRO_SUBPIXEL_ORDER_RGB);
-  /* Pango shapes with fractional advances. Hint vertically so the outline
-     keeps the horizontal bearings those advances were designed for. */
+  /* Pango shapes with fractional advances. Slight hinting reduces
+     horizontal distortion while keeping the glyph aligned vertically. */
   if (gray_outline)
     cairo_font_options_set_hint_style(opts, CAIRO_HINT_STYLE_SLIGHT);
   cairo_scaled_font_t *sf =

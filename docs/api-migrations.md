@@ -271,9 +271,9 @@ bitmaps as ordinary color glyphs.
 
 When using `LUI_TEXT_ANTIALIAS=gray`, outlined monochrome glyphs retain the
 fractional device-pixel position passed to `Lui_text_pango.rasterize`.
-Vertical hinting aligns the glyph to pixel rows while preserving the
-horizontal bearings used in shaping. Consumers position the mask at its
-returned `left` and `top` offsets from the integer glyph origin.
+Cairo uses slight hinting to reduce horizontal distortion while aligning
+glyphs to pixel rows. Consumers position the mask at its returned `left`
+and `top` offsets from the integer glyph origin.
 
 ### Native typed images paint alt text while no bitmap is available
 
