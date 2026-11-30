@@ -75,6 +75,8 @@ external c_is_composited : nativeint -> bool = "lui_wv_is_composited"
 external c_take_rgba_frame : nativeint -> (int * int * bytes) option
   = "lui_wv_take_rgba_frame"
 external c_set_focus : nativeint -> bool -> unit = "lui_wv_set_focus"
+external c_text_input_area : nativeint -> ((int * int * int * int) * bool) option
+  = "lui_wv_text_input_area"
 external c_dispatch_sdl_event : nativeint -> nativeint -> bool
   = "lui_wv_dispatch_sdl_event"
 external c_capture : nativeint -> string = "lui_wv_capture"
@@ -170,6 +172,7 @@ let set_visible t v = check t; c_set_visible t.native v
 let is_composited t = live t && c_is_composited t.native
 let take_rgba_frame t = if live t then c_take_rgba_frame t.native else None
 let set_focus t focused = check t; c_set_focus t.native focused
+let text_input_area t = if live t then c_text_input_area t.native else None
 let dispatch_sdl_event t event = live t && c_dispatch_sdl_event t.native event
 
 let layout_webview t r =

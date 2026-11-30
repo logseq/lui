@@ -508,6 +508,15 @@ struct LuiWpe {
   unsigned buttons;
   unsigned long load_signal, failure_signal, message_signal;
   uint32_t *pixels;
+#ifdef LUI_WV_SDL
+  void *ime;
+  char *preedit;
+  unsigned preedit_cursor;
+  bool focused, editable;
+  SDL_Rect caret;
+  SDL_WindowID window_id;
+  bool suppressed_keys[SDL_SCANCODE_COUNT];
+#endif
 };
 
 /* Public libwpe input event ABI. */
@@ -637,6 +646,200 @@ typedef struct {
 
 static lui_gtk_t G;
 
+#ifdef LUI_WV_SDL
+/* Public GTypeQuery and the WebKitInputMethodContextClass vtable after its
+   GObjectClass parent. Query the parent size so WPE remains optional and
+   builds without GLib or WebKit development headers. */
+typedef struct {
+  uintptr_t type;
+  const char *type_name;
+  unsigned class_size, instance_size;
+} lui_gtype_query;
+
+typedef struct {
+  void (*preedit_started)(void *);
+  void (*preedit_changed)(void *);
+  void (*preedit_finished)(void *);
+  void (*committed)(void *, const char *);
+  void (*delete_surrounding)(void *, int, unsigned);
+  void (*set_enable_preedit)(void *, int);
+  void (*get_preedit)(void *, char **, void **, unsigned *);
+  int (*filter_key_event)(void *, void *);
+  void (*notify_focus_in)(void *);
+  void (*notify_focus_out)(void *);
+  void (*notify_cursor_area)(void *, int, int, int, int);
+  void (*notify_surrounding)(void *, const char *, unsigned, unsigned, unsigned);
+  void (*reset)(void *);
+} lui_wpe_ime_class;
+
+static struct {
+  uintptr_t type;
+  unsigned parent_class_size;
+  uintptr_t (*g_object_get_type)(void);
+  void (*g_type_query)(uintptr_t, lui_gtype_query *);
+  uintptr_t (*g_type_register_static_simple)(uintptr_t, const char *, unsigned,
+      void (*)(void *, void *), unsigned, void (*)(void *, void *), unsigned);
+  void *(*g_object_new)(uintptr_t, const char *, ...);
+  void *(*g_object_get_data)(void *, const char *);
+  void (*g_object_set_data)(void *, const char *, void *);
+  void (*g_signal_emit_by_name)(void *, const char *, ...);
+  char *(*g_strdup)(const char *);
+  long (*g_utf8_strlen)(const char *, long);
+  uintptr_t (*webkit_input_method_context_get_type)(void);
+  int (*webkit_input_method_context_get_input_purpose)(void *);
+  void (*webkit_web_view_set_input_method_context)(void *, void *);
+} WpeIme;
+
+static const char *lui_wpe_ime_data_key = "lui-wpe-ime-view";
+
+static struct LuiWpe *lui_wpe_ime_view(void *context)
+{
+  return WpeIme.g_object_get_data(context, lui_wpe_ime_data_key);
+}
+
+static void lui_wpe_ime_clear(struct LuiWpe *w)
+{
+  free(w->preedit);
+  w->preedit = NULL;
+  w->preedit_cursor = 0;
+}
+
+static void lui_wpe_ime_clear_sdl(struct LuiWpe *w)
+{
+  SDL_Window *window = SDL_GetWindowFromID(w->window_id);
+  if (window && SDL_TextInputActive(window)) SDL_ClearComposition(window);
+}
+
+static void lui_wpe_ime_reset(void *context)
+{
+  struct LuiWpe *w = lui_wpe_ime_view(context);
+  if (!w || !w->preedit) return;
+  lui_wpe_ime_clear(w);
+  lui_wpe_ime_clear_sdl(w);
+}
+
+static void lui_wpe_ime_get_preedit(void *context, char **text,
+                                   void **underlines, unsigned *cursor)
+{
+  struct LuiWpe *w = lui_wpe_ime_view(context);
+  *text = WpeIme.g_strdup(w && w->preedit ? w->preedit : "");
+  *underlines = NULL;
+  *cursor = w ? w->preedit_cursor : 0;
+}
+
+static void lui_wpe_ime_focus_in(void *context)
+{
+  struct LuiWpe *w = lui_wpe_ime_view(context);
+  if (w) w->editable = w->focused;
+}
+
+static void lui_wpe_ime_focus_out(void *context)
+{
+  struct LuiWpe *w = lui_wpe_ime_view(context);
+  if (!w) return;
+  lui_wpe_ime_reset(context);
+  w->editable = false;
+  w->caret = (SDL_Rect){0};
+}
+
+static void lui_wpe_ime_cursor_area(void *context, int x, int y, int width,
+                                    int height)
+{
+  struct LuiWpe *w = lui_wpe_ime_view(context);
+  if (w) w->caret = (SDL_Rect){x, y, width, height};
+}
+
+static void lui_wpe_ime_class_init(void *klass, void *data)
+{
+  (void)data;
+  lui_wpe_ime_class *ime = (void *)((char *)klass + WpeIme.parent_class_size);
+  ime->get_preedit = lui_wpe_ime_get_preedit;
+  ime->notify_focus_in = lui_wpe_ime_focus_in;
+  ime->notify_focus_out = lui_wpe_ime_focus_out;
+  ime->notify_cursor_area = lui_wpe_ime_cursor_area;
+  ime->reset = lui_wpe_ime_reset;
+}
+
+static void lui_wpe_ime_init(void)
+{
+#define IME_SYMBOL(lib, field) \
+  do { \
+    *(void **)&WpeIme.field = dlsym(lib, #field); \
+    if (!WpeIme.field) return; \
+  } while (0)
+  IME_SYMBOL(G.gobject, g_object_get_type);
+  IME_SYMBOL(G.gobject, g_type_query);
+  IME_SYMBOL(G.gobject, g_type_register_static_simple);
+  IME_SYMBOL(G.gobject, g_object_new);
+  IME_SYMBOL(G.gobject, g_object_get_data);
+  IME_SYMBOL(G.gobject, g_object_set_data);
+  IME_SYMBOL(G.gobject, g_signal_emit_by_name);
+  IME_SYMBOL(G.glib, g_strdup);
+  IME_SYMBOL(G.glib, g_utf8_strlen);
+  IME_SYMBOL(G.webkit, webkit_input_method_context_get_type);
+  IME_SYMBOL(G.webkit, webkit_input_method_context_get_input_purpose);
+  IME_SYMBOL(G.webkit, webkit_web_view_set_input_method_context);
+#undef IME_SYMBOL
+  lui_gtype_query parent = {0}, context = {0};
+  WpeIme.g_type_query(WpeIme.g_object_get_type(), &parent);
+  WpeIme.g_type_query(WpeIme.webkit_input_method_context_get_type(), &context);
+  if (!parent.class_size || !context.instance_size ||
+      context.class_size < parent.class_size + sizeof(lui_wpe_ime_class))
+    return;
+  WpeIme.parent_class_size = parent.class_size;
+  WpeIme.type = WpeIme.g_type_register_static_simple(context.type,
+      "LuiWpeInputMethodContext", context.class_size, lui_wpe_ime_class_init,
+      context.instance_size, NULL, 0);
+}
+
+static void lui_wpe_ime_finish(struct LuiWpe *w)
+{
+  if (!w->preedit) return;
+  lui_wpe_ime_clear(w);
+  WpeIme.g_signal_emit_by_name(w->ime, "preedit-finished");
+}
+
+static void lui_wpe_ime_cancel(struct LuiWpe *w)
+{
+  if (!w->preedit) return;
+  /* WPE 2.36 can leave the marked text behind on preedit-finished.
+     An empty commit replaces the marked range and ends composition. */
+  WpeIme.g_signal_emit_by_name(w->ime, "committed", "");
+  lui_wpe_ime_finish(w);
+}
+
+static void lui_wpe_ime_edit(struct LuiWpe *w, const char *text, int cursor)
+{
+  if (!text || !*text) {
+    lui_wpe_ime_cancel(w);
+    return;
+  }
+  char *copy = strdup(text);
+  if (!copy) return;
+  bool starting = w->preedit == NULL;
+  free(w->preedit);
+  w->preedit = copy;
+  unsigned length = (unsigned)WpeIme.g_utf8_strlen(text, -1);
+  w->preedit_cursor = cursor >= 0 && (unsigned)cursor < length
+      ? (unsigned)cursor : length;
+  if (starting) WpeIme.g_signal_emit_by_name(w->ime, "preedit-started");
+  WpeIme.g_signal_emit_by_name(w->ime, "preedit-changed");
+}
+
+static void lui_wpe_ime_blur(struct LuiWpe *w)
+{
+  w->focused = false;
+  if (w->preedit) {
+    /* Finish before WebKit loses view focus so it removes the live
+       composition while the original editable still owns it. */
+    lui_wpe_ime_clear_sdl(w);
+    lui_wpe_ime_cancel(w);
+  }
+  if (w->ime) lui_wpe_ime_focus_out(w->ime);
+  memset(w->suppressed_keys, 0, sizeof w->suppressed_keys);
+}
+#endif
+
 static int lui_wv_wayland(void)
 {
 #ifdef LUI_WV_SDL
@@ -724,6 +927,9 @@ static int lui_gtk_init(void)
       snprintf(G.err, sizeof G.err, "cannot initialize the WPE shared-memory backend");
       return -1;
     }
+#ifdef LUI_WV_SDL
+    lui_wpe_ime_init();
+#endif
   } else {
     TRY_LIB(x11,    "libX11.so.6", "libX11.so");
     TRY_LIB(gdk,    "libgdk-3.so.0", "libgdk-3.so");
@@ -1003,6 +1209,13 @@ static const char *lui_wpe_create(LuiWv *view, double x, double y,
   void *backend = G.webkit_web_view_backend_new(w->backend, lui_wpe_free, w);
   view->web = G.wpe_web_view_new(backend);
   view->wpe = w;
+#ifdef LUI_WV_SDL
+  if (WpeIme.type) {
+    w->ime = WpeIme.g_object_new(WpeIme.type, NULL);
+    WpeIme.g_object_set_data(w->ime, lui_wpe_ime_data_key, w);
+    WpeIme.webkit_web_view_set_input_method_context(view->web, w->ime);
+  }
+#endif
   return NULL;
 }
 
@@ -1065,6 +1278,14 @@ static void lui_gtk_create(LuiWv *w, value vhost,
 static void lui_gtk_destroy(LuiWv *w)
 {
   if (w->wpe != NULL) {
+#ifdef LUI_WV_SDL
+    if (w->wpe->ime) {
+      lui_wpe_ime_blur(w->wpe);
+      WpeIme.webkit_web_view_set_input_method_context(w->web, NULL);
+      WpeIme.g_object_set_data(w->wpe->ime, lui_wpe_ime_data_key, NULL);
+      G.g_object_unref(w->wpe->ime);
+    }
+#endif
     void *ucc = G.webkit_web_view_get_user_content_manager(w->web);
     G.g_signal_handler_disconnect(ucc, w->wpe->message_signal);
     G.g_signal_handler_disconnect(w->web, w->wpe->load_signal);
@@ -1235,6 +1456,9 @@ static void lui_gtk_set_visible(LuiWv *w, int v)
           LUI_WPE_VISIBLE | LUI_WPE_IN_WINDOW);
     else {
       w->wpe->buttons = 0;
+#ifdef LUI_WV_SDL
+      lui_wpe_ime_blur(w->wpe);
+#endif
       G.wpe_view_backend_remove_activity_state(w->wpe->backend,
           LUI_WPE_VISIBLE | LUI_WPE_IN_WINDOW | LUI_WPE_FOCUSED);
     }
@@ -1297,6 +1521,21 @@ static uint32_t lui_wpe_keysym(SDL_Keycode key)
       return 0xffb0u + (1 + key - SDLK_KP_1) % 10;
     return key >= 32u && key <= 0x10ffffu ? G.wpe_unicode_to_key_code(key) : 0;
   }
+}
+
+static bool lui_wpe_text_key(SDL_Keycode key, SDL_Keymod mod)
+{
+  if ((mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))
+      && !(mod & SDL_KMOD_MODE))
+    return false;
+  if ((key >= 32u && key < 127u) || (key >= 160u && key <= 0x10ffffu))
+    return true;
+  if (key >= SDLK_KP_1 && key <= SDLK_KP_0)
+    return (mod & SDL_KMOD_NUM) != 0;
+  return key == SDLK_KP_PLUS || key == SDLK_KP_MINUS ||
+         key == SDLK_KP_MULTIPLY || key == SDLK_KP_DIVIDE ||
+         key == SDLK_KP_EQUALS ||
+         (key == SDLK_KP_PERIOD && (mod & SDL_KMOD_NUM));
 }
 #endif
 
@@ -2137,15 +2376,47 @@ CAMLprim value lui_wv_set_focus(value v, value focused)
   LuiWv *view = lui_wv_wv(v);
   if (view->wpe != NULL && view->visible) {
     struct LuiWpe *w = view->wpe;
+#ifdef LUI_WV_SDL
+    w->focused = Bool_val(focused);
+#endif
     if (Bool_val(focused))
       G.wpe_view_backend_add_activity_state(w->backend, LUI_WPE_FOCUSED);
     else {
       w->buttons = 0;
+#ifdef LUI_WV_SDL
+      lui_wpe_ime_blur(w);
+#endif
       G.wpe_view_backend_remove_activity_state(w->backend, LUI_WPE_FOCUSED);
     }
   }
 #endif
   CAMLreturn(Val_unit);
+}
+
+CAMLprim value lui_wv_text_input_area(value v)
+{
+  CAMLparam1(v);
+  CAMLlocal3(area, result, input);
+#if defined(__linux__) && defined(LUI_WV_SDL)
+  LuiWv *view = lui_wv_wv(v);
+  struct LuiWpe *w = view->wpe;
+  if (view->visible && w && w->editable) {
+    area = caml_alloc_tuple(4);
+    Store_field(area, 0, Val_int((int)w->x + w->caret.x));
+    Store_field(area, 1, Val_int((int)w->y + w->caret.y));
+    Store_field(area, 2, Val_int(w->caret.w > 0 ? w->caret.w : 1));
+    Store_field(area, 3, Val_int(w->caret.h > 0 ? w->caret.h : 1));
+    /* WEBKIT_INPUT_PURPOSE_PASSWORD */
+    bool secure = WpeIme.webkit_input_method_context_get_input_purpose(w->ime) == 6;
+    input = caml_alloc_tuple(2);
+    Store_field(input, 0, area);
+    Store_field(input, 1, Val_bool(secure));
+    result = caml_alloc(1, 0);
+    Store_field(result, 0, input);
+    CAMLreturn(result);
+  }
+#endif
+  CAMLreturn(Val_none);
 }
 
 CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
@@ -2198,17 +2469,47 @@ CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
   }
   case SDL_EVENT_KEY_DOWN:
   case SDL_EVENT_KEY_UP: {
+    const bool down = e->type == SDL_EVENT_KEY_DOWN;
+    const SDL_Scancode scancode = e->key.scancode;
+    const bool tracked = scancode > SDL_SCANCODE_UNKNOWN &&
+                         scancode < SDL_SCANCODE_COUNT;
     SDL_Keycode keycode = SDL_GetKeyFromScancode(e->key.scancode, e->key.mod, false);
-    uint32_t keysym = lui_wpe_keysym(keycode == SDLK_UNKNOWN ? e->key.key : keycode);
+    if (keycode == SDLK_UNKNOWN) keycode = e->key.key;
+    if (tracked && w->suppressed_keys[scancode]) {
+      if (!down) w->suppressed_keys[scancode] = false;
+      break;
+    }
+    SDL_Window *window = w->editable
+        ? SDL_GetWindowFromID(e->key.windowID) : NULL;
+    /* SDL sends printable input separately. Keep navigation and shortcuts
+       on the raw key path, and match each suppressed press with its release. */
+    if (down && window && SDL_TextInputActive(window) &&
+        lui_wpe_text_key(keycode, e->key.mod)) {
+      if (tracked) w->suppressed_keys[scancode] = true;
+      break;
+    }
+    uint32_t keysym = lui_wpe_keysym(keycode);
     if (keysym == 0) CAMLreturn(Val_false);
     /* SDL Wayland reports the evdev value in raw. XKB starts at 8. */
     lui_wpe_keyboard_event key = {
-      time, keysym, e->key.raw + 8u, e->type == SDL_EVENT_KEY_DOWN,
+      time, keysym, e->key.raw + 8u, down,
       lui_wpe_modifiers(e->key.mod),
     };
     G.wpe_view_backend_dispatch_keyboard_event(w->backend, &key);
     break;
   }
+  case SDL_EVENT_TEXT_EDITING:
+    if (!w->editable) CAMLreturn(Val_false);
+    w->window_id = e->edit.windowID;
+    lui_wpe_ime_edit(w, e->edit.text, e->edit.start);
+    break;
+  case SDL_EVENT_TEXT_INPUT:
+    if (!w->editable) CAMLreturn(Val_false);
+    w->window_id = e->text.windowID;
+    if (e->text.text && *e->text.text)
+      WpeIme.g_signal_emit_by_name(w->ime, "committed", e->text.text);
+    lui_wpe_ime_finish(w);
+    break;
   default:
     CAMLreturn(Val_false);
   }

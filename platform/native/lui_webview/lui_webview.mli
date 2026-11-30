@@ -108,8 +108,15 @@ val take_rgba_frame : t -> (int * int * bytes) option
 val set_focus : t -> bool -> unit
 (** Notify a composited view that the host transferred keyboard focus. *)
 
+val text_input_area : t -> ((int * int * int * int) * bool) option
+(** [Some ((x, y, width, height), secure)] if a focused Wayland view requests text
+    input. The caret rectangle uses logical SDL window coordinates.
+    Use it with [SDL_SetTextInputArea] while this view owns text input.
+    [secure] requests SDL's password input mode.
+    Returns [None] on overlay backends and outside an editable element. *)
+
 val dispatch_sdl_event : t -> nativeint -> bool
-(** Send the SDL pointer, scroll or key event at this address to a
+(** Send the SDL pointer, scroll, key, or text event at this address to a
     composited view. The host must first choose the focused view or hit
     test in logical window coordinates. Use a live, polled [SDL_Event]. *)
 

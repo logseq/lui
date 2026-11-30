@@ -27,9 +27,18 @@ pointer motion, additional button presses and button releases to the
 original press target until all held buttons are released, even if the
 pointer leaves the view.
 Clear this ownership when the view hides or the window loses focus.
-Native overlays keep their existing input ownership. The WPE event
-adapter currently handles mouse, wheel and keyboard events. SDL IME
-composition is unsupported on WPE.
+Native overlays keep their existing input ownership.
+
+To enable IME in a composited WPE view, query
+`Lui_webview.text_input_area view` after pumping WebKit while the view
+owns keyboard focus. On `Some ((x, y, w, h), secure)`, set the SDL
+window's input area to that logical rectangle and enable SDL text input
+with the requested password mode. On `None`, release the view's
+text-input claim. Forward both SDL text events through
+`dispatch_sdl_event` alongside the keyboard events. While SDL text
+input is active for the focused editable view, the adapter consumes
+printable raw presses and releases to avoid duplicate text insertion.
+Without enabling SDL text input, the raw keyboard path still works.
 
 ### GTK accessibility for Linux shell dialogs
 
