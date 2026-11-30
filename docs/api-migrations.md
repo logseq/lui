@@ -52,6 +52,21 @@ let init_shell ~log_warning =
 `gui_available ()` is the first shell probe in this example. A false
 result from the opt-in leaves the already-probed GTK behavior in place.
 
+### Host-supplied Linux AT-SPI press actions
+
+`Lui_ax_linux.create ~pressable ()` can expose an AT-SPI `press` action
+and the `Action` interface for enabled semantic nodes with host-defined
+activation, such as block text that opens an editor. The default action
+list is unchanged when the predicate is omitted. Install a corresponding
+handler with `Lui_ax_linux.on_action_request`:
+
+```ocaml
+let bridge = Lui_ax_linux.create
+    ~pressable:(fun node -> can_activate node.Lui_a11y.id) () in
+Lui_ax_linux.on_action_request bridge (fun id action ->
+    action = "press" && can_activate id && activate id)
+```
+
 ### Linux AT-SPI component geometry
 
 Call `Lui_ax_linux.on_component_geometry bridge ~bounds ~window_origin`

@@ -647,6 +647,7 @@ type rect = { x : int; y : int; width : int; height : int }
 type t = {
   toolkit_name : string;
   toolkit_version : string;
+  pressable : Lui_a11y.node_a11y -> bool;
   mutable a11y : Lui_a11y.t option;
   objs : (int, served) Hashtbl.t;
   mutable roots : int list;
@@ -695,9 +696,11 @@ external c_emit_cache_remove : int -> string -> unit
 
 (* ---------- create / attach ---------- *)
 
-let create ?(toolkit_name = "lui") ?(toolkit_version = "") () =
+let create ?(toolkit_name = "lui") ?(toolkit_version = "")
+    ?(pressable = fun _ -> false) () =
   { toolkit_name;
     toolkit_version;
+    pressable;
     a11y = None;
     objs = Hashtbl.create 64;
     roots = [];
@@ -740,15 +743,27 @@ let served_role (n : Lui_a11y.node_a11y) =
   if n.Lui_a11y.state.password then role_password_text
   else atspi_role_of n.role
 
+let action_profile t (n : Lui_a11y.node_a11y) =
+  let interfaces = interfaces_of n and actions = actions_of n in
+  if n.state.disabled || List.exists (fun (a : action) -> a.name = "press") actions
+     || not (t.pressable n)
+  then interfaces, actions
+  else
+    let interfaces =
+      if List.mem "Action" interfaces then interfaces else interfaces @ ["Action"]
+    in
+    interfaces, { name = "press"; description = "Activate the control" } :: actions
+
 let mk_served t (n : Lui_a11y.node_a11y) =
   let id = n.id in
+  let interfaces, actions = action_profile t n in
   { id;
     path = path_of id;
     node = n;
     atspi_role = served_role n;
     states = stateset_of (parent_role_of t n) n;
-    interfaces = interfaces_of n;
-    actions = actions_of n;
+    interfaces;
+    actions;
     text = text_of n;
     caret = 0;
     children = n.children;
@@ -952,8 +967,9 @@ let diff_served t s (n : Lui_a11y.node_a11y) =
   s.node <- n;
   s.atspi_role <- served_role n;
   s.states <- new_states;
-  s.interfaces <- interfaces_of n;
-  s.actions <- actions_of n;
+  let interfaces, actions = action_profile t n in
+  s.interfaces <- interfaces;
+  s.actions <- actions;
   s.text <- new_text;
   s.children <- n.children;
   s.parent <- n.parent
