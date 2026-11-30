@@ -53,6 +53,7 @@ let () =
     "ToggleChangedDetail", ToggleChangedDetail (0, false, 0);
     "FocusWithinChanged", FocusWithinChanged (0, false);
     "VirtualRetention", VirtualRetention (0, 0, "");
+    "SelectionChanged", SelectionChanged (0, 0, 0);
   ] in
   Yojson.Basic.to_channel stdout (`Assoc [
     "events", `Assoc (List.map (fun (name, event) -> name,

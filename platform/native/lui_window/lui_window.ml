@@ -931,7 +931,7 @@ module Ui = struct
     match ime_surrounding t store with
     | None -> []
     | Some _ ->
-      let session, actions = Lui_text_input.replace_committed t.session range text in
+      let session, actions = Lui_text_input.replace_committed store t.session range text in
       t.session <- session;
       perform_all t store actions
 
@@ -1513,7 +1513,7 @@ module Ui = struct
        (* clipboard text the driver pulled after Paste_request *)
        if s <> "" && Lui_text_input.accepts_edits store (focused t)
        then begin
-         let s', m = Lui_text_input.insert t.session s in
+         let s', m = Lui_text_input.insert store t.session s in
          t.session <- s';
          run m
        end
@@ -1629,7 +1629,7 @@ module Ui = struct
                selectable sibling in the static selection's
                container *)
             if Lui_text_input.editable store (focused t) then begin
-              let s', m = Lui_text_input.select_all t.session in
+              let s', m = Lui_text_input.select_all store t.session in
               t.session <- s';
               run m
             end else begin

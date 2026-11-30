@@ -1934,6 +1934,7 @@ let event_payload = function
   | FocusWithinChanged (_, within) -> Printf.sprintf "focus-within:%b" within
   | PointerMove _ -> "pointer-move"
   | VirtualRetention _ -> "virtual-retention"
+  | SelectionChanged (_, anchor, head) -> Printf.sprintf "selection:%d:%d" anchor head
   | PointerCancel _ -> "pointer-cancel"
   | ToggleChangedDetail (_, checked, modifiers) ->
     Printf.sprintf "toggle-detail:%b:%d" checked modifiers
