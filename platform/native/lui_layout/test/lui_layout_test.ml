@@ -2055,6 +2055,34 @@ let test_positioned_overlay_child kind position () =
     verify 640 720 64. 20.) [1.;2.])
     [Stack;Overlay;Panel;Card;Resizable;ViewThatFits]
 
+let test_fixed_child_escapes_zero_height_parent () =
+  List.iter (fun kind ->
+    List.iter (fun scale ->
+      let store = Lui_store.create () and layout = Lui_layout.create () in
+      apply store [CreateNode (1, Root); CreateNode (2, Stack);
+        InsertChild (1,2,0); SetProp (2,WidthValue,IntValue 640);
+        SetProp (2,HeightValue,IntValue 0); SetProp (2,PaddingValue,IntValue 0);
+        SetProp (2,BorderWidth,IntValue 0);
+        CreateNode (3,Box); InsertChild (2,3,0);
+        SetProp (3,HeightValue,IntValue 1);
+        CreateNode (4,kind); InsertChild (2,4,1);
+        SetProp (4,Position,StringValue "fixed");
+        SetProp (4,InsetRight,FloatValue 32.); SetProp (4,InsetBottom,FloatValue 58.);
+        SetProp (4,WidthValue,IntValue 200); SetProp (4,HeightValue,IntValue 180);
+        SetProp (4,PaddingValue,IntValue 0); SetProp (4,BorderWidth,IntValue 0);
+        CreateNode (5,Box); InsertChild (4,5,0);
+        SetProp (5,WidthValue,IntValue 40); SetProp (5,HeightValue,IntValue 32)];
+      Lui_layout.sync ~scale ~width:(640.*.scale) ~height:(720.*.scale) layout store;
+      let panel=Option.get (Lui_layout.rect layout 4)
+      and child=Option.get (Lui_layout.rect layout 5) in
+      check_rect "fixed position uses viewport height inside a collapsed parent"
+        ((640.-.200.-.32.)*.scale) ((720.-.180.-.58.)*.scale)
+        (200.*.scale) (180.*.scale) panel;
+      check_rect "fixed descendants share the corrected origin"
+        panel.x panel.y (40.*.scale) (32.*.scale) child)
+      [1.;2.])
+    [Box;Popover]
+
 let test_surface_defaults () =
   List.iter (fun (kind, padding) ->
     List.iter (fun scale ->
@@ -2606,6 +2634,7 @@ let () =
          test_case "absolute popup in overlay" `Quick (test_positioned_overlay_child Popover "absolute");
          test_case "fixed box in overlay" `Quick (test_positioned_overlay_child Box "fixed");
          test_case "absolute box in overlay" `Quick (test_positioned_overlay_child Box "absolute");
+         test_case "fixed child in collapsed parent" `Quick test_fixed_child_escapes_zero_height_parent;
          test_case "frozen popover anchor" `Quick test_frozen_popover_anchor;
          test_case "retained popover target" `Quick test_retained_popover_target;
          test_case "anchor alignment offset" `Quick test_anchor_alignment_offset;

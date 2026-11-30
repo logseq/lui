@@ -1968,7 +1968,88 @@ let refine_popups ctx =
   (* Full rebuilds register children before parents; incremental mounts
      can do the reverse. Respect ancestor dependencies in both cases,
      preserving registration order for unrelated surfaces and toasts. *)
-  List.iter visit ordered
+  List.iter visit ordered;
+  (* [position:fixed] uses the viewport as its containing block even
+     when the flex parent is a collapsed overlay wrapper. Convert the
+     viewport-relative result back into the parent's absolute-position
+     coordinate space before the final layout pass. *)
+  let depth id =
+    let rec go id n =
+      match Hashtbl.find_opt ctx.owner id with
+      | Some parent when parent <> frame_id -> go parent (n + 1)
+      | _ -> n
+    in
+    go id 0
+  in
+  let fixed =
+    Hashtbl.fold
+      (fun id node acc ->
+        if pstr ctx.store id "position" = Some "fixed"
+           && List.exists (has_prop ctx.store id)
+                [ "inset"; "inset-top"; "inset-right"; "inset-bottom"; "inset-left" ]
+        then (id, node) :: acc
+        else acc)
+      ctx.nodes []
+    |> List.sort (fun (a, _) (b, _) -> compare (depth a) (depth b))
+  in
+  let fixed_rects = Hashtbl.create (List.length fixed) in
+  List.iter
+    (fun (sid, node) ->
+      match ( Hashtbl.find_opt ctx.applied sid,
+              Hashtbl.find_opt ctx.owner sid,
+              Lui_flex.parent node ) with
+      | Some pstyle, Some owner, Some parent_node ->
+          let pr, parent_style =
+            if owner = frame_id then
+              ({ Lui_flex.x = 0.; y = 0.; w = ctx.vw; h = ctx.vh }, None)
+            else
+              let rect =
+                match Hashtbl.find_opt fixed_rects owner with
+                | Some rect -> rect
+                | None -> final_rect owner parent_node
+              in
+              (rect, Hashtbl.find_opt ctx.applied owner)
+          in
+          let bor_l, bor_t =
+            match parent_style with
+            | Some (parent_style : Lui_flex.style) ->
+              ( edge_px ~owner:pr.w parent_style.border.left
+                  parent_style.border.horizontal parent_style.border,
+                edge_px ~owner:pr.h parent_style.border.top
+                  parent_style.border.vertical parent_style.border )
+            | None -> (0., 0.)
+          in
+          let ml = edge_px ~owner:pr.w pstyle.margin.left
+              pstyle.margin.horizontal pstyle.margin
+          and mt = edge_px ~owner:pr.h pstyle.margin.top
+              pstyle.margin.vertical pstyle.margin in
+          let current = Lui_flex.absolute_layout node in
+          let defined = function Lui_flex.Unset | Lui_flex.Auto -> false | _ -> true in
+          let x =
+            if defined pstyle.position.left then
+              len_px ~owner:ctx.vw pstyle.position.left
+            else if defined pstyle.position.right then
+              ctx.vw -. current.w -. len_px ~owner:ctx.vw pstyle.position.right
+            else current.x
+          and y =
+            if defined pstyle.position.top then
+              len_px ~owner:ctx.vh pstyle.position.top
+            else if defined pstyle.position.bottom then
+              ctx.vh -. current.h -. len_px ~owner:ctx.vh pstyle.position.bottom
+            else current.y
+          in
+          let left = x -. pr.x -. bor_l -. ml
+          and top = y -. pr.y -. bor_t -. mt in
+          Hashtbl.replace fixed_rects sid { current with Lui_flex.x = x; y };
+          Lui_flex.set_style node
+            { pstyle with
+              width = Pt current.w;
+              height = Pt current.h;
+              position =
+                { Lui_flex.edges_auto with left = Pt left; top = Pt top } }
+      | _ -> ())
+    fixed;
+  fixed <> []
 
 (* Union of the frame children's absolute rect edges — the extent the
    laid-out content actually occupies. *)
@@ -2220,8 +2301,8 @@ let build_vrows _t ctx store (v : vlist) ~first ~last =
         refine_grids rctx ~relayout:(fun () ->
           Lui_flex.compute_layout root ~width:v.cross_size
             ~height:Lui_flex.undefined ());
-        refine_popups rctx;
-        (if !(rctx.grids) <> [] || !(rctx.popups) <> [] then
+        let fixed = refine_popups rctx in
+        (if fixed || !(rctx.grids) <> [] || !(rctx.popups) <> [] then
            Lui_flex.compute_layout root ~width:v.cross_size
              ~height:Lui_flex.undefined ());
         vlist_measure v i (Lui_flex.absolute_layout root).h;
@@ -2998,8 +3079,8 @@ let finish ctx (t : t) ~width ~height ~vport ~full =
     (* A table can resize a grid inside a cell. *)
     (if tables <> [] then refine_grids ctx ~relayout:(fun () ->
        Lui_flex.compute_layout root ~width:ew ~height:eh ()));
-    refine_popups ctx;
-    (if !(ctx.grids) <> [] || !(ctx.popups) <> [] then
+    let fixed = refine_popups ctx in
+    (if fixed || !(ctx.grids) <> [] || !(ctx.popups) <> [] then
        Lui_flex.compute_layout root ~width:ew ~height:eh ());
     t.extent <- (ew, eh);
     (* Virtual lists learn their content geometry only after the frame
