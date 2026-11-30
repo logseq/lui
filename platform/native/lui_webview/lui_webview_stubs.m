@@ -515,6 +515,7 @@ struct LuiWpe {
   bool focused, editable;
   SDL_Rect caret;
   SDL_WindowID window_id;
+  uint64_t text_input_reset;
   bool suppressed_keys[SDL_SCANCODE_COUNT];
 #endif
 };
@@ -704,10 +705,21 @@ static void lui_wpe_ime_clear(struct LuiWpe *w)
   w->preedit_cursor = 0;
 }
 
-static void lui_wpe_ime_clear_sdl(struct LuiWpe *w)
+static void lui_wpe_ime_stop_sdl(struct LuiWpe *w)
 {
   SDL_Window *window = SDL_GetWindowFromID(w->window_id);
-  if (window && SDL_TextInputActive(window)) SDL_ClearComposition(window);
+  if (!window || !SDL_TextInputActive(window)) return;
+  /* SDL's Wayland driver has no ClearComposition hook. Disable text input
+     to reset the compositor or IME, and let the host reapply its claim. */
+  SDL_StopTextInput(window);
+  w->text_input_reset = SDL_GetTicksNS();
+}
+
+static bool lui_wpe_ime_accepts_text(struct LuiWpe *w, SDL_WindowID id, uint64_t timestamp)
+{
+  if (!w->editable || timestamp < w->text_input_reset) return false;
+  SDL_Window *window = SDL_GetWindowFromID(id);
+  return window && SDL_TextInputActive(window);
 }
 
 static void lui_wpe_ime_reset(void *context)
@@ -715,7 +727,7 @@ static void lui_wpe_ime_reset(void *context)
   struct LuiWpe *w = lui_wpe_ime_view(context);
   if (!w || !w->preedit) return;
   lui_wpe_ime_clear(w);
-  lui_wpe_ime_clear_sdl(w);
+  lui_wpe_ime_stop_sdl(w);
 }
 
 static void lui_wpe_ime_get_preedit(void *context, char **text,
@@ -832,7 +844,7 @@ static void lui_wpe_ime_blur(struct LuiWpe *w)
   if (w->preedit) {
     /* Finish before WebKit loses view focus so it removes the live
        composition while the original editable still owns it. */
-    lui_wpe_ime_clear_sdl(w);
+    lui_wpe_ime_stop_sdl(w);
     lui_wpe_ime_cancel(w);
   }
   if (w->ime) lui_wpe_ime_focus_out(w->ime);
@@ -2502,12 +2514,14 @@ CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
     break;
   }
   case SDL_EVENT_TEXT_EDITING:
-    if (!w->editable) CAMLreturn(Val_false);
+    if (!lui_wpe_ime_accepts_text(w, e->edit.windowID, e->edit.timestamp))
+      CAMLreturn(Val_false);
     w->window_id = e->edit.windowID;
     lui_wpe_ime_edit(w, e->edit.text, e->edit.start);
     break;
   case SDL_EVENT_TEXT_INPUT:
-    if (!w->editable) CAMLreturn(Val_false);
+    if (!lui_wpe_ime_accepts_text(w, e->text.windowID, e->text.timestamp))
+      CAMLreturn(Val_false);
     w->window_id = e->text.windowID;
     if (e->text.text && *e->text.text)
       WpeIme.g_signal_emit_by_name(w->ime, "committed", e->text.text);

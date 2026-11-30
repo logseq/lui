@@ -39,6 +39,10 @@ text-input claim. Forward both SDL text events through
 input is active for the focused editable view, the adapter consumes
 printable raw presses and releases to avoid duplicate text insertion.
 Without enabling SDL text input, the raw keyboard path still works.
+An Enter press while preedit is active is consumed so IME confirmation
+does not submit a web form. The backend may stop SDL text input when
+WebKit cancels a live composition. Reapply the claim after pumping the
+view if SDL is no longer active, and stop input before switching modes.
 
 ### GTK accessibility for Linux shell dialogs
 

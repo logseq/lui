@@ -112,7 +112,9 @@ val text_input_area : t -> ((int * int * int * int) * bool) option
 (** [Some ((x, y, width, height), secure)] if a focused Wayland view requests text
     input. The caret rectangle uses logical SDL window coordinates.
     Use it with [SDL_SetTextInputArea] while this view owns text input.
-    [secure] requests SDL's password input mode.
+    [secure] requests SDL's password input mode. Recheck whether SDL text
+    input is active after pumping the view. The adapter may stop it when
+    WebKit cancels a live composition.
     Returns [None] on overlay backends and outside an editable element. *)
 
 val dispatch_sdl_event : t -> nativeint -> bool
