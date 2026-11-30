@@ -3020,7 +3020,9 @@ let paint_own ctx store id st kind r rs alpha =
   @ own
   @
   if
-    st.focused && st.focus_visible && focusable kind
+    st.focused && st.focus_visible
+    && (focusable kind
+        || (kind = "text" && Lui_store.bool_prop store id "press-enabled"))
     && not (prop_set store id "focus-shadow")
   then
     let region, radii = match kind with

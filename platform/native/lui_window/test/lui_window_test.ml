@@ -2389,6 +2389,30 @@ let test_static_select () =
        (String.length t > 5 && String.sub t 0 5 = "hello")
    | _ -> Alcotest.fail "expected copy of selection")
 
+let test_pressable_text_selection () =
+  let store = sel_text_store () in
+  Lui_store.apply_batch store
+    { generation = 2; ops = [ SetProp (3, PressEnabled, BoolValue true) ] };
+  let rects = Rects.create () in
+  Layout.refresh store rects ~width:200 ~height:100 ~scale:1.
+    ~measure:Layout.default_measure;
+  let ui = Ui.create () in
+  let handle = Ui.handle ui store rects in
+  let r = Rects.get rects 3 in
+  let y = r.y +. 2. and left = r.x +. 2. and right = r.x +. 27. in
+  ignore (handle (Input.Button_down (left, y, Input.Left, 1, Input.mods_none)));
+  ignore (handle (Input.Move (right, y)));
+  let release = handle (Input.Button_up (right, y, Input.Left, Input.mods_none)) in
+  (match handle (key ~mods:meta (Input.Other 6)) with
+   | [ Clipboard_write text ] when String.starts_with ~prefix:"hel" text -> ()
+   | _ -> Alcotest.fail "dragging pressable text should leave a copyable selection");
+  Alcotest.(check bool) "a selection drag does not activate the text" false
+    (List.mem (Press 3) (press_actions release));
+  ignore (handle (Input.Button_down (left, y, Input.Left, 1, Input.mods_none)));
+  let click = handle (Input.Button_up (left, y, Input.Left, Input.mods_none)) in
+  Alcotest.(check bool) "a click still activates the text" true
+    (List.mem (Press 3) (press_actions click))
+
 (* Column with three selectable text siblings (3, 5, 6) separated by
    a non-selectable line (4) — the bound the cross-node selection
    tests below exercise. *)
@@ -2500,6 +2524,44 @@ let test_tab_activation () =
   (* pointer focus does not show the ring *)
   press_field s rects ui 5. 40.;
   Alcotest.(check bool) "ptr focus" false (Ui.focus_visible ui)
+
+let test_pressable_text_activation () =
+  let store =
+    store_of
+      [ CreateNode (1, Root); CreateNode (2, Text); CreateNode (3, Text);
+        CreateNode (4, Link); InsertChild (1, 2, 0); InsertChild (1, 3, 1);
+        InsertChild (3, 4, 0); SetProp (3, PressEnabled, BoolValue true);
+        SetProp (4, TextValue, StringValue "Reference");
+        SetProp (4, UrlValue, StringValue "https://example.com/reference") ]
+  in
+  let rects = Rects.create () in
+  Layout.refresh store rects ~width:200 ~height:100 ~scale:1.
+    ~measure:Layout.default_measure;
+  let ui = Ui.create () in
+  let handle = Ui.handle ui store rects in
+  ignore (handle (key Input.Tab));
+  Alcotest.(check int) "tab skips static text and reaches the inline control"
+    3 (Ui.focused ui);
+  List.iter (fun k ->
+    (match handle (key k) with
+     | [ Dispatch (Press 3) ] -> ()
+     | _ -> Alcotest.fail "the focused inline control should activate");
+    (match handle (Input.Key_down (k, Input.mods_none, true)) with
+     | [] -> ()
+     | _ -> Alcotest.fail "holding the key should not activate again"))
+    [ Input.Return; Input.Space ];
+  ignore (handle (key Input.Tab));
+  Alcotest.(check int) "tab reaches the nested link" 4 (Ui.focused ui);
+  ignore (handle (key ~mods:shift Input.Tab));
+  Alcotest.(check int) "reverse tab returns to the inline control" 3 (Ui.focused ui);
+  let r = Rects.get rects 4 in
+  let x = r.x +. 1. and y = r.y +. 1. in
+  ignore (handle (Input.Button_down (x, y, Input.Left, 1, Input.mods_none)));
+  Alcotest.(check int) "the pointer press belongs to the URL-only link"
+    4 (Ui.pressed ui);
+  let release = handle (Input.Button_up (x, y, Input.Left, Input.mods_none)) in
+  Alcotest.(check bool) "the nested click does not activate the outer text" false
+    (List.mem (Press 3) (press_actions release))
 
 let test_input_time_kind () =
   Alcotest.(check bool) "time is admitted by the typed input contract" true
@@ -4355,6 +4417,32 @@ let test_assembly_menu_keyboard () =
       (Popover, [ SetProp (2, RoleValue, StringValue "menu") ]);
     ]
 
+let test_pressable_text_menu_hold () =
+  List.iter (fun activation_key ->
+    let asm = assembly_of
+        [ CreateNode (1, Root); CreateNode (2, Text); InsertChild (1, 2, 0);
+          SetProp (2, PressEnabled, BoolValue true) ] in
+    let ui = Assembly.ui asm and store = Assembly.store asm in
+    Ui.set_focused ui store 2;
+    let press () = Assembly.handle asm (key activation_key) |> press_actions in
+    Alcotest.(check bool) "initial key activates the text" true
+      (List.mem (Press 2) (press ()));
+    Lui_store.apply_batch store
+      { generation = 2;
+        ops = [ CreateNode (3, DropdownMenu); InsertChild (1, 3, 1);
+                CreateNode (4, MenuItem); InsertChild (3, 4, 0);
+                SetProp (4, TextValue, StringValue "Item") ] };
+    ignore (Assembly.store_changed asm);
+    let repeated =
+      Assembly.handle asm (Input.Key_down (activation_key, Input.mods_none, true))
+      |> press_actions
+    in
+    Alcotest.(check bool) "a held key does not activate the new menu item" false
+      (List.mem (Press 4) repeated);
+    Alcotest.(check bool) "a fresh key press activates the menu item" true
+      (List.mem (Press 4) (press ())))
+    [ Input.Return; Input.Space ]
+
 let test_menu_open_selection () =
   List.iter
     (fun (selected, navigate_early) ->
@@ -5382,6 +5470,7 @@ let () =
       ( "selection",
         [ Alcotest.test_case "shift+all" `Quick test_sel_shift_and_all;
           Alcotest.test_case "static text" `Quick test_static_select;
+          Alcotest.test_case "pressable static text" `Quick test_pressable_text_selection;
           Alcotest.test_case "siblings" `Quick test_sel_siblings ] );
       ( "clipboard",
         [ Alcotest.test_case "cut/copy/paste" `Quick test_clipboard_cycle;
@@ -5397,6 +5486,7 @@ let () =
       ( "keys",
         [ Alcotest.test_case "focus ring modality" `Quick test_focus_ring_modality;
           Alcotest.test_case "tab activation" `Quick test_tab_activation;
+          Alcotest.test_case "pressable text activation" `Quick test_pressable_text_activation;
           Alcotest.test_case "button navigation keys" `Quick test_button_navigation_keys;
           Alcotest.test_case "negative tabindex" `Quick test_negative_tabindex;
           Alcotest.test_case "time input kind" `Quick test_input_time_kind;
@@ -5468,6 +5558,7 @@ let () =
           Alcotest.test_case "intrinsic menu scroll" `Quick test_assembly_menu_scroll;
           Alcotest.test_case "intrinsic menu keyboard" `Quick test_assembly_menu_keyboard;
           Alcotest.test_case "menu initial selection" `Quick test_menu_open_selection;
+          Alcotest.test_case "pressable text menu hold" `Quick test_pressable_text_menu_hold;
           Alcotest.test_case "select keyboard lifecycle" `Quick test_select_keyboard_lifecycle;
           Alcotest.test_case "menu trigger keyboard lifecycle" `Quick test_menu_trigger_keyboard_lifecycle;
           Alcotest.test_case "submenu keyboard and typeahead" `Quick test_submenu_keyboard_and_typeahead;

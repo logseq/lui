@@ -414,7 +414,8 @@ let compute_value store id role =
 let compute_role store id kind =
   let default =
     match kind with
-    | ("box" | "row" | "column") when bool_prop store id "press-enabled" -> Button
+    | ("box" | "row" | "column" | "text")
+        when bool_prop store id "press-enabled" -> Button
     | _ -> role_of_kind kind
   in
   match prop store id "role" with
