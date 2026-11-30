@@ -368,17 +368,20 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
   NSData *bounds = self.luiTextBounds;
   const LuiTextBounds *pieces = bounds.bytes;
   NSUInteger end = NSMaxRange(range);
-  NSRect rect = NSZeroRect;
+  CGRect rect = CGRectNull;
   for (NSUInteger i = 0; i < bounds.length / sizeof(*pieces); ++i) {
     LuiTextBounds piece = pieces[i];
     BOOL overlaps = range.length == 0
       ? piece.start == range.location && piece.end == range.location
       : piece.start < end && piece.end > range.location && piece.start < piece.end;
-    if (overlaps) rect = NSUnionRect(rect, piece.rect);
+    if (overlaps && piece.rect.size.height > 0 &&
+        (piece.rect.size.width > 0 ||
+         (range.length == 0 && piece.rect.size.width == 0)))
+      rect = CGRectUnion(rect, NSRectToCGRect(piece.rect));
   }
   NSView *view = self.luiBridge.view;
-  if (NSIsEmptyRect(rect) || view.window == nil) return NSZeroRect;
-  return lui_view_to_screen(view, rect);
+  if (CGRectIsNull(rect) || view.window == nil) return NSZeroRect;
+  return lui_view_to_screen(view, NSRectFromCGRect(rect));
 }
 
 /* Attributes the property storage does not cover are served through the
