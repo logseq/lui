@@ -36,13 +36,13 @@ static cairo_antialias_t lui_cairo_antialias(void)
   return CAIRO_ANTIALIAS_SUBPIXEL;
 }
 
-static int lui_font_is_color_font(PangoFont *font)
+static int lui_font_has_flag(PangoFont *font, const char *flag)
 {
   if (!PANGO_IS_FC_FONT(font)) return 0;
   FcPattern *pat = pango_fc_font_get_pattern(PANGO_FC_FONT(font));
   FcBool b = FcFalse;
   return pat != NULL &&
-    FcPatternGetBool(pat, FC_COLOR, 0, &b) == FcResultMatch &&
+    FcPatternGetBool(pat, flag, 0, &b) == FcResultMatch &&
     b == FcTrue;
 }
 
@@ -988,8 +988,8 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
     CAMLreturn(Val_int(0));
   }
 
-  int subpixel = aa == CAIRO_ANTIALIAS_SUBPIXEL &&
-    !lui_font_is_color_font(h->font);
+  int color_font = lui_font_has_flag(h->font, FC_COLOR);
+  int subpixel = aa == CAIRO_ANTIALIAS_SUBPIXEL && !color_font;
   int pad = subpixel ? 2 : 1;
   int left = (int)floor(ext.x_bearing + dx) - pad;
   int top = (int)floor(ext.y_bearing) - pad;
@@ -1009,7 +1009,16 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
   cairo_set_source_rgba(cr, 1., 1., 1., 1.);
   g.x = dx - (double)left;
   g.y = -(double)top;
-  cairo_show_glyphs(cr, &g, 1);
+  if (aa == CAIRO_ANTIALIAS_GRAY && !color_font &&
+      lui_font_has_flag(h->font, FC_OUTLINE)) {
+    /* Cairo's cached grayscale masks snap to integer x coordinates.
+       Filling the outline preserves the atlas slot's fractional x. */
+    cairo_set_antialias(cr, CAIRO_ANTIALIAS_GRAY);
+    cairo_glyph_path(cr, &g, 1);
+    cairo_fill(cr);
+  } else {
+    cairo_show_glyphs(cr, &g, 1);
+  }
   cairo_destroy(cr);
   cairo_surface_flush(surface);
   cairo_scaled_font_destroy(sf);
