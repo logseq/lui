@@ -226,6 +226,20 @@ let test_sync_update () =
   probe_free h1;
   teardown (win, t)
 
+let test_editor_projection_before_sync () =
+  let store = build_store () in
+  let win = test_create_window () in
+  let open Lui_ax_windows in
+  let t = attach ~frame_of:rect (Lui_a11y.of_store store) win in
+  Fun.protect ~finally:(fun () -> teardown (win, t)) (fun () ->
+    let id = 8 and text_pattern = 10014 in
+    apply store [ CreateExtension (id, "test-editor", ""); InsertChild (1, id, 0) ];
+    set_text_editor t (Some (id, { text = "text"; anchor = 4; caret = 4; editable = true }));
+    ignore (sync t);
+    check bool "mounted editor exposes TextPattern" true (probe_pattern t id text_pattern);
+    set_text_editor t None;
+    check bool "withdrawal removes TextPattern" false (probe_pattern t id text_pattern))
+
 let test_detach_safe () =
   let _, win, t = attach_test () in
   teardown (win, t);
@@ -245,4 +259,5 @@ let () =
         [ test_case "drain" `Quick test_actions;
           test_case "focus + hit" `Quick test_focus_and_hit ] );
       ( "lifecycle",
-        [ test_case "detach" `Quick test_detach_safe ] ) ]
+        [ test_case "publish editor before sync" `Quick test_editor_projection_before_sync;
+          test_case "detach" `Quick test_detach_safe ] ) ]
