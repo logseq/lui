@@ -617,6 +617,9 @@ module Ui = struct
     (* Shift+Enter navigation may consume the platform newline commit that
        follows the key event. *)
     mutable suppress_return_commit : bool;
+    (* A fresh keydown ends the previous hold. Keep the originating keys
+       across focus changes so their repeats cannot activate a new target. *)
+    mutable held_text_activation_keys : Input.key list;
     (* Paint-hint channels for the retained fragment pass: scroll
        containers whose offset moved this frame (their whole subtree
        re-derives — ops embed shifted rects), containers whose
@@ -670,7 +673,8 @@ module Ui = struct
       tooltip_direct_index = Hashtbl.create 8;
       tooltip_explicit_index = Hashtbl.create 8; tooltip_scan_rev = -1;
       menu_scope = 0; menu_lineage = []; menu_typeahead_deadline = 0.; menu_reveal = 0; menu_picker = 0; pending_picker = None;
-      suppress_space_commit = false; suppress_return_commit = false; keyboard_input = true; overlay_edit = None;
+      suppress_space_commit = false; suppress_return_commit = false;
+      held_text_activation_keys = []; keyboard_input = true; overlay_edit = None;
       scrolled = Hashtbl.create 8;
       scroll_metrics = Hashtbl.create 8;
       paint_snap =
@@ -1558,6 +1562,11 @@ module Ui = struct
 
   let handle ?spatial ?(on_component_input = fun () -> ()) t store rects input =
     (match input with
+     | Input.Key_down (key, _, false) ->
+         t.held_text_activation_keys <-
+           List.filter ((<>) key) t.held_text_activation_keys
+     | _ -> ());
+    (match input with
      | Input.Move _ | Input.Button_down _ | Input.Wheel _ | Input.Wheel_mods _ ->
          t.keyboard_input <- false
      | Input.Key_down _ -> t.keyboard_input <- true
@@ -1940,6 +1949,11 @@ module Ui = struct
          let s', m = Lui_text_input.insert t.session s in
          run_text ~source:`Paste s' m
        end
+     | Input.Key_down (key, _, true)
+       when List.mem key t.held_text_activation_keys ->
+       on_component_input ();
+       t.suppress_space_commit <- key = Input.Space;
+       t.suppress_return_commit <- key = Input.Return
      | Input.Key_down ((Input.Arrow_left | Input.Arrow_right) as key, mods, _)
        when not (mods.Input.ctrl || mods.Input.meta || mods.Input.alt)
          && t.menu_picker = 0 && Option.is_some (active_menu t store) ->
@@ -2157,15 +2171,19 @@ module Ui = struct
               run_text s' m
             end
             else if Lui_focus.focused t.focus <> 0 && not focused_list then begin
+              let node = Lui_focus.focused t.focus in
               let g', m =
                 Lui_gesture.control_key store t.gesture
-                  ~node:(Lui_focus.focused t.focus)
+                  ~node
                   ~key:(conv_key key) ~mods:(conv_mods mods)
               in
               t.gesture <- g';
               if m <> [] then begin
                 on_component_input ();
-                t.suppress_space_commit <- key = Input.Space
+                t.suppress_space_commit <- key = Input.Space;
+                if (key = Input.Return || key = Input.Space)
+                   && Lui_query.pressable_text store node then
+                  t.held_text_activation_keys <- key :: t.held_text_activation_keys
               end;
               run m
             end else begin

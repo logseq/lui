@@ -4407,6 +4407,32 @@ let test_assembly_menu_keyboard () =
       (Popover, [ SetProp (2, RoleValue, StringValue "menu") ]);
     ]
 
+let test_pressable_text_menu_hold () =
+  List.iter (fun activation_key ->
+    let asm = assembly_of
+        [ CreateNode (1, Root); CreateNode (2, Text); InsertChild (1, 2, 0);
+          SetProp (2, PressEnabled, BoolValue true) ] in
+    let ui = Assembly.ui asm and store = Assembly.store asm in
+    Ui.set_focused ui store 2;
+    let press () = Assembly.handle asm (key activation_key) |> press_actions in
+    Alcotest.(check bool) "initial key activates the text" true
+      (List.mem (Press 2) (press ()));
+    Lui_store.apply_batch store
+      { generation = 2;
+        ops = [ CreateNode (3, DropdownMenu); InsertChild (1, 3, 1);
+                CreateNode (4, MenuItem); InsertChild (3, 4, 0);
+                SetProp (4, TextValue, StringValue "Item") ] };
+    ignore (Assembly.store_changed asm);
+    let repeated =
+      Assembly.handle asm (Input.Key_down (activation_key, Input.mods_none, true))
+      |> press_actions
+    in
+    Alcotest.(check bool) "a held key does not activate the new menu item" false
+      (List.mem (Press 4) repeated);
+    Alcotest.(check bool) "a fresh key press activates the menu item" true
+      (List.mem (Press 4) (press ())))
+    [ Input.Return; Input.Space ]
+
 let test_menu_open_selection () =
   List.iter
     (fun (selected, navigate_early) ->
@@ -5522,6 +5548,7 @@ let () =
           Alcotest.test_case "intrinsic menu scroll" `Quick test_assembly_menu_scroll;
           Alcotest.test_case "intrinsic menu keyboard" `Quick test_assembly_menu_keyboard;
           Alcotest.test_case "menu initial selection" `Quick test_menu_open_selection;
+          Alcotest.test_case "pressable text menu hold" `Quick test_pressable_text_menu_hold;
           Alcotest.test_case "select keyboard lifecycle" `Quick test_select_keyboard_lifecycle;
           Alcotest.test_case "menu trigger keyboard lifecycle" `Quick test_menu_trigger_keyboard_lifecycle;
           Alcotest.test_case "submenu keyboard and typeahead" `Quick test_submenu_keyboard_and_typeahead;
