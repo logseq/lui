@@ -32,7 +32,8 @@ enum {
   LUI_AX_EXPAND,         /* open a collapsible row */
   LUI_AX_COLLAPSE,       /* close a collapsible row */
   LUI_AX_SET_TEXT_SELECTION,
-  LUI_AX_REPLACE_TEXT_SELECTION
+  LUI_AX_REPLACE_TEXT_SELECTION,
+  LUI_AX_CUSTOM_ACTION
 };
 
 /* Bits of LuiAxElement.luiActions — keep in sync with lui_ax.ml. */
@@ -70,6 +71,7 @@ typedef struct {
 @property(nonatomic) BOOL luiCustomTextEditor;
 @property(nonatomic) NSArray<NSNumber *> *luiLineStarts;
 @property(nonatomic) NSData *luiTextBounds;
+@property(nonatomic, copy) NSString *luiCustomActionName;
 - (void)luiApplySelectedTextRange:(NSRange)range;
 - (void)luiApplyCustomValue:(NSString *)value;
 @end
@@ -149,6 +151,24 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
 {
   if (![self luiHas:LUI_AX_BIT_PRESS]) return NO;
   lui_enqueue(self, LUI_AX_PRESS, nil);
+  return YES;
+}
+
+- (NSArray<NSAccessibilityCustomAction *> *)accessibilityCustomActions
+{
+  if (self.luiCustomActionName.length == 0) return nil;
+  return @[[[NSAccessibilityCustomAction alloc]
+    initWithName:self.luiCustomActionName
+    target:self
+    selector:@selector(luiPerformCustomAction:)]];
+}
+
+- (BOOL)luiPerformCustomAction:(NSAccessibilityCustomAction *)action
+{
+  LuiAxBridge *bridge = self.luiBridge;
+  if (bridge == nil || bridge.elements[@(self.luiNodeId)] != self ||
+      ![self.luiCustomActionName isEqualToString:action.name]) return NO;
+  lui_enqueue(self, LUI_AX_CUSTOM_ACTION, nil);
   return YES;
 }
 
@@ -640,6 +660,24 @@ CAMLprim value lui_ax_apply(value vb, value vid, value vd)
   CAMLreturn(Val_unit);
 }
 
+/* Update the custom action without reapplying role-derived setters. */
+CAMLprim value lui_ax_set_custom_action(value vb, value vid, value vname)
+{
+  CAMLparam3(vb, vid, vname);
+  BOOL changed = NO;
+  @autoreleasepool {
+    int bid = (int)Int_val(vb);
+    LuiAxBridge *b = lui_bridge_at(bid);
+    LuiAxElement *el = lui_elem(b, bid, (int)Int_val(vid), 0);
+    if (el != nil) {
+      NSString *name = lui_nsstr(vname);
+      changed = ![(el.luiCustomActionName ?: @"") isEqualToString:name];
+      if (changed) el.luiCustomActionName = name;
+    }
+  }
+  CAMLreturn(Val_bool(changed));
+}
+
 /* link : bridge id -> node id -> parent id -> child ids -> unit.
    A parent id of -1 means the host view is the parent. */
 CAMLprim value lui_ax_link(value vb, value vid, value vparent,
@@ -866,6 +904,8 @@ CAMLprim value lui_ax_attach(value a) {
 CAMLprim value lui_ax_detach(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_ax_apply(value a, value b, value c) {
+  (void)a; (void)b; (void)c; return unsupported(); }
+CAMLprim value lui_ax_set_custom_action(value a, value b, value c) {
   (void)a; (void)b; (void)c; return unsupported(); }
 CAMLprim value lui_ax_link(value a, value b, value c, value d) {
   (void)a; (void)b; (void)c; (void)d; return unsupported(); }
