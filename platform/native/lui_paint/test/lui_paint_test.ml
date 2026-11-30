@@ -1390,7 +1390,11 @@ let test_extension () =
 
 let test_registered_extension_box_decoration () =
   Lui_paint.register_extension ~identifier:"test.decorated"
-    { Lui_paint.paint = (fun _ctx _store _node _r -> []) };
+    { Lui_paint.paint =
+        (fun _ctx _store _node r ->
+          [ Hole
+              { hrect = r; hradii = (0., 0., 0., 0.);
+                hcontinuous = false; hopacity = 1. } ]) };
   let t = store () in
   apply t
     [ Lui_protocol.CreateExtension (1, "test.decorated", "");
@@ -1398,10 +1402,11 @@ let test_registered_extension_box_decoration () =
         (1, "shadow", Lui_protocol.StringValue "0 2px 4px #00000080") ];
   let s = paint_with (hooks ()) t () in
   match s.ops with
-  | [ Shadow sh ] ->
+  | [ Shadow sh; Hole h ] ->
     check bool "dy" true (sh.srect.y = 2.);
     check bool "blur" true (sh.sblur = 4.);
-    check bool "not inset" true (not sh.sinset)
+    check bool "not inset" true (not sh.sinset);
+    check bool "custom paint after decoration" true (h.hrect.w = 100.)
   | _ -> fail "registered extension lost its box shadow"
 
 (* ---------- secure field ---------- *)
