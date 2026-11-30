@@ -23,6 +23,11 @@ host's event dispatcher returns whether it handled the event. Existing
 `on_action` callbacks accept each action they receive. Linux native
 activation also reaches double-press-only rows and detail-only checkboxes.
 
+`Text.GetStringAtOffset` now uses AT-SPI granularity values. Request
+sentence with 2, line with 3, and paragraph with 4. The bridge uses hard
+line breaks for line and paragraph ranges. The older `GetTextAtOffset`
+continues to use the separate boundary constants.
+
 The native semantic tree omits the contents of password fields from
 names and values, including names derived from descendant text. Give
 an input an explicit label such as `accessibility_label:"Password"`.

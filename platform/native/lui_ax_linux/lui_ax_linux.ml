@@ -1504,14 +1504,49 @@ let action_at s i =
 
 let text_string s = Option.value ~default:"" s.text
 
-let text_range_reply s c dir =
+let text_range_reply ?(granularity = false) s c dir =
   let text = text_string s in
   let offset =
     if Array.length c.iargs > 0 then c.iargs.(0) else 0
   and kind =
     if Array.length c.iargs > 1 then c.iargs.(1) else 0
   in
-  let bs, be, _ = text_range ~offset text kind dir in
+  let bs, be =
+    if granularity then
+      let len = String.length text in
+      let i = byte_of_char_offset text offset in
+      if i >= len then (len, len)
+      else
+        match kind with
+        | 0 -> (i, next_boundary text i)
+        | 1 ->
+          let rec preceding_word j =
+            if j = 0 || is_word_char (cp_of_byte text j) then j
+            else preceding_word (prev_boundary text j)
+          in
+          let start = word_start text (preceding_word i) in
+          (min start i, word_start text (word_end text start))
+        | 2 ->
+          let rec after_space j =
+            if j < len && String.contains " \t\n\r" text.[j]
+            then after_space (j + 1)
+            else j
+          in
+          let rec preceding_sentence j =
+            let start = sentence_start text j in
+            if start <= j || j = 0 then start
+            else preceding_sentence (prev_boundary text j)
+          in
+          let start = preceding_sentence i in
+          (start, after_space (sentence_end text start))
+        | 3 | 4 ->
+          (* The bridge has logical lines (hard breaks) only. *)
+          (line_start text i, line_end text i)
+        | _ -> (0, 0)
+    else
+      let bs, be, _ = text_range ~offset text kind dir in
+      (bs, be)
+  in
   Value
     [ DStr (String.sub text bs (be - bs));
       DInt (char_offset_of_byte text bs);
@@ -1699,7 +1734,8 @@ let obj_call t s (c : call) : reply =
   | i, ("GetDefaultAttributeSet" | "GetDefaultAttributes")
     when i = itf_text -> Value [ DDict ("{ss}", []) ]
   | i, "GetAttributeValue" when i = itf_text -> Value [ DStr "" ]
-  | i, "GetStringAtOffset" when i = itf_text -> text_range_reply s c 0
+  | i, "GetStringAtOffset" when i = itf_text ->
+    text_range_reply ~granularity:true s c 0
   | i, "GetCharacterExtents" when i = itf_text ->
     Value [ DInt 0; DInt 0; DInt 0; DInt 0 ]
   | i, "GetOffsetAtPoint" when i = itf_text -> Value [ DInt (-1) ]
