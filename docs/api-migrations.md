@@ -57,15 +57,20 @@ result from the opt-in leaves the already-probed GTK behavior in place.
 `Lui_ax_linux.create ~pressable ()` can expose an AT-SPI `press` action
 and the `Action` interface for enabled semantic nodes with host-defined
 activation, such as block text that opens an editor. The default action
-list is unchanged when the predicate is omitted. Install a corresponding
-handler with `Lui_ax_linux.on_action_request`:
+list is unchanged when the predicate is omitted. Include the host-defined
+action in the dispatcher installed with `Lui_ax_linux.on_action_request`:
 
 ```ocaml
 let bridge = Lui_ax_linux.create
     ~pressable:(fun node -> can_activate node.Lui_a11y.id) () in
 Lui_ax_linux.on_action_request bridge (fun id action ->
-    action = "press" && can_activate id && activate id)
+    if action = "press" && can_activate id then activate id
+    else dispatch_existing_action id action)
 ```
+
+The bridge reevaluates the predicate when it serves a new node or updates
+an existing node's semantic record. If eligibility changes only in host
+state, call `Lui_ax_linux.update bridge affected_ids` to refresh those nodes.
 
 ### Linux AT-SPI component geometry
 
