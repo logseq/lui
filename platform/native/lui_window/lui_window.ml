@@ -1342,11 +1342,12 @@ module Ui = struct
                 alike. *)
              (if focus <> 0 && List.mem focus path
                  && Lui_query.event_supported store focus (Lui_query.ev_text focus) then begin
-                let s', _m =
+                let s', m =
                   Lui_text_input.press (hooks t) store rects t.session
                     ~x:dx ~y:dy ~clicks ~shift:mods.Input.shift
                 in
                 t.session <- s';
+                run m;
                 t.selection <-
                   Lui_selection.arm_drag
                     (Lui_selection.clear t.selection) focus
@@ -1651,7 +1652,7 @@ module Ui = struct
                | Some s ->
                  acts := Clipboard_write s :: !acts;
                  if Lui_text_input.accepts_edits store (focused t) then begin
-                   let s', m = Lui_text_input.splice t.session "" in
+                   let s', m = Lui_text_input.insert store t.session "" in
                    t.session <- s';
                    run m
                  end
@@ -1662,7 +1663,7 @@ module Ui = struct
           | Input.Other 29 when prim ->
             if Lui_text_input.accepts_edits store (focused t) then begin
               let s', m =
-                Lui_text_input.undo t.session ~shift:mods.Input.shift
+                Lui_text_input.undo store t.session ~shift:mods.Input.shift
               in
               t.session <- s';
               run m

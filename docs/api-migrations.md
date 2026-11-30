@@ -2,7 +2,7 @@
 
 ### Textareas can observe native selection changes
 
-`textarea` now accepts `~on_selection_change`, receiving `{ anchor; head }` as byte offsets into the UTF-8 text whenever the native editing caret or selection changes. The experimental native host emits the event for keyboard, pointer, paste/IME and model-correction selection movement. Applications that do not need selection tracking require no migration; for example, use `textarea ~on_selection_change:(fun selection -> save_selection selection.anchor selection.head) []`.
+`textarea` now accepts `~on_selection_change`, receiving `{ anchor; head }` as byte offsets into the UTF-8 text whenever the native editing caret or selection changes. The experimental native host emits the event for keyboard, pointer, paste/IME and model-correction selection movement. `SelectionChanged` is admitted for the other editable text-input kinds as well, although the public constructor callback is currently exposed only on `textarea`; it is appended after the existing protocol events, so all existing event constructor ordinals are unchanged. Applications that do not need selection tracking require no migration; for example, use `textarea ~on_selection_change:(fun selection -> save_selection selection.anchor selection.head) []`.
 
 ### Native textarea Return inserts multiline text
 

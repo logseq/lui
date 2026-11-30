@@ -170,24 +170,33 @@ let insert store st s =
 
 (* Host-side undo/redo of shadow edits — each replay is a local
    edit in revision terms. *)
-let undo st ~shift =
+let undo store st ~shift =
+  let before = st in
   match shift, st.undo, st.redo with
   | false, (s, c, a) :: tl, _ ->
-    ( { st with redo = (st.text, st.caret, st.anchor) :: st.redo;
+    let st =
+      { st with redo = (st.text, st.caret, st.anchor) :: st.redo;
                 undo = tl; text = s; caret = c; anchor = a;
                 local_rev = st.local_rev + 1;
-                dirty_since_model = true },
-      [ `Dispatch (TextChanged (st.node, s));
-        `Mirror_text (st.node, s);
-        `Repaint ] )
+                dirty_since_model = true }
+    in
+    (st,
+     with_selection store before st
+       [ `Dispatch (TextChanged (st.node, s));
+         `Mirror_text (st.node, s);
+         `Repaint ])
   | true, _, (s, c, a) :: tl ->
-    ( { st with undo = (st.text, st.caret, st.anchor) :: st.undo;
+    let st =
+      { st with undo = (st.text, st.caret, st.anchor) :: st.undo;
                 redo = tl; text = s; caret = c; anchor = a;
                 local_rev = st.local_rev + 1;
-                dirty_since_model = true },
-      [ `Dispatch (TextChanged (st.node, s));
-        `Mirror_text (st.node, s);
-        `Repaint ] )
+                dirty_since_model = true }
+    in
+    (st,
+     with_selection store before st
+       [ `Dispatch (TextChanged (st.node, s));
+         `Mirror_text (st.node, s);
+         `Repaint ])
   | _ -> (st, [])
 
 let select_all store st =

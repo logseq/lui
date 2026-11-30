@@ -46,6 +46,7 @@ test('element constructors expose only admitted properties and events', () => {
     input: 'TextChanged', toggle: 'ToggleChanged', toggle_detail: 'ToggleChangedDetail',
     value_changed: 'ValueChanged', resize: 'ValueChanged', navigation_key: 'NavigationKey',
     context_menu: 'ContextMenuPress', focus_within: 'FocusWithinChanged',
+    selection_change: 'SelectionChanged',
   };
   assert.equal(functions.has('apply_universal'), false, 'apply_universal must stay internal');
   assert.equal(functions.has('button_impl'), false, 'button_impl must stay internal');
