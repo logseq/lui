@@ -811,20 +811,24 @@ static void lui_wpe_ime_finish(struct LuiWpe *w)
   WpeIme.g_signal_emit_by_name(w->ime, "preedit-finished");
 }
 
-static void lui_wpe_ime_cancel(struct LuiWpe *w)
+static void lui_wpe_ime_commit(struct LuiWpe *w, const char *text)
 {
-  if (!w->preedit) return;
-  /* WPE 2.36 can leave the marked text behind on preedit-finished.
-     An empty commit replaces the marked range and ends composition. */
-  WpeIme.g_signal_emit_by_name(w->ime, "committed", "");
+  WpeIme.g_signal_emit_by_name(w->ime, "committed", text);
   lui_wpe_ime_finish(w);
 }
 
-static void lui_wpe_ime_interrupt(struct LuiWpe *w)
+static void lui_wpe_ime_cancel(struct LuiWpe *w)
+{
+  /* WPE 2.36 can leave marked text behind on preedit-finished alone.
+     An empty commit replaces the marked range and ends composition. */
+  if (w->preedit) lui_wpe_ime_commit(w, "");
+}
+
+static void lui_wpe_ime_interrupt(struct LuiWpe *w, bool confirm)
 {
   if (!w->preedit) return;
   lui_wpe_ime_stop_sdl(w);
-  lui_wpe_ime_cancel(w);
+  lui_wpe_ime_commit(w, confirm ? w->preedit : "");
 }
 
 static void lui_wpe_ime_edit(struct LuiWpe *w, const char *text, int cursor)
@@ -848,7 +852,7 @@ static void lui_wpe_ime_edit(struct LuiWpe *w, const char *text, int cursor)
 static void lui_wpe_ime_blur(struct LuiWpe *w)
 {
   w->focused = false;
-  lui_wpe_ime_interrupt(w);
+  lui_wpe_ime_interrupt(w, false);
   if (w->ime) lui_wpe_ime_focus_out(w->ime);
   memset(w->suppressed_keys, 0, sizeof w->suppressed_keys);
 }
@@ -2456,8 +2460,9 @@ CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
     unsigned button = e->button.button;
     unsigned down = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
     if (button < 1 || button > 5) CAMLreturn(Val_false);
-    /* A click can move between same-type fields before WPE reports focus. */
-    if (down && button == SDL_BUTTON_LEFT) lui_wpe_ime_interrupt(w);
+    /* Like WebKitGTK, confirm any marked text in the current field before
+       delivering a click that may move the selection or focus. */
+    if (down && button == SDL_BUTTON_LEFT) lui_wpe_ime_interrupt(w, true);
     /* Legacy WPE WebKit swaps middle and right button numbers. */
     unsigned wpe_button = button == SDL_BUTTON_RIGHT ? 2 :
                           button == SDL_BUTTON_MIDDLE ? 3 : button;
@@ -2507,7 +2512,7 @@ CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
       if (tracked) w->suppressed_keys[scancode] = true;
       break;
     }
-    if (down && keycode == SDLK_TAB) lui_wpe_ime_interrupt(w);
+    if (down && keycode == SDLK_TAB) lui_wpe_ime_interrupt(w, false);
     uint32_t keysym = lui_wpe_keysym(keycode);
     if (keysym == 0) CAMLreturn(Val_false);
     /* SDL Wayland reports the evdev value in raw. XKB starts at 8. */
@@ -2528,9 +2533,8 @@ CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
     if (!lui_wpe_ime_accepts_text(w, e->text.windowID, e->text.timestamp))
       CAMLreturn(Val_false);
     w->window_id = e->text.windowID;
-    if (e->text.text && *e->text.text)
-      WpeIme.g_signal_emit_by_name(w->ime, "committed", e->text.text);
-    lui_wpe_ime_finish(w);
+    if (e->text.text && *e->text.text) lui_wpe_ime_commit(w, e->text.text);
+    else lui_wpe_ime_finish(w);
     break;
   default:
     CAMLreturn(Val_false);

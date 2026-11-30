@@ -40,9 +40,12 @@ input is active for the focused editable view, the adapter consumes
 printable raw presses and releases to avoid duplicate text insertion.
 Without enabling SDL text input, the raw keyboard path still works.
 An Enter press while preedit is active is consumed so IME confirmation
-does not submit a web form. The backend may stop SDL text input when
-WebKit cancels a live composition. Reapply the claim after pumping the
-view if SDL is no longer active, and stop input before switching modes.
+does not submit a web form. Like WebKitGTK, a primary click confirms
+the marked text in the current field before WebKit dispatches the
+pointer event. The backend may stop SDL text input when it finishes or
+cancels a live composition during navigation. Reapply the claim after
+pumping the view if SDL is no longer active, and stop input before
+switching modes.
 
 ```ocaml
 let sync_webview_input window ~previous claim =
