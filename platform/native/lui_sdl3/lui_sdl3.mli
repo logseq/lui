@@ -105,8 +105,10 @@ val raise_window : Sdl3.T.window -> unit
 val get_window_id : Sdl3.T.window -> int
 val get_window_size : Sdl3.T.window -> int * int
 val get_window_size_in_pixels : Sdl3.T.window -> int * int
+
 val get_window_position : Sdl3.T.window -> (int * int, [ `Msg of string ]) result
 (** Desktop position in SDL window coordinates. Returns an error on Wayland. *)
+
 val unsafe_ptr_of_window : window -> nativeint
 val set_window_minimum_size :
   Sdl3.T.window -> w:int -> h:int -> unit
