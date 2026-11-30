@@ -3272,7 +3272,8 @@ let test_portaled_modal_scope () =
         SetProp (2, AccessibilityIdentifier, StringValue "background");
         SetProp (4, AccessibilityIdentifier, StringValue "modal-anchor");
         SetProp (4, PressEnabled, BoolValue true);
-        SetProp (5, AnchorValue, StringValue "below");
+        SetProp (5, PopupX, FloatValue 20.);
+        SetProp (5, PopupY, FloatValue 25.);
         SetProp (5, AnchorTarget, StringValue "modal-anchor");
         SetProp (6, PressEnabled, BoolValue true);
         SetProp (7, AnchorValue, StringValue "below");

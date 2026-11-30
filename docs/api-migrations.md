@@ -8,6 +8,9 @@ participates in that scope for pointer presses, Tab, list navigation, and
 assistive input. The target can itself be inside another owned popover.
 For example, set `anchor-target` to the identifier of a button inside a dialog
 when mounting its popup in an external overlay layer.
+Use `At_target { x; y; owner = "dialog-editor" }` for a popover positioned
+by viewport coordinates, such as editor autocomplete at the caret. Its
+`owner` identifies the input owner and leaves the viewport position intact.
 
 Native hosts dispatching assistive input can call
 `Lui_window.Ui.accepts_accessibility_input ui store id` before acting on a

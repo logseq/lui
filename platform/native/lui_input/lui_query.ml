@@ -226,7 +226,12 @@ let in_scope store ~scope id =
       match Lui_store.parent store id with
       | Some parent when within visited parent -> true
       | _ ->
-        match popover_anchor store id with
+        match
+          if Lui_store.kind store id = "popover" then
+            Option.bind (Lui_store.string_prop store id "anchor-target")
+              (Lui_store.find_identifier store)
+          else None
+        with
         | Some anchor when Some anchor <> Lui_store.parent store id
                            && not (List.mem id visited) ->
           within (id :: visited) anchor
