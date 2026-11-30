@@ -3,10 +3,12 @@
 ### Pressable inline text on SDL hosts
 
 `Lui_elements.text ~on_press:(fun () -> activate ()) children` now enters
-native Tab traversal and exposes a button accessibility role, matching the
-Web pressable text semantics. Enter and Space dispatch one press per key
-hold. Text without a press handler remains static. A nested focusable control
-keeps its own pointer activation inside pressable text.
+native Tab traversal and defaults to a button accessibility role. Recognized
+explicit roles still take precedence. Enter and Space dispatch one press per key
+hold, including when the press moves focus to a menu. Text without a press
+handler remains static. A nested focusable control keeps its own pointer
+activation inside pressable text. Text with `data-user-select="text"` can still
+be dragged to select and copy. A selection gesture does not dispatch a press.
 
 ### Compositing webviews on Linux Wayland
 
