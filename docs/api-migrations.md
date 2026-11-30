@@ -42,6 +42,18 @@ The controller snapshot takes precedence over text patches while the leaf is
 registered, including while unfocused. Existing textarea callbacks and the
 wire schema require no migration.
 
+### Native grapheme tables follow current Unicode data
+
+The native secure-field masking and editing boundary tables now use current Unicode grapheme-break data. This can change cluster boundaries for scripts or sequences that older tables misclassified; for example halfwidth `ｶﾞ` is treated as one grapheme for masking/deletion rather than two. Applications should not depend on the old per-code-point masking count.
+
+### Native context menus restore prior focus
+
+The experimental native interaction layer now treats `context-menu` overlays as focus-owning surfaces even when an application mounts them directly rather than under `menu-trigger`. Closing such a menu restores the previously focused control when focus has not deliberately moved elsewhere. Applications that compensated by manually refocusing after context-menu dismissal can remove that workaround; direct menu mounting does not otherwise need to change.
+
+### Native editable selection can be projected by the host
+
+The experimental native host now exposes `Lui_window.Ui.set_text_selection ui store ~anchor ~caret` for platform-owned text surfaces whose authoritative selection lives in an application editor model. Offsets are UTF-8 byte offsets into the native shadow text and are clamped to grapheme boundaries. The projection does not dispatch `SelectionChanged` back to the application, avoiding an echo loop; applications that already synchronize selection into the native surface require no migration. Applications that implement their own authoritative editor should call it after applying model-side transactions instead of synthesizing key input or relying on text adoption to clamp the caret. When a transaction also changes the text, first flush the new text prop and run `Assembly.store_changed`/`Ui.store_changed` so the native shadow adopts it, then project the selection; projecting before that adoption clamps against the old string.
+
 ### Textareas can observe native selection changes
 
 `textarea` now accepts `~on_selection_change`, receiving `{ anchor; head }` as byte offsets into the UTF-8 text whenever the native editing caret or selection changes, and `~on_edit`, receiving `{ from_; to_; insert }` byte offsets plus the inserted UTF-8 text for each precise host splice. Registering these callbacks sets the new `selection-enabled` and `edit-enabled` wire properties; text inputs that only use `on_input` do not receive the extra events. The experimental native host emits selection events for keyboard, pointer, paste/IME and model-correction movement, and edit events for host insertions, deletions, replacements, paste and IME commits. Undo/redo also emits a minimal precise replacement when `edit-enabled` is set, followed by the compatibility `TextChanged`. `SelectionChanged` and `TextEdit` are admitted for the other editable text-input kinds as well, although the public constructor callbacks are currently exposed only on `textarea`; they are appended after the existing protocol events, so all existing event constructor ordinals are unchanged. Applications that do not need selection tracking or precise edits require no migration; for example, use `textarea ~on_selection_change:(fun selection -> save_selection selection.anchor selection.head) ~on_edit:(fun edit -> apply_edit edit.from_ edit.to_ edit.insert) []`. Applications that consume `on_edit` should normally not also apply `on_input` for the same edit, because the compatibility `TextChanged` event is still emitted.
