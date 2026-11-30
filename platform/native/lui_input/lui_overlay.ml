@@ -74,15 +74,13 @@ let overlay_dismissible store id =
 
 (* Topmost overlay = last overlay-kind node in paint (preorder)
    order; returns (id, modal, dismiss-admitted). *)
-let top_scan ?(modal_only = false) ?(scope = 0) ?(skip_layers = false)
-    store ~open_menu =
+let top_scan ?(modal_only = false) ?(scope = 0) store ~open_menu =
   let top = ref None in
   Lui_store.iter_preorder store (fun id ->
     match overlay_class store id with
     | `none -> ()
     | `light when modal_only -> ()
-    | `light when skip_layers
-                  && Lui_query.data_attr store id "data-overlay-layer" = Some "true" -> ()
+    | `light when Lui_query.data_attr store id "data-overlay-layer" = Some "true" -> ()
     | _ when menu_hidden store ~open_menu id -> ()
     | _ when Lui_store.inert_in_chain store id
              || not (Lui_focus.chain_visible store id)
@@ -103,6 +101,11 @@ let modal_scope store st =
   match top_scan ~modal_only:true store ~open_menu:st.open_menu with
   | Some (ov, true, _) -> Some ov
   | _ -> None
+
+let in_modal_scope store modal id =
+  match modal with
+  | None -> true
+  | Some scope -> Lui_query.in_scope store ~scope id
 
 let active_overlay store st modal =
   match top_scan store ~open_menu:st.open_menu with
@@ -178,6 +181,7 @@ let sync store st ~focused ~kbd ~keyboard =
     in
     let can_return target =
       available_focus store target
+      && in_modal_scope store modal target
       && not
            (List.exists
               (fun (id, _) -> target = id || Lui_query.is_desc store target id)
@@ -203,7 +207,7 @@ let sync store st ~focused ~kbd ~keyboard =
     in
     let focused, return_focus, modal_entry =
       match modal with
-      | Some id when id <> ov_id && focused <> 0
+      | Some id when focused <> 0
                      && not (Lui_query.in_scope store ~scope:id focused) ->
         let return_focus =
           if List.mem_assoc id return_focus then return_focus
@@ -246,7 +250,7 @@ let sync store st ~focused ~kbd ~keyboard =
     let initial =
       if ov_id = st.top then []
       else if ov_modal then
-        `Clear_selection :: (if outside then [ `Focus (0, false) ] else [])
+        (if modal_entry = [] then [ `Clear_selection ] else [])
       else
         match action_focus with
         | Some id when outside || focused = 0 -> [ `Focus (id, focus_kbd) ]
@@ -307,13 +311,14 @@ let press store st path =
       | id :: _ -> not (Lui_query.in_scope store ~scope id)
       | [] -> true
   in
-  if outside_modal then (st, `Swallow)
-  else
+  let dismiss =
     match active_overlay store st modal with
     | Some (oid, false, true)
       when not (inside store oid path || inside_anchor store oid path) ->
-      (st, `Proceed [ `Dispatch (Dismiss oid) ])
-    | _ -> (st, `Proceed [])
+      [ `Dispatch (Dismiss oid) ]
+    | _ -> []
+  in
+  (st, if outside_modal then `Swallow dismiss else `Proceed dismiss)
 
 (* A click landing anywhere on a menu trigger toggles its owned panel
    (the trigger itself may not be pressable); activating a node inside
@@ -347,11 +352,12 @@ type esc =
   | `Pass ]
 
 let escape store st =
-  if st.open_menu <> 0 then
+  let modal = modal_scope store st in
+  if st.open_menu <> 0 && in_modal_scope store modal st.open_menu then
     (Option.value (close_submenu store st) ~default:{ st with open_menu = 0 },
      `Closed_menu)
   else
-    match top_scan ~skip_layers:true store ~open_menu:st.open_menu with
+    match active_overlay store st modal with
     | Some (oid, _, true) -> (st, `Dismissed oid)
     | Some _ -> (st, `Blocked)
     | None -> (st, `Pass)

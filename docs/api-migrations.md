@@ -12,7 +12,9 @@ when mounting its popup in an external overlay layer.
 Native hosts dispatching assistive input can call
 `Lui_window.Ui.accepts_accessibility_input ui store id` before acting on a
 node. Opening an unrelated light overlay no longer permits pointer or
-keyboard input outside the modal.
+keyboard input outside the modal. A backdrop press dismisses an owned
+light-dismissible popover and consumes the press. Escape dismisses the
+top overlay in the modal scope. Permanent overlay layers are skipped.
 
 ### Registered native extensions keep standard box decoration
 

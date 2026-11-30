@@ -2973,13 +2973,16 @@ let test_overlay_close () =
         InsertChild (1, 2, 0);
         InsertChild (2, 3, 0); InsertChild (2, 4, 1);
         InsertChild (4, 5, 0); InsertChild (2, 6, 2);
+        SetProp (5, AccessibilityIdentifier, StringValue "dialog-trigger");
+        SetProp (6, AnchorValue, StringValue "below");
+        SetProp (6, AnchorTarget, StringValue "dialog-trigger");
         SetProp (3, TextValue, StringValue "") ]
   in
   let rects = Rects.create () in
   Layout.refresh s rects ~width:200 ~height:200 ~scale:1.
     ~measure:Layout.default_measure;
   let ui = Ui.create () in
-  (* popover is topmost (later in paint order): Escape dismisses it *)
+  (* An owned popover is above the modal: Escape dismisses it first. *)
   (match Ui.handle ui s rects (key Input.Escape) with
    | [ Dispatch (Dismiss 6) ] -> ()
    | a -> Alcotest.failf "esc popover: %d" (List.length a));
@@ -3290,12 +3293,15 @@ let test_portaled_modal_scope () =
   Alcotest.(check (list bool)) "assistive input shares the modal scope"
     [false; true; false]
     (List.map (Ui.accepts_accessibility_input ui s) [2; 6; 8]);
+  (match Lui_overlay.escape s Lui_overlay.initial with
+   | _, `Dismissed 5 -> ()
+   | _ -> Alcotest.fail "Escape dismisses the owned portal first");
   (match Lui_overlay.press s Lui_overlay.initial [6; 5; 1] with
    | _, `Proceed [] -> ()
    | _ -> Alcotest.fail "press within the owned portal must succeed");
   (match Lui_overlay.press s Lui_overlay.initial [8; 7; 1] with
-   | _, `Swallow -> ()
-   | _ -> Alcotest.fail "press within an unrelated portal must be swallowed")
+   | _, `Swallow [`Dispatch (Dismiss 5)] -> ()
+   | _ -> Alcotest.fail "an outside press only dismisses the owned portal")
 
 let test_appear_once () =
   let s =
