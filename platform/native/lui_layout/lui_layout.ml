@@ -1616,6 +1616,10 @@ let refine_popups ctx =
      descendant anchors in that final coordinate space, especially when a
      viewport collision clamps a menu inside a newly centered dialog. *)
   let placed = Hashtbl.create 4 in
+  (* Popup refinement can shrink max extents before placement. Preserve
+     that constrained style for fixed popups; otherwise the fixed-edge
+     conversion below would restore the uncapped extents. *)
+  let refined_styles = Hashtbl.create 4 in
   let final_rect sid node =
     match Hashtbl.find_opt placed sid with
     | Some r -> r
@@ -1814,6 +1818,7 @@ let refine_popups ctx =
                    Pt (Float.min available declared));
               max_height }
           in
+          Hashtbl.replace refined_styles sid pstyle;
           Lui_flex.set_style pnode pstyle;
           Lui_flex.compute_layout pnode ~width:Lui_flex.undefined
             ~height:Lui_flex.undefined ();
@@ -1965,10 +1970,6 @@ let refine_popups ctx =
       refine popup
     end
   in
-  (* Full rebuilds register children before parents; incremental mounts
-     can do the reverse. Respect ancestor dependencies in both cases,
-     preserving registration order for unrelated surfaces and toasts. *)
-  List.iter visit ordered;
   (* [position:fixed] uses the viewport as its containing block even
      when the flex parent is a collapsed overlay wrapper. Convert the
      viewport-relative result back into the parent's absolute-position
@@ -1981,21 +1982,25 @@ let refine_popups ctx =
     in
     go id 0
   in
-  let fixed =
-    Hashtbl.fold
-      (fun id node acc ->
-        if pstr ctx.store id "position" = Some "fixed"
-           && List.exists (has_prop ctx.store id)
-                [ "inset"; "inset-top"; "inset-right"; "inset-bottom"; "inset-left" ]
-        then (id, node) :: acc
-        else acc)
-      ctx.nodes []
-    |> List.sort (fun (a, _) (b, _) -> compare (depth a) (depth b))
-  in
-  let fixed_rects = Hashtbl.create (List.length fixed) in
-  List.iter
+  let fixed_rects = Hashtbl.create 8 in
+  let correct_fixed popups_only =
+    let fixed =
+      Hashtbl.fold
+        (fun id node acc ->
+          if pstr ctx.store id "position" = Some "fixed"
+             && List.exists (has_prop ctx.store id)
+                  [ "inset"; "inset-top"; "inset-right"; "inset-bottom"; "inset-left" ]
+             && popup_kind (Lui_store.kind ctx.store id) = popups_only
+          then (id, node) :: acc
+          else acc)
+        ctx.nodes []
+      |> List.sort (fun (a, _) (b, _) -> compare (depth a) (depth b))
+    in
+    List.iter
     (fun (sid, node) ->
-      match ( Hashtbl.find_opt ctx.applied sid,
+      match ( (match Hashtbl.find_opt refined_styles sid with
+               | Some style -> Some style
+               | None -> Hashtbl.find_opt ctx.applied sid),
               Hashtbl.find_opt ctx.owner sid,
               Lui_flex.parent node ) with
       | Some pstyle, Some owner, Some parent_node ->
@@ -2059,15 +2064,20 @@ let refine_popups ctx =
                   top = (if y_fixed then Pt top else top_len);
                   bottom = (if y_fixed then Unset else bottom_len) } }
       | _ -> ())
-    fixed;
-  if fixed <> [] then begin
-    Hashtbl.iter (Hashtbl.replace placed) fixed_rects;
-    List.iter
-      (fun ((_, sid) as popup) ->
-        if not (popup_has_edges ctx.store sid) then refine popup)
-      ordered
-  end;
-  fixed <> []
+      fixed
+  in
+  (* Correct fixed non-popup surfaces before popup placement so anchors
+     read their final positions. Fixed popups are corrected after their
+     sizing pass has run. Popups themselves still run exactly once, so
+     stateful placement such as toast stacking cannot drift. *)
+  correct_fixed false;
+  Hashtbl.iter (Hashtbl.replace placed) fixed_rects;
+  (* Full rebuilds register children before parents; incremental mounts
+     can do the reverse. Respect ancestor dependencies in both cases,
+     preserving registration order for unrelated surfaces and toasts. *)
+  List.iter visit ordered;
+  correct_fixed true;
+  Hashtbl.length fixed_rects > 0
 
 (* Union of the frame children's absolute rect edges — the extent the
    laid-out content actually occupies. *)
