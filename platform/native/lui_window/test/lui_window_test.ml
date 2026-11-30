@@ -502,9 +502,13 @@ let test_textarea_return_inserts_newline () =
     Ui.handle ui s rects
       (Input.Key_down (Input.Return, Input.mods_none, false))
   in
+  (match press_actions acts with
+   | [ TextChanged (4, "ab\n") ] -> ()
+   | _ -> Alcotest.fail "expected textarea Return to insert a newline");
+  let acts = Ui.handle ui s rects (Input.Text_input "c") in
   match press_actions acts with
-  | [ TextChanged (4, "ab\n") ] -> ()
-  | _ -> Alcotest.fail "expected textarea Return to insert a newline"
+  | [ TextChanged (4, "ab\nc") ] -> ()
+  | _ -> Alcotest.fail "expected text after the newline"
 
 let test_text_input_and_keys () =
   let s, rects = ui_store_fresh () in
