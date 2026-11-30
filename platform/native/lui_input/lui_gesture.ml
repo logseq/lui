@@ -47,12 +47,9 @@ let note_list_context store st ~path =
    top modal overlay's id (0 = none). While a modal surface is top, a
    list outside its subtree does not answer keyboard input — the
    background list keeps its highlight and items untouched. *)
-let in_scope store ~scope id =
-  scope = 0 || id = scope || Lui_query.is_desc store id scope
-
 let list_scope_live store st ~scope =
   st.list_scope <> 0 && Lui_store.mem store st.list_scope
-  && in_scope store ~scope st.list_scope
+  && Lui_query.in_scope store ~scope st.list_scope
 
 let list_items store st ~scope =
   if not (list_scope_live store st ~scope) then []

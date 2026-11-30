@@ -334,7 +334,9 @@ let compute_checked store id role =
     (* Checkable roles report Unchecked by default; other roles carry
        no checked state at all. *)
     (match role with
-     | Check_box | Radio_button | Switch | Toggle_button -> Some Unchecked
+     | Toggle_button ->
+       Some (if bool_prop store id "selected" then Checked else Unchecked)
+     | Check_box | Radio_button | Switch -> Some Unchecked
      | _ -> None)
 
 let compute_focusable store id role disabled =
@@ -409,12 +411,17 @@ let compute_value store id role =
 (* ---------- node computation ---------- *)
 
 let compute_role store id kind =
+  let default =
+    match kind with
+    | ("box" | "row" | "column") when bool_prop store id "press-enabled" -> Button
+    | _ -> role_of_kind kind
+  in
   match prop store id "role" with
   | Some (StringValue s) ->
     (match role_of_role_prop (String.lowercase_ascii s) with
      | Some r -> r
-     | None -> role_of_kind kind)
-  | _ -> role_of_kind kind
+     | None -> default)
+  | _ -> default
 
 let compute_node_a11y t id =
   match Lui_store.find_opt t.store id with

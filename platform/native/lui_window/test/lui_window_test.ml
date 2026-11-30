@@ -2973,13 +2973,16 @@ let test_overlay_close () =
         InsertChild (1, 2, 0);
         InsertChild (2, 3, 0); InsertChild (2, 4, 1);
         InsertChild (4, 5, 0); InsertChild (2, 6, 2);
+        SetProp (5, AccessibilityIdentifier, StringValue "dialog-trigger");
+        SetProp (6, AnchorValue, StringValue "below");
+        SetProp (6, AnchorTarget, StringValue "dialog-trigger");
         SetProp (3, TextValue, StringValue "") ]
   in
   let rects = Rects.create () in
   Layout.refresh s rects ~width:200 ~height:200 ~scale:1.
     ~measure:Layout.default_measure;
   let ui = Ui.create () in
-  (* popover is topmost (later in paint order): Escape dismisses it *)
+  (* An owned popover is above the modal: Escape dismisses it first. *)
   (match Ui.handle ui s rects (key Input.Escape) with
    | [ Dispatch (Dismiss 6) ] -> ()
    | a -> Alcotest.failf "esc popover: %d" (List.length a));
@@ -3254,6 +3257,52 @@ let test_modal_focus_scope () =
    with
    | [ TextChanged (3, _) ] -> ()
    | _ -> Alcotest.fail "expected TextChanged back on field 3")
+
+let test_portaled_modal_scope () =
+  let s =
+    store_of
+      [ CreateNode (1, Root); CreateNode (2, TextField);
+        CreateNode (3, Dialog); CreateNode (4, Button);
+        CreateNode (5, Popover); CreateNode (6, Button);
+        CreateNode (7, Popover); CreateNode (8, Button);
+        InsertChild (1, 2, 0); InsertChild (1, 3, 1);
+        InsertChild (3, 4, 0); InsertChild (1, 5, 2);
+        InsertChild (5, 6, 0); InsertChild (1, 7, 3);
+        InsertChild (7, 8, 0);
+        SetProp (2, AccessibilityIdentifier, StringValue "background");
+        SetProp (4, AccessibilityIdentifier, StringValue "modal-anchor");
+        SetProp (4, PressEnabled, BoolValue true);
+        SetProp (5, PopupX, FloatValue 20.);
+        SetProp (5, PopupY, FloatValue 25.);
+        SetProp (5, AnchorTarget, StringValue "modal-anchor");
+        SetProp (6, PressEnabled, BoolValue true);
+        SetProp (7, AnchorValue, StringValue "below");
+        SetProp (7, AnchorTarget, StringValue "background");
+        SetProp (8, PressEnabled, BoolValue true) ]
+  in
+  let ui = Ui.create () and rects = Rects.create () in
+  Ui.set_focused ui s 2;
+  ignore (Ui.store_changed ui s);
+  Alcotest.(check int) "opening both surfaces clears background focus" 0
+    (Ui.focused ui);
+  ignore (Ui.handle ui s rects (key Input.Tab));
+  Alcotest.(check int) "first Tab reaches the modal anchor" 4 (Ui.focused ui);
+  ignore (Ui.handle ui s rects (key Input.Tab));
+  Alcotest.(check int) "Tab reaches the portaled button" 6 (Ui.focused ui);
+  ignore (Ui.handle ui s rects (key Input.Tab));
+  Alcotest.(check int) "Tab wraps past the unrelated portal" 4 (Ui.focused ui);
+  Alcotest.(check (list bool)) "assistive input shares the modal scope"
+    [false; true; false]
+    (List.map (Ui.accepts_accessibility_input ui s) [2; 6; 8]);
+  (match Lui_overlay.escape s Lui_overlay.initial with
+   | _, `Dismissed 5 -> ()
+   | _ -> Alcotest.fail "Escape dismisses the owned portal first");
+  (match Lui_overlay.press s Lui_overlay.initial [6; 5; 1] with
+   | _, `Proceed [] -> ()
+   | _ -> Alcotest.fail "press within the owned portal must succeed");
+  (match Lui_overlay.press s Lui_overlay.initial [8; 7; 1] with
+   | _, `Swallow [`Dispatch (Dismiss 5)] -> ()
+   | _ -> Alcotest.fail "an outside press only dismisses the owned portal")
 
 let test_appear_once () =
   let s =
@@ -5274,7 +5323,9 @@ let () =
           Alcotest.test_case "appear once" `Quick test_appear_once;
           Alcotest.test_case "autofocus" `Quick test_autofocus;
           Alcotest.test_case "modal focus scope" `Quick
-            test_modal_focus_scope ] );
+            test_modal_focus_scope;
+          Alcotest.test_case "portaled modal scope" `Quick
+            test_portaled_modal_scope ] );
       ( "multi-window",
         [ Alcotest.test_case "registry" `Quick test_multi_registry;
           Alcotest.test_case "dispatch" `Quick

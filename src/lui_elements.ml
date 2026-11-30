@@ -115,6 +115,7 @@ type anchor_source =
 type popover_target =
   | Cover
   | At of float * float
+  | At_target of { x : float; y : float; owner : string }
   | Anchor of {
       side : anchor;
       source : anchor_source;
@@ -1532,6 +1533,10 @@ let apply_popover_target context node target =
   | At (x, y) ->
       Lui_ui.float_property context node PopupX x;
       Lui_ui.float_property context node PopupY y
+  | At_target { x; y; owner } ->
+      Lui_ui.float_property context node PopupX x;
+      Lui_ui.float_property context node PopupY y;
+      Lui_ui.string_property context node AnchorTarget owner
   | Anchor {side; source; align; offset; align_offset} ->
       Lui_ui.string_property context node AnchorValue (anchor_value side);
       (match source with
