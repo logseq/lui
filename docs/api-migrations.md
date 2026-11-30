@@ -22,6 +22,8 @@ Option.fold ~none:false ~some:dispatch (event_for id name))` if the
 host's event dispatcher returns whether it handled the event. Existing
 `on_action` callbacks accept each action they receive. Linux native
 activation also reaches double-press-only rows and detail-only checkboxes.
+By default, `DoAction` and `GrabFocus` return `false` until their
+respective handlers are registered.
 Native hosts can check `Ui.accepts_accessibility_input ui store id`
 before handling an action, focus or value request. This applies the
 modal input scope. Call `Ui.open_accessible_menu ui store id` after
@@ -42,7 +44,7 @@ Standard AT-SPI clients can write `Value.CurrentValue` using
 
 The native semantic tree omits the contents of password fields from
 names and values, including names derived from descendant text. Give
-an input an explicit label such as `accessibility_label:"Password"`.
+an input an explicit label such as `secure_field ~label:"Password" ()`.
 AT-SPI serves empty Text content for these fields and still exposes
 their accessible name and password role.
 
