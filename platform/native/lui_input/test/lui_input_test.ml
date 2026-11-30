@@ -436,20 +436,24 @@ let test_scroll_anchor_alignment () =
 
 let test_text_undo () =
   let store =
-    store_of (base_ops @ [ SetProp (4, SelectionEnabled, BoolValue true) ])
+    store_of (base_ops @ [ SetProp (4, SelectionEnabled, BoolValue true); SetProp (4, EditEnabled, BoolValue true) ])
   in
   let st =
     Lui_text_input.attach Lui_text_input.initial ~node:4 ~text:"ab"
   in
-  let st, _ = Lui_text_input.splice st "c" in
+  let st, _ = Lui_text_input.splice ~store st "c" in
   let st, undo_actions = Lui_text_input.undo store st ~shift:false in
   Alcotest.(check string) "undo restores" "ab"
     (Lui_text_input.text st);
+  Alcotest.(check bool) "undo reports precise edit" true
+    (List.mem (`Dispatch (TextEdit (4, 2, 3, ""))) undo_actions);
   Alcotest.(check bool) "undo reports selection" true
     (List.mem (`Dispatch (SelectionChanged (4, 2, 2))) undo_actions);
   let st, redo_actions = Lui_text_input.undo store st ~shift:true in
   Alcotest.(check string) "redo replays" "abc"
     (Lui_text_input.text st);
+  Alcotest.(check bool) "redo reports precise edit" true
+    (List.mem (`Dispatch (TextEdit (4, 2, 2, "c"))) redo_actions);
   Alcotest.(check bool) "redo reports selection" true
     (List.mem (`Dispatch (SelectionChanged (4, 3, 3))) redo_actions)
 
