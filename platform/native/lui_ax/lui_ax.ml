@@ -19,6 +19,7 @@ type native_view = nativeint
 
 type text_editor = { text : string; anchor : int; caret : int; editable : bool }
 type text_bounds = (int * int * rect) list
+module Node_map = Map.Make (Int)
 
 (* Descriptor pushed to the ObjC side per changed node, as a tuple: the
    C stub reads fields positionally, so the order is fixed with
@@ -51,11 +52,13 @@ type t = {
   pressable : Lui_a11y.node_a11y -> bool;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
   mutable text_editor : (int * (text_editor * int list * text_bounds option)) option;
+  mutable custom_actions : string Node_map.t;
 }
 
 external c_attach : native_view -> int = "lui_ax_attach"
 external c_detach : int -> unit = "lui_ax_detach"
 external c_apply : int -> int -> ax_desc -> unit = "lui_ax_apply"
+external c_set_custom_action : int -> int -> string -> bool = "lui_ax_set_custom_action"
 external c_link : int -> int -> int -> int array -> unit = "lui_ax_link"
 external c_set_rows : int -> int -> rows_desc -> unit = "lui_ax_set_rows"
 external c_set_frame : int -> int -> rect -> unit = "lui_ax_set_frame"
@@ -74,7 +77,7 @@ let notif_focused = "AXFocusedUIElementChanged"
 let notif_selected_rows = "AXSelectedRowsChanged"
 let notif_expanded = "AXExpandedChanged"
 let notif_text_selection = "AXSelectedTextChanged"
-(* AXLayoutChanged is posted by the C side from [finish], not per node. *)
+let notif_layout = "AXLayoutChanged"
 
 (* ---------- role mapping ---------- *)
 
@@ -448,6 +451,9 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
 
 (* ---------- bridge ---------- *)
 
+let publish_custom_action t (n : Lui_a11y.node_a11y) name =
+  c_set_custom_action t.id n.id (if n.state.disabled then "" else name)
+
 let rows_of t (n : Lui_a11y.node_a11y) : rows_desc =
   let rows =
     List.filter
@@ -500,6 +506,9 @@ let push_changed t changed =
       | Some n ->
         if structure_changed ~old ~cur:(Some n) then layout := true;
         c_apply t.id id (desc_of t n);
+        (match Node_map.find_opt id t.custom_actions with
+         | Some name when publish_custom_action t n name -> layout := true
+         | _ -> ());
         (match t.frame_of id with
          | Some r -> c_set_frame t.id id r
          | None -> ());
@@ -545,7 +554,7 @@ let push_changed t changed =
 let attach ?(pressable = fun _ -> false) ~frame_of a11y view =
   let id = c_attach view in
   let t = { id; a11y; view; frame_of; pressable; pushed = Hashtbl.create 64;
-            text_editor = None } in
+            text_editor = None; custom_actions = Node_map.empty } in
   let ids =
     List.map (fun (n : Lui_a11y.node_a11y) -> n.Lui_a11y.id)
       (Lui_a11y.flatten a11y)
@@ -562,6 +571,8 @@ let view t = t.view
 let bridge_id t = t.id
 
 let sync t =
+  let store = Lui_a11y.store t.a11y in
+  t.custom_actions <- Node_map.filter (fun id _ -> Lui_store.mem store id) t.custom_actions;
   let changed = Lui_a11y.sync t.a11y in
   push_changed t changed;
   changed
@@ -576,6 +587,21 @@ let refresh_frames t =
 
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
+
+let set_custom_actions t actions =
+  let store = Lui_a11y.store t.a11y in
+  let next = List.fold_left (fun names (id, name) ->
+    if name <> "" && Lui_store.mem store id
+    then Node_map.add id name names else names) Node_map.empty actions in
+  let changed = Node_map.merge (fun _ old name ->
+    if old = name then None else Some (opt name)) t.custom_actions next in
+  t.custom_actions <- next;
+  let changed_layout = ref false in
+  Node_map.iter (fun id name ->
+    match Lui_a11y.find t.a11y id with
+    | Some n when publish_custom_action t n name -> changed_layout := true
+    | _ -> ()) changed;
+  if !changed_layout then c_post t.id (-1) notif_layout
 
 let set_text_editor ?(line_starts = []) ?bounds t next =
   let next = match next with
@@ -615,6 +641,7 @@ type action =
   | Collapse
   | Set_text_selection of { source : string; location : int; length : int }
   | Replace_text_selection of string
+  | Custom_action
 
 let action_of_code = function
   | 0 -> Press
@@ -624,6 +651,7 @@ let action_of_code = function
   | 5 -> Scroll_to_visible
   | 6 -> Expand
   | 7 -> Collapse
+  | 10 -> Custom_action
   | _ -> Set_value ""
 
 let drain_actions t =

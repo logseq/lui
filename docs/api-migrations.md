@@ -4715,6 +4715,26 @@ let handle_action (id, action) =
 Consume the action from `Lui_ax.drain_actions` and recheck eligibility at
 dispatch time. Hosts that omit the predicate keep the role-derived actions.
 
+## macOS named secondary accessibility actions
+
+Use `Lui_ax.set_custom_actions` to give an enabled node one additional action
+with a localized name. Pass the current list of node IDs and names whenever
+eligibility changes. VoiceOver lists these actions alongside the existing
+actions. Registrations for newly mounted store nodes take effect when the
+bridge synchronizes them. Hosts that do not publish custom actions retain
+their prior behavior.
+
+```ocaml
+Lui_ax.set_custom_actions bridge
+  (List.map (fun id -> id, localized_edit_name) editable_link_ids)
+
+let handle_action (id, action) =
+  match action with
+  | Lui_ax.Custom_action when can_edit_link_block id -> edit_link_block id
+  | Lui_ax.Custom_action -> ()
+  | _ -> handle_existing_action (id, action)
+```
+
 ## Windows host-provided accessibility press actions
 
 `Lui_ax_windows.attach` accepts the same optional `~pressable` predicate as

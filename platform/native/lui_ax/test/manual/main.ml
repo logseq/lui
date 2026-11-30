@@ -98,6 +98,7 @@ let () =
            Printf.sprintf "set-selection:%d,%d" location length
          | Lui_ax.Replace_text_selection replacement ->
            "replace-selection:" ^ replacement
+         | Lui_ax.Custom_action -> "custom"
          | Lui_ax.Scroll_to_visible -> "scroll-to-visible"
          | Lui_ax.Expand -> "expand" | Lui_ax.Collapse -> "collapse"))
     acts;

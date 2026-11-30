@@ -41,6 +41,13 @@ val detach : t -> unit
 (** Destroys every element (posting AXUIElementDestroyed) and frees the
     bridge. *)
 
+val set_custom_actions : t -> (int * string) list -> unit
+(** Replace the named secondary actions on the bridge. Supply one localized
+    name per live store node. Newly mounted nodes expose their actions after
+    {!sync}. Disabled elements omit the action. It is delivered as
+    [Custom_action] by {!drain_actions}, independently of role-derived
+    actions such as [Press]. Recheck target eligibility on dispatch. *)
+
 val a11y : t -> Lui_a11y.t
 val view : t -> native_view
 val bridge_id : t -> int
@@ -90,6 +97,7 @@ type action =
   | Collapse
   | Set_text_selection of { source : string; location : int; length : int }
   | Replace_text_selection of string
+  | Custom_action
 
 val drain_actions : t -> (int * action) list
 (** Actions VoiceOver performed on the elements since the last call —
