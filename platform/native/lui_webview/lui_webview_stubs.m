@@ -1260,6 +1260,7 @@ static uint32_t lui_wpe_keysym(SDL_Keycode key)
 {
   switch (key) {
   case SDLK_BACKSPACE: return 0xff08u;
+  case SDLK_LEFT_TAB:
   case SDLK_TAB: return 0xff09u;
   case SDLK_RETURN: return 0xff0du;
   case SDLK_ESCAPE: return 0xff1bu;
@@ -2172,21 +2173,26 @@ CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
     if (button < 1 || button > 5) CAMLreturn(Val_false);
     unsigned mask = 1u << (19 + button);
     w->buttons = down ? w->buttons | mask : w->buttons & ~mask;
+    /* Legacy WPE WebKit swaps middle and right event codes. The held
+       button modifier bits still use the usual X11 button numbering. */
+    unsigned wpe_button = button == SDL_BUTTON_RIGHT ? 2 :
+                          button == SDL_BUTTON_MIDDLE ? 3 : button;
     lui_wpe_pointer_event click = {
       2, time, (int)(e->button.x - w->x), (int)(e->button.y - w->y),
-      button, down, w->buttons | lui_wpe_modifiers(SDL_GetModState()),
+      wpe_button, down, w->buttons | lui_wpe_modifiers(SDL_GetModState()),
     };
     G.wpe_view_backend_dispatch_pointer_event(w->backend, &click);
     break;
   }
   case SDL_EVENT_MOUSE_WHEEL: {
     double direction = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1. : 1.;
-    /* WPE's smooth 2D delta is in pixels. SDL exposes fractional ticks. */
+    /* WPE's smooth 2D delta is in pixels with left/up positive. SDL
+       exposes fractional ticks with right/up positive. */
     lui_wpe_axis_event scroll = {
       2 | (1 << 16), time, (int)(e->wheel.mouse_x - w->x),
       (int)(e->wheel.mouse_y - w->y), 0, 0,
       w->buttons | lui_wpe_modifiers(SDL_GetModState()),
-      e->wheel.x * direction * 40., e->wheel.y * direction * 40.,
+      -e->wheel.x * direction * 40., e->wheel.y * direction * 40.,
     };
     G.wpe_view_backend_dispatch_axis_event(w->backend, &scroll);
     break;
