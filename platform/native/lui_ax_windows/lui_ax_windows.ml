@@ -700,8 +700,11 @@ let desc_of t (n : Lui_a11y.node_a11y) : uia_desc =
   in
   let pos, size = row_index t n in
   let synthetic = n.id < -1 in
-  let host_press = not synthetic && not n.state.disabled && t.pressable n in
-  let snapshot = match Lui_a11y.find t.a11y n.id with
+  let semantic = Lui_a11y.find t.a11y n.id in
+  let host_press =
+    not n.state.disabled && Option.exists (fun (source : Lui_a11y.node_a11y) ->
+      t.pressable { n with children = source.children }) semantic in
+  let snapshot = match semantic with
     | Some { role = Extension; _ } -> Option.map (fun view -> view.snapshot) (editor_at t n.id)
     | _ -> None in
   ( control_type_of n,

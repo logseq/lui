@@ -277,9 +277,14 @@ let test_secondary_invoke () =
   apply store [ CreateNode (8, Link); InsertChild (1, 8, 0) ];
   let win = test_create_window () in
   let open Lui_ax_windows in
-  let t = attach ~frame_of:rect (Lui_a11y.of_store store) win in
+  let pressable (node : Lui_a11y.node_a11y) =
+    node.id = 1 && List.length node.children = 6 in
+  let t = attach ~pressable ~frame_of:rect (Lui_a11y.of_store store) win in
   Fun.protect ~finally:(fun () -> teardown (win, t)) (fun () ->
+    check bool "parent opted into Invoke" true (probe_pattern t 1 pattern_invoke);
     set_custom_actions t [ 8, "Edit block" ];
+    check bool "synthetic children do not affect press eligibility" true
+      (probe_pattern t 1 pattern_invoke);
     (* Exercise provider lookups after the node table has grown. *)
     let extra = List.concat_map (fun id ->
       [ CreateNode (id, Button); InsertChild (1, id, 1 + id - 9) ])
