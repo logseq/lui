@@ -1758,14 +1758,15 @@ let editor_range text start stop =
     | Some a, Some b -> Some (a, b)
     | _ -> None
 
-let apply_text_edit t s edit =
+let apply_text_edit ?(whole_text = false) t s edit =
   match s.editor with
   | Some editor when not s.node.state.disabled ->
     (match t.cb_text_edit s.id ~source:editor.text edit with
      | Some next ->
        let edit_start = match edit with
-         | Replace (start, _, _) | Cut (start, _) | Paste start -> Some start
-         | Select _ | Copy _ -> None in
+         | Replace (start, _, _) when not whole_text -> Some start
+         | Cut (start, _) | Paste start -> Some start
+         | Replace _ | Select _ | Copy _ -> None in
        publish_text_editor t ?edit_start (Some (s.id, next));
        true
      | None -> false)
@@ -1777,11 +1778,11 @@ let select_text t s start stop =
 
 let editable_text_call t s c =
   let text = text_string s in
-  let result edit =
-    Value [ DBool (Option.fold ~none:false ~some:(apply_text_edit t s) edit) ] in
+  let result ?whole_text edit =
+    Value [ DBool (Option.fold ~none:false ~some:(apply_text_edit ?whole_text t s) edit) ] in
   match c.member, c.iargs, c.sargs with
   | "SetTextContents", [||], [|replacement|] ->
-    result (Some (Replace (0, String.length text, replacement)))
+    result ~whole_text:true (Some (Replace (0, String.length text, replacement)))
   | "InsertText", [|offset; length|], [|insert|] ->
     let stop = if length = -1 then String.length insert else min (String.length insert) length in
     if stop < 0 || (stop < String.length insert && is_continuation insert.[stop])

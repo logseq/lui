@@ -114,10 +114,10 @@ editor snapshot, or `None` to reject the request. Subsequent reads observe the
 returned snapshot before the next tree sync.
 
 The bridge publishes caret, selection, and text-change events from snapshot
-differences. A text change accepted through EditableText uses the requested
-start offset to disambiguate the change when the text repeats. Changes to
-advertised interfaces refresh the existing object's
-cache entry. Visual line starts and clipped glyph bounds drive line ranges,
+differences. Range edits use the requested start offset to disambiguate the
+change when the text repeats. Whole-content replacements report the changed
+span. Changes to advertised interfaces refresh the existing object's cache
+entry. Visual line starts and clipped glyph bounds drive line ranges,
 character and range extents, and point lookup. An empty line-start list falls
 back to hard breaks when no current layout is available. Bounded-range
 enumeration continues to return an empty list.

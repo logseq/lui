@@ -830,8 +830,8 @@ let test_custom_text_editor () =
       (call ~path:(Ax.path_of 2) ~iface:("org.a11y.atspi." ^ iface)
          ~member ~iargs ~sargs ()) in
   let editor : Ax.text_editor =
-    { text = "aé🦊\nxy"; anchor = 1; caret = 7; editable = true;
-      line_starts = [0; 3; 8]; bounds = [] } in
+    { text = "àé🦊\nxy"; anchor = 2; caret = 8; editable = true;
+      line_starts = [0; 4; 9]; bounds = [] } in
   Ax.set_text_editor bridge (Some (2, editor));
   Ax.set_focus bridge 2;
   let expect name wanted actual = check bool name true (actual = Ax.Value wanted) in
@@ -841,8 +841,10 @@ let test_custom_text_editor () =
     (call ~iargs:[|2; 3|] "Text" "GetStringAtOffset");
   Ax.on_text_edit_request bridge (fun id ~source edit ->
     match id, source, edit with
-    | 2, "aé🦊\nxy", Replace (1, 1, "é") ->
-      Some { editor with text = "aéé🦊\nxy"; anchor = 3; caret = 3; line_starts = [] }
+    | 2, "àé🦊\nxy", Replace (2, 2, "é") ->
+      Some { editor with text = "àéé🦊\nxy"; anchor = 4; caret = 4; line_starts = [] }
+    | 2, "àéé🦊\nxy", Replace (0, 13, "àéé🦊\nxy!") ->
+      Some { editor with text = "àéé🦊\nxy!"; anchor = 14; caret = 14; line_starts = [] }
     | _ -> None);
   ignore (Ax.drain_events bridge);
   expect "insert forwards byte offset and honors byte length" [Ax.DBool true]
@@ -853,9 +855,17 @@ let test_custom_text_editor () =
     (call ~iargs:[|1; 99|] "EditableText" "DeleteText");
   check bool "insert event disambiguates the edit offset in repeated text" true
     (List.exists (function
-      | Ax.Object_event { member = "TextChanged"; detail = "insert";
+       | Ax.Object_event { member = "TextChanged"; detail = "insert";
                           detail1 = 1; detail2 = 1; any = D_str "é"; _ } -> true
-      | _ -> false) (Ax.drain_events bridge));
+       | _ -> false) (Ax.drain_events bridge));
+  expect "whole-text append accepted" [Ax.DBool true]
+    (call ~sargs:[|"àéé🦊\nxy!"|] "EditableText" "SetTextContents");
+  let changes = List.filter_map (function
+    | Ax.Object_event { member = "TextChanged"; detail; detail1; detail2; any; _ } ->
+      Some (detail, detail1, detail2, any)
+    | _ -> None) (Ax.drain_events bridge) in
+  check bool "whole-text append emits only the appended character" true
+    (changes = ["insert", 7, 1, Ax.D_str "!"]);
   Ax.set_text_editor bridge (Some (2, { editor with
     text = "café\u{00a0}noir"; anchor = 0; caret = 0; line_starts = [] }));
   expect "nonbreaking space separates words" [Ax.DStr "café\u{00a0}"; Ax.DInt 0; Ax.DInt 5]
