@@ -2,7 +2,7 @@
 
 ### Native textarea Return inserts multiline text
 
-In the experimental native host, Return inside a `textarea` now inserts a newline unless `submit-on-enter` is set or a Ctrl/Meta modifier requests submission. Shift+Return still inserts a newline when submission is enabled. Read-only textareas remain unchanged. This corrects editing behavior without any wire or constructor migration. Applications that want the old single-line submit behavior can opt in explicitly, for example `textarea ~submit_on_enter:true ~on_submit:save []`.
+In the experimental native host, Return inside a `textarea` now inserts a newline unless `submit-on-enter` is set or a Ctrl/Meta modifier requests submission. Shift+Return still inserts a newline when submission is enabled. Read-only textareas remain unchanged. This corrects editing behavior without any wire or constructor migration. Applications that want the old single-line submit behavior can opt in explicitly, for example `textarea ~submit_on_enter:true ~on_submit:save []`. Direct consumers of the experimental Win32 `next_event` interface no longer receive a carriage-return character event after Return key-down; handle Return through the existing key-down event instead.
 
 ### Apple extension callbacks follow their retained event source
 
