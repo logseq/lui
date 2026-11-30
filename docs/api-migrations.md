@@ -27,9 +27,43 @@ pointer motion, additional button presses and button releases to the
 original press target until all held buttons are released, even if the
 pointer leaves the view.
 Clear this ownership when the view hides or the window loses focus.
-Native overlays keep their existing input ownership. The WPE event
-adapter currently handles mouse, wheel and keyboard events. SDL IME
-composition is unsupported on WPE.
+Native overlays keep their existing input ownership.
+
+To enable IME in a composited WPE view, query
+`Lui_webview.text_input_area view` after pumping WebKit while the view
+owns keyboard focus. On `Some ((x, y, w, h), secure)`, set the SDL
+window's input area to that logical rectangle and enable SDL text input
+with the requested password mode. On `None`, release the view's
+text-input claim. Forward both SDL text events through
+`dispatch_sdl_event` alongside the keyboard events. While SDL text
+input is active for the focused editable view, the adapter consumes
+printable raw presses and releases to avoid duplicate text insertion.
+Without enabling SDL text input, the raw keyboard path still works.
+An Enter press while preedit is active is consumed so IME confirmation
+does not submit a web form. Like WebKitGTK, a primary click confirms
+the marked text in the current field before WebKit dispatches the
+pointer event. The backend may stop SDL text input when it finishes or
+cancels a live composition during navigation. Reapply the claim after
+pumping the view if SDL is no longer active, and stop input before
+switching modes.
+
+```ocaml
+let sync_webview_input window ~previous claim =
+  let module Sdl = Lui_sdl3 in
+  let active = Sdl.is_text_input_active window in
+  let mode = Option.map snd claim in
+  if active && previous <> mode then Sdl.stop_text_input window;
+  Option.iter (fun ((x, y, w, h), secure) ->
+    if not (Sdl.is_text_input_active window) then
+      Sdl.start_text_input ~secure window;
+    Sdl.set_text_input_area window (Some (Sdl.Rect.create ~x ~y ~w ~h))
+      ~cursor:0) claim;
+  mode
+```
+
+Keep the returned mode for the next call. If a different host control
+owns SDL text input, release that claim before passing the window to
+this function.
 
 ### GTK accessibility for Linux shell dialogs
 
