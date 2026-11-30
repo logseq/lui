@@ -417,6 +417,51 @@ module Ui : sig
   val set_selection :
     t -> Lui_store.t -> int -> anchor:int -> caret:int -> action list
 
+  type textarea_selection = { anchor : int; head : int }
+  type textarea_edit = { from_ : int; to_ : int; insert : string }
+
+  type textarea_snapshot = {
+    text : string;
+    selection : textarea_selection;
+  }
+
+  type textarea_edit_source = [ `Typing | `Paste | `Composition ]
+
+  type textarea_proposal = {
+    previous_text : string;
+    edit : textarea_edit option;
+    selection : textarea_selection;
+    source : textarea_edit_source;
+  }
+  (** Selection is directed and refers to the text after applying [edit].
+      All offsets are UTF-8 byte positions at scalar boundaries. *)
+
+  type textarea_controller = {
+    snapshot : unit -> textarea_snapshot;
+    propose : textarea_proposal -> unit;
+    focus_changed : bool -> unit;
+    key_down : Input.key -> Input.mods -> repeat:bool -> bool;
+  }
+
+  val register_textarea :
+    t -> Lui_store.t -> node:int -> textarea_controller -> (unit -> unit)
+  (** Make a mounted experimental-native textarea use an external editing
+      model. Register on the UI domain and cancel on unmount. Both
+      [propose] and [key_down] run synchronously and may update the model.
+      The host reads [snapshot] again before applying further input.
+      Handling Space or Return suppresses the corresponding native text commit.
+      Other translated text arrives independently of the physical key.
+      The controller owns edit history. Normal textarea text and selection
+      events are replaced by [propose] while registered. Native marked text,
+      caret rendering and clipboard stay with the textarea. [focus_changed]
+      reports node focus. Drivers report OS window focus separately. *)
+
+  val sync_textarea : t -> Lui_store.t -> node:int -> unit
+  (** Reflect a programmatic model change into the native leaf without
+      emitting a user proposal. The driver calls this before presenting
+      changes made outside input dispatch. Missing or detached nodes are
+      ignored. *)
+
   (** Effects that react to store changes: dead-focus cleanup, modal
       overlay focus save/restore, Appear lifecycle events,
       scroll-target requests and track-visible-range reports. The
@@ -509,6 +554,12 @@ module Ui : sig
   (** Reveal a node inside its nearest scrollable ancestor (minimal
       reveal on both axes — only scrolls when the node is clipped). *)
   val scroll_show : t -> Lui_store.t -> int -> action list
+
+  val reveal_textarea_caret : t -> Lui_store.t -> action list
+  (** Reveal the focused controlled textarea's main caret inside the nearest
+      scrollable ancestor. Call after layout has updated the content
+      rectangles and scroll caps. Requires the driver's caret geometry hook.
+      Returns any resulting visible-range actions. *)
 
   (** Repaint pacing: true when the store is dirty (wants_repaint) or
       hover/press/focus state changed since the last frame. *)
