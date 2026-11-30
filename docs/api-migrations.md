@@ -4794,7 +4794,43 @@ While a control exposes ValuePattern, changes to its effective read-only
 status raise `ValuePattern.IsReadOnlyProperty` notifications. A retained
 ValuePattern reports the element as unavailable once the projection clears.
 
+### Windows custom editor TextPattern
+
+`Lui_ax_windows.text_editor` now requires `anchor` and `caret` in UTF-8 byte
+offsets. Set `anchor = caret` when there is no selection. Call
+`set_text_editor` with the current editor content and selection. Supply visual
+`line_starts` and clipped `bounds` in client pixels when layout is current.
+For each bounds tuple, pass the source offsets at the visual left and right
+edges in that order, then the rectangle.
+`RangeFromPoint` uses the containing rectangle or the nearest rectangle
+when the point is outside the text, then uses its nearest visual edge.
+With no layout, navigation uses the text's hard line breaks and range geometry
+is unavailable.
+
+The active projection exposes TextPattern and TextPattern2 alongside
+ValuePattern. A range tracks its endpoints across selection and layout changes.
+Clients reacquire ranges after a text edit, and retained ranges report an
+unavailable element after projection withdrawal. Text changes and selection
+changes emit the corresponding UIA text events. Text ranges expose the same
+effective read-only state as ValuePattern, which continues to emit its read-only
+property event for changes on the active projection. During a read-only interval
+the projected editor exposes the caret through TextPattern2 and reports no
+supported text selection. Changes in selection support also emit a UIA
+selection-changed event.
+ScrollItem continues to reveal the editor element. Range-specific
+`ScrollIntoView` is currently unsupported.
+
+After mounting a new editor node, synchronize the bridge before reporting its
+focus. The editor snapshot may be set before synchronization.
+
 ```ocaml
-Lui_ax_windows.set_text_editor bridge (Some (editor_id, { text; editable }));
+Lui_ax_windows.set_text_editor ~line_starts ~bounds bridge
+  (Some (editor_id, { text; anchor; caret; editable }));
+ignore (Lui_ax_windows.sync bridge);
 Lui_ax_windows.set_focused bridge editor_id
 ```
+
+Handle `Set_text_selection { source; location; length }` while draining actions.
+Apply it only to the active editor when `source` still matches and the editor
+accepts selection changes. Convert the UTF-16 endpoints `location` and
+`location + length` to UTF-8 boundaries before updating the selection.
