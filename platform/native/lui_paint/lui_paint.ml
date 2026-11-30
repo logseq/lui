@@ -89,6 +89,8 @@ let prop_coverage =
     ("submit-on-blur", Host);
     ("long-press-enabled", Host);
     ("change-enabled", Host);
+    ("selection-enabled", Host);
+    ("edit-enabled", Host);
     ("toggle-enabled", Host);
     ("press-enabled", Host);
     ("submit-enabled", Host);
