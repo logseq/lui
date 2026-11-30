@@ -121,6 +121,16 @@ static NSRect lui_view_to_screen(NSView *view, NSRect rect)
   return [view.window convertRectToScreen:[view convertRect:rect toView:nil]];
 }
 
+static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
+{
+  NSUInteger length = text.length;
+  if (location == 0 || location == length) return YES;
+  unichar before = [text characterAtIndex:location - 1];
+  unichar after = [text characterAtIndex:location];
+  return !(before >= 0xD800 && before <= 0xDBFF &&
+           after >= 0xDC00 && after <= 0xDFFF);
+}
+
 /* ------------------------------------------------------------ element */
 
 @implementation LuiAxElement
@@ -287,7 +297,9 @@ static NSRect lui_view_to_screen(NSView *view, NSRect rect)
   if (!self.luiCustomTextEditor || !self.luiValueSettable) return;
   NSString *text = self.accessibilityValue;
   if (![text isKindOfClass:[NSString class]] || range.location > text.length
-      || range.length > text.length - range.location) return;
+      || range.length > text.length - range.location
+      || !lui_scalar_boundary(text, range.location)
+      || !lui_scalar_boundary(text, range.location + range.length)) return;
   lui_enqueue_range(self, LUI_AX_SET_TEXT_SELECTION, text, range);
 }
 
@@ -395,7 +407,8 @@ static NSRect lui_view_to_screen(NSView *view, NSRect rect)
 {
   if ([attribute isEqualToString:@"AXValue"])
     return self.luiValueSettable;
-  if ([attribute isEqualToString:@"AXSelectedTextRange"])
+  if ([attribute isEqualToString:@"AXSelectedTextRange"] ||
+      [attribute isEqualToString:@"AXSelectedText"])
     return self.luiCustomTextEditor && self.luiValueSettable;
   if ([attribute isEqualToString:@"AXFocused"])
     return [self luiHas:LUI_AX_BIT_FOCUS];

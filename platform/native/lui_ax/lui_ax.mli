@@ -77,14 +77,15 @@ type action =
   | Expand
   | Collapse
   | Set_text_selection of { source : string; location : int; length : int }
-  | Replace_text_selection of { replacement : string; location : int; length : int }
+  | Replace_text_selection of string
 
 val drain_actions : t -> (int * action) list
 (** Actions VoiceOver performed on the elements since the last call —
     press, increment/decrement on ranged controls, focus, text set on
     fields, text selection on the custom editor, expand/collapse on outline
-    rows. Text selection and replacement offsets are UTF-16 units into the
-    reported editor text. Poll each event-loop turn. *)
+    rows. Text selection offsets are UTF-16 units into the reported editor
+    text; selected-text replacement applies to the host selection current when
+    the action is drained. Poll each event-loop turn. *)
 
 (** {2 Role mapping} *)
 
