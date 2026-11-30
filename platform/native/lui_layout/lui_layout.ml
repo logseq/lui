@@ -2027,6 +2027,10 @@ let refine_popups ctx =
           let ml = edge_px ~owner:pr.w pstyle.margin.left
               pstyle.margin.horizontal pstyle.margin
           and mt = edge_px ~owner:pr.h pstyle.margin.top
+              pstyle.margin.vertical pstyle.margin
+          and mr = edge_px ~owner:pr.w pstyle.margin.right
+              pstyle.margin.horizontal pstyle.margin
+          and mb = edge_px ~owner:pr.h pstyle.margin.bottom
               pstyle.margin.vertical pstyle.margin in
           let current = Lui_flex.absolute_layout node in
           let defined = function Lui_flex.Unset | Lui_flex.Auto -> false | _ -> true in
@@ -2042,14 +2046,14 @@ let refine_popups ctx =
           let x_fixed = defined left_len || defined right_len
           and y_fixed = defined top_len || defined bottom_len in
           let x =
-            if defined left_len then len_px ~owner:ctx.vw left_len
+            if defined left_len then len_px ~owner:ctx.vw left_len +. ml
             else if defined right_len then
-              ctx.vw -. current.w -. len_px ~owner:ctx.vw right_len
+              ctx.vw -. current.w -. len_px ~owner:ctx.vw right_len -. mr
             else current.x
           and y =
-            if defined top_len then len_px ~owner:ctx.vh top_len
+            if defined top_len then len_px ~owner:ctx.vh top_len +. mt
             else if defined bottom_len then
-              ctx.vh -. current.h -. len_px ~owner:ctx.vh bottom_len
+              ctx.vh -. current.h -. len_px ~owner:ctx.vh bottom_len -. mb
             else current.y
           in
           let left = x -. pr.x -. bor_l -. ml
