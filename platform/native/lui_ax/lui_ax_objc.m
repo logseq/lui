@@ -360,12 +360,12 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
 
 - (NSRect)accessibilityFrameForRange:(NSRange)range
 {
-  if (!self.luiCustomTextEditor) return self.accessibilityFrame;
+  NSData *bounds = self.luiTextBounds;
+  if (!self.luiCustomTextEditor || bounds == nil) return self.accessibilityFrame;
   NSString *text = self.accessibilityValue;
   if (range.location > text.length || range.length > text.length - range.location)
     return NSZeroRect;
 
-  NSData *bounds = self.luiTextBounds;
   const LuiTextBounds *pieces = bounds.bytes;
   NSUInteger end = NSMaxRange(range);
   CGRect rect = CGRectNull;
@@ -542,7 +542,7 @@ CAMLprim value lui_ax_detach(value vb)
    22 disclosure level (-1), 23 mark char, 24 invalid,
    25 action mask, 26 textual, 27 value settable, 28 outline item,
    29 custom text editor, 30 visual line starts in UTF-16,
-   31 UTF-16 bounds (start, end, view rect). */
+   31 optional UTF-16 bounds (start, end, view rect). */
 CAMLprim value lui_ax_apply(value vb, value vid, value vd)
 {
   CAMLparam3(vb, vid, vd);
@@ -567,9 +567,10 @@ CAMLprim value lui_ax_apply(value vb, value vid, value vd)
       } else {
         el.luiLineStarts = nil;
       }
-      value vbounds = Field(vd, 31);
-      mlsize_t numBounds = Wosize_val(vbounds);
-      if (numBounds > 0) {
+      value boundsOption = Field(vd, 31);
+      if (Is_block(boundsOption)) {
+        value vbounds = Field(boundsOption, 0);
+        mlsize_t numBounds = Wosize_val(vbounds);
         NSMutableData *bounds = [NSMutableData dataWithLength:numBounds * sizeof(LuiTextBounds)];
         LuiTextBounds *pieces = bounds.mutableBytes;
         for (mlsize_t i = 0; i < numBounds; ++i) {

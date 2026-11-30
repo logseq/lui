@@ -31,12 +31,12 @@ type text_bounds = (int * int * rect) list
    22 disclosure level (-1), 23 mark char, 24 invalid,
    25 action mask, 26 textual, 27 value settable, 28 outline item,
    29 custom text editor, 30 visual line starts in UTF-16,
-   31 UTF-16 bounds (start, end, view rect). *)
+   31 optional UTF-16 bounds (start, end, view rect). *)
 type ax_desc =
   string * string * string * string * int * float * string * bool *
   float * bool * float * bool * int * int * int * int * string *
   string * int * int * int * int * int * string * bool * int * bool *
-  bool * bool * bool * int array * (int * int * rect) array
+  bool * bool * bool * int array * (int * int * rect) array option
 
 (* Row sets pushed for list/table/outline containers; fields read
    positionally by the C stub: 0 row ids, 1 visible row ids,
@@ -49,7 +49,7 @@ type t = {
   view : native_view;
   frame_of : int -> rect option;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
-  mutable text_editor : (int * (text_editor * int list * text_bounds)) option;
+  mutable text_editor : (int * (text_editor * int list * text_bounds option)) option;
 }
 
 external c_attach : native_view -> int = "lui_ax_attach"
@@ -439,8 +439,8 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
        Array.of_list (utf16_boundaries editor.text starts)
      | _ -> [||]),
     (match editor with
-     | Some (editor, _, bounds) -> utf16_bounds editor.text bounds
-     | _ -> [||]) )
+     | Some (editor, _, Some bounds) -> Some (utf16_bounds editor.text bounds)
+     | _ -> None) )
 
 (* ---------- bridge ---------- *)
 
@@ -573,7 +573,7 @@ let refresh_frames t =
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
 
-let set_text_editor ?(line_starts = []) ?(bounds = []) t next =
+let set_text_editor ?(line_starts = []) ?bounds t next =
   let next = match next with
     | Some (id, editor) ->
       (match Lui_a11y.find t.a11y id with

@@ -53,7 +53,8 @@ val clear_focused : t -> unit
 type text_editor = { text : string; anchor : int; caret : int; editable : bool }
 type text_bounds = (int * int * rect) list
 (** UTF-8 byte spans with clipped rectangles in view points. An empty
-    span supplies the caret rectangle for that byte offset. *)
+    span supplies the caret rectangle for that byte offset and may have zero
+    width. *)
 
 val set_text_editor :
   ?line_starts:int list -> ?bounds:text_bounds -> t -> (int * text_editor) option -> unit
@@ -62,8 +63,11 @@ val set_text_editor :
     Pass [None] when the editor closes. The host supplies the editor's
     on-screen rectangle through [frame_of]. [line_starts] contains sorted
     visual line starts beginning at byte zero, including hard line breaks.
-    Omit geometry when the current layout does not describe [text].
-    [bounds] contains the visible shaped text units and optional caret. *)
+    Omit [line_starts] to use logical lines. [bounds] contains the visible
+    shaped text units and optional caret. Omit [bounds] to use the editor
+    frame, or pass [~bounds:[]] to report empty range bounds. Use logical
+    lines and empty range bounds when the layout does not describe [text].
+    Geometry is available for both editable and read-only editors. *)
 
 (** {2 VoiceOver actions} *)
 
