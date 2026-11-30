@@ -13,6 +13,30 @@ Keep registering callbacks with the same `call_async` signature. If a callback
 expects a specific result type, decode the JSON and handle `null` and
 `Error: ` strings before processing that type.
 
+### Windows hosts can forward UI Automation requests
+
+Win32 hosts that attach `Lui_ax_windows` to their own HWND can forward
+`WM_GETOBJECT` to `lui_axw_return_provider(hwnd, wparam, lparam)` in C.
+Return a nonzero result from the window procedure and pass a zero result
+to the original handler. This entry point can run with the OCaml runtime
+lock released. The OCaml `wm_getobject` function remains available.
+
+On the HWND's UI thread, add the following to its window procedure:
+
+```c
+extern LRESULT lui_axw_return_provider(HWND, WPARAM, LPARAM);
+
+/* Inside the message handler, before calling the original procedure. */
+if (message == WM_GETOBJECT) {
+  LRESULT result = lui_axw_return_provider(hwnd, wparam, lparam);
+  if (result != 0) return result;
+}
+```
+
+Give `frame_of` client-pixel coordinates, applying the host's DPI scale
+first if its layout uses logical units. The bridge maps client pixels to
+screen coordinates.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit
