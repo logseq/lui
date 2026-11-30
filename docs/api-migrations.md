@@ -37,6 +37,26 @@ Give `frame_of` client-pixel coordinates, applying the host's DPI scale
 first if its layout uses logical units. The bridge maps client pixels to
 screen coordinates.
 
+### DirectWrite supports measured inline objects and line limits
+
+DirectWrite now accepts the same inline-object metrics, line height and cached
+line limit as the macOS and Pango text engines. Existing layout calls keep their
+natural line height and full line count. For literal records, use
+`sobject = None` in ordinary span styles and `rinline = false` in ordinary
+glyph runs. Prefer updating `default_style` when constructing a style.
+
+```ocaml
+let style =
+  { Lui_text_dwrite.default_style with
+    sobject = Some { object_width = 28.; object_ascent = 16.; object_descent = 6. } }
+in
+Lui_text_dwrite.Cache.layout_spans cache ~width:180. ~line_height:24.
+  ~max_lines:2 font [{ text = "A\xef\xbf\xbcB"; range = (1, 4); style }]
+```
+
+Use byte offsets covering exactly one U+FFFC. Paint the host-owned content for
+runs with `rinline = true` using the geometry of the placeholder glyph.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit
