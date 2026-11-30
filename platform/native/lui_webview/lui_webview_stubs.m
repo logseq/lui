@@ -820,6 +820,13 @@ static void lui_wpe_ime_cancel(struct LuiWpe *w)
   lui_wpe_ime_finish(w);
 }
 
+static void lui_wpe_ime_interrupt(struct LuiWpe *w)
+{
+  if (!w->preedit) return;
+  lui_wpe_ime_stop_sdl(w);
+  lui_wpe_ime_cancel(w);
+}
+
 static void lui_wpe_ime_edit(struct LuiWpe *w, const char *text, int cursor)
 {
   if (!text || !*text) {
@@ -841,12 +848,7 @@ static void lui_wpe_ime_edit(struct LuiWpe *w, const char *text, int cursor)
 static void lui_wpe_ime_blur(struct LuiWpe *w)
 {
   w->focused = false;
-  if (w->preedit) {
-    /* Finish before WebKit loses view focus so it removes the live
-       composition while the original editable still owns it. */
-    lui_wpe_ime_stop_sdl(w);
-    lui_wpe_ime_cancel(w);
-  }
+  lui_wpe_ime_interrupt(w);
   if (w->ime) lui_wpe_ime_focus_out(w->ime);
   memset(w->suppressed_keys, 0, sizeof w->suppressed_keys);
 }
@@ -2454,6 +2456,8 @@ CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
     unsigned button = e->button.button;
     unsigned down = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
     if (button < 1 || button > 5) CAMLreturn(Val_false);
+    /* A click can move between same-type fields before WPE reports focus. */
+    if (down && button == SDL_BUTTON_LEFT) lui_wpe_ime_interrupt(w);
     /* Legacy WPE WebKit swaps middle and right button numbers. */
     unsigned wpe_button = button == SDL_BUTTON_RIGHT ? 2 :
                           button == SDL_BUTTON_MIDDLE ? 3 : button;
@@ -2503,6 +2507,7 @@ CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
       if (tracked) w->suppressed_keys[scancode] = true;
       break;
     }
+    if (down && keycode == SDLK_TAB) lui_wpe_ime_interrupt(w);
     uint32_t keysym = lui_wpe_keysym(keycode);
     if (keysym == 0) CAMLreturn(Val_false);
     /* SDL Wayland reports the evdev value in raw. XKB starts at 8. */
