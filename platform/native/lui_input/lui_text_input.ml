@@ -246,10 +246,10 @@ let clamp_grapheme_boundary text offset =
   done;
   bounds.(!lo)
 
-let force_selection st ~anchor ~caret =
+let force_selection ?(clamp = clamp_grapheme_boundary) st ~anchor ~caret =
   { st with
-    caret = clamp_grapheme_boundary st.text caret;
-    anchor = clamp_grapheme_boundary st.text anchor }
+    caret = clamp st.text caret;
+    anchor = clamp st.text anchor }
 
 let select_all store st =
   let before = st in
