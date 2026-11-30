@@ -870,6 +870,8 @@ let test_custom_text_editor () =
     text = "café\u{00a0}noir"; anchor = 0; caret = 0; line_starts = [] }));
   expect "nonbreaking space separates words" [Ax.DStr "café\u{00a0}"; Ax.DInt 0; Ax.DInt 5]
     (call ~iargs:[|3; 1|] "Text" "GetStringAtOffset");
+  expect "word-start range includes the nonbreaking space" [Ax.DStr "café\u{00a0}"; Ax.DInt 0; Ax.DInt 5]
+    (call ~iargs:[|4; 1|] "Text" "GetTextAtOffset");
   Ax.set_text_editor bridge None;
   (match call ~sargs:[|"stale"|] "EditableText" "SetTextContents" with
    | Ax.Error _ -> ()

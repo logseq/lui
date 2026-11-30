@@ -123,7 +123,8 @@ back to hard breaks when no current layout is available. Bounded-range
 enumeration continues to return an empty list.
 
 Word ranges for AT-SPI Text treat Unicode whitespace, such as the
-nonbreaking space in `café noir`, as a word separator.
+nonbreaking space in `café noir`, as a word separator. The focused editor's
+legacy word-start range includes the separator up to the following word.
 
 `Text.GetRangeExtents` now returns four D-Bus integers, as required by AT-SPI.
 Direct D-Bus clients that previously expected a struct should read the four

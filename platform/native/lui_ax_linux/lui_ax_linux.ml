@@ -1676,6 +1676,30 @@ let hard_line_starts text =
   String.iteri (fun i ch -> if ch = '\n' then starts := (i + 1) :: !starts) text;
   List.rev !starts
 
+let editor_word_range text ~offset ~dir =
+  let len = String.length text in
+  let rec preceding_start i =
+    if i < len && is_word_char (cp_of_byte text i) then word_start text i
+    else if i = 0 then 0
+    else preceding_start (prev_boundary text i)
+  in
+  let following_start i =
+    if i >= len then len
+    else if not (is_word_char (cp_of_byte text i)) then word_start text i
+    else
+      let stop = word_end text i in
+      if stop < len then word_start text stop else len
+  in
+  if offset >= len then
+    if dir < 0 then preceding_start len, len else len, len
+  else
+    let start = preceding_start offset in
+    if dir < 0 then
+      if start = 0 then 0, 0 else preceding_start (prev_boundary text start), start
+    else
+      let stop = following_start start in
+      if dir > 0 then stop, following_start stop else start, stop
+
 let text_range_reply ?(granularity = false) s c dir =
   let text = text_string s in
   let offset =
@@ -1685,6 +1709,8 @@ let text_range_reply ?(granularity = false) s c dir =
   in
   let bs, be =
     match s.editor with
+    | Some _ when kind = 1 ->
+      editor_word_range text ~offset:(byte_of_char_offset text offset) ~dir
     | Some editor when (granularity && (kind = 3 || kind = 4))
                        || (not granularity && (kind = 5 || kind = 6)) ->
       let starts = if granularity && kind = 4 || editor.line_starts = []
