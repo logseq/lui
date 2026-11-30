@@ -1,5 +1,9 @@
 # LUI API migration guide
 
+### Native grapheme tables follow current Unicode data
+
+The native secure-field masking and editing boundary tables now use current Unicode grapheme-break data. This can change cluster boundaries for scripts or sequences that older tables misclassified; for example halfwidth `ｶﾞ` is treated as one grapheme for masking/deletion rather than two. Applications should not depend on the old per-code-point masking count.
+
 ### Native context menus restore prior focus
 
 The experimental native interaction layer now treats `context-menu` overlays as focus-owning surfaces even when an application mounts them directly rather than under `menu-trigger`. Closing such a menu restores the previously focused control when focus has not deliberately moved elsewhere. Applications that compensated by manually refocusing after context-menu dismissal can remove that workaround; direct menu mounting does not otherwise need to change.
