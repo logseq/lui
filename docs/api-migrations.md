@@ -1,5 +1,9 @@
 # LUI API migration guide
 
+### Native context menus restore prior focus
+
+The experimental native interaction layer now treats `context-menu` overlays as focus-owning surfaces even when an application mounts them directly rather than under `menu-trigger`. Closing such a menu restores the previously focused control when focus has not deliberately moved elsewhere. Applications that compensated by manually refocusing after context-menu dismissal can remove that workaround; direct menu mounting does not otherwise need to change.
+
 ### Native editable selection can be projected by the host
 
 The experimental native host now exposes `Lui_window.Ui.set_text_selection ui store ~anchor ~caret` for platform-owned text surfaces whose authoritative selection lives in an application editor model. Offsets are UTF-8 byte offsets into the native shadow text and are clamped to grapheme boundaries. The projection does not dispatch `SelectionChanged` back to the application, avoiding an echo loop; applications that already synchronize selection into the native surface require no migration. Applications that implement their own authoritative editor should call it after applying model-side transactions instead of synthesizing key input or relying on text adoption to clamp the caret. When a transaction also changes the text, first flush the new text prop and run `Assembly.store_changed`/`Ui.store_changed` so the native shadow adopts it, then project the selection; projecting before that adoption clamps against the old string.

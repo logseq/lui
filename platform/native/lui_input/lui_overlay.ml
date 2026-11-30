@@ -214,7 +214,15 @@ let sync store st ~focused ~kbd ~keyboard =
     in
     let anchored = Lui_query.kind_name store ov_id = "popover"
       && Option.is_some (Lui_store.string_prop store ov_id "anchor-target") in
-    let focus_owned = ov_modal || Option.is_some action_focus || autofocus || anchored in
+    let context_menu = Lui_query.kind_name store ov_id = "context-menu" in
+    (* Model-owned context menus are often mounted without a trigger and
+       may not take initial focus, but pointer activation can still move
+       focus inside them. Treat them as focus-owning so closing the menu
+       restores the editor/control that was focused before it opened. *)
+    let focus_owned =
+      ov_modal || Option.is_some action_focus || autofocus || anchored
+      || context_menu
+    in
     let outside =
       focused <> 0 && focused <> ov_id
       && not (Lui_query.is_desc store focused ov_id)
