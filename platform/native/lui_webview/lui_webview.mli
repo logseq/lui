@@ -169,12 +169,19 @@ val layout_webview : t -> rect -> unit
 (** The placement contract: the host calls this every frame with the
     rect layout assigned to the view. Cheap when unchanged. *)
 
+val layout_webview_clipped : t -> frame:rect -> clip:rect -> unit
+(** Place a view using its full [frame] and a nonempty visible intersection
+    [clip], both in top-left logical points. WKWebView clips the full viewport
+    without resizing it. WebKitGTK/X11 and WebView2 size the view to [clip].
+    Composited views use [frame] and the host clips their output.
+    Use {!set_visible} for an empty intersection. *)
+
 val set_frame : t -> rect -> unit
 (** Alias of {!layout_webview}. *)
 
 val frame : t -> rect
-(** The native view's current frame in top-left logical points —
-    readback for tests and debugging. *)
+(** The native overlay's visible frame, or the full frame for composited
+    views, in top-left logical points. *)
 
 val capture_page : t -> bytes option
 (** [capture_page t] snapshots the visible page as PNG bytes. Pumps the

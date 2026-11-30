@@ -127,6 +127,26 @@ let test_capture () =
        && Bytes.sub_string png 1 3 = "PNG");
     Lui_webview.destroy t
 
+let test_clipped_viewport () =
+  let frame = Lui_webview.rect 10. 10. 300. 200. in
+  let clip = Lui_webview.rect 40. 60. 250. 120. in
+  let t = create_view (Lui_webview.Html (html, "")) frame in
+  Fun.protect ~finally:(fun () -> Lui_webview.destroy t) (fun () ->
+    let evs = ref [] in
+    spin t evs (fun () -> has_finish !evs);
+    Alcotest.(check bool) "did_finish" true (has_finish !evs);
+    Lui_webview.layout_webview_clipped t ~frame ~clip;
+    let placed = Lui_webview.frame t in
+    Alcotest.(check (list (float 0.5))) "visible native frame"
+      [clip.x; clip.y; clip.w; clip.h] [placed.x; placed.y; placed.w; placed.h];
+    let viewport = ref None in
+    Lui_webview.call_async t
+      "return innerWidth + 'x' + innerHeight"
+      (fun s -> viewport := Some s);
+    spin t evs (fun () -> Option.is_some !viewport);
+    Alcotest.(check (option string)) "full JavaScript viewport"
+      (Some "300x200") !viewport)
+
 let test_script_message () =
   let t =
     create_view (Lui_webview.Html (html, ""))
@@ -157,6 +177,8 @@ let () =
             Alcotest.test_case "eval round-trip" `Quick
               test_eval_roundtrip;
             Alcotest.test_case "set_frame readback" `Quick test_frame;
+            Alcotest.test_case "clipping preserves viewport" `Quick
+              test_clipped_viewport;
             Alcotest.test_case "capture png" `Quick test_capture;
             Alcotest.test_case "script message" `Quick
               test_script_message ] ) ]
