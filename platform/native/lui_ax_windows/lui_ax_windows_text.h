@@ -650,6 +650,8 @@ static HRESULT STDMETHODCALLTYPE text_visible_ranges(ITextProvider2 *iface, SAFE
       spans[count - 1].end = max(spans[count - 1].end, box->end);
     else spans[count++] = (span){box->start, box->end};
   }
+  if (!count && n->text_box_count && !text_length(n))
+    spans[count++] = (span){0, 0};
   SAFEARRAY *ranges = SafeArrayCreateVector(VT_UNKNOWN, 0, count);
   if (!ranges) hr = E_OUTOFMEMORY;
   for (int i = 0; i < count && SUCCEEDED(hr); i++)
