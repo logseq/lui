@@ -275,6 +275,7 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
   NSString *text = self.accessibilityValue;
   if (![text isKindOfClass:[NSString class]] || range.location > text.length
       || range.length > text.length - range.location) return;
+  [self luiApplySelectedTextRange:range];
   lui_enqueue_range(self, LUI_AX_SET_TEXT_SELECTION, text, range);
 }
 
@@ -346,7 +347,8 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
 {
   if ([attribute isEqualToString:@"AXValue"])
     return self.luiValueSettable;
-  if ([attribute isEqualToString:@"AXSelectedTextRange"])
+  if ([attribute isEqualToString:@"AXSelectedTextRange"] ||
+      [attribute isEqualToString:@"AXSelectedText"])
     return self.luiCustomTextEditor && self.luiValueSettable;
   if ([attribute isEqualToString:@"AXFocused"])
     return [self luiHas:LUI_AX_BIT_FOCUS];
