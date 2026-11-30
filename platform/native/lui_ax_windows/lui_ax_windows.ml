@@ -54,6 +54,8 @@ type uia_desc =
    2 double, 3 bool (num 0/1), 4 string. *)
 type uia_v = int * float * string
 
+module Int_map = Map.Make (Int)
+
 type t = {
   id : int;
   a11y : Lui_a11y.t;
@@ -61,6 +63,7 @@ type t = {
   frame_of : int -> rect option;
   pressable : Lui_a11y.node_a11y -> bool;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
+  mutable custom_actions : string Int_map.t;
   mutable text_editor : (int * editor_view) option;
 }
 
@@ -696,13 +699,15 @@ let desc_of t (n : Lui_a11y.node_a11y) : uia_desc =
     match n.state.expanded with Some b -> if b then 1 else 0 | None -> -1
   in
   let pos, size = row_index t n in
-  let host_press = not n.state.disabled && t.pressable n in
+  let synthetic = n.id < -1 in
+  let host_press = not synthetic && not n.state.disabled && t.pressable n in
   let snapshot = match Lui_a11y.find t.a11y n.id with
     | Some { role = Extension; _ } -> Option.map (fun view -> view.snapshot) (editor_at t n.id)
     | _ -> None in
   ( control_type_of n,
-    patterns_of n lor (if host_press then bit_invoke else 0)
-    lor (if Option.is_some snapshot then bit_text else 0),
+    (if synthetic then bit_invoke
+     else patterns_of n lor (if host_press then bit_invoke else 0)
+          lor (if Option.is_some snapshot then bit_text else 0)),
     opt n.name,
     localized_type_of n,
     opt n.description,
@@ -728,7 +733,7 @@ let desc_of t (n : Lui_a11y.node_a11y) : uia_desc =
     level_of t n,
     n.state.required,
     (if n.role = Status_bar then 1 else 0),
-    actions_of n lor (if host_press then bit_press else 0),
+    (if synthetic then bit_press else actions_of n lor (if host_press then bit_press else 0)),
     n.role = Dialog,
     n.state.read_only,
     snapshot )
@@ -743,6 +748,35 @@ let project_editor t (n : Lui_a11y.node_a11y) =
       value = Some { text = Some editor.text; numeric = None;
                      minimum = None; maximum = None } }
   | _ -> n
+
+(* The store uses positive ids. UIA companions use their bitwise complements
+   so neither an existing node nor the fragment root (-1) can claim one. *)
+let custom_button t id =
+  Option.bind (Int_map.find_opt id t.custom_actions) (fun label ->
+    match Lui_a11y.find t.a11y id with
+    | Some { parent = Some _ as parent; state = { disabled = false; _ }; _ } ->
+      Some Lui_a11y.{
+        id = lnot id; kind = "button"; role = Button; name = Some label;
+        description = None; parent; children = []; value = None; ext_id = None;
+        state = { focusable = false; focused = false; selected = false;
+                  checked = None; disabled = false; expanded = None;
+                  required = false; read_only = false; password = false };
+      }
+    | _ -> None)
+
+let projected_node t id =
+  if id < -1 then custom_button t (lnot id)
+  else
+    Option.map (fun (node : Lui_a11y.node_a11y) ->
+      let node = project_editor t node in
+      if Int_map.is_empty t.custom_actions then node
+      else
+        let children = List.concat_map (fun child ->
+          match custom_button t child with
+          | Some button -> [ child; button.id ]
+          | None -> [ child ]) node.children in
+        { node with children })
+      (Lui_a11y.find t.a11y id)
 
 let raise_one t id (ntf, tgt) =
   let target =
@@ -759,11 +793,23 @@ let raise_one t id (ntf, tgt) =
   | Event ev -> c_raise_event t.id target ev
 
 let push_changed ?editor_change t changed =
+  let add_parent (node : Lui_a11y.node_a11y option) ids =
+    match Option.bind node (fun n -> n.parent) with
+    | Some parent -> parent :: ids
+    | None -> ids
+  in
+  let expanded = List.fold_left (fun ids id ->
+    let companion = lnot id in
+    let old = Hashtbl.find_opt t.pushed companion
+    and cur = custom_button t id in
+    if old = None && cur = None then ids
+    else companion :: add_parent old (add_parent cur ids)) changed changed in
+  let changed = if expanded == changed then changed else List.sort_uniq Int.compare expanded in
   let snapshot =
     List.map
       (fun id ->
         (id, Hashtbl.find_opt t.pushed id,
-         Option.map (project_editor t) (Lui_a11y.find t.a11y id)))
+         projected_node t id))
       changed
   in
   (* removals first: the disconnect happens while the element still
@@ -782,9 +828,7 @@ let push_changed ?editor_change t changed =
       match cur with
       | Some n ->
         c_apply t.id id (desc_of t n);
-        (match t.frame_of id with
-         | Some r -> c_set_frame t.id id r
-         | None -> ());
+        if id > 0 then Option.iter (c_set_frame t.id id) (t.frame_of id);
         Hashtbl.replace t.pushed id n
       | None -> ())
     snapshot;
@@ -831,7 +875,7 @@ let push_changed ?editor_change t changed =
 let attach ?(pressable = fun _ -> false) ~frame_of a11y win =
   let id = c_attach win in
   let t = { id; a11y; win; frame_of; pressable; pushed = Hashtbl.create 64;
-            text_editor = None } in
+            custom_actions = Int_map.empty; text_editor = None } in
   let ids =
     List.map (fun (n : Lui_a11y.node_a11y) -> n.Lui_a11y.id)
       (Lui_a11y.flatten a11y)
@@ -863,6 +907,17 @@ let refresh_frames t =
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
 
+let set_custom_actions t actions =
+  let next = List.fold_left (fun actions (id, label) ->
+    if id > 0 && id < Int32.to_int Int32.max_int && label <> ""
+    then Int_map.add id label actions else actions) Int_map.empty actions in
+  let changes = Int_map.merge (fun _ old cur ->
+    if old = cur then None else Some ()) t.custom_actions next in
+  if not (Int_map.is_empty changes) then begin
+    t.custom_actions <- next;
+    push_changed t (List.map fst (Int_map.bindings changes))
+  end
+
 let set_text_editor ?(line_starts = []) ?(bounds = []) t editor =
   let previous = t.text_editor in
   let previous_editor = Option.map (fun (id, view) -> id, view.editor) previous in
@@ -890,6 +945,7 @@ let wm_getobject win wp lp = c_get_object win wp lp
 
 type action =
   | Press
+  | Custom_action
   | Increment
   | Decrement
   | Focus
@@ -910,12 +966,18 @@ let action_of_code = function
   | _ -> Set_value ""
 
 let drain_actions t =
-  List.map
+  List.filter_map
     (fun (id, code, text, location, length) ->
-      (id, (match code with
-           | 4 -> Set_value text
-           | 8 -> Set_text_selection { source = text; location; length }
-           | c -> action_of_code c)))
+      if id < -1 then begin
+        let owner = lnot id in
+        if code = 0 && Option.is_some (custom_button t owner)
+        then Some (owner, Custom_action)
+        else None
+      end else
+        Some (id, (match code with
+          | 4 -> Set_value text
+          | 8 -> Set_text_selection { source = text; location; length }
+          | c -> action_of_code c)))
     (Array.to_list (c_drain t.id))
 
 (* ---------- probes ---------- *)

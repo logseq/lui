@@ -4834,3 +4834,27 @@ Handle `Set_text_selection { source; location; length }` while draining actions.
 Apply it only to the active editor when `source` still matches and the editor
 accepts selection changes. Convert the UTF-16 endpoints `location` and
 `location + length` to UTF-8 boundaries before updating the selection.
+
+### Windows named secondary accessibility actions
+
+Use `Lui_ax_windows.set_custom_actions bridge [(node_id, label)]` to publish
+a secondary command on an enabled node with a semantic parent. Each command
+appears as a separate Button immediately after the original node in the UIA
+tree. It supports the standard Invoke pattern. The button is nonvisual and
+has no pointer hit target or keyboard focus. The original element keeps its
+own patterns, so a hyperlink's Invoke still opens the link.
+
+The specification replaces the previous one. Call it with an empty list
+when the commands are unavailable. Handle `Custom_action` from
+`drain_actions` using the original node id and recheck whether the command
+still applies. Existing hosts that do not publish secondary commands can
+ignore the new action.
+
+```ocaml
+Lui_ax_windows.set_custom_actions bridge [(link_id, edit_label)];
+Lui_ax_windows.drain_actions bridge
+|> List.iter (function
+  | id, Lui_ax_windows.Custom_action when can_edit id -> edit id
+  | id, Lui_ax_windows.Press -> activate id
+  | _ -> ())
+```
