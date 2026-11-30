@@ -459,7 +459,11 @@ let is_sentence_end cp =
   cp = Char.code '.' || cp = Char.code '!' || cp = Char.code '?'
   || cp = 0x3002 || cp = 0xFF01 || cp = 0xFF1F
 
-let sentence_start s i =
+let is_horizontal_space cp = cp = Char.code ' ' || cp = Char.code '\t'
+let is_sentence_space cp =
+  is_horizontal_space cp || cp = Char.code '\n' || cp = Char.code '\r'
+
+let sentence_start ?(space = is_horizontal_space) s i =
   let len = String.length s in
   if len = 0 then 0
   else begin
@@ -470,9 +474,7 @@ let sentence_start s i =
         if is_sentence_end (cp_of_byte s p) then begin
           (* Sentence starts after the terminator's trailing spaces. *)
           let rec skip k =
-            if k < len
-               && (cp_of_byte s k = Char.code ' '
-                   || cp_of_byte s k = Char.code '\t')
+            if k < len && space (cp_of_byte s k)
             then skip (next_boundary s k)
             else k
           in
@@ -1528,15 +1530,16 @@ let text_range_reply ?(granularity = false) s c dir =
             else preceding_word (prev_boundary text j)
           in
           let start = word_start text (preceding_word i) in
-          (min start i, word_start text (word_end text start))
+          let finish = word_end text start in
+          (min start i, if finish >= len then len else word_start text finish)
         | 2 ->
           let rec after_space j =
-            if j < len && String.contains " \t\n\r" text.[j]
-            then after_space (j + 1)
+            if j < len && is_sentence_space (cp_of_byte text j)
+            then after_space (next_boundary text j)
             else j
           in
           let rec preceding_sentence j =
-            let start = sentence_start text j in
+            let start = sentence_start ~space:is_sentence_space text j in
             if start <= j || j = 0 then start
             else preceding_sentence (prev_boundary text j)
           in
