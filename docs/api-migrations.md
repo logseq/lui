@@ -28,9 +28,11 @@ match Lui_overlay.press store overlay path with
     forward_press path
 ```
 
-Remove `~skip_layers:true` from calls to `Lui_overlay.top_scan`. For
-example, use `Lui_overlay.top_scan store ~open_menu`. Permanent light
-layers are skipped in every scan.
+Existing calls to `Lui_overlay.top_scan store ~open_menu` still work.
+Permanent light layers are now skipped. Use
+`Lui_overlay.top_scan ~modal_only:true store ~open_menu` to find the
+top modal and `Lui_overlay.top_scan ~scope:modal_id store ~open_menu`
+to find the top overlay within it.
 
 Linux hosts that can decline AT-SPI focus requests should use the checked
 handler to return their decision to the caller:
