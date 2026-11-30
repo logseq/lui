@@ -131,6 +131,8 @@ type anchor_source =
 type popover_target =
   | Cover
   | At of float * float
+  | At_target of { x : float; y : float; owner : string }
+      (** Viewport coordinates with an explicit input owner identifier. *)
   | Anchor of {
       side : anchor;
       source : anchor_source;

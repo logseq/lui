@@ -623,14 +623,19 @@ let test_action_and_value_callbacks () =
                 ~member:"Get"
                 ~sargs:[| itf ^ "Action"; "NActions" |] ()))));
   (* GrabFocus *)
+  let grab_focus () =
+    single dbool
+      (value
+         (Ax.handle_call br
+            (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Component")
+               ~member:"GrabFocus" ())))
+  in
+  check bool "no focus handler" false (grab_focus ());
+  Ax.on_focus_request_checked br (fun _ -> false);
+  check bool "focus refused by host" false (grab_focus ());
   let focused = ref 0 in
   Ax.on_focus_request br (fun id -> focused := id);
-  check bool "grab focus" true
-    (single dbool
-       (value
-          (Ax.handle_call br
-             (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Component")
-                ~member:"GrabFocus" ()))));
+  check bool "grab focus" true (grab_focus ());
   check int "focus cb" 2 !focused;
   (* SetCurrentValue *)
   let v = ref 0. in

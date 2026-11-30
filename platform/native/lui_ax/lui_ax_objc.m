@@ -30,7 +30,9 @@ enum {
   LUI_AX_SET_VALUE,      /* text was set (payload string follows) */
   LUI_AX_SCROLL_TO_VISIBLE, /* reveal the node in its scroll container */
   LUI_AX_EXPAND,         /* open a collapsible row */
-  LUI_AX_COLLAPSE        /* close a collapsible row */
+  LUI_AX_COLLAPSE,       /* close a collapsible row */
+  LUI_AX_SET_TEXT_SELECTION,
+  LUI_AX_REPLACE_TEXT_SELECTION
 };
 
 /* Bits of LuiAxElement.luiActions — keep in sync with lui_ax.ml. */
@@ -57,8 +59,19 @@ enum {
 @implementation LuiAxBridge
 @end
 
+typedef struct {
+  NSUInteger start;
+  NSUInteger end;
+  NSRect rect;
+} LuiTextBounds;
+
 @interface LuiAxElement ()
 @property(nonatomic, weak) LuiAxBridge *luiBridge;
+@property(nonatomic) BOOL luiCustomTextEditor;
+@property(nonatomic) NSArray<NSNumber *> *luiLineStarts;
+@property(nonatomic) NSData *luiTextBounds;
+- (void)luiApplySelectedTextRange:(NSRange)range;
+- (void)luiApplyCustomValue:(NSString *)value;
 @end
 
 static NSMutableArray *gBridges; /* LuiAxBridge | NSNull; index = bridge id */
@@ -85,15 +98,37 @@ static LuiAxBridge *lui_bridge_for_view(id view)
 /* VoiceOver action delivery is polled, not called back: OCaml drains the
    queue each event-loop turn, so no ObjC code ever runs inside the OCaml
    runtime lock. */
-static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
+static void lui_enqueue_range(LuiAxElement *el, int code, NSString *text, NSRange range)
 {
   if (gActions == nil) gActions = [NSMutableArray new];
   [gActions addObject:@{
     @"bridge": @(el.luiBridgeId),
     @"node": @(el.luiNodeId),
     @"code": @(code),
-    @"text": text != nil ? text : @""
+    @"text": text != nil ? text : @"",
+    @"location": @(range.location),
+    @"length": @(range.length)
   }];
+}
+
+static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
+{
+  lui_enqueue_range(el, code, text, NSMakeRange(0, 0));
+}
+
+static NSRect lui_view_to_screen(NSView *view, NSRect rect)
+{
+  return [view.window convertRectToScreen:[view convertRect:rect toView:nil]];
+}
+
+static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
+{
+  NSUInteger length = text.length;
+  if (location == 0 || location == length) return YES;
+  unichar before = [text characterAtIndex:location - 1];
+  unichar after = [text characterAtIndex:location];
+  return !(before >= 0xD800 && before <= 0xDBFF &&
+           after >= 0xDC00 && after <= 0xDFFF);
 }
 
 /* ------------------------------------------------------------ element */
@@ -182,6 +217,9 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
     return [self luiHas:LUI_AX_BIT_FOCUS];
   if (selector == @selector(setAccessibilityValue:))
     return [self luiHas:LUI_AX_BIT_SET_VALUE] && self.luiValueSettable;
+  if (selector == @selector(setAccessibilitySelectedTextRange:) ||
+      selector == @selector(setAccessibilitySelectedText:))
+    return self.luiCustomTextEditor && self.luiValueSettable;
   if (selector == @selector(setAccessibilityDisclosed:))
     return [self luiHas:LUI_AX_BIT_DISCLOSE];
   return [super isAccessibilitySelectorAllowed:selector];
@@ -196,7 +234,7 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
 
 - (void)setAccessibilityValue:(id)value
 {
-  [super setAccessibilityValue:value];
+  if (!self.luiCustomTextEditor) [super setAccessibilityValue:value];
   if (self.luiTextual && self.luiValueSettable &&
       [self luiHas:LUI_AX_BIT_SET_VALUE]) {
     NSString *s = nil;
@@ -204,7 +242,7 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
       s = value;
     else if ([value respondsToSelector:@selector(stringValue)])
       s = [value stringValue];
-    lui_enqueue(self, LUI_AX_SET_VALUE, s);
+    if (s != nil) lui_enqueue(self, LUI_AX_SET_VALUE, s);
   }
 }
 
@@ -223,22 +261,127 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
   if (![v isKindOfClass:[NSString class]]) return nil;
   NSString *s = v;
   NSUInteger lo = MIN(range.location, s.length);
-  NSUInteger hi = MIN(lo + range.length, s.length);
-  return [s substringWithRange:NSMakeRange(lo, hi - lo)];
+  NSUInteger len = MIN(range.length, s.length - lo);
+  return [s substringWithRange:NSMakeRange(lo, len)];
 }
 
-- (NSInteger)accessibilityLineForIndex:(NSInteger)index { return 0; }
+- (NSString *)accessibilitySelectedText
+{
+  if (!self.luiCustomTextEditor) return [super accessibilitySelectedText];
+  return [self accessibilityStringForRange:self.accessibilitySelectedTextRange];
+}
+
+- (void)setAccessibilitySelectedText:(NSString *)selectedText
+{
+  if (!self.luiCustomTextEditor || !self.luiValueSettable ||
+      ![selectedText isKindOfClass:[NSString class]]) return;
+  NSString *text = self.accessibilityValue;
+  NSRange range = self.accessibilitySelectedTextRange;
+  if (![text isKindOfClass:[NSString class]] || range.location > text.length
+      || range.length > text.length - range.location) return;
+  lui_enqueue_range(self, LUI_AX_REPLACE_TEXT_SELECTION, selectedText, range);
+}
+
+- (void)luiApplySelectedTextRange:(NSRange)range
+{
+  [super setAccessibilitySelectedTextRange:range];
+}
+
+- (void)luiApplyCustomValue:(NSString *)value
+{
+  [super setAccessibilityValue:value];
+}
+
+- (void)setAccessibilitySelectedTextRange:(NSRange)range
+{
+  if (!self.luiCustomTextEditor || !self.luiValueSettable) return;
+  NSString *text = self.accessibilityValue;
+  if (![text isKindOfClass:[NSString class]] || range.location > text.length
+      || range.length > text.length - range.location
+      || !lui_scalar_boundary(text, range.location)
+      || !lui_scalar_boundary(text, range.location + range.length)) return;
+  lui_enqueue_range(self, LUI_AX_SET_TEXT_SELECTION, text, range);
+}
+
+- (NSRange)accessibilityRangeForIndex:(NSInteger)index
+{
+  if (!self.luiCustomTextEditor) return [super accessibilityRangeForIndex:index];
+  NSString *text = self.accessibilityValue;
+  if (index < 0 || (NSUInteger)index > text.length) return NSMakeRange(NSNotFound, 0);
+  if ((NSUInteger)index == text.length) return NSMakeRange(text.length, 0);
+  return [text rangeOfComposedCharacterSequenceAtIndex:(NSUInteger)index];
+}
+
+- (NSInteger)accessibilityLineForIndex:(NSInteger)index
+{
+  if (!self.luiCustomTextEditor) return 0;
+  NSString *text = self.accessibilityValue;
+  if (index < 0 || (NSUInteger)index > text.length) return NSNotFound;
+  NSArray<NSNumber *> *starts = self.luiLineStarts;
+  if (starts.count > 0) {
+    NSUInteger lo = 0, hi = starts.count;
+    while (hi - lo > 1) {
+      NSUInteger mid = lo + (hi - lo) / 2;
+      if (starts[mid].integerValue <= index) lo = mid;
+      else hi = mid;
+    }
+    return (NSInteger)lo;
+  }
+  NSInteger line = 0;
+  for (NSUInteger i = 0; i < (NSUInteger)index; ++i)
+    if ([text characterAtIndex:i] == '\n') ++line;
+  return line;
+}
 
 - (NSRange)accessibilityRangeForLine:(NSInteger)line
 {
-  id v = self.accessibilityValue;
-  NSUInteger n = [v isKindOfClass:[NSString class]] ? [v length] : 0;
-  return NSMakeRange(0, n);
+  id value = self.accessibilityValue;
+  NSUInteger length = [value isKindOfClass:[NSString class]] ? [value length] : 0;
+  if (!self.luiCustomTextEditor) return NSMakeRange(0, length);
+  if (line < 0) return NSMakeRange(NSNotFound, 0);
+  NSArray<NSNumber *> *starts = self.luiLineStarts;
+  if (starts.count > 0) {
+    if ((NSUInteger)line >= starts.count) return NSMakeRange(NSNotFound, 0);
+    NSUInteger start = starts[(NSUInteger)line].unsignedIntegerValue;
+    NSUInteger end = (NSUInteger)line + 1 < starts.count
+      ? starts[(NSUInteger)line + 1].unsignedIntegerValue : length;
+    return NSMakeRange(start, end - start);
+  }
+  NSString *text = value;
+  NSUInteger start = 0;
+  for (NSUInteger i = 0; i < length; ++i) {
+    if ([text characterAtIndex:i] != '\n') continue;
+    if (line == 0) return NSMakeRange(start, i + 1 - start);
+    --line;
+    start = i + 1;
+  }
+  return line == 0 ? NSMakeRange(start, length - start) : NSMakeRange(NSNotFound, 0);
 }
 
 - (NSRect)accessibilityFrameForRange:(NSRange)range
 {
-  return self.accessibilityFrame;
+  NSData *bounds = self.luiTextBounds;
+  if (!self.luiCustomTextEditor || bounds == nil) return self.accessibilityFrame;
+  NSString *text = self.accessibilityValue;
+  if (range.location > text.length || range.length > text.length - range.location)
+    return NSZeroRect;
+
+  const LuiTextBounds *pieces = bounds.bytes;
+  NSUInteger end = NSMaxRange(range);
+  CGRect rect = CGRectNull;
+  for (NSUInteger i = 0; i < bounds.length / sizeof(*pieces); ++i) {
+    LuiTextBounds piece = pieces[i];
+    BOOL overlaps = range.length == 0
+      ? piece.start == range.location && piece.end == range.location
+      : piece.start < end && piece.end > range.location && piece.start < piece.end;
+    if (overlaps && piece.rect.size.height > 0 &&
+        (piece.rect.size.width > 0 ||
+         (range.length == 0 && piece.rect.size.width == 0)))
+      rect = CGRectUnion(rect, NSRectToCGRect(piece.rect));
+  }
+  NSView *view = self.luiBridge.view;
+  if (CGRectIsNull(rect) || view.window == nil) return NSZeroRect;
+  return lui_view_to_screen(view, NSRectFromCGRect(rect));
 }
 
 /* Attributes the property storage does not cover are served through the
@@ -267,6 +410,9 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
 {
   if ([attribute isEqualToString:@"AXValue"])
     return self.luiValueSettable;
+  if ([attribute isEqualToString:@"AXSelectedTextRange"] ||
+      [attribute isEqualToString:@"AXSelectedText"])
+    return self.luiCustomTextEditor && self.luiValueSettable;
   if ([attribute isEqualToString:@"AXFocused"])
     return [self luiHas:LUI_AX_BIT_FOCUS];
   if ([attribute isEqualToString:@"AXDisclosing"])
@@ -394,7 +540,9 @@ CAMLprim value lui_ax_detach(value vb)
    14 index (-1), 15 selected (-1/0/1), 16 placeholder, 17 help,
    18 nchars (-1), 19 sel_loc, 20 sel_len, 21 disclosed (-1/0/1),
    22 disclosure level (-1), 23 mark char, 24 invalid,
-   25 action mask, 26 textual, 27 value settable, 28 outline item. */
+   25 action mask, 26 textual, 27 value settable, 28 outline item,
+   29 custom text editor, 30 visual line starts in UTF-16,
+   31 optional UTF-16 bounds (start, end, view rect). */
 CAMLprim value lui_ax_apply(value vb, value vid, value vd)
 {
   CAMLparam3(vb, vid, vd);
@@ -408,10 +556,43 @@ CAMLprim value lui_ax_apply(value vb, value vid, value vd)
       NSString *label = lui_nsstr(Field(vd, 3));
       el.accessibilityRole = lui_nsstr(Field(vd, 0));
       el.accessibilitySubrole = subrole.length > 0 ? subrole : nil;
+      el.luiCustomTextEditor = Bool_val(Field(vd, 29));
+      value vstarts = Field(vd, 30);
+      mlsize_t count = Wosize_val(vstarts);
+      if (count > 0) {
+        NSMutableArray<NSNumber *> *starts = [NSMutableArray arrayWithCapacity:count];
+        for (mlsize_t i = 0; i < count; i++)
+          [starts addObject:@(Long_val(Field(vstarts, i)))];
+        el.luiLineStarts = starts;
+      } else {
+        el.luiLineStarts = nil;
+      }
+      value boundsOption = Field(vd, 31);
+      if (Is_block(boundsOption)) {
+        value vbounds = Field(boundsOption, 0);
+        mlsize_t numBounds = Wosize_val(vbounds);
+        NSMutableData *bounds = [NSMutableData dataWithLength:numBounds * sizeof(LuiTextBounds)];
+        LuiTextBounds *pieces = bounds.mutableBytes;
+        for (mlsize_t i = 0; i < numBounds; ++i) {
+          value piece = Field(vbounds, i);
+          value rect = Field(piece, 2);
+          pieces[i] = (LuiTextBounds){
+            .start = Long_val(Field(piece, 0)),
+            .end = Long_val(Field(piece, 1)),
+            .rect = NSMakeRect(Double_field(rect, 0), Double_field(rect, 1),
+                               Double_field(rect, 2), Double_field(rect, 3))
+          };
+        }
+        el.luiTextBounds = bounds;
+      } else {
+        el.luiTextBounds = nil;
+      }
       el.accessibilityTitle = title.length > 0 ? title : nil;
       el.accessibilityLabel = label.length > 0 ? label : nil;
       long vtag = Int_val(Field(vd, 4));
-      if (vtag == 1)
+      if (el.luiCustomTextEditor)
+        [el luiApplyCustomValue:lui_nsstr(Field(vd, 6))];
+      else if (vtag == 1)
         el.accessibilityValue = @(Double_val(Field(vd, 5)));
       else if (vtag == 2)
         el.accessibilityValue = lui_nsstr(Field(vd, 6));
@@ -439,9 +620,9 @@ CAMLprim value lui_ax_apply(value vb, value vid, value vd)
       long nchars = Int_val(Field(vd, 18));
       if (nchars >= 0) {
         el.accessibilityNumberOfCharacters = nchars;
-        el.accessibilitySelectedTextRange =
+        [el luiApplySelectedTextRange:
           NSMakeRange((NSUInteger)Int_val(Field(vd, 19)),
-                      (NSUInteger)Int_val(Field(vd, 20)));
+                      (NSUInteger)Int_val(Field(vd, 20)))];
       }
       long disclosed = Int_val(Field(vd, 21));
       if (disclosed >= 0) el.accessibilityDisclosed = disclosed != 0;
@@ -517,10 +698,7 @@ CAMLprim value lui_ax_set_frame(value vb, value vid, value vr)
       if (el != nil) {
         NSRect r = NSMakeRect(Double_field(vr, 0), Double_field(vr, 1),
                               Double_field(vr, 2), Double_field(vr, 3));
-        if (b.view != nil) {
-          r = [b.view convertRect:r toView:nil];
-          r = [b.view.window convertRectToScreen:r];
-        }
+        if (b.view != nil) r = lui_view_to_screen(b.view, r);
         el.accessibilityFrame = r;
       }
     }
@@ -587,7 +765,7 @@ CAMLprim value lui_ax_set_focus(value vb, value vid)
   CAMLreturn(Val_unit);
 }
 
-/* drain : bridge id -> (node id, action code, text) array.
+/* drain : bridge id -> (node id, action code, text, location, length) array.
    Empties the bridge's share of the pending action queue. */
 CAMLprim value lui_ax_drain(value vb)
 {
@@ -612,11 +790,14 @@ CAMLprim value lui_ax_drain(value vb)
       for (NSDictionary *a in mine) {
         /* the string is copied while rooted, then the tuple filled —
            nothing allocates between its alloc and the stores */
-        vtext = caml_copy_string([a[@"text"] UTF8String]);
-        vtup = caml_alloc(3, 0);
+        NSData *text = [a[@"text"] dataUsingEncoding:NSUTF8StringEncoding];
+        vtext = caml_alloc_initialized_string(text.length, text.bytes);
+        vtup = caml_alloc(5, 0);
         Store_field(vtup, 0, Val_int([a[@"node"] intValue]));
         Store_field(vtup, 1, Val_int([a[@"code"] intValue]));
         Store_field(vtup, 2, vtext);
+        Store_field(vtup, 3, Val_long([a[@"location"] longValue]));
+        Store_field(vtup, 4, Val_long([a[@"length"] longValue]));
         Store_field(varr, (mlsize_t)i, vtup);
         i++;
       }
