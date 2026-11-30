@@ -780,7 +780,7 @@ let register_input context node handler =
   ignore (on_event context node is_input (typed_handler "on_input" Lui_event_payloads.on_input handler))
 
 let register_selection_change context node handler =
-  enable context node ChangeEnabled;
+  enable context node SelectionEnabled;
   require_event_supported context node (SelectionChanged (node, 0, 0)) "selection-change";
   ignore (on_event context node is_selection_change (typed_handler "on_selection_change" Lui_event_payloads.on_selection_change handler))
 

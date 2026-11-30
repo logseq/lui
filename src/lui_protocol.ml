@@ -317,6 +317,7 @@ type property =
   | VirtualRowKeys
   | VirtualRetentions
   | VirtualRetentionReleases
+  | SelectionEnabled
 
 module Property_map =
   Map.Make
@@ -636,6 +637,7 @@ let event_supported_for_lookup kind lookup event =
   in
   match event with
   | FocusWithinChanged _ -> enabled FocusWithinEnabled && event_supported kind event
+  | SelectionChanged _ -> enabled SelectionEnabled && event_supported kind event
   | (Press _ | PressModifiers _) when kind = Link -> enabled PressEnabled
   | NavigatePrevious _ | NavigateNext _ | NavigationKey _ ->
     enabled NavigateEnabled
@@ -1134,6 +1136,7 @@ let common_property_supported kind property =
   | SubmitOnEnter -> kind = Textarea
   | LongPressEnabled -> kind = Button || kind = ToggleButton || kind = ListItem
   | ChangeEnabled -> event_supported kind (Change 0) || event_supported kind (TextChanged (0, "")) || event_supported kind (ValueChanged (0, 0.)) || tree_row_kind kind
+  | SelectionEnabled -> event_supported kind (SelectionChanged (0, 0, 0))
   | ToggleEnabled -> event_supported kind (ToggleChanged (0, false)) || tree_row_kind kind
   | PressEnabled ->
     kind = Button
@@ -1746,6 +1749,7 @@ let property_value_supported property value =
   | SubmitOnEnter, BoolValue _ | SubmitOnBlur, BoolValue _ -> true
   | LongPressEnabled, BoolValue _ -> true
   | ChangeEnabled, BoolValue _ -> true
+  | SelectionEnabled, BoolValue _ -> true
   | ToggleEnabled, BoolValue _ -> true
   | PressEnabled, BoolValue _ -> true
   | NavigateEnabled, BoolValue _
