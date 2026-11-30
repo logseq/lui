@@ -421,11 +421,16 @@ let char_count s = char_offset_of_byte s (String.length s)
 
 let cp_of_byte s i = fst (decode_at s i)
 
+let is_non_ascii_space cp =
+  cp = 0x85 || cp = 0xA0 || cp = 0x1680
+  || (cp >= 0x2000 && cp <= 0x200A)
+  || cp = 0x2028 || cp = 0x2029 || cp = 0x202F || cp = 0x205F || cp = 0x3000
+
 let is_word_char cp =
   (cp >= Char.code 'a' && cp <= Char.code 'z')
   || (cp >= Char.code 'A' && cp <= Char.code 'Z')
   || (cp >= Char.code '0' && cp <= Char.code '9')
-  || cp = Char.code '_' || cp > 0x7F
+  || cp = Char.code '_' || (cp > 0x7F && not (is_non_ascii_space cp))
 
 let word_start s i =
   let len = String.length s in

@@ -856,6 +856,10 @@ let test_custom_text_editor () =
       | Ax.Object_event { member = "TextChanged"; detail = "insert";
                           detail1 = 2; detail2 = 1; any = D_str "é"; _ } -> true
       | _ -> false) (Ax.drain_events bridge));
+  Ax.set_text_editor bridge (Some (2, { editor with
+    text = "café\u{00a0}noir"; anchor = 0; caret = 0; line_starts = [] }));
+  expect "nonbreaking space separates words" [Ax.DStr "café\u{00a0}"; Ax.DInt 0; Ax.DInt 5]
+    (call ~iargs:[|3; 1|] "Text" "GetStringAtOffset");
   Ax.set_text_editor bridge None;
   (match call ~sargs:[|"stale"|] "EditableText" "SetTextContents" with
    | Ax.Error _ -> ()
