@@ -61,6 +61,7 @@ enum {
 @interface LuiAxElement ()
 @property(nonatomic, weak) LuiAxBridge *luiBridge;
 @property(nonatomic) BOOL luiCustomTextEditor;
+@property(nonatomic) NSArray<NSNumber *> *luiLineStarts;
 - (void)luiApplySelectedTextRange:(NSRange)range;
 - (void)luiApplyCustomValue:(NSString *)value;
 @end
@@ -279,6 +280,16 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
   if (!self.luiCustomTextEditor) return 0;
   NSString *text = self.accessibilityValue;
   if (index < 0 || (NSUInteger)index > text.length) return NSNotFound;
+  NSArray<NSNumber *> *starts = self.luiLineStarts;
+  if (starts.count > 0) {
+    NSUInteger lo = 0, hi = starts.count;
+    while (hi - lo > 1) {
+      NSUInteger mid = lo + (hi - lo) / 2;
+      if (starts[mid].integerValue <= index) lo = mid;
+      else hi = mid;
+    }
+    return (NSInteger)lo;
+  }
   NSInteger line = 0;
   for (NSUInteger i = 0; i < (NSUInteger)index; ++i)
     if ([text characterAtIndex:i] == '\n') ++line;
@@ -291,6 +302,14 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
   NSUInteger length = [value isKindOfClass:[NSString class]] ? [value length] : 0;
   if (!self.luiCustomTextEditor) return NSMakeRange(0, length);
   if (line < 0) return NSMakeRange(NSNotFound, 0);
+  NSArray<NSNumber *> *starts = self.luiLineStarts;
+  if (starts.count > 0) {
+    if ((NSUInteger)line >= starts.count) return NSMakeRange(NSNotFound, 0);
+    NSUInteger start = starts[(NSUInteger)line].unsignedIntegerValue;
+    NSUInteger end = (NSUInteger)line + 1 < starts.count
+      ? starts[(NSUInteger)line + 1].unsignedIntegerValue : length;
+    return NSMakeRange(start, end - start);
+  }
   NSString *text = value;
   NSUInteger start = 0;
   for (NSUInteger i = 0; i < length; ++i) {
@@ -463,7 +482,7 @@ CAMLprim value lui_ax_detach(value vb)
    18 nchars (-1), 19 sel_loc, 20 sel_len, 21 disclosed (-1/0/1),
    22 disclosure level (-1), 23 mark char, 24 invalid,
    25 action mask, 26 textual, 27 value settable, 28 outline item,
-   29 custom text editor. */
+   29 custom text editor, 30 visual line starts in UTF-16. */
 CAMLprim value lui_ax_apply(value vb, value vid, value vd)
 {
   CAMLparam3(vb, vid, vd);
@@ -478,6 +497,16 @@ CAMLprim value lui_ax_apply(value vb, value vid, value vd)
       el.accessibilityRole = lui_nsstr(Field(vd, 0));
       el.accessibilitySubrole = subrole.length > 0 ? subrole : nil;
       el.luiCustomTextEditor = Bool_val(Field(vd, 29));
+      value vstarts = Field(vd, 30);
+      mlsize_t count = Wosize_val(vstarts);
+      if (count > 0) {
+        NSMutableArray<NSNumber *> *starts = [NSMutableArray arrayWithCapacity:count];
+        for (mlsize_t i = 0; i < count; i++)
+          [starts addObject:@(Long_val(Field(vstarts, i)))];
+        el.luiLineStarts = starts;
+      } else {
+        el.luiLineStarts = nil;
+      }
       el.accessibilityTitle = title.length > 0 ? title : nil;
       el.accessibilityLabel = label.length > 0 ? label : nil;
       long vtag = Int_val(Field(vd, 4));

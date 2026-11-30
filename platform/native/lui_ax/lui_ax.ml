@@ -29,12 +29,12 @@ type text_editor = { text : string; anchor : int; caret : int; editable : bool }
    18 num chars (-1 none), 19 sel loc, 20 sel len, 21 disclosed (-1/0/1),
    22 disclosure level (-1), 23 mark char, 24 invalid,
    25 action mask, 26 textual, 27 value settable, 28 outline item,
-   29 custom text editor. *)
+   29 custom text editor, 30 visual line starts in UTF-16. *)
 type ax_desc =
   string * string * string * string * int * float * string * bool *
   float * bool * float * bool * int * int * int * int * string *
   string * int * int * int * int * int * string * bool * int * bool *
-  bool * bool * bool
+  bool * bool * bool * int array
 
 (* Row sets pushed for list/table/outline containers; fields read
    positionally by the C stub: 0 row ids, 1 visible row ids,
@@ -47,7 +47,7 @@ type t = {
   view : native_view;
   frame_of : int -> rect option;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
-  mutable text_editor : (int * text_editor) option;
+  mutable text_editor : (int * (text_editor * int list)) option;
 }
 
 external c_attach : native_view -> int = "lui_ax_attach"
@@ -176,6 +176,22 @@ let utf16_offset s limit =
   loop 0 0
 
 let utf16_length s = utf16_offset s (String.length s)
+
+(* Convert sorted UTF-8 boundaries in one pass. An invalid boundary
+   invalidates the geometry snapshot. *)
+let utf16_boundaries s offsets =
+  let len = String.length s in
+  let rec loop i units acc = function
+    | [] -> List.rev acc
+    | off :: rest when off = i -> loop i units (units :: acc) rest
+    | off :: _ when off < i || off > len -> []
+    | pending ->
+      let code = String.get_utf_8_uchar s i in
+      loop (i + Uchar.utf_decode_length code)
+        (units + if Uchar.to_int (Uchar.utf_decode_uchar code) > 0xffff then 2 else 1)
+        acc pending
+  in
+  loop 0 0 [] offsets
 
 let utf8_offset_of_utf16 s offset =
   let rec loop i units =
@@ -316,7 +332,7 @@ let editor_at t id =
 
 let project_editor t (n : Lui_a11y.node_a11y) =
   match editor_at t n.id with
-  | Some editor when n.role = Extension ->
+  | Some (editor, _) when n.role = Extension ->
     { n with role = Text_area;
       state = { n.state with focusable = true; read_only = not editor.editable };
       value = Some { text = Some editor.text; numeric = None;
@@ -364,7 +380,7 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
   let loc, len =
     match editor with
     | None -> 0, 0
-    | Some editor ->
+    | Some (editor, _) ->
       let a = utf16_offset editor.text editor.anchor
       and c = utf16_offset editor.text editor.caret in
       min a c, abs (a - c)
@@ -401,7 +417,11 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
     textual,
     textual && (not n.state.read_only) && not n.state.disabled,
     n.role = Outline_item,
-    Option.is_some editor )
+    Option.is_some editor,
+    (match editor with
+     | Some (editor, (_ :: _ as starts)) when editor.editable ->
+       Array.of_list (utf16_boundaries editor.text starts)
+     | _ -> [||]) )
 
 (* ---------- bridge ---------- *)
 
@@ -534,11 +554,11 @@ let refresh_frames t =
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
 
-let set_text_editor t next =
+let set_text_editor ?(line_starts = []) t next =
   let next = match next with
-    | Some (id, _) ->
+    | Some (id, editor) ->
       (match Lui_a11y.find t.a11y id with
-       | Some { role = Extension; _ } -> next
+       | Some { role = Extension; _ } -> Some (id, (editor, line_starts))
        | _ -> None)
     | None -> None in
   let old = t.text_editor in
@@ -548,9 +568,9 @@ let set_text_editor t next =
         (List.filter_map (Option.map fst) [old; next]) in
     push_changed t ids;
     match next with
-    | Some (id, editor) when
+    | Some (id, (editor, _)) when
         (match old with
-         | Some (old_id, previous) ->
+         | Some (old_id, (previous, _)) ->
            id <> old_id || editor.anchor <> previous.anchor
            || editor.caret <> previous.caret
          | None -> true) ->

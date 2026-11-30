@@ -52,11 +52,13 @@ val clear_focused : t -> unit
 
 type text_editor = { text : string; anchor : int; caret : int; editable : bool }
 
-val set_text_editor : t -> (int * text_editor) option -> unit
+val set_text_editor : ?line_starts:int list -> t -> (int * text_editor) option -> unit
 (** Project the host's active custom editor onto an existing extension node.
     Offsets in the supplied snapshot are UTF-8 byte offsets into [text].
     Pass [None] when the editor closes. The host supplies the editor's
-    on-screen rectangle through [frame_of]. *)
+    on-screen rectangle through [frame_of]. [line_starts] contains sorted
+    visual line starts beginning at byte zero, including hard line breaks.
+    Omit it when the current layout does not describe [text]. *)
 
 (** {2 VoiceOver actions} *)
 

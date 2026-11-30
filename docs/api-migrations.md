@@ -1,5 +1,14 @@
 # LUI API migration guide
 
+### AppKit custom editors can publish visual lines
+
+Pass `~line_starts:[0; …]` to `Lui_ax.set_text_editor` with sorted UTF-8
+byte offsets of the first character of each visual line. Include hard line
+starts and the empty final line after a trailing newline. The bridge exposes
+the corresponding UTF-16 ranges through AppKit. Omit the argument during
+composition or when the layout belongs to different text to use logical
+lines. Existing hosts can keep their current calls.
+
 ### AppKit can expose an extension's active text editor
 
 macOS hosts with an editor implemented by a LUI extension can pass its
