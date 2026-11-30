@@ -4787,9 +4787,13 @@ selection-changed event.
 ScrollItem continues to reveal the editor element. Range-specific
 `ScrollIntoView` is currently unsupported.
 
+After mounting a new editor node, synchronize the bridge before reporting its
+focus. The editor snapshot may be set before synchronization.
+
 ```ocaml
 Lui_ax_windows.set_text_editor ~line_starts ~bounds bridge
   (Some (editor_id, { text; anchor; caret; editable }));
+ignore (Lui_ax_windows.sync bridge);
 Lui_ax_windows.set_focused bridge editor_id
 ```
 
