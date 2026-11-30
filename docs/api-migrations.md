@@ -7,12 +7,15 @@ to publish current bounds. Return component rectangles in window
 coordinates and query the current SDL window position with
 `Result.to_option (Lui_sdl3.get_window_position window)`. Convert drawable
 layout units to SDL window units before returning rectangles. An unavailable
-desktop origin leaves screen positions unknown and window-relative geometry
-available. Hosts without a bounds provider continue to return empty bounds.
+desktop origin, including on Wayland, leaves screen positions unknown and
+window-relative geometry available. Hosts without a bounds provider continue
+to return empty bounds.
 
 `GetPosition` and `GetSize` now return two separate D-Bus integers
 (`ii`), as defined by AT-SPI. `GetExtents` continues to return a rectangle
-struct, with screen, window or parent-relative coordinates.
+struct, with screen, window or parent-relative coordinates. `Contains` tests
+the published rectangle in the requested coordinate space. It returns false
+if that position is unavailable and rejects unsupported coordinate types.
 
 ### The Linux accessibility bridge registers at the desktop root
 
