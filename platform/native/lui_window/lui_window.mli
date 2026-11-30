@@ -410,10 +410,13 @@ module Ui : sig
     selection : Lui_event_payloads.selection;
   }
 
+  type textarea_edit_source = [ `Typing | `Paste | `Composition ]
+
   type textarea_proposal = {
     previous_text : string;
     edit : Lui_event_payloads.edit option;
     selection : Lui_event_payloads.selection;
+    source : textarea_edit_source;
   }
   (** Selection is directed and refers to the text after applying [edit].
       All offsets are UTF-8 byte positions at scalar boundaries. *)

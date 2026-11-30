@@ -534,10 +534,13 @@ module Ui = struct
     selection : Lui_event_payloads.selection;
   }
 
+  type textarea_edit_source = [ `Typing | `Paste | `Composition ]
+
   type textarea_proposal = {
     previous_text : string;
     edit : Lui_event_payloads.edit option;
     selection : Lui_event_payloads.selection;
+    source : textarea_edit_source;
   }
 
   type textarea_controller = {
@@ -1003,7 +1006,7 @@ module Ui = struct
   and perform_all t store m_acts =
     List.concat_map (perform t store) m_acts
 
-  let apply_text t store session actions =
+  let apply_text ?(source = `Typing) t store session actions =
     let node = Lui_text_input.node session in
     let previous_text = shadow t in
     t.session <- session;
@@ -1021,7 +1024,7 @@ module Ui = struct
         let selection = { Lui_event_payloads.anchor = sel_anchor t; head = caret t } in
         Fun.protect
           ~finally:(fun () -> sync_textarea t store ~node)
-          (fun () -> controller.propose { previous_text; edit; selection })
+          (fun () -> controller.propose { previous_text; edit; selection; source })
       end;
       perform_all t store
         (List.filter (function
@@ -1044,7 +1047,7 @@ module Ui = struct
     | None -> []
     | Some _ ->
       let session, actions = Lui_text_input.replace_committed store t.session range text in
-      apply_text t store session actions
+      apply_text ~source:`Composition t store session actions
 
   (* The text a copy/cut puts on the clipboard: the static
      selection's joined string, else the focused editable's
@@ -1333,7 +1336,9 @@ module Ui = struct
     let acts = ref [] in
     let emit_all l = acts := List.rev_append l !acts in
     let run m_acts = emit_all (perform_all t store m_acts) in
-    let run_text session actions = emit_all (apply_text t store session actions) in
+    let run_text ?source session actions =
+      emit_all (apply_text ?source t store session actions)
+    in
     let offer_textarea_key key mods ~repeat =
       let node = focused t in
       if Lui_text_input.composing t.session || not (node_enabled store node) then false
@@ -1622,10 +1627,11 @@ module Ui = struct
        emit_all (sync_menu_focus t store ~kbd:true)
      | Input.Text_input s ->
        if Hashtbl.mem t.textareas (focused t) then on_component_input ();
+       let source = if Lui_text_input.composing t.session then `Composition else `Typing in
        let s', m =
          Lui_text_input.feed_ime store t.session (`Commit s)
        in
-       run_text s' m
+       run_text ~source s' m
      | Input.Text_editing _ when Option.is_some (active_menu t store)
          && kind_name store (focused t) <> "combobox" ->
        on_component_input ()
@@ -1649,7 +1655,7 @@ module Ui = struct
        if s <> "" && Lui_text_input.accepts_edits store (focused t)
        then begin
          let s', m = Lui_text_input.insert store t.session s in
-         run_text s' m
+         run_text ~source:`Paste s' m
        end
      | Input.Key_down ((Input.Arrow_left | Input.Arrow_right) as key, mods, _)
        when not (mods.Input.ctrl || mods.Input.meta || mods.Input.alt)

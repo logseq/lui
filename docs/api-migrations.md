@@ -30,7 +30,9 @@ recreated.
 Registered textareas deliver edits and selections only through the controller.
 They suppress `TextChanged`, `TextEdit` and `SelectionChanged` dispatches.
 Proposals use byte offsets in UTF-8, with the replacement range relative to
-`previous_text` and the selection relative to the proposed result. Existing
+`previous_text` and the selection relative to the proposed result. The
+`source` field distinguishes pasted text and IME commits from ordinary edits.
+Existing
 textarea callbacks and the wire schema require no migration.
 
 ### Textareas can observe native selection changes
