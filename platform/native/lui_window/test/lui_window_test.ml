@@ -483,6 +483,29 @@ let test_click_focus () =
      first press-admissible ancestor — the column *)
   Alcotest.(check int) "press bubbles" 2 (Ui.pressed ui)
 
+let test_textarea_return_inserts_newline () =
+  let ops =
+    List.map
+      (function
+        | CreateNode (4, TextField) -> CreateNode (4, Textarea)
+        | op -> op)
+      demo_ops
+  in
+  let s = store_of ops in
+  let rects = Rects.create () in
+  Layout.refresh s rects ~width:200 ~height:120 ~scale:1.
+    ~measure:Layout.default_measure;
+  let ui = Ui.create () in
+  Ui.set_focused ui s 4;
+  ignore (Ui.handle ui s rects (Input.Text_input "ab"));
+  let acts =
+    Ui.handle ui s rects
+      (Input.Key_down (Input.Return, Input.mods_none, false))
+  in
+  match press_actions acts with
+  | [ TextChanged (4, "ab\n") ] -> ()
+  | _ -> Alcotest.fail "expected textarea Return to insert a newline"
+
 let test_text_input_and_keys () =
   let s, rects = ui_store_fresh () in
   let ui = Ui.create () in
@@ -5128,6 +5151,7 @@ let () =
           Alcotest.test_case "negative tabindex" `Quick test_negative_tabindex;
           Alcotest.test_case "time input kind" `Quick test_input_time_kind;
           Alcotest.test_case "submit on blur" `Quick test_submit_on_blur;
+          Alcotest.test_case "textarea newline" `Quick test_textarea_return_inserts_newline;
           Alcotest.test_case "control keys" `Quick test_control_keys ] );
       ( "list",
         [ Alcotest.test_case "typeahead" `Quick test_list_typeahead;

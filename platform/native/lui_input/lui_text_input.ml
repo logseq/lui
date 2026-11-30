@@ -244,7 +244,9 @@ let edit_key hooks store rects st ~(k : Lui_input.key)
        | "textarea" ->
          if (Lui_store.bool_prop store n "submit-on-enter" && not mods.shift)
             || mods.ctrl || mods.meta
-         then Lui_query.submit store n else []
+         then Lui_query.submit store n
+         else if accepts_edits store n then snd (splice st "\n")
+         else []
        | _ -> Lui_query.submit store n) )
   | Lui_input.Backspace ->
     if not (accepts_edits store n) then (st, [])
