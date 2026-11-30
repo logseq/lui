@@ -4782,7 +4782,8 @@ changes emit the corresponding UIA text events. Text ranges expose the same
 effective read-only state as ValuePattern, which continues to emit its read-only
 property event for changes on the active projection. During a read-only interval
 the projected editor exposes the caret through TextPattern2 and reports no
-supported text selection.
+supported text selection. Changes in selection support also emit a UIA
+selection-changed event.
 ScrollItem continues to reveal the editor element. Range-specific
 `ScrollIntoView` is currently unsupported.
 

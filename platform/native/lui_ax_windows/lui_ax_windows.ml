@@ -758,7 +758,7 @@ let raise_one t id (ntf, tgt) =
   | Prop (prop, ov, nv) -> c_raise_prop t.id target prop (enc ov) (enc nv)
   | Event ev -> c_raise_event t.id target ev
 
-let push_changed t changed =
+let push_changed ?editor_change t changed =
   let snapshot =
     List.map
       (fun id ->
@@ -810,7 +810,19 @@ let push_changed t changed =
   List.iter
     (fun (id, old, cur) ->
       List.iter (raise_one t id)
-        (notifications_of ~old ~cur))
+        (notifications_of ~old ~cur);
+      match old, cur, editor_at t id with
+      | Some { role = Text_area; state = old; _ },
+        Some { role = Text_area; state = cur; _ }, Some _ ->
+        let text_changed, endpoints_changed =
+          match editor_change with
+          | Some (editor_id, text, endpoints) when editor_id = id -> text, endpoints
+          | _ -> false, false in
+        if text_changed then c_raise_event t.id id event_text_changed;
+        let selectable state = not (state.Lui_a11y.disabled || state.read_only) in
+        if endpoints_changed || selectable old <> selectable cur then
+          c_raise_event t.id id event_text_selection_changed
+      | _ -> ())
     snapshot;
   c_set_focus t.id
     (Option.value (Lui_a11y.focused t.a11y) ~default:(-1));
@@ -860,20 +872,16 @@ let set_text_editor ?(line_starts = []) ?(bounds = []) t editor =
   if previous_editor <> editor || not same_layout then begin
     let next = Option.map (fun (id, editor) ->
       id, { editor; line_starts; bounds; snapshot = text_snapshot editor line_starts bounds }) editor in
+    let editor_change =
+      match previous, next with
+      | Some (old_id, old), Some (id, cur) when old_id = id ->
+        let anchor, caret, _ = cur.snapshot in
+        let old_anchor, old_caret, _ = old.snapshot in
+        Some (id, old.editor.text <> cur.editor.text, old_anchor <> anchor || old_caret <> caret)
+      | _ -> None in
     t.text_editor <- next;
-    push_changed t (List.sort_uniq Int.compare
-      (List.filter_map (Option.map fst) [previous; next]));
-    match previous, next with
-    | Some (old_id, old), Some (id, cur) when old_id = id ->
-      (match Lui_a11y.find t.a11y id with
-       | Some { role = Extension; _ } ->
-         if old.editor.text <> cur.editor.text then c_raise_event t.id id event_text_changed;
-         let anchor, caret, _ = cur.snapshot in
-         let old_anchor, old_caret, _ = old.snapshot in
-         if old_anchor <> anchor || old_caret <> caret then
-           c_raise_event t.id id event_text_selection_changed
-       | _ -> ())
-    | _ -> ()
+    push_changed ?editor_change t (List.sort_uniq Int.compare
+      (List.filter_map (Option.map fst) [previous; next]))
   end
 
 let wm_getobject win wp lp = c_get_object win wp lp
