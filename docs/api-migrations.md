@@ -15,23 +15,23 @@ for `Set_text_selection` and `Replace_text_selection` even if they do not
 publish a custom editor. A replacement host branch has the shape:
 
 ```ocaml
-| Lui_ax.Replace_text_selection { replacement; location; length } ->
-    replace_current_selection ~replacement ~location ~length ()
+| Lui_ax.Replace_text_selection replacement ->
+    replace_current_selection replacement
 ```
 
-Convert the UTF-16 range with `Lui_ax.utf8_offset_of_utf16` before comparing
-it with host text. A write whose start or end splits a UTF-16 surrogate pair
-leaves the current selection unchanged and enqueues no callback. Selection
-notifications can also follow a text-only editor update because the same
-UTF-8 byte range may denote a different UTF-16 range.
+Convert `Set_text_selection` UTF-16 ranges with `Lui_ax.utf8_offset_of_utf16`
+before comparing them with host text. A range write whose start or end splits
+a UTF-16 surrogate pair leaves the current selection unchanged and enqueues
+no callback. Selection notifications can also follow a text-only editor update
+because the same UTF-8 byte range may denote a different UTF-16 range.
 
 ### Native custom editors accept selected-text replacement
 
 macOS custom editor accessibility elements now accept direct `AXSelectedText`
 writes in addition to selected-range writes. The bridge enqueues
-`Replace_text_selection` with UTF-16 selection offsets and the replacement
-string; hosts should apply it only when the current editor selection still
-matches those offsets. Existing `Set_text_selection` behavior is unchanged.
+`Replace_text_selection` with the replacement string; hosts apply it to the
+editor selection current when the action is drained, after any queued
+selection write. Existing `Set_text_selection` behavior is unchanged.
 
 ### Native accessibility follows press handlers and toggle-button state
 
