@@ -16,6 +16,36 @@ keyboard input outside the modal. A backdrop press dismisses an owned
 light-dismissible popover and consumes the press. Escape dismisses the
 top overlay in the modal scope. Permanent overlay layers are skipped.
 
+Custom native input hosts must apply the dismissal actions even on a
+consumed press. Replace a bare `` `Swallow `` case with:
+
+```ocaml
+match Lui_overlay.press store overlay path with
+| next, `Swallow actions ->
+    apply_overlay_actions next actions
+| next, `Proceed actions ->
+    apply_overlay_actions next actions;
+    forward_press path
+```
+
+Remove `~skip_layers:true` from calls to `Lui_overlay.top_scan`. For
+example, use `Lui_overlay.top_scan store ~open_menu`. Permanent light
+layers are skipped in every scan.
+
+Linux hosts that can decline AT-SPI focus requests should use the checked
+handler to return their decision to the caller:
+
+```ocaml
+Lui_ax_linux.on_focus_request_checked bridge (fun id ->
+  if Lui_window.Ui.accepts_accessibility_input ui store id then begin
+    focus_node id;
+    true
+  end else false)
+```
+
+The existing unit-returning handler still acknowledges every invocation.
+Without a handler, `GrabFocus` returns false.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit

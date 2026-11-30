@@ -510,10 +510,12 @@ let () =
     if accepts_input id then
       Option.iter (fun ev -> apply_actions [ Dispatch ev ])
         (Lui_linux.a11y_event_of_action store id name));
-  Lui_ax_linux.on_focus_request ax (fun id ->
-    if accepts_input id then begin
+  Lui_ax_linux.on_focus_request_checked ax (fun id ->
+    if not (accepts_input id) then false
+    else begin
       Ui.set_focused ui store id;
-      apply_actions [ Focus_changed id ]
+      apply_actions [ Focus_changed id ];
+      true
     end);
   Lui_ax_linux.on_caret_request ax (fun _id _offset -> false);
   Lui_ax_linux.on_value_request ax (fun id v ->
