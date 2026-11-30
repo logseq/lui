@@ -1,5 +1,15 @@
 # LUI API migration guide
 
+### Native modal scrims escape card overflow clipping
+
+Native `dialog`, `sheet`, `drawer`, and `modal` surfaces now paint their
+viewport-sized backdrop outside the card's own `overflow:hidden` clip, matching
+the web backend where the backdrop is a sibling of the card rather than a child
+of it. Modal content inside the card remains clipped, and in-flow drawer panes
+still do not paint a scrim. Applications do not need source migration; remove
+any host workaround that avoided `overflow:hidden` on modal cards solely to
+keep the backdrop visible.
+
 ### Linux WebKitGTK webviews initialize once successfully
 
 Repeated native webview creation on Linux now reuses the successful GTK/WebKit
