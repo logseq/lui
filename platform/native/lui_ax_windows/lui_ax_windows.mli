@@ -69,10 +69,12 @@ val set_text_editor : ?line_starts:int list -> ?bounds:(int * int * rect) list -
 (** Publish an active custom editor on its extension node as a UIA Edit
     control with ValuePattern, TextPattern and TextPattern2. [anchor],
     [caret], [line_starts] and the bounds endpoints are UTF-8 byte offsets
-    into [text]. Supply visual line starts and clipped text bounds in client
-    pixels when layout is current. The host handles [Set_value] and
-    [Set_text_selection] from [drain_actions] and supplies the visible editor
-    frame through [frame_of]. Pass [None] when the editor is no longer active. *)
+    into [text]. Each bounds tuple contains the offsets at the visual left
+    and right edges, followed by the clipped rectangle in client pixels.
+    Supply visual line starts and bounds when layout is current. The host
+    handles [Set_value] and [Set_text_selection] from [drain_actions] and
+    supplies the visible editor frame through [frame_of]. Pass [None] when
+    the editor is no longer active. *)
 
 val wm_getobject : native_window -> nativeint -> nativeint ->
   nativeint

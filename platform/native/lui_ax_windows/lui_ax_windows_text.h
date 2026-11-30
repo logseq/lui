@@ -79,23 +79,13 @@ static HRESULT STDMETHODCALLTYPE text_range_qi(ITextRangeProvider *iface, REFIID
 }
 
 /* SAFEARRAYs of interface pointers own their own references. */
-static HRESULT text_range_array(axw_node *n, int start, int end, BOOL include,
-                                SAFEARRAY **out)
+static HRESULT put_text_range(SAFEARRAY *array, LONG index, axw_node *n, int start, int end)
 {
   ITextRangeProvider *range;
-  HRESULT hr;
-  *out = SafeArrayCreateVector(VT_UNKNOWN, 0, include ? 1 : 0);
-  if (!*out) return E_OUTOFMEMORY;
-  if (!include) return S_OK;
-  hr = new_text_range(n, start, end, &range);
+  HRESULT hr = new_text_range(n, start, end, &range);
   if (SUCCEEDED(hr)) {
-    LONG index = 0;
-    hr = SafeArrayPutElement(*out, &index, range);
+    hr = SafeArrayPutElement(array, &index, range);
     text_range_release(range);
-  }
-  if (FAILED(hr)) {
-    SafeArrayDestroy(*out);
-    *out = NULL;
   }
   return hr;
 }
@@ -114,10 +104,16 @@ static int next_scalar(const WCHAR *s, int len, int i)
   return i + 1;
 }
 
+static BOOL regional_indicator(const WCHAR *s, int len, int i)
+{
+  return i + 1 < len && s[i] == 0xd83c && s[i + 1] >= 0xdde6 && s[i + 1] <= 0xddff;
+}
+
 static int next_character(const WCHAR *s, int len, int i)
 {
   int end = next_scalar(s, len, i);
   if (end < len && s[i] == L'\r' && s[end] == L'\n') return end + 1;
+  if (regional_indicator(s, len, i) && regional_indicator(s, len, end)) end += 2;
   while (end < len) {
     WCHAR c = s[end];
     WORD type = 0;
@@ -577,9 +573,10 @@ static HRESULT STDMETHODCALLTYPE text_range_scroll(ITextRangeProvider *iface, WI
   (void)align_top;
   HRESULT hr = range_enter(r);
   if (FAILED(hr)) return hr;
-  queue_action(r->node->bridge, (axw_action){.code = ACT_SCROLL, .node_id = r->node->id});
   LeaveCriticalSection(&r->node->bridge->lock);
-  return S_OK;
+  /* The host exposes element scrolling through ScrollItem. It needs a
+   * separate action to align a particular text range. */
+  return E_NOTIMPL;
 }
 
 static HRESULT STDMETHODCALLTYPE text_range_children(ITextRangeProvider *iface, SAFEARRAY **out)
@@ -610,10 +607,26 @@ static HRESULT STDMETHODCALLTYPE text_selection(ITextProvider2 *iface, SAFEARRAY
   *out = NULL;
   HRESULT hr = text_enter(n);
   if (FAILED(hr)) return hr;
-  hr = text_range_array(n, min(n->text_anchor, n->text_caret), max(n->text_anchor, n->text_caret),
-                        TRUE, out);
+  BOOL selectable = n->enabled && !n->read_only;
+  SAFEARRAY *ranges = SafeArrayCreateVector(VT_UNKNOWN, 0, selectable ? 1 : 0);
+  if (!ranges) hr = E_OUTOFMEMORY;
+  else if (selectable) {
+    hr = put_text_range(ranges, 0, n, min(n->text_anchor, n->text_caret),
+                        max(n->text_anchor, n->text_caret));
+  }
+  if (SUCCEEDED(hr)) *out = ranges;
+  else if (ranges) SafeArrayDestroy(ranges);
   LeaveCriticalSection(&n->bridge->lock);
   return hr;
+}
+
+/* Join unpainted line separators between visible rows, but preserve gaps
+ * in source text such as concealed markup or clipped columns. */
+static BOOL visible_spans_touch(axw_node *n, int end, int next)
+{
+  for (int i = end; i < next; i++)
+    if (n->value_str[i] != L'\n' && n->value_str[i] != L'\r') return FALSE;
+  return TRUE;
 }
 
 static HRESULT STDMETHODCALLTYPE text_visible_ranges(ITextProvider2 *iface, SAFEARRAY **out)
@@ -623,12 +636,27 @@ static HRESULT STDMETHODCALLTYPE text_visible_ranges(ITextProvider2 *iface, SAFE
   *out = NULL;
   HRESULT hr = text_enter(n);
   if (FAILED(hr)) return hr;
-  int start = text_length(n), end = 0;
-  for (int i = 0; i < n->text_box_count; i++) {
-    start = min(start, n->text_boxes[i].start);
-    end = max(end, n->text_boxes[i].end);
+  typedef struct { int start, end; } span;
+  span *spans = n->text_box_count ? malloc((size_t)n->text_box_count * sizeof(*spans)) : NULL;
+  if (n->text_box_count && !spans) {
+    LeaveCriticalSection(&n->bridge->lock);
+    return E_OUTOFMEMORY;
   }
-  hr = text_range_array(n, start, end, n->text_box_count > 0, out);
+  int count = 0;
+  for (int i = 0; i < n->text_box_count; i++) {
+    axw_text_box *box = &n->text_boxes[i];
+    if (box->start == box->end) continue;
+    if (count && visible_spans_touch(n, spans[count - 1].end, box->start))
+      spans[count - 1].end = max(spans[count - 1].end, box->end);
+    else spans[count++] = (span){box->start, box->end};
+  }
+  SAFEARRAY *ranges = SafeArrayCreateVector(VT_UNKNOWN, 0, count);
+  if (!ranges) hr = E_OUTOFMEMORY;
+  for (int i = 0; i < count && SUCCEEDED(hr); i++)
+    hr = put_text_range(ranges, i, n, spans[i].start, spans[i].end);
+  if (SUCCEEDED(hr)) *out = ranges;
+  else if (ranges) SafeArrayDestroy(ranges);
+  free(spans);
   LeaveCriticalSection(&n->bridge->lock);
   return hr;
 }
@@ -668,7 +696,8 @@ static HRESULT STDMETHODCALLTYPE text_from_point(ITextProvider2 *iface, struct U
     double distance = dy * dy + min(dl * dl, dr * dr);
     if (distance < best) {
       best = distance;
-      position = dl * dl <= dr * dr ? box->start : box->end;
+      BOOL near_left = dl * dl <= dr * dr;
+      position = near_left != box->rtl ? box->start : box->end;
     }
   }
   hr = new_text_range(n, position, position, out);
@@ -696,7 +725,7 @@ static HRESULT STDMETHODCALLTYPE text_selection_kind(ITextProvider2 *iface,
   *out = SupportedTextSelection_None;
   HRESULT hr = text_enter(n);
   if (FAILED(hr)) return hr;
-  *out = SupportedTextSelection_Single;
+  if (n->enabled && !n->read_only) *out = SupportedTextSelection_Single;
   LeaveCriticalSection(&n->bridge->lock);
   return S_OK;
 }

@@ -138,6 +138,7 @@ typedef struct {
 typedef struct {
   int start, end;
   RECT rect;
+  BOOL rtl;
 } axw_text_box;
 
 typedef struct {
@@ -1483,10 +1484,12 @@ static void apply_text_snapshot(axw_node *n, value snapshot)
     if (n->text_boxes) {
       for (int i = 0; i < box_count; i++) {
         value box = Field(boxes, i), rect = Field(box, 2);
+        int left = min(length, desc_int(box, 0)), right = min(length, desc_int(box, 1));
         double x = Double_field(rect, 0), y = Double_field(rect, 1);
         n->text_boxes[i] = (axw_text_box){
-          min(length, desc_int(box, 0)), min(length, desc_int(box, 1)),
-          {(LONG)x, (LONG)y, (LONG)(x + Double_field(rect, 2)), (LONG)(y + Double_field(rect, 3))}};
+          min(left, right), max(left, right),
+          {(LONG)x, (LONG)y, (LONG)(x + Double_field(rect, 2)), (LONG)(y + Double_field(rect, 3))},
+          left > right};
       }
       n->text_box_count = box_count;
     }

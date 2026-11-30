@@ -4719,17 +4719,14 @@ While a control exposes ValuePattern, changes to its effective read-only
 status raise `ValuePattern.IsReadOnlyProperty` notifications. A retained
 ValuePattern reports the element as unavailable once the projection clears.
 
-```ocaml
-Lui_ax_windows.set_text_editor bridge (Some (editor_id, { text; editable }));
-Lui_ax_windows.set_focused bridge editor_id
-```
-
 ### Windows custom editor TextPattern
 
 `Lui_ax_windows.text_editor` now requires `anchor` and `caret` in UTF-8 byte
 offsets. Set `anchor = caret` when there is no selection. Call
 `set_text_editor` with the current editor content and selection. Supply visual
 `line_starts` and clipped `bounds` in client pixels when layout is current.
+For each bounds tuple, pass the source offsets at the visual left and right
+edges in that order, then the rectangle.
 With no layout, navigation uses the text's hard line breaks and range geometry
 is unavailable.
 
@@ -4739,7 +4736,11 @@ Clients reacquire ranges after a text edit, and retained ranges report an
 unavailable element after projection withdrawal. Text changes and selection
 changes emit the corresponding UIA text events. Text ranges expose the same
 effective read-only state as ValuePattern, which continues to emit its read-only
-property event for changes on the active projection.
+property event for changes on the active projection. During a read-only interval
+the projected editor exposes the caret through TextPattern2 and reports no
+supported text selection.
+ScrollItem continues to reveal the editor element. Range-specific
+`ScrollIntoView` is currently unsupported.
 
 ```ocaml
 Lui_ax_windows.set_text_editor ~line_starts ~bounds bridge

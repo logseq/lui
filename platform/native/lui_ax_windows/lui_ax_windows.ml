@@ -609,7 +609,9 @@ let text_snapshot (editor : text_editor) line_starts bounds =
   let starts = ref (0 :: line_starts) in
   String.iteri (fun i c -> if c = '\n' then starts := (i + 1) :: !starts) text;
   let lines = List.map offset !starts |> List.sort_uniq Int.compare |> Array.of_list in
-  let bounds = List.map (fun (a, b, rect) -> offset a, offset b, rect) bounds |> Array.of_list in
+  let bounds = List.map (fun (left, right, rect) -> offset left, offset right, rect) bounds
+    |> List.stable_sort (fun (a, b, _) (c, d, _) -> Int.compare (min a b) (min c d))
+    |> Array.of_list in
   offset editor.anchor, offset editor.caret, (lines, bounds)
 
 (* ---------- node -> descriptor ---------- *)
@@ -849,12 +851,8 @@ let refresh_frames t =
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
 
-let set_text_editor ?(line_starts = []) ?(bounds = []) t next =
+let set_text_editor ?(line_starts = []) ?(bounds = []) t editor =
   let previous = t.text_editor in
-  let editor = Option.bind next (fun (id, editor) ->
-    match Lui_a11y.find t.a11y id with
-    | Some { role = Extension; _ } -> Some (id, editor)
-    | _ -> None) in
   let previous_editor = Option.map (fun (id, view) -> id, view.editor) previous in
   let same_layout = match previous with
     | Some (_, view) -> view.line_starts = line_starts && view.bounds = bounds
@@ -865,11 +863,16 @@ let set_text_editor ?(line_starts = []) ?(bounds = []) t next =
     t.text_editor <- next;
     push_changed t (List.sort_uniq Int.compare
       (List.filter_map (Option.map fst) [previous; next]));
-    match previous_editor, editor with
+    match previous, next with
     | Some (old_id, old), Some (id, cur) when old_id = id ->
-      if old.text <> cur.text then c_raise_event t.id id event_text_changed;
-      if old.anchor <> cur.anchor || old.caret <> cur.caret then
-        c_raise_event t.id id event_text_selection_changed
+      (match Lui_a11y.find t.a11y id with
+       | Some { role = Extension; _ } ->
+         if old.editor.text <> cur.editor.text then c_raise_event t.id id event_text_changed;
+         let anchor, caret, _ = cur.snapshot in
+         let old_anchor, old_caret, _ = old.snapshot in
+         if old_anchor <> anchor || old_caret <> caret then
+           c_raise_event t.id id event_text_selection_changed
+       | _ -> ())
     | _ -> ()
   end
 
