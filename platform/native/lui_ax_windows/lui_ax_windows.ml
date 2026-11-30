@@ -23,6 +23,8 @@ type rect = { x : float; y : float; w : float; h : float }
 type native_window = nativeint
 (** A raw HWND. *)
 
+type text_editor = { text : string; editable : bool }
+
 (* Descriptor pushed to the C side per changed node, as a tuple: the
    C stub reads fields positionally, so the order is fixed with
    lui_ax_windows_stubs.c —
@@ -48,7 +50,9 @@ type t = {
   a11y : Lui_a11y.t;
   win : native_window;
   frame_of : int -> rect option;
+  pressable : Lui_a11y.node_a11y -> bool;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
+  mutable text_editor : (int * text_editor) option;
 }
 
 external c_attach : native_window -> int = "lui_axw_attach"
@@ -121,6 +125,7 @@ let prop_level = 30154
 let prop_full_description = 30159
 let prop_is_dialog = 30174
 let prop_value = 30045
+let prop_value_is_read_only = 30046
 let prop_range_value = 30047
 let prop_expand_state = 30070
 let prop_is_selected = 30079
@@ -406,6 +411,13 @@ let notifications_of ~old ~cur =
              V_bool (not o.state.disabled),
              V_bool (not n.state.disabled) ),
          On_element);
+    if textual_role o.role && textual_role n.role then begin
+      let was_read_only = o.state.read_only || o.state.disabled in
+      let is_read_only = n.state.read_only || n.state.disabled in
+      if was_read_only <> is_read_only then
+        add (Prop (prop_value_is_read_only, V_bool was_read_only,
+                   V_bool is_read_only), On_element)
+    end;
     (match o.value, n.value with
      | Some ov, Some nv when ov.numeric <> nv.numeric ->
        (match range_role n.role with
@@ -644,8 +656,9 @@ let desc_of t (n : Lui_a11y.node_a11y) : uia_desc =
     match n.state.expanded with Some b -> if b then 1 else 0 | None -> -1
   in
   let pos, size = row_index t n in
+  let host_press = not n.state.disabled && t.pressable n in
   ( control_type_of n,
-    patterns_of n,
+    patterns_of n lor (if host_press then bit_invoke else 0),
     opt n.name,
     localized_type_of n,
     opt n.description,
@@ -671,11 +684,20 @@ let desc_of t (n : Lui_a11y.node_a11y) : uia_desc =
     level_of t n,
     n.state.required,
     (if n.role = Status_bar then 1 else 0),
-    actions_of n,
+    actions_of n lor (if host_press then bit_press else 0),
     n.role = Dialog,
     n.state.read_only )
 
 (* ---------- bridge ---------- *)
+
+let project_editor t (n : Lui_a11y.node_a11y) =
+  match t.text_editor with
+  | Some (id, editor) when n.id = id && n.role = Extension ->
+    { n with role = Text_area;
+      state = { n.state with focusable = true; read_only = not editor.editable };
+      value = Some { text = Some editor.text; numeric = None;
+                     minimum = None; maximum = None } }
+  | _ -> n
 
 let raise_one t id (ntf, tgt) =
   let target =
@@ -695,7 +717,8 @@ let push_changed t changed =
   let snapshot =
     List.map
       (fun id ->
-        (id, Hashtbl.find_opt t.pushed id, Lui_a11y.find t.a11y id))
+        (id, Hashtbl.find_opt t.pushed id,
+         Option.map (project_editor t) (Lui_a11y.find t.a11y id)))
       changed
   in
   (* removals first: the disconnect happens while the element still
@@ -748,9 +771,10 @@ let push_changed t changed =
     (Option.value (Lui_a11y.focused t.a11y) ~default:(-1));
   c_finish t.id (Array.of_list (Lui_a11y.root_ids t.a11y))
 
-let attach ~frame_of a11y win =
+let attach ?(pressable = fun _ -> false) ~frame_of a11y win =
   let id = c_attach win in
-  let t = { id; a11y; win; frame_of; pushed = Hashtbl.create 64 } in
+  let t = { id; a11y; win; frame_of; pressable; pushed = Hashtbl.create 64;
+            text_editor = None } in
   let ids =
     List.map (fun (n : Lui_a11y.node_a11y) -> n.Lui_a11y.id)
       (Lui_a11y.flatten a11y)
@@ -781,6 +805,14 @@ let refresh_frames t =
 
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
+
+let set_text_editor t editor =
+  let previous = t.text_editor in
+  if previous <> editor then begin
+    t.text_editor <- editor;
+    push_changed t (List.sort_uniq Int.compare
+      (List.filter_map (Option.map fst) [previous; editor]))
+  end
 
 let wm_getobject win wp lp = c_get_object win wp lp
 

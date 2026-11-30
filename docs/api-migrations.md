@@ -4648,3 +4648,35 @@ let handle_action (id, action) =
 
 Consume the action from `Lui_ax.drain_actions` and recheck eligibility at
 dispatch time. Hosts that omit the predicate keep the role-derived actions.
+
+## Windows host-provided accessibility press actions
+
+`Lui_ax_windows.attach` accepts the same optional `~pressable` predicate as
+`Lui_ax.attach`. Enabled matches expose UI Automation Invoke with their
+existing control type. Consume `Lui_ax_windows.Press` from `drain_actions`
+and recheck eligibility before dispatching. The predicate is evaluated when
+the provider descriptor is published. Hosts that omit it keep the role-derived
+patterns and actions.
+
+```ocaml
+let bridge = Lui_ax_windows.attach ~frame_of
+    ~pressable:(fun node -> node.Lui_a11y.role = Static_text
+                           && can_activate_document_text node.id)
+    a11y hwnd
+```
+
+Hosts with a custom editor can publish its active extension node as a UIA
+Edit control with ValuePattern. Provide its current text and editability,
+use the visible editor bounds in `frame_of`, and publish the editor before
+reporting its focus. Handle `Lui_ax_windows.Set_value` for the active node
+through your editor's normal input path. Clear the projection when the
+editor loses focus.
+
+While a control exposes ValuePattern, changes to its effective read-only
+status raise `ValuePattern.IsReadOnlyProperty` notifications. A retained
+ValuePattern reports the element as unavailable once the projection clears.
+
+```ocaml
+Lui_ax_windows.set_text_editor bridge (Some (editor_id, { text; editable }));
+Lui_ax_windows.set_focused bridge editor_id
+```
