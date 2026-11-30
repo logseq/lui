@@ -52,6 +52,32 @@ When a host assigns autofocus before attaching the Linux bridge,
 call `Lui_a11y.set_focused tree id` before `Lui_ax_linux.attach`
 so the first cache snapshot includes that focus.
 
+### Experimental native textareas can use an external editor model
+
+Register a mounted textarea with `Lui_window.Ui.register_textarea ui store
+~node controller`. The controller supplies a UTF-8 text and directed selection
+snapshot, receives synchronous edit and selection proposals, and can handle
+key-down events before native defaults. For example, use
+`{ snapshot = read_editor; propose = apply_proposal;
+focus_changed = report_focus; key_down = handle_key }` for an editor model
+that handles its own history. The textarea still shapes and paints text,
+handles native marked text and clipboard, and positions the caret.
+
+Registered textareas send edits through the controller instead of
+`TextChanged`. Replacement offsets index bytes in `previous_text`, and
+selection offsets index bytes in the proposed result. The host rereads the
+snapshot after each proposal. Native programmatic `Ui.set_selection` also
+requests selection through the controller. A handled Space or Return consumes
+the corresponding native text commit. Existing unregistered textareas continue to
+dispatch `TextChanged`.
+Cut on a registered read-only textarea copies the selection and keeps its
+text intact.
+
+Call `Ui.sync_textarea ui store ~node` after programmatic editor changes,
+`Ui.reveal_textarea_caret ui store` after layout when an edit moved the
+caret, and the cancellation function returned by registration before
+destroying the editor. The driver supplies OS window focus separately.
+
 ### AppKit custom editors can publish visual lines
 
 Pass `~line_starts:[0; …]` to `Lui_ax.set_text_editor` with sorted UTF-8
@@ -320,6 +346,12 @@ startup to restore grayscale or aliased rasterization; the default is subpixel.
 Applications do not need source changes, but renderers must preserve the
 scene's existing `gsubpixel` semantics rather than treating subpixel glyph
 bitmaps as ordinary color glyphs.
+
+When using `LUI_TEXT_ANTIALIAS=gray`, outlined monochrome glyphs retain the
+fractional device-pixel position passed to `Lui_text_pango.rasterize`.
+Cairo uses slight hinting to reduce horizontal distortion while aligning
+glyphs to pixel rows. Consumers position the mask at its returned `left`
+and `top` offsets from the integer glyph origin.
 
 ### Native typed images paint alt text while no bitmap is available
 
