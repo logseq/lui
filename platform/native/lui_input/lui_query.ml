@@ -206,6 +206,34 @@ let is_desc store id anc =
   in
   go id
 
+let popover_anchor store id =
+  if Lui_store.kind store id = "popover"
+     && Lui_store.string_prop store id "anchor" <> None
+     && Lui_store.prop store id "x" = None
+     && Lui_store.prop store id "y" = None
+  then
+    match Lui_store.string_prop store id "anchor-target" with
+    | Some identifier -> Lui_store.find_identifier store identifier
+    | None -> Lui_store.parent store id
+  else None
+
+(* Walk structural parents first. An anchored popup can also enter the
+   scope through its owner, including through another portaled popup. *)
+let in_scope store ~scope id =
+  let rec within visited id =
+    if id = scope then true
+    else
+      match Lui_store.parent store id with
+      | Some parent when within visited parent -> true
+      | _ ->
+        match popover_anchor store id with
+        | Some anchor when Some anchor <> Lui_store.parent store id
+                           && not (List.mem id visited) ->
+          within (id :: visited) anchor
+        | _ -> false
+  in
+  scope = 0 || within [] id
+
 (* ---- props-as-text -------------------------------------------------- *)
 
 let text_of store id = string_prop store id "text"

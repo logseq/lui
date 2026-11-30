@@ -1067,6 +1067,14 @@ module Ui = struct
 
   let set_focused ?(kbd = false) t store id = focus_move ~kbd t store id
 
+  let accepts_accessibility_input t store id =
+    Lui_store.mem store id && Lui_query.chain_enabled store id
+    && Lui_focus.chain_visible store id
+    && not (Lui_store.inert_in_chain store id)
+    && match Lui_overlay.modal_scope store t.overlay with
+       | None -> true
+       | Some scope -> Lui_query.in_scope store ~scope id
+
   (* Programmatic selection, the native counterpart of the DOM's
      setSelectionRange: focus the node when needed (which attaches the
      session), then place anchor and caret on UTF-8 boundaries of the
@@ -1831,7 +1839,7 @@ module Ui = struct
        let event = NavigationKey (target,name,mods.Input.shift) in
        let in_scope = match Lui_overlay.modal_scope store t.overlay with
          | None -> true
-         | Some scope -> target=scope || Lui_query.is_desc store target scope in
+         | Some scope -> Lui_query.in_scope store ~scope target in
        if in_scope && Lui_focus.chain_visible store target
           && (kind_name store target = "button" || Lui_query.chain_enabled store target)
           && event_supported store target event then begin

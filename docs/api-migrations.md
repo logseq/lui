@@ -1,5 +1,19 @@
 # LUI API migration guide
 
+### Modal ownership for anchored native popovers
+
+Native dialogs, sheets and modal drawers keep their input scope while a
+popover is open. A portaled popover with an `anchor-target` inside the modal
+participates in that scope for pointer presses, Tab, list navigation, and
+assistive input. The target can itself be inside another owned popover.
+For example, set `anchor-target` to the identifier of a button inside a dialog
+when mounting its popup in an external overlay layer.
+
+Native hosts dispatching assistive input can call
+`Lui_window.Ui.accepts_accessibility_input ui store id` before acting on a
+node. Opening an unrelated light overlay no longer permits pointer or
+keyboard input outside the modal.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit
