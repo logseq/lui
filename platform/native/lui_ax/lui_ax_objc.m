@@ -31,7 +31,8 @@ enum {
   LUI_AX_SCROLL_TO_VISIBLE, /* reveal the node in its scroll container */
   LUI_AX_EXPAND,         /* open a collapsible row */
   LUI_AX_COLLAPSE,       /* close a collapsible row */
-  LUI_AX_SET_TEXT_SELECTION
+  LUI_AX_SET_TEXT_SELECTION,
+  LUI_AX_REPLACE_TEXT_SELECTION
 };
 
 /* Bits of LuiAxElement.luiActions — keep in sync with lui_ax.ml. */
@@ -193,7 +194,8 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
     return [self luiHas:LUI_AX_BIT_FOCUS];
   if (selector == @selector(setAccessibilityValue:))
     return [self luiHas:LUI_AX_BIT_SET_VALUE] && self.luiValueSettable;
-  if (selector == @selector(setAccessibilitySelectedTextRange:))
+  if (selector == @selector(setAccessibilitySelectedTextRange:) ||
+      selector == @selector(setAccessibilitySelectedText:))
     return self.luiCustomTextEditor && self.luiValueSettable;
   if (selector == @selector(setAccessibilityDisclosed:))
     return [self luiHas:LUI_AX_BIT_DISCLOSE];
@@ -244,6 +246,17 @@ static void lui_enqueue(LuiAxElement *el, int code, NSString *text)
 {
   if (!self.luiCustomTextEditor) return [super accessibilitySelectedText];
   return [self accessibilityStringForRange:self.accessibilitySelectedTextRange];
+}
+
+- (void)setAccessibilitySelectedText:(NSString *)selectedText
+{
+  if (!self.luiCustomTextEditor || !self.luiValueSettable ||
+      ![selectedText isKindOfClass:[NSString class]]) return;
+  NSString *text = self.accessibilityValue;
+  NSRange range = self.accessibilitySelectedTextRange;
+  if (![text isKindOfClass:[NSString class]] || range.location > text.length
+      || range.length > text.length - range.location) return;
+  lui_enqueue_range(self, LUI_AX_REPLACE_TEXT_SELECTION, selectedText, range);
 }
 
 - (void)luiApplySelectedTextRange:(NSRange)range

@@ -13,6 +13,14 @@ snapshot they refer to. Check that snapshot against the current text and use
 Hosts that match every action from `Lui_ax.drain_actions` must add a branch
 for `Set_text_selection` even if they do not publish a custom editor.
 
+### Native custom editors accept selected-text replacement
+
+macOS custom editor accessibility elements now accept direct `AXSelectedText`
+writes in addition to selected-range writes. The bridge enqueues
+`Replace_text_selection` with UTF-16 selection offsets and the replacement
+string; hosts should apply it only when the current editor selection still
+matches those offsets. Existing `Set_text_selection` behavior is unchanged.
+
 ### Native accessibility follows press handlers and toggle-button state
 
 A native `box`, `row`, or `column` that opts into press handling now has

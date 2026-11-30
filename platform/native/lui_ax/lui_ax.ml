@@ -571,6 +571,7 @@ type action =
   | Expand
   | Collapse
   | Set_text_selection of { source : string; location : int; length : int }
+  | Replace_text_selection of { replacement : string; location : int; length : int }
 
 let action_of_code = function
   | 0 -> Press
@@ -588,5 +589,6 @@ let drain_actions t =
       (id, (match code with
             | 4 -> Set_value text
             | 8 -> Set_text_selection { source = text; location; length }
+            | 9 -> Replace_text_selection { replacement = text; location; length }
             | c -> action_of_code c)))
     (Array.to_list (c_drain t.id))
