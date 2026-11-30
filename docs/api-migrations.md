@@ -9,6 +9,9 @@ the JSON string to `on_title`. A script with no return value delivers
 `null`. If the script throws, the callback receives a JSON string with
 the `Error: ` prefix, such as `"Error: Error: failed"` for
 `throw new Error('failed')`.
+Keep registering callbacks with the same `call_async` signature. If a callback
+expects a specific result type, decode the JSON and handle `null` and
+`Error: ` strings before processing that type.
 
 ### Registered native extensions keep standard box decoration
 
