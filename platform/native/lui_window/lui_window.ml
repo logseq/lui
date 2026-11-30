@@ -609,8 +609,8 @@ module Ui = struct
     mutable pending_picker : (int * Input.key) option;
     mutable keyboard_input : bool;
     mutable overlay_edit : Lui_text_input.state option;
-    (* Space activation may dispose the menu before its text commit arrives. *)
-    mutable menu_space_commit : bool;
+    (* SDL can deliver a separate text commit after handled Space activation. *)
+    mutable suppress_space_commit : bool;
     (* Paint-hint channels for the retained fragment pass: scroll
        containers whose offset moved this frame (their whole subtree
        re-derives — ops embed shifted rects), containers whose
@@ -660,7 +660,7 @@ module Ui = struct
       drag = Lui_drag.initial;
       overlay = Lui_overlay.initial;
       menu_scope = 0; menu_typeahead_deadline = 0.; menu_reveal = 0; menu_picker = 0; pending_picker = None;
-      menu_space_commit = false; keyboard_input = true; overlay_edit = None;
+      suppress_space_commit = false; keyboard_input = true; overlay_edit = None;
       scrolled = Hashtbl.create 8;
       scroll_metrics = Hashtbl.create 8;
       paint_snap =
@@ -1325,11 +1325,11 @@ module Ui = struct
     let suppress_space =
       match input with
       | Input.Text_input s ->
-        let pending = t.menu_space_commit in
-        t.menu_space_commit <- false;
+        let pending = t.suppress_space_commit in
+        t.suppress_space_commit <- false;
         pending && s = " "
       | Input.Key_down _ | Input.Button_down _ ->
-        t.menu_space_commit <- false;
+        t.suppress_space_commit <- false;
         false
       | _ -> false
     in
@@ -1682,7 +1682,7 @@ module Ui = struct
              | Input.Other scan -> Option.is_some (Input.char_of_scancode scan)
              | _ -> false) ->
        on_component_input ();
-       t.menu_space_commit <- key = Input.Space;
+       t.suppress_space_commit <- key = Input.Space;
        let submenu =
          match key with
          | Input.Return | Input.Space ->
@@ -1703,6 +1703,7 @@ module Ui = struct
             emit_all (sync_menu_focus t store ~kbd:true))
      | Input.Key_down (key, mods, repeat)
        when offer_textarea_key key mods ~repeat ->
+       t.suppress_space_commit <- key = Input.Space;
        on_component_input ()
      | Input.Key_down
          ((Input.Arrow_left | Input.Arrow_right | Input.Arrow_up | Input.Arrow_down
@@ -1839,7 +1840,7 @@ module Ui = struct
                 && not (Lui_store.inert_in_chain store (focused t)) ->
               Option.iter (fun overlay ->
                 on_component_input ();
-                t.menu_space_commit <- key = Input.Space;
+                t.suppress_space_commit <- key = Input.Space;
                 t.overlay <- overlay;
                 t.dirty <- true)
                 (Lui_overlay.open_owned_menu store t.overlay (focused t))
@@ -1863,7 +1864,7 @@ module Ui = struct
               t.gesture <- g';
               if m <> [] then begin
                 on_component_input ();
-                t.menu_space_commit <- key = Input.Space
+                t.suppress_space_commit <- key = Input.Space
               end;
               run m
             end else begin
