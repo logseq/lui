@@ -5,10 +5,8 @@
  *   macOS   WKWebView inside a flipped NSView container added to the
  *           host NSWindow's contentView (compiled as Objective-C
  *           under ARC).
- *   Linux   WebKitGTK bound through dlopen — no GTK/WebKit dev
- *           packages are needed to compile; the GTK window is
- *           reparented into the host's X11 window id (X11 only;
- *           Wayland hosts can run SDL through XWayland).
+ *   Linux   WebKitGTK embedded in X11 windows and WPE WebKit surfaces
+ *           composited by Wayland hosts. Both are bound at runtime.
  *   Windows WebView2 bound through LoadLibrary + minimal COM vtables —
  *           no SDK headers needed; the controller is parented to the
  *           host HWND.
@@ -75,6 +73,7 @@ typedef struct LuiWv {
   void *del;   /* LuiWvDelegate* */
   void *host;  /* NSWindow* */
 #elif defined(__linux__)
+  struct LuiWpe *wpe;
   void *win;               /* GtkWindow* holding the web view */
   void *web;               /* WebKitWebView* */
   unsigned long xid;
@@ -480,20 +479,66 @@ static void lui_wv_mac_pump(void)
 
 /* ===================================================================== */
 #elif defined(__linux__)
-/* ============ Linux: WebKitGTK via dlopen, X11 reparent ============== */
+/* ============ Linux: WebKitGTK/X11 and WPE WebKit/Wayland ============ */
 
-/* Everything is bound at runtime so the library compiles and loads
-   without GTK/WebKit dev packages; creating a view without them raises
-   a clear [Failure]. Wayland is not supported: embedding a GTK view
-   into a foreign surface has no cross-toolkit mechanism — SDL hosts on
-   Wayland desktops can run under XWayland (SDL_VIDEODRIVER=x11). */
+/* Runtime bindings keep GTK, WebKit and Wayland headers out of the SDK
+   build. GTK and WPE use the same WebKit operations but have different
+   construction, script-handler and presentation interfaces. */
 
 #include <dlfcn.h>
+#include <limits.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+/* Public WPEBackend-fdo exportable-client ABI. */
+struct wpe_view_backend_exportable_fdo_client {
+  void (*export_buffer_resource)(void *, void *);
+  void (*export_dmabuf_resource)(void *, void *);
+  void (*export_shm_buffer)(void *, void *);
+  void (*reserved0)(void);
+  void (*reserved1)(void);
+};
+
+struct LuiWpe {
+  void *exportable, *backend;
+  double x, y, width, height;
+  int pixel_width, pixel_height;
+  int dirty;
+  unsigned buttons;
+  unsigned long load_signal, failure_signal, message_signal;
+  uint32_t *pixels;
+};
+
+/* Public libwpe input event ABI. */
+typedef struct {
+  int type;
+  uint32_t time;
+  int x, y;
+  uint32_t button, state, modifiers;
+} lui_wpe_pointer_event;
 
 typedef struct {
-  int tried, ok;
+  int type;
+  uint32_t time;
+  int x, y;
+  uint32_t axis;
+  int32_t value;
+  uint32_t modifiers;
+  double dx, dy;
+} lui_wpe_axis_event;
+
+typedef struct {
+  uint32_t time, key_code, hardware_key_code;
+  bool pressed;
+  uint32_t modifiers;
+} lui_wpe_keyboard_event;
+
+typedef struct {
+  int tried, ok, wayland, wpe_api2;
   char err[160];
   void *glib, *gobject, *gtk, *gdk, *webkit, *jsc, *x11, *cairo;
+  void *wpe, *fdo, *wlserver;
   int (*gtk_init_check)(int *, char ***);
   void *(*gtk_window_new)(int);
   void (*gtk_window_set_decorated)(void *, int);
@@ -513,10 +558,12 @@ typedef struct {
   void (*g_object_unref)(void *);
   unsigned long (*g_signal_connect_data)(void *, const char *, void *,
                                          void *, void *, int);
+  void (*g_signal_handler_disconnect)(void *, unsigned long);
   int (*g_main_context_iteration)(void *, int);
   long (*g_get_monotonic_time)(void);
   void (*g_free)(void *);
   void *(*webkit_web_view_new)(void);
+  void *(*wpe_web_view_new)(void *);
   void (*webkit_web_view_load_uri)(void *, const char *);
   void (*webkit_web_view_load_html)(void *, const char *, const char *);
   void (*webkit_web_view_reload)(void *);
@@ -531,7 +578,7 @@ typedef struct {
   double (*webkit_web_view_get_zoom_level)(void *);
   void *(*webkit_web_view_get_settings)(void *);
   void (*webkit_settings_set_user_agent)(void *, const char *);
-  char *(*webkit_settings_get_user_agent)(void *);
+  const char *(*webkit_settings_get_user_agent)(void *);
   void (*webkit_web_view_set_background_color)(void *, const double *);
   void (*webkit_web_view_run_javascript)(void *, const char *, void *,
                                        void *, void *);
@@ -541,6 +588,8 @@ typedef struct {
   void *(*webkit_web_view_get_user_content_manager)(void *);
   int (*webkit_user_content_manager_register_script_message_handler)(
       void *, const char *);
+  int (*wpe_register_script_message_handler)(void *, const char *,
+                                             const char *);
   void (*webkit_web_view_get_snapshot)(void *, int, int, void *, void *,
                                      void *);
   void *(*webkit_web_view_get_snapshot_finish)(void *, void *, void *);
@@ -549,15 +598,54 @@ typedef struct {
   char *(*jsc_value_to_string)(void *);
   int (*cairo_surface_write_to_png_stream)(void *, void *, void *);
   void (*cairo_surface_destroy)(void *);
+  void *(*cairo_image_surface_create_for_data)(unsigned char *, int,
+                                                 int, int, int);
   int (*XReparentWindow)(void *, unsigned long, unsigned long, int, int);
   int (*XMoveResizeWindow)(void *, unsigned long, int, int,
                            unsigned, unsigned);
   int (*XMapWindow)(void *, unsigned long);
   int (*XUnmapWindow)(void *, unsigned long);
   int (*XFlush)(void *);
+  bool (*wpe_loader_init)(const char *);
+  bool (*wpe_fdo_initialize_shm)(void);
+  void *(*wpe_view_backend_exportable_fdo_create)(
+      const struct wpe_view_backend_exportable_fdo_client *, void *,
+      uint32_t, uint32_t);
+  void (*wpe_view_backend_exportable_fdo_destroy)(void *);
+  void *(*wpe_view_backend_exportable_fdo_get_view_backend)(void *);
+  void (*wpe_view_backend_exportable_fdo_dispatch_frame_complete)(void *);
+  void (*wpe_view_backend_exportable_fdo_dispatch_release_buffer)(void *, void *);
+  void (*wpe_view_backend_exportable_fdo_dispatch_release_shm_exported_buffer)(
+      void *, void *);
+  void *(*wpe_fdo_shm_exported_buffer_get_shm_buffer)(void *);
+  void *(*webkit_web_view_backend_new)(void *, void (*)(void *), void *);
+  void (*wpe_view_backend_add_activity_state)(void *, unsigned);
+  void (*wpe_view_backend_remove_activity_state)(void *, unsigned);
+  void (*wpe_view_backend_dispatch_set_size)(void *, uint32_t, uint32_t);
+  void (*wpe_view_backend_dispatch_pointer_event)(void *, lui_wpe_pointer_event *);
+  void (*wpe_view_backend_dispatch_axis_event)(void *, lui_wpe_axis_event *);
+  void (*wpe_view_backend_dispatch_keyboard_event)(void *, lui_wpe_keyboard_event *);
+  uint32_t (*wpe_unicode_to_key_code)(uint32_t);
+  void (*wl_shm_buffer_begin_access)(void *);
+  void (*wl_shm_buffer_end_access)(void *);
+  void *(*wl_shm_buffer_get_data)(void *);
+  int (*wl_shm_buffer_get_width)(void *);
+  int (*wl_shm_buffer_get_height)(void *);
+  int (*wl_shm_buffer_get_stride)(void *);
+  uint32_t (*wl_shm_buffer_get_format)(void *);
 } lui_gtk_t;
 
 static lui_gtk_t G;
+
+static int lui_wv_wayland(void)
+{
+#ifdef LUI_WV_SDL
+  const char *driver = SDL_GetCurrentVideoDriver();
+  return driver != NULL && strcmp(driver, "wayland") == 0;
+#else
+  return 0;
+#endif
+}
 
 static int lui_bind(void *lib, void **fp, const char *sym)
 {
@@ -575,6 +663,7 @@ static int lui_gtk_init(void)
 {
   if (G.tried) return G.ok ? 0 : -1;
   G.tried = 1;
+  G.wayland = lui_wv_wayland();
 #define TRY_LIB(field, ...) \
   do { \
     const char *cands[] = { __VA_ARGS__ }; \
@@ -591,39 +680,92 @@ static int lui_gtk_init(void)
 
   TRY_LIB(glib,   "libglib-2.0.so.0", "libglib-2.0.so");
   TRY_LIB(gobject,"libgobject-2.0.so.0", "libgobject-2.0.so");
-  TRY_LIB(x11,    "libX11.so.6", "libX11.so");
-  TRY_LIB(gdk,    "libgdk-3.so.0", "libgdk-3.so");
-  TRY_LIB(gtk,    "libgtk-3.so.0", "libgtk-3.so");
-  TRY_LIB(webkit, "libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.1.so",
-                  "libwebkit2gtk-4.0.so.37", "libwebkit2gtk-4.0.so");
-  TRY_LIB(jsc,    "libjavascriptcoregtk-4.1.so.0",
-                  "libjavascriptcoregtk-4.1.so",
-                  "libjavascriptcoregtk-4.0.so.18",
-                  "libjavascriptcoregtk-4.0.so");
   TRY_LIB(cairo,  "libcairo.so.2", "libcairo.so");
+
+  if (G.wayland) {
+    TRY_LIB(webkit, "libWPEWebKit-2.0.so.1", "libWPEWebKit-1.1.so.0",
+                    "libWPEWebKit-1.0.so.3");
+    TRY_LIB(wpe, "libwpe-1.0.so.1");
+    TRY_LIB(fdo, "libWPEBackend-fdo-1.0.so.1");
+    TRY_LIB(wlserver, "libwayland-server.so.0");
+    /* Resolve JSC from the selected WPE WebKit and its dependencies. */
+    G.jsc = G.webkit;
+    G.wpe_api2 = dlsym(G.webkit, "webkit_javascript_result_get_js_value") == NULL;
+    if (lui_bind(G.webkit, (void **)&G.wpe_web_view_new, "webkit_web_view_new") != 0)
+      return -1;
+    BIND(G.webkit, webkit_web_view_backend_new);
+    BIND(G.gobject, g_signal_handler_disconnect);
+    BIND(G.wpe, wpe_loader_init);
+    BIND(G.wpe, wpe_view_backend_add_activity_state);
+    BIND(G.wpe, wpe_view_backend_remove_activity_state);
+    BIND(G.wpe, wpe_view_backend_dispatch_set_size);
+    BIND(G.wpe, wpe_view_backend_dispatch_pointer_event);
+    BIND(G.wpe, wpe_view_backend_dispatch_axis_event);
+    BIND(G.wpe, wpe_view_backend_dispatch_keyboard_event);
+    BIND(G.wpe, wpe_unicode_to_key_code);
+    BIND(G.fdo, wpe_fdo_initialize_shm);
+    BIND(G.fdo, wpe_view_backend_exportable_fdo_create);
+    BIND(G.fdo, wpe_view_backend_exportable_fdo_destroy);
+    BIND(G.fdo, wpe_view_backend_exportable_fdo_get_view_backend);
+    BIND(G.fdo, wpe_view_backend_exportable_fdo_dispatch_frame_complete);
+    BIND(G.fdo, wpe_view_backend_exportable_fdo_dispatch_release_buffer);
+    BIND(G.fdo, wpe_view_backend_exportable_fdo_dispatch_release_shm_exported_buffer);
+    BIND(G.fdo, wpe_fdo_shm_exported_buffer_get_shm_buffer);
+    BIND(G.wlserver, wl_shm_buffer_begin_access);
+    BIND(G.wlserver, wl_shm_buffer_end_access);
+    BIND(G.wlserver, wl_shm_buffer_get_data);
+    BIND(G.wlserver, wl_shm_buffer_get_width);
+    BIND(G.wlserver, wl_shm_buffer_get_height);
+    BIND(G.wlserver, wl_shm_buffer_get_stride);
+    BIND(G.wlserver, wl_shm_buffer_get_format);
+    BIND(G.cairo, cairo_image_surface_create_for_data);
+    if (!G.wpe_loader_init("libWPEBackend-fdo-1.0.so.1")
+        || !G.wpe_fdo_initialize_shm()) {
+      snprintf(G.err, sizeof G.err, "cannot initialize the WPE shared-memory backend");
+      return -1;
+    }
+  } else {
+    TRY_LIB(x11,    "libX11.so.6", "libX11.so");
+    TRY_LIB(gdk,    "libgdk-3.so.0", "libgdk-3.so");
+    TRY_LIB(gtk,    "libgtk-3.so.0", "libgtk-3.so");
+    TRY_LIB(webkit, "libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.1.so",
+                    "libwebkit2gtk-4.0.so.37", "libwebkit2gtk-4.0.so");
+    G.jsc = G.webkit;
+    BIND(G.gtk, gtk_init_check);
+    BIND(G.gtk, gtk_window_new);
+    BIND(G.gtk, gtk_window_set_decorated);
+    BIND(G.gtk, gtk_window_set_skip_taskbar_hint);
+    BIND(G.gtk, gtk_window_set_skip_pager_hint);
+    BIND(G.gtk, gtk_window_resize);
+    BIND(G.gtk, gtk_container_add);
+    BIND(G.gtk, gtk_widget_show_all);
+    BIND(G.gtk, gtk_widget_show);
+    BIND(G.gtk, gtk_widget_hide);
+    BIND(G.gtk, gtk_widget_realize);
+    BIND(G.gtk, gtk_widget_get_window);
+    BIND(G.gtk, gtk_widget_set_size_request);
+    BIND(G.gtk, gtk_widget_destroy);
+    BIND(G.gdk, gdk_x11_get_default_xdisplay);
+    BIND(G.gdk, gdk_x11_window_get_xid);
+    BIND(G.webkit, webkit_web_view_new);
+    BIND(G.webkit, webkit_web_view_get_snapshot);
+    BIND(G.webkit, webkit_web_view_get_snapshot_finish);
+    BIND(G.x11, XReparentWindow);
+    BIND(G.x11, XMoveResizeWindow);
+    BIND(G.x11, XMapWindow);
+    BIND(G.x11, XUnmapWindow);
+    BIND(G.x11, XFlush);
+    if (!G.gtk_init_check(NULL, NULL)) {
+      snprintf(G.err, sizeof G.err, "gtk_init_check failed (no display?)");
+      return -1;
+    }
+  }
 
   BIND(G.glib, g_main_context_iteration);
   BIND(G.glib, g_get_monotonic_time);
   BIND(G.glib, g_free);
   BIND(G.gobject, g_object_unref);
   BIND(G.gobject, g_signal_connect_data);
-  BIND(G.gtk, gtk_init_check);
-  BIND(G.gtk, gtk_window_new);
-  BIND(G.gtk, gtk_window_set_decorated);
-  BIND(G.gtk, gtk_window_set_skip_taskbar_hint);
-  BIND(G.gtk, gtk_window_set_skip_pager_hint);
-  BIND(G.gtk, gtk_window_resize);
-  BIND(G.gtk, gtk_container_add);
-  BIND(G.gtk, gtk_widget_show_all);
-  BIND(G.gtk, gtk_widget_show);
-  BIND(G.gtk, gtk_widget_hide);
-  BIND(G.gtk, gtk_widget_realize);
-  BIND(G.gtk, gtk_widget_get_window);
-  BIND(G.gtk, gtk_widget_set_size_request);
-  BIND(G.gtk, gtk_widget_destroy);
-  BIND(G.gdk, gdk_x11_get_default_xdisplay);
-  BIND(G.gdk, gdk_x11_window_get_xid);
-  BIND(G.webkit, webkit_web_view_new);
   BIND(G.webkit, webkit_web_view_load_uri);
   BIND(G.webkit, webkit_web_view_load_html);
   BIND(G.webkit, webkit_web_view_reload);
@@ -654,25 +796,18 @@ static int lui_gtk_init(void)
     return -1;
   }
   BIND(G.webkit, webkit_web_view_get_user_content_manager);
-  BIND(G.webkit,
-       webkit_user_content_manager_register_script_message_handler);
-  BIND(G.webkit, webkit_web_view_get_snapshot);
-  BIND(G.webkit, webkit_web_view_get_snapshot_finish);
-  BIND(G.webkit, webkit_javascript_result_get_js_value);
+  if (G.wpe_api2) {
+    if (lui_bind(G.webkit, (void **)&G.wpe_register_script_message_handler,
+                 "webkit_user_content_manager_register_script_message_handler") != 0)
+      return -1;
+  } else {
+    BIND(G.webkit, webkit_user_content_manager_register_script_message_handler);
+    BIND(G.webkit, webkit_javascript_result_get_js_value);
+  }
   BIND(G.jsc, jsc_value_to_json);
   BIND(G.jsc, jsc_value_to_string);
   BIND(G.cairo, cairo_surface_write_to_png_stream);
   BIND(G.cairo, cairo_surface_destroy);
-  BIND(G.x11, XReparentWindow);
-  BIND(G.x11, XMoveResizeWindow);
-  BIND(G.x11, XMapWindow);
-  BIND(G.x11, XUnmapWindow);
-  BIND(G.x11, XFlush);
-
-  if (!G.gtk_init_check(NULL, NULL)) {
-    snprintf(G.err, sizeof G.err, "gtk_init_check failed (no display?)");
-    return -1;
-  }
   G.ok = 1;
   return 0;
 #undef TRY_LIB
@@ -696,19 +831,20 @@ static void lui_gtk_on_load_changed(void *web, int ev, void *data)
 /* GError layout: { GQuark domain; gint code; gchar *message; } */
 typedef struct { unsigned int domain; int code; char *message; } lui_gerror;
 
-static void lui_gtk_on_load_failed(void *web, int ev, char *uri,
-                                   void *err, void *data)
+static int lui_gtk_on_load_failed(void *web, int ev, char *uri,
+                                  void *err, void *data)
 {
   LuiWvCore *c = (LuiWvCore *)data;
   const char *msg = err != NULL ? ((lui_gerror *)err)->message : "";
   lui_wv_push(c, 3, uri != NULL ? uri : "", msg);
   (void)web; (void)ev;
+  return 0;
 }
 
 static void lui_gtk_on_script_message(void *ucc, void *result, void *data)
 {
   LuiWvCore *c = (LuiWvCore *)data;
-  void *v = G.webkit_javascript_result_get_js_value(result);
+  void *v = G.wpe_api2 ? result : G.webkit_javascript_result_get_js_value(result);
   /* to_string (not to_json): the "tok\njson" call_async payload needs
      a literal newline to split on. */
   char *txt = G.jsc_value_to_string(v);
@@ -767,10 +903,132 @@ static void lui_gtk_pump(void)
   while (G.g_main_context_iteration(NULL, 0)) {}
 }
 
+/* Match the host's logical viewport. SDL owns the window and receives
+   all Wayland events. WPE renders on its private shared-memory backend,
+   so the two libraries never exchange wl_surface ownership. */
+static uint32_t lui_wpe_dimension(double n)
+{
+  if (!isfinite(n) || n < 1.) return 1;
+  return n > 8192. ? 8192 : (uint32_t)(n + 0.5);
+}
+
+static void lui_wpe_set_frame(struct LuiWpe *w, double x, double y,
+                              double width, double height)
+{
+  uint32_t pw = lui_wpe_dimension(width), ph = lui_wpe_dimension(height);
+  int resized = pw != lui_wpe_dimension(w->width)
+             || ph != lui_wpe_dimension(w->height);
+  w->x = x;
+  w->y = y;
+  w->width = width;
+  w->height = height;
+  if (resized) {
+    w->dirty = 0;
+    G.wpe_view_backend_dispatch_set_size(w->backend, pw, ph);
+  }
+}
+
+static void lui_wpe_export_buffer(void *data, void *resource)
+{
+  struct LuiWpe *w = data;
+  G.wpe_view_backend_exportable_fdo_dispatch_release_buffer(w->exportable, resource);
+  G.wpe_view_backend_exportable_fdo_dispatch_frame_complete(w->exportable);
+}
+
+static void lui_wpe_export_shm(void *data, void *buffer)
+{
+  struct LuiWpe *w = data;
+  void *shm = G.wpe_fdo_shm_exported_buffer_get_shm_buffer(buffer);
+  int width = G.wl_shm_buffer_get_width(shm);
+  int height = G.wl_shm_buffer_get_height(shm);
+  int stride = G.wl_shm_buffer_get_stride(shm);
+  uint32_t format = G.wl_shm_buffer_get_format(shm);
+  /* wl_shm ARGB8888 = 0, XRGB8888 = 1. Ignore frames still in flight
+     from before a resize. */
+  if (width > 0 && height > 0
+      && (uint32_t)width == lui_wpe_dimension(w->width)
+      && (uint32_t)height == lui_wpe_dimension(w->height)
+      && stride >= width * 4 && format <= 1) {
+    size_t row_bytes = (size_t)width * 4;
+    uint32_t *pixels = w->pixels;
+    if (width != w->pixel_width || height != w->pixel_height)
+      pixels = realloc(pixels, row_bytes * (size_t)height);
+    if (pixels != NULL) {
+      w->pixels = pixels;
+      w->pixel_width = width;
+      w->pixel_height = height;
+      G.wl_shm_buffer_begin_access(shm);
+      unsigned char *src = G.wl_shm_buffer_get_data(shm);
+      for (int y = 0; y < height; y++)
+        memcpy(pixels + (size_t)y * width, src + (size_t)y * stride, row_bytes);
+      G.wl_shm_buffer_end_access(shm);
+      if (format == 1)
+        for (size_t i = 0; i < (size_t)width * height; i++)
+          pixels[i] |= UINT32_C(0xff000000);
+      w->dirty = 1;
+    }
+  }
+  G.wpe_view_backend_exportable_fdo_dispatch_release_shm_exported_buffer(w->exportable, buffer);
+  G.wpe_view_backend_exportable_fdo_dispatch_frame_complete(w->exportable);
+}
+
+static void lui_wpe_free(void *data)
+{
+  struct LuiWpe *w = data;
+  G.wpe_view_backend_exportable_fdo_destroy(w->exportable);
+  free(w->pixels);
+  free(w);
+}
+
+static const char *lui_wpe_create(LuiWv *view, double x, double y,
+                                  double width, double height)
+{
+  static const struct wpe_view_backend_exportable_fdo_client client = {
+    .export_buffer_resource = lui_wpe_export_buffer,
+    .export_shm_buffer = lui_wpe_export_shm,
+  };
+  struct LuiWpe *w = calloc(1, sizeof(*w));
+  if (!w) return "cannot allocate WPE view";
+  w->x = x;
+  w->y = y;
+  w->width = width;
+  w->height = height;
+  w->exportable = G.wpe_view_backend_exportable_fdo_create(
+      &client, w, lui_wpe_dimension(width), lui_wpe_dimension(height));
+  if (!w->exportable) {
+    free(w);
+    return "cannot create WPE view backend";
+  }
+  w->backend = G.wpe_view_backend_exportable_fdo_get_view_backend(w->exportable);
+  void *backend = G.webkit_web_view_backend_new(w->backend, lui_wpe_free, w);
+  view->web = G.wpe_web_view_new(backend);
+  view->wpe = w;
+  return NULL;
+}
+
+static void lui_gtk_connect(LuiWv *w)
+{
+  unsigned long load = G.g_signal_connect_data(w->web, "load-changed",
+                          (void *)lui_gtk_on_load_changed, w->core, NULL, 0);
+  unsigned long failure = G.g_signal_connect_data(w->web, "load-failed",
+                          (void *)lui_gtk_on_load_failed, w->core, NULL, 0);
+  void *ucc = G.webkit_web_view_get_user_content_manager(w->web);
+  unsigned long message = G.g_signal_connect_data(ucc, "script-message-received::lui_wv",
+                          (void *)lui_gtk_on_script_message, w->core, NULL, 0);
+  if (w->wpe) {
+    w->wpe->load_signal = load;
+    w->wpe->failure_signal = failure;
+    w->wpe->message_signal = message;
+  }
+  if (G.wpe_api2)
+    G.wpe_register_script_message_handler(ucc, "lui_wv", NULL);
+  else
+    G.webkit_user_content_manager_register_script_message_handler(ucc, "lui_wv");
+}
+
 static void lui_gtk_create(LuiWv *w, value vhost,
                            double x, double y, double ww, double hh)
 {
-  if (lui_gtk_init() != 0) lui_wv_die(G.err);
   w->host_xid = (unsigned long)(intnat)Nativeint_val(vhost);
   w->dpy = G.gdk_x11_get_default_xdisplay();
   w->win = G.gtk_window_new(0); /* GTK_WINDOW_TOPLEVEL */
@@ -781,20 +1039,7 @@ static void lui_gtk_create(LuiWv *w, value vhost,
   w->web = G.webkit_web_view_new();
   G.gtk_container_add(w->win, w->web);
   G.gtk_widget_set_size_request(w->web, (int)ww, (int)hh);
-  G.g_signal_connect_data(w->web, "load-changed",
-                          (void *)lui_gtk_on_load_changed, w->core,
-                          NULL, 0);
-  G.g_signal_connect_data(w->web, "load-failed",
-                          (void *)lui_gtk_on_load_failed, w->core,
-                          NULL, 0);
-  {
-    void *ucc = G.webkit_web_view_get_user_content_manager(w->web);
-    G.g_signal_connect_data(ucc, "script-message-received::lui_wv",
-                            (void *)lui_gtk_on_script_message, w->core,
-                            NULL, 0);
-    G.webkit_user_content_manager_register_script_message_handler(
-        ucc, "lui_wv");
-  }
+  lui_gtk_connect(w);
   /* Realize, then reparent the GTK window's X11 window into the SDL
      host's XID — best-effort foreign embedding; falls back to a
      standalone GTK window if the X server refuses it. */
@@ -819,7 +1064,13 @@ static void lui_gtk_create(LuiWv *w, value vhost,
 
 static void lui_gtk_destroy(LuiWv *w)
 {
-  if (w->win != NULL) G.gtk_widget_destroy(w->win);
+  if (w->wpe != NULL) {
+    void *ucc = G.webkit_web_view_get_user_content_manager(w->web);
+    G.g_signal_handler_disconnect(ucc, w->wpe->message_signal);
+    G.g_signal_handler_disconnect(w->web, w->wpe->load_signal);
+    G.g_signal_handler_disconnect(w->web, w->wpe->failure_signal);
+    G.g_object_unref(w->web);
+  } else if (w->win != NULL) G.gtk_widget_destroy(w->win);
   w->win = w->web = NULL;
 }
 
@@ -925,10 +1176,9 @@ static value lui_gtk_ua(LuiWv *w)
 {
   CAMLparam0();
   CAMLlocal1(s);
-  char *u = G.webkit_settings_get_user_agent(
+  const char *u = G.webkit_settings_get_user_agent(
       G.webkit_web_view_get_settings(w->web));
   s = caml_copy_string(u != NULL ? u : "");
-  if (u != NULL) G.g_free(u);
   CAMLreturn(s);
 }
 
@@ -942,6 +1192,10 @@ static void lui_gtk_set_transparent(LuiWv *w, int on)
 static void lui_gtk_set_frame(LuiWv *w, double x, double y,
                               double ww, double hh)
 {
+  if (w->wpe != NULL) {
+    lui_wpe_set_frame(w->wpe, x, y, ww, hh);
+    return;
+  }
   G.gtk_widget_set_size_request(w->web, (int)ww, (int)hh);
   G.gtk_window_resize(w->win, (int)ww, (int)hh);
   if (w->dpy != NULL && w->xid != 0) {
@@ -958,24 +1212,113 @@ static value lui_gtk_frame(LuiWv *w)
   /* No cheap query of the reparented X window's geometry; callers
      track the rects they set. Report zeros. */
   t = caml_alloc_tuple(4);
-  Store_field(t, 0, caml_copy_double(0));
-  Store_field(t, 1, caml_copy_double(0));
-  Store_field(t, 2, caml_copy_double(0));
-  Store_field(t, 3, caml_copy_double(0));
+  Store_field(t, 0, caml_copy_double(w->wpe ? w->wpe->x : 0.));
+  Store_field(t, 1, caml_copy_double(w->wpe ? w->wpe->y : 0.));
+  Store_field(t, 2, caml_copy_double(w->wpe ? w->wpe->width : 0.));
+  Store_field(t, 3, caml_copy_double(w->wpe ? w->wpe->height : 0.));
   CAMLreturn(t);
 }
 
+enum {
+  LUI_WPE_VISIBLE = 1 << 0,
+  LUI_WPE_FOCUSED = 1 << 1,
+  LUI_WPE_IN_WINDOW = 1 << 2,
+};
+
 static void lui_gtk_set_visible(LuiWv *w, int v)
 {
+  if (w->wpe != NULL) {
+    if (v == w->visible) return;
+    w->visible = v;
+    if (v)
+      G.wpe_view_backend_add_activity_state(w->wpe->backend,
+          LUI_WPE_VISIBLE | LUI_WPE_IN_WINDOW);
+    else {
+      w->wpe->buttons = 0;
+      G.wpe_view_backend_remove_activity_state(w->wpe->backend,
+          LUI_WPE_VISIBLE | LUI_WPE_IN_WINDOW | LUI_WPE_FOCUSED);
+    }
+    return;
+  }
   w->visible = v;
   if (v) G.gtk_widget_show(w->win);
   else G.gtk_widget_hide(w->win);
 }
 
+#ifdef LUI_WV_SDL
+static unsigned lui_wpe_modifiers(SDL_Keymod mod)
+{
+  return ((mod & SDL_KMOD_CTRL) ? 1u : 0u)
+       | ((mod & SDL_KMOD_SHIFT) ? 2u : 0u)
+       | ((mod & SDL_KMOD_ALT) ? 4u : 0u)
+       | ((mod & SDL_KMOD_GUI) ? 8u : 0u);
+}
+
+/* The printable SDL key values are Unicode. WPE needs an XKB keysym,
+   including for control and special keys. */
+static uint32_t lui_wpe_keysym(SDL_Keycode key)
+{
+  switch (key) {
+  case SDLK_BACKSPACE: return 0xff08u;
+  case SDLK_LEFT_TAB:
+  case SDLK_TAB: return 0xff09u;
+  case SDLK_RETURN: return 0xff0du;
+  case SDLK_ESCAPE: return 0xff1bu;
+  case SDLK_DELETE: return 0xffffu;
+  case SDLK_HOME: return 0xff50u;
+  case SDLK_LEFT: return 0xff51u;
+  case SDLK_UP: return 0xff52u;
+  case SDLK_RIGHT: return 0xff53u;
+  case SDLK_DOWN: return 0xff54u;
+  case SDLK_PAGEUP: return 0xff55u;
+  case SDLK_PAGEDOWN: return 0xff56u;
+  case SDLK_END: return 0xff57u;
+  case SDLK_INSERT: return 0xff63u;
+  case SDLK_KP_ENTER: return 0xff8du;
+  case SDLK_KP_MULTIPLY: return 0xffaau;
+  case SDLK_KP_PLUS: return 0xffabu;
+  case SDLK_KP_MINUS: return 0xffadu;
+  case SDLK_KP_PERIOD: return 0xffaeu;
+  case SDLK_KP_DIVIDE: return 0xffafu;
+  case SDLK_KP_EQUALS: return 0xffbdu;
+  case SDLK_LSHIFT: return 0xffe1u;
+  case SDLK_RSHIFT: return 0xffe2u;
+  case SDLK_LCTRL: return 0xffe3u;
+  case SDLK_RCTRL: return 0xffe4u;
+  case SDLK_CAPSLOCK: return 0xffe5u;
+  case SDLK_LALT: return 0xffe9u;
+  case SDLK_RALT: return 0xffeau;
+  case SDLK_LGUI: return 0xffebu;
+  case SDLK_RGUI: return 0xffecu;
+  default:
+    if (key >= SDLK_F1 && key <= SDLK_F12) return 0xffbeu + key - SDLK_F1;
+    /* SDL orders keypad 1 through 9 before keypad 0. */
+    if (key >= SDLK_KP_1 && key <= SDLK_KP_0)
+      return 0xffb0u + (1 + key - SDLK_KP_1) % 10;
+    return key >= 32u && key <= 0x10ffffu ? G.wpe_unicode_to_key_code(key) : 0;
+  }
+}
+#endif
+
 static value lui_gtk_capture(LuiWv *w)
 {
   CAMLparam0();
   CAMLlocal1(s);
+  if (w->wpe != NULL) {
+    struct LuiWpe *view = w->wpe;
+    lui_snap_t snap = {0};
+    if (view->pixels == NULL) CAMLreturn(caml_copy_string(""));
+    /* Cairo ARGB32 also uses native-endian premultiplied ARGB. */
+    void *surface = G.cairo_image_surface_create_for_data(
+        (unsigned char *)view->pixels, 0, view->pixel_width,
+        view->pixel_height, view->pixel_width * 4);
+    int status = G.cairo_surface_write_to_png_stream(surface, lui_png_write, &snap);
+    G.cairo_surface_destroy(surface);
+    s = status == 0 ? caml_alloc_initialized_string(snap.len, snap.buf)
+                    : caml_copy_string("");
+    free(snap.buf);
+    CAMLreturn(s);
+  }
   /* Heap-allocated: the async snapshot reply may arrive after the
      bounded wait returns, so the state must outlive this call. */
   lui_snap_t *snap = (lui_snap_t *)calloc(1, sizeof *snap);
@@ -1623,7 +1966,7 @@ CAMLprim value lui_wv_backend_name(value unit)
 #if defined(__APPLE__)
   s = caml_copy_string("wkwebview");
 #elif defined(__linux__)
-  s = caml_copy_string("webkit2gtk");
+  s = caml_copy_string(lui_wv_wayland() ? "wpe-webkit" : "webkit2gtk");
 #elif defined(_WIN32)
   s = caml_copy_string("webview2");
 #else
@@ -1647,9 +1990,17 @@ CAMLprim value lui_wv_host_of_sdl(value vsdl)
     if (!native) lui_wv_die("SDL3 window is not Cocoa");
     v = caml_copy_nativeint((intnat)native);
 # elif defined(__linux__)
-    Sint64 native = SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
-    if (!native) lui_wv_die("SDL3 window is not X11 (Wayland unsupported)");
-    v = caml_copy_nativeint((intnat)native);
+    if (lui_wv_wayland()) {
+      void *surface = SDL_GetPointerProperty(
+          properties, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, NULL);
+      if (!surface) lui_wv_die("SDL3 window is not a realized Wayland surface");
+      v = caml_copy_nativeint((intnat)surface);
+    } else {
+      Sint64 native = SDL_GetNumberProperty(properties,
+                                            SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+      if (!native) lui_wv_die("SDL3 window is not X11 or Wayland");
+      v = caml_copy_nativeint((intnat)native);
+    }
 # elif defined(_WIN32)
     void *native = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
     if (!native) lui_wv_die("SDL3 window is not Win32");
@@ -1691,15 +2042,34 @@ CAMLprim value lui_wv_create(value vhost, value vx, value vy, value vw,
 {
   CAMLparam5(vhost, vx, vy, vw, vh);
   CAMLlocal1(v);
+#if defined(__linux__)
+  if (lui_gtk_init() != 0) lui_wv_die(G.err);
+  if (G.wayland != lui_wv_wayland()) lui_wv_die("SDL video backend changed");
+#endif
   LuiWv *w = (LuiWv *)calloc(1, sizeof *w);
+  if (w == NULL) caml_raise_out_of_memory();
   w->core = (LuiWvCore *)calloc(1, sizeof *w->core);
+  if (w->core == NULL) {
+    free(w);
+    caml_raise_out_of_memory();
+  }
   double x = Double_val(vx), y = Double_val(vy);
   double ww = Double_val(vw), hh = Double_val(vh);
-  if (w == NULL) caml_raise_out_of_memory();
 #if defined(__APPLE__)
   lui_wv_mac_create(w, vhost, x, y, ww, hh);
 #elif defined(__linux__)
-  lui_gtk_create(w, vhost, x, y, ww, hh);
+  if (G.wayland) {
+    const char *error = lui_wpe_create(w, x, y, ww, hh);
+    if (error != NULL) {
+      free(w->core);
+      free(w);
+      lui_wv_die(error);
+    }
+    lui_gtk_connect(w);
+    lui_gtk_set_visible(w, 1);
+  } else {
+    lui_gtk_create(w, vhost, x, y, ww, hh);
+  }
 #elif defined(_WIN32)
   lui_win_create(w, vhost, x, y, ww, hh);
 #else
@@ -1714,6 +2084,138 @@ CAMLprim value lui_wv_create_bc(value *argv, int argc)
 {
   (void)argc;
   return lui_wv_create(argv[0], argv[1], argv[2], argv[3], argv[4]);
+}
+
+CAMLprim value lui_wv_is_composited(value v)
+{
+  CAMLparam1(v);
+#if defined(__linux__)
+  CAMLreturn(Val_bool(lui_wv_wv(v)->wpe != NULL));
+#else
+  CAMLreturn(Val_false);
+#endif
+}
+
+CAMLprim value lui_wv_take_rgba_frame(value v)
+{
+  CAMLparam1(v);
+#if defined(__linux__)
+  CAMLlocal3(result, tuple, bytes);
+  LuiWv *view = lui_wv_wv(v);
+  struct LuiWpe *w = view->wpe;
+  if (w == NULL || !view->visible || !w->dirty) CAMLreturn(Val_int(0));
+  if ((uint32_t)w->pixel_width != lui_wpe_dimension(w->width) ||
+      (uint32_t)w->pixel_height != lui_wpe_dimension(w->height))
+    CAMLreturn(Val_int(0));
+  size_t count = (size_t)w->pixel_width * w->pixel_height;
+  bytes = caml_alloc_string(count * 4);
+  unsigned char *dest = (unsigned char *)Bytes_val(bytes);
+  for (size_t i = 0; i < count; i++) {
+    uint32_t argb = w->pixels[i];
+    dest[4 * i] = argb >> 16;
+    dest[4 * i + 1] = argb >> 8;
+    dest[4 * i + 2] = argb;
+    dest[4 * i + 3] = argb >> 24;
+  }
+  tuple = caml_alloc_tuple(3);
+  Store_field(tuple, 0, Val_int(w->pixel_width));
+  Store_field(tuple, 1, Val_int(w->pixel_height));
+  Store_field(tuple, 2, bytes);
+  result = caml_alloc(1, 0);
+  Store_field(result, 0, tuple);
+  w->dirty = 0;
+  CAMLreturn(result);
+#else
+  CAMLreturn(Val_int(0));
+#endif
+}
+
+CAMLprim value lui_wv_set_focus(value v, value focused)
+{
+  CAMLparam2(v, focused);
+#if defined(__linux__)
+  LuiWv *view = lui_wv_wv(v);
+  if (view->wpe != NULL && view->visible) {
+    struct LuiWpe *w = view->wpe;
+    if (Bool_val(focused))
+      G.wpe_view_backend_add_activity_state(w->backend, LUI_WPE_FOCUSED);
+    else {
+      w->buttons = 0;
+      G.wpe_view_backend_remove_activity_state(w->backend, LUI_WPE_FOCUSED);
+    }
+  }
+#endif
+  CAMLreturn(Val_unit);
+}
+
+CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
+{
+  CAMLparam2(v, raw);
+#if defined(__linux__) && defined(LUI_WV_SDL)
+  LuiWv *view = lui_wv_wv(v);
+  struct LuiWpe *w = view->wpe;
+  const SDL_Event *e = (const SDL_Event *)(intnat)Nativeint_val(raw);
+  if (w == NULL || !view->visible || e == NULL) CAMLreturn(Val_false);
+  uint32_t time = (uint32_t)(e->common.timestamp / 1000000u);
+  switch (e->type) {
+  case SDL_EVENT_MOUSE_MOTION: {
+    lui_wpe_pointer_event motion = {
+      1, time, (int)(e->motion.x - w->x), (int)(e->motion.y - w->y),
+      0, 0, w->buttons | lui_wpe_modifiers(SDL_GetModState()),
+    };
+    G.wpe_view_backend_dispatch_pointer_event(w->backend, &motion);
+    break;
+  }
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+  case SDL_EVENT_MOUSE_BUTTON_UP: {
+    unsigned button = e->button.button;
+    unsigned down = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+    if (button < 1 || button > 5) CAMLreturn(Val_false);
+    /* Legacy WPE WebKit swaps middle and right button numbers. */
+    unsigned wpe_button = button == SDL_BUTTON_RIGHT ? 2 :
+                          button == SDL_BUTTON_MIDDLE ? 3 : button;
+    unsigned mask = 1u << (19 + wpe_button);
+    w->buttons = down ? w->buttons | mask : w->buttons & ~mask;
+    lui_wpe_pointer_event click = {
+      2, time, (int)(e->button.x - w->x), (int)(e->button.y - w->y),
+      wpe_button, down, w->buttons | lui_wpe_modifiers(SDL_GetModState()),
+    };
+    G.wpe_view_backend_dispatch_pointer_event(w->backend, &click);
+    break;
+  }
+  case SDL_EVENT_MOUSE_WHEEL: {
+    double direction = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1. : 1.;
+    /* WPE's smooth 2D delta is in pixels with left/up positive. SDL
+       exposes fractional ticks with right/up positive. */
+    lui_wpe_axis_event scroll = {
+      2 | (1 << 16), time, (int)(e->wheel.mouse_x - w->x),
+      (int)(e->wheel.mouse_y - w->y), 0, 0,
+      w->buttons | lui_wpe_modifiers(SDL_GetModState()),
+      -e->wheel.x * direction * 40., e->wheel.y * direction * 40.,
+    };
+    G.wpe_view_backend_dispatch_axis_event(w->backend, &scroll);
+    break;
+  }
+  case SDL_EVENT_KEY_DOWN:
+  case SDL_EVENT_KEY_UP: {
+    SDL_Keycode keycode = SDL_GetKeyFromScancode(e->key.scancode, e->key.mod, false);
+    uint32_t keysym = lui_wpe_keysym(keycode == SDLK_UNKNOWN ? e->key.key : keycode);
+    if (keysym == 0) CAMLreturn(Val_false);
+    /* SDL Wayland reports the evdev value in raw. XKB starts at 8. */
+    lui_wpe_keyboard_event key = {
+      time, keysym, e->key.raw + 8u, e->type == SDL_EVENT_KEY_DOWN,
+      lui_wpe_modifiers(e->key.mod),
+    };
+    G.wpe_view_backend_dispatch_keyboard_event(w->backend, &key);
+    break;
+  }
+  default:
+    CAMLreturn(Val_false);
+  }
+  CAMLreturn(Val_true);
+#else
+  CAMLreturn(Val_false);
+#endif
 }
 
 CAMLprim value lui_wv_destroy(value v)
@@ -1733,6 +2235,11 @@ CAMLprim value lui_wv_destroy(value v)
   lui_win_destroy(w);
 #endif
   lui_wv_free_queue(w->core);
+#if defined(__linux__)
+  /* There are no asynchronous callbacks carrying core after the WPE
+     signal handlers have been disconnected. */
+  if (G.wayland) free(w->core);
+#endif
   free(w);
   CAMLreturn(Val_unit);
 }

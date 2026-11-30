@@ -1,5 +1,36 @@
 # LUI API migration guide
 
+### Compositing webviews on Linux Wayland
+
+After SDL initializes video, `Lui_webview.backend_name ()` reports
+`"wpe-webkit"` for Wayland. Embedding requires the WPE WebKit, libwpe and
+WPEBackend-fdo runtime libraries. Obtain the window handle with
+`Lui_webview.host_of_sdl_window (Lui_sdl3.unsafe_ptr_of_window window)`
+and call `Lui_webview.create ~composited:true host frame opts`.
+The opt-in lets the host allocate and present an offscreen view on Wayland.
+Existing overlay-only callers still get a creation error on Wayland, and
+X11 and other overlay backends continue to present their own subviews.
+
+If `Lui_webview.is_composited view` returns true, call `Lui_webview.pump ()`
+and then `Lui_webview.take_rgba_frame view` in the host loop. On
+`Some (w, h, pixels)`, create or update a premultiplied RGBA scene image
+at the view's logical frame, clipped to the visible part of the host.
+`None` leaves the last available frame unchanged. When calling
+`Lui_webview.set_visible view false`, also hide the cached scene image
+and remove the view from hit testing. Use
+`Lui_webview.set_focus view focused` when transferring keyboard focus.
+For a pointer or wheel hit, or a keyboard event targeting the focused view,
+call `Lui_webview.dispatch_sdl_event view (Lui_sdl3.Event.unsafe_ptr event)`
+synchronously and keep the polled event live through the call. A `true`
+result means the backend accepted the event for delivery. Keep routing
+pointer motion, additional button presses and button releases to the
+original press target until all held buttons are released, even if the
+pointer leaves the view.
+Clear this ownership when the view hides or the window loses focus.
+Native overlays keep their existing input ownership. The WPE event
+adapter currently handles mouse, wheel and keyboard events. SDL IME
+composition is unsupported on WPE.
+
 ### GTK accessibility for Linux shell dialogs
 
 Linux hosts that publish their own AT-SPI application and use GTK only for

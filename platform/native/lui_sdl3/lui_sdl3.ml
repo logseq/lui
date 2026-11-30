@@ -292,6 +292,7 @@ module Event = struct
   let create () = {raw=S.Event.create (); event=make (Other 0)}
   let of_event event = {raw=S.Event.create (); event}
   let value event = event.event
+  let unsafe_ptr event = Ctypes.(raw_address_of_ptr (to_voidp event.raw))
   let map_pointer f event =
     let e = value event in
     let button (b : button) =
