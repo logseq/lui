@@ -4,9 +4,12 @@
 
 After SDL initializes video, `Lui_webview.backend_name ()` reports
 `"wpe-webkit"` for Wayland. Embedding requires the WPE WebKit, libwpe and
-WPEBackend-fdo runtime libraries. Create an embed from
-`Lui_webview.host_of_sdl_window (Lui_sdl3.unsafe_ptr_of_window window)`.
-X11 and other overlay backends continue to position their own subviews.
+WPEBackend-fdo runtime libraries. Obtain the window handle with
+`Lui_webview.host_of_sdl_window (Lui_sdl3.unsafe_ptr_of_window window)`
+and call `Lui_webview.create ~composited:true host frame opts`.
+The opt-in lets the host allocate and present an offscreen view on Wayland.
+Existing overlay-only callers still get a creation error on Wayland, and
+X11 and other overlay backends continue to present their own subviews.
 
 If `Lui_webview.is_composited view` returns true, call `Lui_webview.pump ()`
 and then `Lui_webview.take_rgba_frame view` in the host loop. On

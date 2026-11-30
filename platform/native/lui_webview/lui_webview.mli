@@ -92,10 +92,11 @@ type event =
 
 (** {1 Construction} *)
 
-val create : host_window -> rect -> opts -> t
+val create : ?composited:bool -> host_window -> rect -> opts -> t
 (** [create host frame o] attaches a web view covering [frame] inside
     [host]. [opts.source] starts loading immediately. Raises [Failure]
-    when the platform backend is unavailable. *)
+    when the platform backend is unavailable. Pass [~composited:true] to
+    opt into Wayland views whose frames and input the host must manage. *)
 
 val is_composited : t -> bool
 (** Whether the host paints the view and forwards its input. *)

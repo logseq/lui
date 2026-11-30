@@ -94,7 +94,9 @@ let check t = if t.destroyed then invalid_arg "lui_webview: destroyed"
 
 let live t = (not t.destroyed) && not (Nativeint.equal t.native 0n)
 
-let create host frame o =
+let create ?(composited = false) host frame o =
+  if not composited && backend_name () = "wpe-webkit" then
+    failwith "Wayland webviews require a compositing host";
   let native = c_create (host :> nativeint) frame.x frame.y frame.w frame.h in
   let t =
     { native;
