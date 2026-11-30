@@ -1,5 +1,18 @@
 # LUI API migration guide
 
+### AppKit can expose an extension's active text editor
+
+macOS hosts with an editor implemented by a LUI extension can pass its
+authoritative text and selection to `Lui_ax.set_text_editor`, for example
+`Lui_ax.set_text_editor bridge (Some (node, { text; anchor; caret; editable = true }))`.
+Supply the editor's frame through the bridge's existing `frame_of` callback
+and pass `None` when the editor closes. The snapshot uses UTF-8 byte offsets.
+The new `Set_text_selection` action returns UTF-16 offsets and the text
+snapshot they refer to. Check that snapshot against the current text and use
+`Lui_ax.utf8_offset_of_utf16` before applying the selection to your model.
+Hosts that match every action from `Lui_ax.drain_actions` must add a branch
+for `Set_text_selection` even if they do not publish a custom editor.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit

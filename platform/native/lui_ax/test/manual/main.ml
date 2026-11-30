@@ -94,6 +94,8 @@ let () =
          | Lui_ax.Press -> "press" | Lui_ax.Increment -> "increment"
          | Lui_ax.Decrement -> "decrement" | Lui_ax.Focus -> "focus"
          | Lui_ax.Set_value s -> "set-value:" ^ s
+         | Lui_ax.Set_text_selection { location; length; _ } ->
+           Printf.sprintf "set-selection:%d,%d" location length
          | Lui_ax.Scroll_to_visible -> "scroll-to-visible"
          | Lui_ax.Expand -> "expand" | Lui_ax.Collapse -> "collapse"))
     acts;

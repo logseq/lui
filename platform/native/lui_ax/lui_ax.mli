@@ -50,6 +50,14 @@ val set_focused : t -> int -> unit
 val clear_focused : t -> unit
 (** Route focus through {!Lui_a11y} and push the resulting changes. *)
 
+type text_editor = { text : string; anchor : int; caret : int; editable : bool }
+
+val set_text_editor : t -> (int * text_editor) option -> unit
+(** Project the host's active custom editor onto an existing extension node.
+    Offsets in the supplied snapshot are UTF-8 byte offsets into [text].
+    Pass [None] when the editor closes. The host supplies the editor's
+    on-screen rectangle through [frame_of]. *)
+
 (** {2 VoiceOver actions} *)
 
 type action =
@@ -61,11 +69,14 @@ type action =
   | Scroll_to_visible
   | Expand
   | Collapse
+  | Set_text_selection of { source : string; location : int; length : int }
 
 val drain_actions : t -> (int * action) list
 (** Actions VoiceOver performed on the elements since the last call —
     press, increment/decrement on ranged controls, focus, text set on
-    fields, expand/collapse on outline rows. Poll each event-loop turn. *)
+    fields, text selection on the custom editor, expand/collapse on outline
+    rows. Text selection offsets are UTF-16 units into the reported [source].
+    Poll each event-loop turn. *)
 
 (** {2 Role mapping} *)
 
@@ -119,3 +130,7 @@ val y_flip : container_height:float -> rect -> rect
 val utf16_length : string -> int
 (** Length of a UTF-8 string in UTF-16 code units — what
     AXNumberOfCharacters counts. *)
+
+val utf8_offset_of_utf16 : string -> int -> int option
+(** Return the byte offset at the given UTF-16 boundary. Returns [None] for an
+    out-of-range offset or an offset inside a surrogate pair. *)
