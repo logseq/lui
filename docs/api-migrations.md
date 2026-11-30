@@ -1,5 +1,15 @@
 # LUI API migration guide
 
+### GTK accessibility for Linux shell dialogs
+
+Linux hosts that publish their own AT-SPI application and use GTK only for
+clipboard and file dialogs can call
+`Lui_shell_linux.scope_gtk_accessibility_to_dialogs ()` before the first
+shell probe. The GTK adaptor then registers while an Open or Save dialog
+runs. The main application's AT-SPI registration remains active throughout.
+Hosts that display other GTK widgets should keep the default GTK bridge
+lifetime.
+
 ### The Linux accessibility bridge registers at the desktop root
 
 `Lui_ax_linux.connect` sends the AT-SPI Socket `Embed` call to the

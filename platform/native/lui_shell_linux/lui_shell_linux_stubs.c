@@ -213,6 +213,8 @@ typedef struct {
 } GtkTargetEntry;
 
 static int (*p_gtk_init_check)(int *, char ***) = 0;
+static int (*p_atk_bridge_adaptor_init)(int *, char ***) = 0;
+static void (*p_atk_bridge_adaptor_cleanup)(void) = 0;
 static void *(*p_gdk_atom_intern)(const char *, int) = 0;
 static void *(*p_gtk_clipboard_get)(void *) = 0;
 static int (*p_gtk_clipboard_set_with_data)(void *, const GtkTargetEntry *,
@@ -290,6 +292,7 @@ static int cap_bits = 0;   /* 1 session bus, 2 gui, 4 indicator lib */
 static int did_probe = 0;
 static DBusConnection *session = 0;
 static int gtk_ready = 0;
+static int gtk_a11y_dialogs_only = 0;
 static int clip_watch = 0;
 static long clip_generation = 0;
 static char openurl_path[256];
@@ -703,6 +706,11 @@ static int probe_gtk(void)
   ok &= sym(h, "gdk_atom_intern", (void **) &p_gdk_atom_intern);
   h = dlopen("libgtk-3.so.0", RTLD_NOW | RTLD_GLOBAL);
   if (h == 0) return 0;
+  if (gtk_a11y_dialogs_only) {
+    /* Use the adaptor already loaded by GTK, if this build has one. */
+    sym(h, "atk_bridge_adaptor_init", (void **) &p_atk_bridge_adaptor_init);
+    sym(h, "atk_bridge_adaptor_cleanup", (void **) &p_atk_bridge_adaptor_cleanup);
+  }
   ok &= sym(h, "gtk_init_check", (void **) &p_gtk_init_check);
   ok &= sym(h, "gtk_clipboard_get", (void **) &p_gtk_clipboard_get);
   ok &= sym(h, "gtk_clipboard_set_with_data",
@@ -837,6 +845,8 @@ static void do_probe(const char *bus_addr)
   if (probe_glib() && probe_gtk() && p_gtk_init_check(0, 0)) {
     gtk_ready = 1;
     cap_bits |= 2;
+    if (p_atk_bridge_adaptor_init && p_atk_bridge_adaptor_cleanup)
+      p_atk_bridge_adaptor_cleanup();
   }
   if (probe_indicator()) cap_bits |= 4;
 }
@@ -846,6 +856,14 @@ CAMLprim value lui_shx_probe(value vaddr)
   CAMLparam1(vaddr);
   do_probe(String_val(vaddr));
   CAMLreturn(Val_int(cap_bits));
+}
+
+CAMLprim value lui_shx_scope_gtk_accessibility_to_dialogs(value unit)
+{
+  CAMLparam1(unit);
+  if (did_probe) CAMLreturn(Val_false);
+  gtk_a11y_dialogs_only = 1;
+  CAMLreturn(Val_true);
 }
 
 CAMLprim value lui_shx_gui(value unit)
@@ -1355,6 +1373,17 @@ CAMLprim value lui_shx_clip_count(value unit)
 
 /* ---- Dialogs ---- */
 
+static int run_file_dialog(void *dialog)
+{
+  int scoped = p_atk_bridge_adaptor_init && p_atk_bridge_adaptor_cleanup;
+  if (scoped)
+    scoped = p_atk_bridge_adaptor_init(0, 0) == 0;
+  int response = p_gtk_native_dialog_run(dialog);
+  if (scoped)
+    p_atk_bridge_adaptor_cleanup();
+  return response;
+}
+
 CAMLprim value lui_shx_can_present(value unit)
 {
   CAMLparam1(unit);
@@ -1392,7 +1421,7 @@ CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
         }
         p_gtk_file_chooser_add_filter(dlg, filter);
       }
-      response = p_gtk_native_dialog_run(dlg);
+      response = run_file_dialog(dlg);
       if (response == -3 || response == -5) {
         GSList *list = p_gtk_file_chooser_get_filenames(dlg);
         GSList *node;
@@ -1431,7 +1460,7 @@ CAMLprim value lui_shx_save_panel(value vname)
         p_gtk_file_chooser_set_current_name(dlg,
                                             String_val(vname));
       p_gtk_file_chooser_set_do_overwrite_confirmation(dlg, 1);
-      response = p_gtk_native_dialog_run(dlg);
+      response = run_file_dialog(dlg);
       if (response == -3 || response == -5) {
         char *path = p_gtk_file_chooser_get_filename(dlg);
         if (path != 0) {
