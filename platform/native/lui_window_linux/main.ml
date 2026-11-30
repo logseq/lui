@@ -497,6 +497,17 @@ let () =
   let initial_focus = Ui.focused ui in
   if initial_focus <> 0 then ignore (Lui_a11y.set_focused a11y initial_focus);
   let ax = Lui_ax_linux.create ~toolkit_name:"lui" () in
+  let bounds id =
+    let r = Rects.get rects id in
+    if Lui_scene.rect_empty r then None
+    else
+      let pixel v = int_of_float (Float.round (v /. !scale_cell)) in
+      let x = pixel r.x and y = pixel r.y in
+      Some { Lui_ax_linux.x; y;
+        width = pixel (r.x +. r.w) - x; height = pixel (r.y +. r.h) - y }
+  in
+  Lui_ax_linux.on_component_geometry ax ~bounds
+    ~window_origin:(fun () -> Result.to_option (Sdl.get_window_position !win));
   Lui_ax_linux.attach ax a11y;
   let ax_transport = Lui_ax_linux.connect ax in
   ax_cell := Some ax;

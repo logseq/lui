@@ -192,6 +192,12 @@ let native_handle window =
       if xid <> 0 then Some (X11_window xid) else None
 let get_window_size window = require (S.Window.get_size window)
 let get_window_size_in_pixels window = require (S.Window.get_size_in_pixels window)
+let get_window_position window =
+  (* Wayland never reports a desktop origin for an ordinary toplevel.
+     SDL may return the origin of its monitor instead. *)
+  if S.Video.get_current_driver () = "wayland" then
+    Error (`Msg "Wayland does not provide a desktop window origin")
+  else S.Window.get_position window
 let unsafe_ptr_of_window (window : window) = Ctypes.(raw_address_of_ptr (to_voidp window))
 let set_window_minimum_size window ~w ~h = require (S.Window.set_minimum_size window w h)
 let get_window_display_id window =

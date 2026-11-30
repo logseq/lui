@@ -480,6 +480,37 @@ let test_served_calls () =
        has "org.a11y.atspi.Action" && has "org.a11y.atspi.Accessible"
      | _ -> false)
 
+let test_component_geometry () =
+  let br = Ax.create () in
+  Ax.attach br (sample_tree ());
+  let origin = ref (Some (100, 200)) in
+  Ax.on_component_geometry br ~window_origin:(fun () -> !origin)
+    ~bounds:(function
+      | 1 -> Some { Ax.x = 5; y = 8; width = 60; height = 50 }
+      | 2 -> Some { Ax.x = 15; y = 20; width = 20; height = 10 }
+      | _ -> None);
+  let call member args =
+    value (Ax.handle_call br
+      (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Component")
+         ~member ~iargs:(Array.of_list args) ())) in
+  let ints member args = List.map dint (call member args) in
+  let check_extents coords expected =
+    match call "GetExtents" [coords] with
+    | [Ax.DStruct fields] ->
+      check (list int) "extent is a struct" expected (List.map dint fields)
+    | _ -> fail "GetExtents" in
+  check_extents 0 [115; 220; 20; 10];
+  check (list int) "parent position" [10; 12] (ints "GetPosition" [2]);
+  check (list int) "size is two integers" [20; 10] (ints "GetSize" []);
+  origin := Some (150, 240);
+  check bool "hit uses the current origin" true
+    (single dbool (call "Contains" [165; 260; 0]));
+  check bool "old origin is a miss" false
+    (single dbool (call "Contains" [115; 220; 0]));
+  origin := None;
+  check_extents 0 [-1; -1; 20; 10];
+  check_extents 1 [15; 20; 20; 10]
+
 let test_text_calls () =
   let t = Lui_store.create () in
   apply t
@@ -812,6 +843,7 @@ let () =
       ( "served",
         [ test_case "attach cache events" `Quick test_attach_events;
           test_case "method table" `Quick test_served_calls;
+          test_case "component geometry" `Quick test_component_geometry;
           test_case "text calls" `Quick test_text_calls;
           test_case "action+value callbacks" `Quick
             test_action_and_value_callbacks ] );
