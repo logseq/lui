@@ -655,23 +655,7 @@ module Ui = struct
   let set_text_selection t store ~anchor ~caret =
     let id = Lui_focus.focused t.focus in
     if Lui_text_input.editable store id then begin
-      let text = Lui_text_input.text t.session in
-      let clamp =
-        match t.caret_ops with
-        | Some make ->
-          let r = t.content_rect id in
-          let ops = make store id text ~lw:r.w ~lh:r.h in
-          fun text offset ->
-            let offset = Lui_query.clamp_boundary text offset in
-            if offset <= 0 then 0
-            else if offset >= String.length text then String.length text
-            else if ops.c_before (offset + 1) = offset then offset
-            else ops.c_before offset
-        | None -> Lui_text_input.clamp_grapheme_boundary
-      in
-      let next =
-        Lui_text_input.force_selection ~clamp t.session ~anchor ~caret
-      in
+      let next = Lui_text_input.force_selection t.session ~anchor ~caret in
       if
         Lui_text_input.caret next <> Lui_text_input.caret t.session
         || Lui_text_input.anchor next <> Lui_text_input.anchor t.session
