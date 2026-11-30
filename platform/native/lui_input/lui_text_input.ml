@@ -172,6 +172,37 @@ let insert store st s =
   let st, actions = splice ~store st s in
   (st, with_selection store before st actions)
 
+
+let continuation text pos =
+  pos < String.length text && (int_of_char text.[pos] land 0xc0) = 0x80
+
+let diff_edit current next =
+  let current_len = String.length current and next_len = String.length next in
+  let shared = min current_len next_len in
+  let rec prefix i =
+    if i < shared && current.[i] = next.[i] then prefix (i + 1) else i
+  in
+  let from = ref (prefix 0) in
+  while !from > 0 && continuation current !from do decr from done;
+  let rec suffix count =
+    if count < shared - !from
+       && current.[current_len - 1 - count] = next.[next_len - 1 - count]
+    then suffix (count + 1)
+    else count
+  in
+  let suffix = ref (suffix 0) in
+  while !suffix > 0 && continuation current (current_len - !suffix) do decr suffix done;
+  while !suffix > 0 && continuation next (next_len - !suffix) do decr suffix done;
+  let to_ = current_len - !suffix in
+  let insert_len = next_len - !from - !suffix in
+  (!from, to_, String.sub next !from insert_len)
+
+let precise_edit store node current next =
+  if current <> next && Lui_store.bool_prop store node "edit-enabled" then
+    let from_, to_, insert = diff_edit current next in
+    [ `Dispatch (TextEdit (node, from_, to_, insert)) ]
+  else []
+
 (* Host-side undo/redo of shadow edits — each replay is a local
    edit in revision terms. *)
 let undo store st ~shift =
@@ -186,9 +217,10 @@ let undo store st ~shift =
     in
     (st,
      with_selection store before st
-       [ `Dispatch (TextChanged (st.node, s));
-         `Mirror_text (st.node, s);
-         `Repaint ])
+       (precise_edit store st.node before.text s
+        @ [ `Dispatch (TextChanged (st.node, s));
+            `Mirror_text (st.node, s);
+            `Repaint ]))
   | true, _, (s, c, a) :: tl ->
     let st =
       { st with undo = (st.text, st.caret, st.anchor) :: st.undo;
@@ -198,9 +230,10 @@ let undo store st ~shift =
     in
     (st,
      with_selection store before st
-       [ `Dispatch (TextChanged (st.node, s));
-         `Mirror_text (st.node, s);
-         `Repaint ])
+       (precise_edit store st.node before.text s
+        @ [ `Dispatch (TextChanged (st.node, s));
+            `Mirror_text (st.node, s);
+            `Repaint ]))
   | _ -> (st, [])
 
 let select_all store st =
