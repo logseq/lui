@@ -148,6 +148,7 @@ let state_single_line = 26
 let state_visible = 30
 let state_indeterminate = 32
 let state_required = 33
+let state_selectable_text = 38
 let state_checkable = 41
 let state_has_popup = 42
 let state_read_only = 43
@@ -181,6 +182,7 @@ let itf_accessible = "org.a11y.atspi.Accessible"
 let itf_component = "org.a11y.atspi.Component"
 let itf_action = "org.a11y.atspi.Action"
 let itf_text = "org.a11y.atspi.Text"
+let itf_editable_text = "org.a11y.atspi.EditableText"
 let itf_value = "org.a11y.atspi.Value"
 let itf_application = "org.a11y.atspi.Application"
 let itf_cache = "org.a11y.atspi.Cache"
@@ -419,11 +421,16 @@ let char_count s = char_offset_of_byte s (String.length s)
 
 let cp_of_byte s i = fst (decode_at s i)
 
+let is_non_ascii_space cp =
+  cp = 0x85 || cp = 0xA0 || cp = 0x1680
+  || (cp >= 0x2000 && cp <= 0x200A)
+  || cp = 0x2028 || cp = 0x2029 || cp = 0x202F || cp = 0x205F || cp = 0x3000
+
 let is_word_char cp =
   (cp >= Char.code 'a' && cp <= Char.code 'z')
   || (cp >= Char.code 'A' && cp <= Char.code 'Z')
   || (cp >= Char.code '0' && cp <= Char.code '9')
-  || cp = Char.code '_' || cp > 0x7F
+  || cp = Char.code '_' || (cp > 0x7F && not (is_non_ascii_space cp))
 
 let word_start s i =
   let len = String.length s in
@@ -614,6 +621,24 @@ type event =
 
 (* ---------- served objects ---------- *)
 
+type rect = { x : int; y : int; width : int; height : int }
+
+type text_editor = {
+  text : string;
+  anchor : int;
+  caret : int;
+  editable : bool;
+  line_starts : int list;
+  bounds : (int * int * rect) list;
+}
+
+type text_edit =
+  | Select of int * int
+  | Replace of int * int * string
+  | Copy of int * int
+  | Cut of int * int
+  | Paste of int
+
 type served = {
   id : int;
   path : string;
@@ -624,6 +649,7 @@ type served = {
   mutable actions : action list;
   mutable text : string option;
   mutable caret : int;
+  mutable editor : text_editor option;
   mutable children : int list;
   mutable parent : int option;
 }
@@ -641,8 +667,6 @@ type call = {
 }
 
 type reply = Value of dvalue list | Error of string * string
-
-type rect = { x : int; y : int; width : int; height : int }
 
 type t = {
   toolkit_name : string;
@@ -662,6 +686,8 @@ type t = {
   mutable cb_action : int -> string -> bool;
   mutable cb_focus : int -> bool;
   mutable cb_caret : int -> int -> bool;
+  mutable text_editor : (int * text_editor) option;
+  mutable cb_text_edit : int -> source:string -> text_edit -> text_editor option;
   mutable cb_value : int -> float -> bool;
 }
 
@@ -715,6 +741,8 @@ let create ?(toolkit_name = "lui") ?(toolkit_version = "")
     cb_action = (fun _ _ -> false);
     cb_focus = (fun _ -> false);
     cb_caret = (fun _ _ -> false);
+    text_editor = None;
+    cb_text_edit = (fun _ ~source:_ _ -> None);
     cb_value = (fun _ _ -> false) }
 
 let a11y t = t.a11y
@@ -754,18 +782,42 @@ let action_profile t (n : Lui_a11y.node_a11y) =
     in
     interfaces, { name = "press"; description = "Activate the control" } :: actions
 
+let node_profile t (n : Lui_a11y.node_a11y) =
+  let interfaces, actions = action_profile t n in
+  match t.text_editor with
+  | Some (id, editor) when id = n.id && n.role = Extension && not n.state.password ->
+    let editable = editor.editable && not n.state.disabled in
+    let state = { n.state with focusable = true; read_only = not editable } in
+    let text_node = { n with role = Text_area; state } in
+    let states = List.sort_uniq compare
+        (state_selectable_text :: stateset_of (parent_role_of t n) text_node) in
+    let interfaces = interfaces @ (if editable then ["Text"; "EditableText"] else ["Text"]) in
+    role_text, states, interfaces, actions, Some editor, Some editor.text
+  | _ ->
+    served_role n, stateset_of (parent_role_of t n) n, interfaces, actions, None, text_of n
+
+let editor_caret (editor : text_editor) = char_offset_of_byte editor.text editor.caret
+
+let text_selection (editor : text_editor option) =
+  match editor with
+  | Some e when e.anchor <> e.caret ->
+    let a = char_offset_of_byte e.text e.anchor and b = editor_caret e in
+    Some (min a b, max a b)
+  | _ -> None
+
 let mk_served t (n : Lui_a11y.node_a11y) =
   let id = n.id in
-  let interfaces, actions = action_profile t n in
+  let atspi_role, states, interfaces, actions, editor, text = node_profile t n in
   { id;
     path = path_of id;
     node = n;
-    atspi_role = served_role n;
-    states = stateset_of (parent_role_of t n) n;
+    atspi_role;
+    states;
     interfaces;
     actions;
-    text = text_of n;
-    caret = 0;
+    text;
+    caret = Option.fold ~none:0 ~some:editor_caret editor;
+    editor;
     children = n.children;
     parent = n.parent }
 
@@ -826,6 +878,7 @@ let window_events_for t s =
 
 let attach t a =
   Hashtbl.reset t.objs;
+  t.text_editor <- None;
   t.a11y <- Some a;
   t.roots <- Lui_a11y.root_ids a;
   let nodes = Lui_a11y.flatten a in
@@ -898,8 +951,7 @@ let prop_change t (s : served) detail =
          detail2 = 0;
          any = D_unit })
 
-let text_change t (s : served) ~old ~new_ =
-  (* Replace-style change: delete the old text, insert the new one. *)
+let text_change t (s : served) ?(offset = 0) ~old ~new_ () =
   if old <> "" then
     push t
       (Object_event
@@ -907,7 +959,7 @@ let text_change t (s : served) ~old ~new_ =
            iface = evt_object;
            member = "TextChanged";
            detail = "delete";
-           detail1 = 0;
+           detail1 = offset;
            detail2 = char_count old;
            any = D_str old });
   if new_ <> "" then
@@ -917,16 +969,42 @@ let text_change t (s : served) ~old ~new_ =
            iface = evt_object;
            member = "TextChanged";
            detail = "insert";
-           detail1 = 0;
+           detail1 = offset;
            detail2 = char_count new_;
            any = D_str new_ })
 
-let diff_served t s (n : Lui_a11y.node_a11y) =
+let editor_text_change t s ?edit_start old new_ =
+  let old_len = String.length old and new_len = String.length new_ in
+  let prefix_limit = Option.value ~default:(min old_len new_len) edit_start in
+  let rec prefix pos =
+    if pos < prefix_limit && pos < old_len && pos < new_len
+       && fst (decode_at old pos) = fst (decode_at new_ pos)
+    then prefix (next_boundary old pos) else pos
+  in
+  let first = prefix 0 in
+  let rec suffix a b =
+    if a > first && b > first then
+      let p = prev_boundary old a and q = prev_boundary new_ b in
+      if fst (decode_at old p) = fst (decode_at new_ q) then suffix p q
+      else a, b
+    else a, b
+  in
+  let a, b = suffix old_len new_len in
+  text_change t s ~offset:(char_offset_of_byte old first)
+    ~old:(String.sub old first (a - first))
+    ~new_:(String.sub new_ first (b - first)) ()
+
+let emit_text_event t (s : served) member detail1 =
+  push t (Object_event { path = s.path; iface = evt_object; member;
+                         detail = ""; detail1; detail2 = 0; any = D_unit })
+
+let diff_served t s ?edit_start (n : Lui_a11y.node_a11y) =
   let o = s.node in
+  let atspi_role, new_states, interfaces, actions, editor, new_text = node_profile t n in
   if o.Lui_a11y.name <> n.name then prop_change t s "accessible-name";
   if o.description <> n.description then
     prop_change t s "accessible-description";
-  if o.role <> n.role || o.state.password <> n.state.password then
+  if o.role <> n.role || o.state.password <> n.state.password || s.atspi_role <> atspi_role then
     prop_change t s "accessible-role";
   if o.parent <> n.parent then prop_change t s "accessible-parent";
   let old_v = o.value and new_v = n.value in
@@ -941,7 +1019,6 @@ let diff_served t s (n : Lui_a11y.node_a11y) =
   if o.children <> n.children then
     emit_children_delta t s ~old_children:s.children
       ~new_children:n.children;
-  let new_states = stateset_of (parent_role_of t n) n in
   List.iter
     (fun st ->
       let in_old = List.mem st s.states in
@@ -957,21 +1034,28 @@ let diff_served t s (n : Lui_a11y.node_a11y) =
                detail2 = 0;
                any = D_unit }))
     (List.sort_uniq compare (s.states @ new_states));
-  let new_text = text_of n in
-  (match s.text, new_text with
-   | Some a, Some b when a <> b -> text_change t s ~old:a ~new_:b
-   | None, Some b -> text_change t s ~old:"" ~new_:b
-   | Some a, None -> text_change t s ~old:a ~new_:""
+  (match s.editor, editor, s.text, new_text with
+   | Some _, Some _, Some a, Some b when a <> b -> editor_text_change t s ?edit_start a b
+   | None, None, Some a, Some b when a <> b -> text_change t s ~old:a ~new_:b ()
+   | None, None, None, Some b -> text_change t s ~old:"" ~new_:b ()
+   | None, None, Some a, None -> text_change t s ~old:a ~new_:"" ()
    | _ -> ());
+  Option.iter (fun e ->
+    let caret = editor_caret e in
+    if s.caret <> caret then emit_text_event t s "TextCaretMoved" caret;
+    if text_selection s.editor <> text_selection editor then
+      emit_text_event t s "TextSelectionChanged" 0;
+    s.caret <- caret) editor;
+  if Option.is_some s.editor && Option.is_none editor then s.caret <- 0;
   (* commit *)
   s.node <- n;
-  s.atspi_role <- served_role n;
+  s.atspi_role <- atspi_role;
   s.states <- new_states;
-  let interfaces, actions = action_profile t n in
   let interfaces_changed = s.interfaces <> interfaces in
   s.interfaces <- interfaces;
   s.actions <- actions;
   s.text <- new_text;
+  s.editor <- editor;
   s.children <- n.children;
   s.parent <- n.parent;
   if interfaces_changed then Some s else None
@@ -1052,6 +1136,21 @@ let sync t =
   | Some a -> update t (Lui_a11y.sync a)
   | None -> ()
 
+let publish_text_editor t ?edit_start editor =
+  if t.text_editor <> editor then begin
+    let old = Option.map fst t.text_editor and next = Option.map fst editor in
+    t.text_editor <- editor;
+    let refresh id =
+      Option.iter (fun s ->
+        Option.iter (fun changed -> push t (Cache_add (cache_item_of t changed)))
+          (diff_served t s ?edit_start s.node)) (Hashtbl.find_opt t.objs id)
+    in
+    if old <> next then Option.iter refresh old;
+    Option.iter refresh next
+  end
+
+let set_text_editor t editor = publish_text_editor t editor
+
 (* ---------- focus ---------- *)
 
 let set_focus t id =
@@ -1089,6 +1188,7 @@ let on_action t f = on_action_request t (fun id name -> f id name; true)
 let on_focus_request_checked t f = t.cb_focus <- f
 let on_focus_request t f = on_focus_request_checked t (fun id -> f id; true)
 let on_caret_request t f = t.cb_caret <- f
+let on_text_edit_request t f = t.cb_text_edit <- f
 let on_value_request t f = t.cb_value <- f
 
 (* ---------- misc helpers ---------- *)
@@ -1172,9 +1272,12 @@ let get_prop t s iface prop =
     | "CharacterCount" ->
       Some ("i", DInt (char_count (Option.value ~default:"" s.text)))
     | "CaretOffset" -> Some ("i", DInt s.caret)
-    | "NSelections" -> Some ("i", DInt 0)
+    | "NSelections" -> Some ("i", DInt (Option.fold ~none:0 ~some:(fun _ -> 1)
+                                        (text_selection s.editor)))
     | _ -> None
   end
+  else if iface = itf_editable_text && prop = "version"
+          && List.mem "EditableText" s.interfaces then Some ("u", DUInt 1)
   else if iface = itf_value then begin
     match n.value with
     | Some v ->
@@ -1216,7 +1319,7 @@ let all_props t s iface =
     else if iface = itf_application then
       [ "InterfaceVersion"; "ToolkitName"; "Version"; "ToolkitVersion";
         "AtspiVersion"; "Id" ]
-    else if iface = itf_component then [ "version" ]
+    else if iface = itf_component || iface = itf_editable_text then [ "version" ]
     else []
   in
   List.filter_map
@@ -1380,7 +1483,7 @@ let iface_table : (string * ififace) list =
               mins =
                 [ ("startOffset", "i"); ("endOffset", "i");
                   ("coordType", "u") ];
-              mouts = [ ("", "(iiii)") ] };
+              mouts = [ ("x", "i"); ("y", "i"); ("width", "i"); ("height", "i") ] };
             { mname = "GetBoundedRanges";
               mins =
                 [ ("x", "i"); ("y", "i"); ("width", "i");
@@ -1407,6 +1510,19 @@ let iface_table : (string * ififace) list =
                 [ ("selectionNum", "i"); ("startOffset", "i");
                   ("endOffset", "i") ];
               mouts = [ ("", "b") ] } ] } );
+    ( "EditableText",
+      { iname = itf_editable_text;
+        iprops = [ { pname = "version"; ptype = "u"; paccess = "read" } ];
+        imeths =
+          [ { mname = "SetTextContents"; mins = [ ("text", "s") ]; mouts = [ ("", "b") ] };
+            { mname = "InsertText"; mins = [ ("position", "i"); ("text", "s"); ("length", "i") ];
+              mouts = [ ("", "b") ] };
+            { mname = "CopyText"; mins = [ ("startPos", "i"); ("endPos", "i") ]; mouts = [] };
+            { mname = "CutText"; mins = [ ("startPos", "i"); ("endPos", "i") ];
+              mouts = [ ("", "b") ] };
+            { mname = "DeleteText"; mins = [ ("startPos", "i"); ("endPos", "i") ];
+              mouts = [ ("", "b") ] };
+            { mname = "PasteText"; mins = [ ("position", "i") ]; mouts = [ ("", "b") ] } ] } );
     ( "Value",
       { iname = itf_value;
         iprops =
@@ -1541,6 +1657,49 @@ let action_at s i =
 
 let text_string s = Option.value ~default:"" s.text
 
+let editor_line_range text ~starts ~offset ~dir =
+  let len = String.length text in
+  let rec find previous = function
+    | first :: (next :: _ as rest) when offset >= next -> find first rest
+    | first :: next :: rest ->
+      if dir < 0 then previous, first
+      else if dir > 0 then next, (match rest with following :: _ -> following | [] -> len)
+      else first, next
+    | [first] ->
+      if dir < 0 then previous, first else if dir > 0 then len, len else first, len
+    | [] -> 0, len
+  in
+  find 0 starts
+
+let hard_line_starts text =
+  let starts = ref [0] in
+  String.iteri (fun i ch -> if ch = '\n' then starts := (i + 1) :: !starts) text;
+  List.rev !starts
+
+let editor_word_range text ~offset ~dir =
+  let len = String.length text in
+  let rec preceding_start i =
+    if i < len && is_word_char (cp_of_byte text i) then word_start text i
+    else if i = 0 then 0
+    else preceding_start (prev_boundary text i)
+  in
+  let following_start i =
+    if i >= len then len
+    else if not (is_word_char (cp_of_byte text i)) then word_start text i
+    else
+      let stop = word_end text i in
+      if stop < len then word_start text stop else len
+  in
+  if offset >= len then
+    if dir < 0 then preceding_start len, len else len, len
+  else
+    let start = preceding_start offset in
+    if dir < 0 then
+      if start = 0 then 0, 0 else preceding_start (prev_boundary text start), start
+    else
+      let stop = following_start start in
+      if dir > 0 then stop, following_start stop else start, stop
+
 let text_range_reply ?(granularity = false) s c dir =
   let text = text_string s in
   let offset =
@@ -1549,12 +1708,26 @@ let text_range_reply ?(granularity = false) s c dir =
     if Array.length c.iargs > 1 then c.iargs.(1) else 0
   in
   let bs, be =
-    if granularity then
+    match s.editor with
+    | Some _ when kind = 1 ->
+      editor_word_range text ~offset:(byte_of_char_offset text offset) ~dir
+    | Some editor when (granularity && (kind = 3 || kind = 4))
+                       || (not granularity && (kind = 5 || kind = 6)) ->
+      let starts = if granularity && kind = 4 || editor.line_starts = []
+        then hard_line_starts text else editor.line_starts in
+      let starts =
+        if not granularity && kind = 6 then
+          List.map (fun i -> if i > 0 && text.[i - 1] = '\n' then i - 1 else i) starts
+          |> List.sort_uniq compare
+        else starts
+      in
+      editor_line_range text ~starts ~offset:(byte_of_char_offset text offset) ~dir
+    | _ when granularity ->
       let len = String.length text in
       let i = byte_of_char_offset text offset in
       if i >= len then (len, len)
       else
-        match kind with
+        (match kind with
         | 0 -> (i, next_boundary text i)
         | 1 ->
           let rec preceding_word j =
@@ -1580,8 +1753,8 @@ let text_range_reply ?(granularity = false) s c dir =
         | 3 | 4 ->
           (* The bridge has logical lines (hard breaks) only. *)
           (line_start text i, line_end text i)
-        | _ -> (0, 0)
-    else
+        | _ -> (0, 0))
+    | _ ->
       let bs, be, _ = text_range ~offset text kind dir in
       (bs, be)
   in
@@ -1597,6 +1770,63 @@ let unknown_member c =
   Error
     ( "org.freedesktop.DBus.Error.UnknownMethod",
       c.iface ^ "." ^ c.member )
+
+let editor_byte text offset =
+  if offset < 0 then None
+  else
+    let byte = byte_of_char_offset text offset in
+    if byte <> String.length text || char_count text = offset then Some byte else None
+
+let editor_range text start stop =
+  if start > stop then None
+  else
+    match editor_byte text start, editor_byte text stop with
+    | Some a, Some b -> Some (a, b)
+    | _ -> None
+
+let apply_text_edit ?(whole_text = false) t s edit =
+  match s.editor with
+  | Some editor when not s.node.state.disabled ->
+    (match t.cb_text_edit s.id ~source:editor.text edit with
+     | Some next ->
+       let edit_start = match edit with
+         | Replace (start, _, _) when not whole_text -> Some start
+         | Cut (start, _) | Paste start -> Some start
+         | Replace _ | Select _ | Copy _ -> None in
+       publish_text_editor t ?edit_start (Some (s.id, next));
+       true
+     | None -> false)
+  | _ -> false
+
+let select_text t s start stop =
+  let selected = editor_range (text_string s) start stop in
+  Option.fold ~none:false ~some:(fun (a, b) -> apply_text_edit t s (Select (a, b))) selected
+
+let editable_text_call t s c =
+  let text = text_string s in
+  let result ?whole_text edit =
+    Value [ DBool (Option.fold ~none:false ~some:(apply_text_edit ?whole_text t s) edit) ] in
+  match c.member, c.iargs, c.sargs with
+  | "SetTextContents", [||], [|replacement|] ->
+    result ~whole_text:true (Some (Replace (0, String.length text, replacement)))
+  | "InsertText", [|offset; length|], [|insert|] ->
+    let stop = if length = -1 then String.length insert else min (String.length insert) length in
+    if stop < 0 || (stop < String.length insert && is_continuation insert.[stop])
+    then Value [ DBool false ]
+    else
+      result (Option.map (fun i -> Replace (i, i, String.sub insert 0 stop))
+                (editor_byte text offset))
+  | "CopyText", [|start; stop|], [||] ->
+    let copied = Option.fold ~none:false ~some:(fun (a, b) ->
+        apply_text_edit t s (Copy (a, b))) (editor_range text start stop) in
+    if copied then Value [] else invalid_args "cannot copy text range"
+  | ("CutText" | "DeleteText"), [|start; stop|], [||] ->
+    result (Option.map (fun (a, b) ->
+      if c.member = "CutText" then Cut (a, b) else Replace (a, b, ""))
+      (editor_range text start stop))
+  | "PasteText", [|offset|], [||] ->
+    result (Option.map (fun i -> Paste i) (editor_byte text offset))
+  | _ -> unknown_member c
 
 let component_position t s ~coordinate_type r =
   match coordinate_type with
@@ -1618,6 +1848,37 @@ let geometry t s coordinate_type =
       Option.value ~default:(-1, -1) (component_position t s ~coordinate_type r)
     in
     (x, y, r.width, r.height)
+
+let editor_rect t s ~start ~stop ~coordinate_type =
+  let union r q =
+    let x = min r.x q.x and y = min r.y q.y in
+    { x; y; width = max (r.x + r.width) (q.x + q.width) - x;
+      height = max (r.y + r.height) (q.y + q.height) - y }
+  in
+  let rect = Option.bind s.editor (fun editor ->
+    Option.bind (editor_range editor.text start stop) (fun (lo, hi) ->
+      List.fold_left (fun acc (a, b, r) ->
+        let overlaps =
+          if lo = hi then a = lo && b = hi && lo = editor.caret
+          else a < b && lo < b && hi > a in
+        if overlaps then Some (Option.fold ~none:r ~some:(union r) acc) else acc)
+        None editor.bounds))
+  in
+  Option.bind rect (fun r ->
+    Option.map (fun (x, y) -> x, y, r.width, r.height)
+      (component_position t s ~coordinate_type r))
+
+let editor_offset_at_point t s ~x ~y ~coordinate_type =
+  Option.bind s.editor (fun editor ->
+    List.find_map (fun (a, b, r) ->
+      Option.bind (component_position t s ~coordinate_type r) (fun (rx, ry) ->
+        if a < b && x >= rx && y >= ry && x < rx + r.width && y < ry + r.height
+        then Some (char_offset_of_byte editor.text a) else None)) editor.bounds)
+
+let text_extents s rect =
+  let fallback = if Option.is_some s.editor then (-1, -1, -1, -1) else (0, 0, 0, 0) in
+  let x, y, w, h = Option.value ~default:fallback rect in
+  Value [ DInt x; DInt y; DInt w; DInt h ]
 
 let obj_call t s (c : call) : reply =
   let n = s.node in
@@ -1662,7 +1923,7 @@ let obj_call t s (c : call) : reply =
     Value [ DUInt s.atspi_role ]
   | i, ("GetRoleName" | "GetLocalizedRoleName")
     when i = itf_accessible ->
-    Value [ DStr (atspi_role_name n.Lui_a11y.role) ]
+    Value [ DStr (atspi_role_name (if Option.is_some s.editor then Text_area else n.role)) ]
   | i, "GetName" when i = itf_accessible ->
     Value [ DStr (Option.value ~default:"" n.name) ]
   | i, "GetDescription" when i = itf_accessible ->
@@ -1758,7 +2019,7 @@ let obj_call t s (c : call) : reply =
   | i, "GetAccessible" when i = itf_component ->
     Value [ obj_ref_dvalue t s ]
   | i, "GrabFocus" when i = itf_component ->
-    Value [ DBool (s.node.state.focusable && t.cb_focus s.id) ]
+    Value [ DBool (List.mem state_focusable s.states && t.cb_focus s.id) ]
   | i, ("ScrollTo" | "ScrollToPoint" | "ScrollSubviewTo")
     when i = itf_component -> Value [ DBool false ]
   (* --- Text --- *)
@@ -1775,6 +2036,8 @@ let obj_call t s (c : call) : reply =
     and be = byte_of_char_offset text (max a b) in
     Value [ DStr (String.sub text bs (be - bs)) ]
   | i, "GetCaretOffset" when i = itf_text -> Value [ DInt s.caret ]
+  | i, "SetCaretOffset" when i = itf_text && Option.is_some s.editor ->
+    Value [ DBool (match c.iargs with [|off|] -> select_text t s off off | _ -> false) ]
   | i, "SetCaretOffset" when i = itf_text ->
     let off = if Array.length c.iargs > 0 then c.iargs.(0) else 0 in
     if t.cb_caret s.id off then begin
@@ -1809,17 +2072,44 @@ let obj_call t s (c : call) : reply =
   | i, "GetStringAtOffset" when i = itf_text ->
     text_range_reply ~granularity:true s c 0
   | i, "GetCharacterExtents" when i = itf_text ->
-    Value [ DInt 0; DInt 0; DInt 0; DInt 0 ]
-  | i, "GetOffsetAtPoint" when i = itf_text -> Value [ DInt (-1) ]
+    text_extents s (match c.iargs with
+      | [|offset; coordinate_type|] ->
+        let stop = if offset = s.caret && offset = char_count (text_string s)
+          then offset else offset + 1 in
+        editor_rect t s ~start:offset ~stop ~coordinate_type
+      | _ -> None)
+  | i, "GetOffsetAtPoint" when i = itf_text ->
+    let offset = match c.iargs with
+      | [|x; y; coordinate_type|] -> editor_offset_at_point t s ~x ~y ~coordinate_type
+      | _ -> None in
+    Value [ DInt (Option.value ~default:(-1) offset) ]
   | i, "GetRangeExtents" when i = itf_text ->
-    Value [ DStruct [ DInt 0; DInt 0; DInt 0; DInt 0 ] ]
+    text_extents s (match c.iargs with
+      | [|start; stop; coordinate_type|] ->
+        editor_rect t s ~start ~stop ~coordinate_type
+      | _ -> None)
   | i, "GetBoundedRanges" when i = itf_text ->
     Value [ DArr ("(iisv)", []) ]
-  | i, "GetNSelections" when i = itf_text -> Value [ DInt 0 ]
+  | i, "GetNSelections" when i = itf_text ->
+    Value [ DInt (Option.fold ~none:0 ~some:(fun _ -> 1) (text_selection s.editor)) ]
   | i, "GetSelection" when i = itf_text ->
-    Value [ DInt (-1); DInt (-1) ]
-  | i, ("AddSelection" | "RemoveSelection" | "SetSelection")
-    when i = itf_text -> Value [ DBool false ]
+    (match c.iargs, text_selection s.editor with
+     | [|0|], Some (a, b) -> Value [ DInt a; DInt b ]
+     | _ -> Value [ DInt (-1); DInt (-1) ])
+  | i, "AddSelection" when i = itf_text ->
+    Value [ DBool (match c.iargs with
+      | [|a; b|] when a < b && text_selection s.editor = None -> select_text t s a b
+      | _ -> false) ]
+  | i, "RemoveSelection" when i = itf_text ->
+    Value [ DBool (match c.iargs, text_selection s.editor with
+      | [|0|], Some _ -> select_text t s s.caret s.caret
+      | _ -> false) ]
+  | i, "SetSelection" when i = itf_text ->
+    Value [ DBool (match c.iargs, text_selection s.editor with
+      | [|0; a; b|], Some _ -> select_text t s a b
+      | _ -> false) ]
+  | i, _ when i = itf_editable_text && List.mem "EditableText" s.interfaces ->
+    editable_text_call t s c
   (* --- Value --- *)
   | i, "SetCurrentValue" when i = itf_value ->
     Value [ DBool (Array.length c.fargs > 0 && request_value t s c.fargs.(0)) ]
@@ -1873,6 +2163,7 @@ let root_obj t : served =
     actions = [];
     text = None;
     caret = 0;
+    editor = None;
     children = t.roots;
     parent = None }
 
@@ -2121,4 +2412,5 @@ let destroy t =
   disconnect t;
   Hashtbl.reset t.objs;
   t.a11y <- None;
+  t.text_editor <- None;
   t.roots <- []

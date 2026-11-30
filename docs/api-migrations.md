@@ -96,6 +96,50 @@ let init_shell ~log_warning =
 `gui_available ()` is the first shell probe in this example. A false
 result from the opt-in leaves the already-probed GTK behavior in place.
 
+### Linux AT-SPI text for custom editors
+
+Publish the currently focused editor extension with
+`Lui_ax_linux.set_text_editor` after attaching the bridge. The extension keeps
+its object path and gains the multiline Text role and the
+`org.a11y.atspi.Text` interface. An enabled, writable snapshot also gains
+`org.a11y.atspi.EditableText`. Publish `None` when the editor loses focus.
+Password extensions are excluded. Hosts that omit the snapshot keep their
+existing interfaces and caret handler.
+
+```ocaml
+Lui_ax_linux.on_text_edit_request bridge (fun id ~source edit ->
+    apply_to_focused_editor id ~expected_source:source edit);
+Lui_ax_linux.set_text_editor bridge
+  (Some (editor_id, {
+    text = source; anchor; caret; editable;
+    line_starts = visual_line_starts; bounds = visible_text_bounds;
+  }))
+```
+
+Snapshots and edit callbacks use UTF-8 byte offsets. The wire protocol uses
+Unicode character offsets for positions and ranges. `InsertText` takes a
+UTF-8 byte length and accepts `-1` for the complete string. The bridge exposes
+one selection. The host handles clipboard requests and returns the accepted
+editor snapshot, or `None` to reject the request. Subsequent reads observe the
+returned snapshot before the next tree sync.
+
+The bridge publishes caret, selection, and text-change events from snapshot
+differences. Range edits use the requested start offset to disambiguate the
+change when the text repeats. Whole-content replacements report the changed
+span. Changes to advertised interfaces refresh the existing object's cache
+entry. Visual line starts and clipped glyph bounds drive line ranges,
+character and range extents, and point lookup. An empty line-start list falls
+back to hard breaks when no current layout is available. Bounded-range
+enumeration continues to return an empty list.
+
+Word ranges for AT-SPI Text treat Unicode whitespace, such as the
+nonbreaking space in `café noir`, as a word separator. The focused editor's
+legacy word-start range includes the separator up to the following word.
+
+`Text.GetRangeExtents` now returns four D-Bus integers, as required by AT-SPI.
+Direct D-Bus clients that previously expected a struct should read the four
+return values.
+
 ### Host-supplied Linux AT-SPI press actions
 
 `Lui_ax_linux.create ~pressable ()` can expose an AT-SPI `press` action
