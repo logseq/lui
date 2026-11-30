@@ -44,6 +44,9 @@ exposes a toggle button and reflects `true`, `false`, or `mixed` in its
 state. Keyboard, pointer and accessibility activation still dispatch the
 text's existing Press event. Without a valid value, pressable text keeps its
 button role. Explicit roles other than button keep their existing semantics.
+On Windows, UI Automation clients should use `TogglePattern.Toggle` to
+activate these text toggles and `ToggleState` to read their state. The
+ordinary text button still exposes `InvokePattern`.
 
 ### Compositing webviews on Linux Wayland
 
