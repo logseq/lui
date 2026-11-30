@@ -38,6 +38,10 @@ an input an explicit label such as `accessibility_label:"Password"`.
 AT-SPI serves empty Text content for these fields and still exposes
 their accessible name and password role.
 
+When a host assigns autofocus before attaching the Linux bridge,
+call `Lui_a11y.set_focused tree id` before `Lui_ax_linux.attach`
+so the first cache snapshot includes that focus.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit

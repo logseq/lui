@@ -494,6 +494,8 @@ let () =
      bus. Everything is transport-guarded: offline, events queue and
      flush reports zero sent — the app is unaffected. *)
   let a11y = Lui_a11y.of_store store in
+  let initial_focus = Ui.focused ui in
+  if initial_focus <> 0 then ignore (Lui_a11y.set_focused a11y initial_focus);
   let ax = Lui_ax_linux.create ~toolkit_name:"lui" () in
   Lui_ax_linux.attach ax a11y;
   let ax_transport = Lui_ax_linux.connect ax in
