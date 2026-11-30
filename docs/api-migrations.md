@@ -44,6 +44,24 @@ does not submit a web form. The backend may stop SDL text input when
 WebKit cancels a live composition. Reapply the claim after pumping the
 view if SDL is no longer active, and stop input before switching modes.
 
+```ocaml
+let sync_webview_input window ~previous claim =
+  let module Sdl = Lui_sdl3 in
+  let active = Sdl.is_text_input_active window in
+  let mode = Option.map snd claim in
+  if active && previous <> mode then Sdl.stop_text_input window;
+  Option.iter (fun ((x, y, w, h), secure) ->
+    if not (Sdl.is_text_input_active window) then
+      Sdl.start_text_input ~secure window;
+    Sdl.set_text_input_area window (Some (Sdl.Rect.create ~x ~y ~w ~h))
+      ~cursor:0) claim;
+  mode
+```
+
+Keep the returned mode for the next call. If a different host control
+owns SDL text input, release that claim before passing the window to
+this function.
+
 ### GTK accessibility for Linux shell dialogs
 
 Linux hosts that publish their own AT-SPI application and use GTK only for
