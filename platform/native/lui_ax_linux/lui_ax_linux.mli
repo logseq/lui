@@ -300,6 +300,40 @@ val on_caret_request : t -> (int -> int -> bool) -> unit
 (** Called when an AT asks to move the caret of a text node; returning
     [true] accepts (SetCaretOffset answer). *)
 
+type text_editor = {
+  text : string;
+  anchor : int;
+  caret : int;
+  editable : bool;
+  line_starts : int list;
+  bounds : (int * int * rect) list;
+}
+(** A custom multiline editor snapshot. Positions are UTF-8 byte
+    boundaries. [line_starts] is the sorted list of visual line starts
+    including zero, or [[]] to use the text's hard line breaks.
+    [bounds] maps visible half-open byte ranges to SDL window rectangles.
+    A zero-length entry can describe the caret. *)
+
+type text_edit =
+  | Select of int * int
+  | Replace of int * int * string
+  | Copy of int * int
+  | Cut of int * int
+  | Paste of int
+(** Requests use UTF-8 byte offsets and half-open ranges. [Select]
+    supplies the selection anchor and caret, in that order. *)
+
+val set_text_editor : t -> (int * text_editor) option -> unit
+(** Publish the focused non-password extension as a multiline Text
+    object. An enabled, editable snapshot also exposes EditableText.
+    Publish [None] when the editor loses focus. *)
+
+val on_text_edit_request :
+  t -> (int -> source:string -> text_edit -> text_editor option) -> unit
+(** Apply a request against [source] and return the resulting live
+    snapshot so following calls observe the updated text and selection.
+    Return [None] when the request is rejected. *)
+
 val on_value_request : t -> (int -> float -> bool) -> unit
 (** Called when an AT writes Value.CurrentValue or calls SetCurrentValue;
     returning [true] accepts and the served record updates on the next
