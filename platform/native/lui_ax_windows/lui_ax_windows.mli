@@ -27,12 +27,19 @@ type native_window = nativeint
 type t
 (** An attached bridge: one [Lui_a11y] tree on one window. *)
 
-val attach : frame_of:(int -> rect option) -> Lui_a11y.t ->
+val attach : ?pressable:(Lui_a11y.node_a11y -> bool) ->
+  frame_of:(int -> rect option) -> Lui_a11y.t ->
   native_window -> t
 (** [attach ~frame_of a11y hwnd] creates the provider tree and
     registers [hwnd] so WM_GETOBJECT answers with it. [frame_of id]
     returns the node's rect in client pixels; the bridge converts it to
-    screen coordinates. *)
+    screen coordinates.
+
+    [pressable node] can opt an enabled element into Invoke without
+    changing its role or pointer and keyboard behavior. The predicate is
+    evaluated when the descriptor is published. Use the node snapshot
+    and metadata stable for its mounted lifetime. Handle the resulting
+    [Press] in [drain_actions] and recheck eligibility before acting. *)
 
 val detach : t -> unit
 (** Disconnects every provider (UIA clients see them die) and frees

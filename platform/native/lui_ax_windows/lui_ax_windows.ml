@@ -48,6 +48,7 @@ type t = {
   a11y : Lui_a11y.t;
   win : native_window;
   frame_of : int -> rect option;
+  pressable : Lui_a11y.node_a11y -> bool;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
 }
 
@@ -644,8 +645,9 @@ let desc_of t (n : Lui_a11y.node_a11y) : uia_desc =
     match n.state.expanded with Some b -> if b then 1 else 0 | None -> -1
   in
   let pos, size = row_index t n in
+  let host_press = not n.state.disabled && t.pressable n in
   ( control_type_of n,
-    patterns_of n,
+    patterns_of n lor (if host_press then bit_invoke else 0),
     opt n.name,
     localized_type_of n,
     opt n.description,
@@ -671,7 +673,7 @@ let desc_of t (n : Lui_a11y.node_a11y) : uia_desc =
     level_of t n,
     n.state.required,
     (if n.role = Status_bar then 1 else 0),
-    actions_of n,
+    actions_of n lor (if host_press then bit_press else 0),
     n.role = Dialog,
     n.state.read_only )
 
@@ -748,9 +750,9 @@ let push_changed t changed =
     (Option.value (Lui_a11y.focused t.a11y) ~default:(-1));
   c_finish t.id (Array.of_list (Lui_a11y.root_ids t.a11y))
 
-let attach ~frame_of a11y win =
+let attach ?(pressable = fun _ -> false) ~frame_of a11y win =
   let id = c_attach win in
-  let t = { id; a11y; win; frame_of; pushed = Hashtbl.create 64 } in
+  let t = { id; a11y; win; frame_of; pressable; pushed = Hashtbl.create 64 } in
   let ids =
     List.map (fun (n : Lui_a11y.node_a11y) -> n.Lui_a11y.id)
       (Lui_a11y.flatten a11y)
