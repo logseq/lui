@@ -352,7 +352,7 @@ let test_unchanged_committed_replacement () =
      && not (List.exists (function `Dispatch (TextChanged _) -> true | _ -> false) actions))
 
 let test_text_selection_event () =
-  let store = store_of [ CreateNode (1, Textarea); SetProp (1, TextValue, StringValue "hello"); SetProp (1, ChangeEnabled, BoolValue true) ] in
+  let store = store_of [ CreateNode (1, Textarea); SetProp (1, TextValue, StringValue "hello"); SetProp (1, SelectionEnabled, BoolValue true) ] in
   let rects = rects_of [ 1, rect 0. 0. 100. 40. ] in
   let st = Lui_text_input.attach Lui_text_input.initial ~node:1 ~text:"hello" in
   let st, acts =
@@ -424,7 +424,7 @@ let test_scroll_anchor_alignment () =
 
 let test_text_undo () =
   let store =
-    store_of (base_ops @ [ SetProp (4, ChangeEnabled, BoolValue true) ])
+    store_of (base_ops @ [ SetProp (4, SelectionEnabled, BoolValue true) ])
   in
   let st =
     Lui_text_input.attach Lui_text_input.initial ~node:4 ~text:"ab"

@@ -2378,6 +2378,11 @@
       "lg": "VirtualRetentionReleases",
       "wire": "virtual-retention-releases",
       "swift": "virtualRetentionReleases"
+    },
+    {
+      "lg": "SelectionEnabled",
+      "wire": "selection-enabled",
+      "swift": "selectionEnabled"
     }
   ],
   "events": [

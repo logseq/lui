@@ -315,6 +315,7 @@ type property =
   | VirtualRowKeys
   | VirtualRetentions
   | VirtualRetentionReleases
+  | SelectionEnabled
 
 module Property_map : Map.S with type key = property
 

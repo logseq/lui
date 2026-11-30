@@ -63,7 +63,7 @@ let sel_lo st = min st.anchor st.caret
 let sel_hi st = max st.anchor st.caret
 
 let with_selection store before after actions =
-  if Lui_store.bool_prop store before.node "change-enabled"
+  if Lui_store.bool_prop store before.node "selection-enabled"
      && before.node <> 0
      && (before.caret <> after.caret || before.anchor <> after.anchor)
   then
