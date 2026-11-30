@@ -23,6 +23,8 @@ type rect = { x : float; y : float; w : float; h : float }
 type native_window = nativeint
 (** A raw HWND. *)
 
+type text_editor = { text : string; editable : bool }
+
 (* Descriptor pushed to the C side per changed node, as a tuple: the
    C stub reads fields positionally, so the order is fixed with
    lui_ax_windows_stubs.c —
@@ -50,6 +52,7 @@ type t = {
   frame_of : int -> rect option;
   pressable : Lui_a11y.node_a11y -> bool;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
+  mutable text_editor : (int * text_editor) option;
 }
 
 external c_attach : native_window -> int = "lui_axw_attach"
@@ -679,6 +682,15 @@ let desc_of t (n : Lui_a11y.node_a11y) : uia_desc =
 
 (* ---------- bridge ---------- *)
 
+let project_editor t (n : Lui_a11y.node_a11y) =
+  match t.text_editor with
+  | Some (id, editor) when n.id = id && n.role = Extension ->
+    { n with role = Text_area;
+      state = { n.state with focusable = true; read_only = not editor.editable };
+      value = Some { text = Some editor.text; numeric = None;
+                     minimum = None; maximum = None } }
+  | _ -> n
+
 let raise_one t id (ntf, tgt) =
   let target =
     match tgt with
@@ -697,7 +709,8 @@ let push_changed t changed =
   let snapshot =
     List.map
       (fun id ->
-        (id, Hashtbl.find_opt t.pushed id, Lui_a11y.find t.a11y id))
+        (id, Hashtbl.find_opt t.pushed id,
+         Option.map (project_editor t) (Lui_a11y.find t.a11y id)))
       changed
   in
   (* removals first: the disconnect happens while the element still
@@ -752,7 +765,8 @@ let push_changed t changed =
 
 let attach ?(pressable = fun _ -> false) ~frame_of a11y win =
   let id = c_attach win in
-  let t = { id; a11y; win; frame_of; pressable; pushed = Hashtbl.create 64 } in
+  let t = { id; a11y; win; frame_of; pressable; pushed = Hashtbl.create 64;
+            text_editor = None } in
   let ids =
     List.map (fun (n : Lui_a11y.node_a11y) -> n.Lui_a11y.id)
       (Lui_a11y.flatten a11y)
@@ -783,6 +797,14 @@ let refresh_frames t =
 
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
+
+let set_text_editor t editor =
+  let previous = t.text_editor in
+  if previous <> editor then begin
+    t.text_editor <- editor;
+    push_changed t (List.sort_uniq Int.compare
+      (List.filter_map (Option.map fst) [previous; editor]))
+  end
 
 let wm_getobject win wp lp = c_get_object win wp lp
 

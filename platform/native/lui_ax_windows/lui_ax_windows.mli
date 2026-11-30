@@ -62,6 +62,15 @@ val set_focused : t -> int -> unit
 val clear_focused : t -> unit
 (** Route focus through {!Lui_a11y} and push the resulting changes. *)
 
+type text_editor = { text : string; editable : bool }
+
+val set_text_editor : t -> (int * text_editor) option -> unit
+(** Publish an active custom editor on its extension node as a UIA Edit
+    control with ValuePattern. The host supplies its current text and
+    editability, handles [Set_value] from [drain_actions], and provides
+    the visible editor's bounds through [frame_of]. Pass [None] when the
+    custom editor is no longer active. *)
+
 val wm_getobject : native_window -> nativeint -> nativeint ->
   nativeint
 (** The window procedure's answer to WM_GETOBJECT: returns the LRESULT

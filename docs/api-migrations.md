@@ -4630,3 +4630,15 @@ let bridge = Lui_ax_windows.attach ~frame_of
                            && can_activate_document_text node.id)
     a11y hwnd
 ```
+
+Hosts with a custom editor can publish its active extension node as a UIA
+Edit control with ValuePattern. Provide its current text and editability,
+use the visible editor bounds in `frame_of`, and publish the editor before
+reporting its focus. Handle `Lui_ax_windows.Set_value` for the active node
+through your editor's normal input path. Clear the projection when the
+editor loses focus.
+
+```ocaml
+Lui_ax_windows.set_text_editor bridge (Some (editor_id, { text; editable }));
+Lui_ax_windows.set_focused bridge editor_id
+```
