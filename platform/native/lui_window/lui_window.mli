@@ -395,7 +395,8 @@ module Ui : sig
   val set_focused : ?kbd:bool -> t -> Lui_store.t -> int -> unit
 
   val accepts_accessibility_input : t -> Lui_store.t -> int -> bool
-  (** Whether assistive input can reach a node in the active modal scope. *)
+  (** Whether a visible, enabled control is eligible for assistive input in
+      the active modal scope, including through a popover's anchor. *)
 
   val open_accessible_menu : t -> Lui_store.t -> int -> bool
   (** Opens the node's owned menu, if it is a menu trigger. Check

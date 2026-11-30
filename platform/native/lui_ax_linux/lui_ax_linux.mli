@@ -276,7 +276,9 @@ val on_focus_request : t -> (int -> unit) -> unit
     (Component:GrabFocus, or the focus action). *)
 
 val on_focus_request_checked : t -> (int -> bool) -> unit
-(** Like {!on_focus_request}, with a result for hosts that can decline focus. *)
+(** Register a focus handler whose result is returned by Component:GrabFocus.
+    A bridge with no handler returns false. Either focus setter replaces the
+    previous handler. *)
 
 val on_caret_request : t -> (int -> int -> bool) -> unit
 (** Called when an AT asks to move the caret of a text node; returning
