@@ -1235,7 +1235,7 @@ static HRESULT STDMETHODCALLTYPE value_SetValue(
   axw_node *n = NODE_OF(This, i_value);
   char *utf8;
   int len;
-  if (DEAD(n)) return UIA_E_ELEMENTNOTAVAILABLE;
+  if (DEAD(n) || !(n->patterns & PAT_VALUE)) return UIA_E_ELEMENTNOTAVAILABLE;
   if (n->read_only || !n->enabled) return UIA_E_ELEMENTNOTENABLED;
   if (!val) return E_INVALIDARG;
   len = WideCharToMultiByte(CP_UTF8, 0, val, -1, NULL, 0, NULL, NULL);
@@ -1254,7 +1254,7 @@ static HRESULT STDMETHODCALLTYPE value_get_Value(
   axw_node *n = NODE_OF(This, i_value);
   if (!pRetVal) return E_POINTER;
   *pRetVal = NULL;
-  if (DEAD(n)) return UIA_E_ELEMENTNOTAVAILABLE;
+  if (DEAD(n) || !(n->patterns & PAT_VALUE)) return UIA_E_ELEMENTNOTAVAILABLE;
   if (n->value_tag == 2) {
     if (n->value_str) *pRetVal = SysAllocString(n->value_str);
   } else if (n->value_tag == 1) {
@@ -1270,7 +1270,7 @@ static HRESULT STDMETHODCALLTYPE value_get_IsReadOnly(
 {
   axw_node *n = NODE_OF(This, i_value);
   if (!pRetVal) return E_POINTER;
-  if (DEAD(n)) return UIA_E_ELEMENTNOTAVAILABLE;
+  if (DEAD(n) || !(n->patterns & PAT_VALUE)) return UIA_E_ELEMENTNOTAVAILABLE;
   *pRetVal = (n->read_only || !n->enabled) ? TRUE : FALSE;
   return S_OK;
 }
