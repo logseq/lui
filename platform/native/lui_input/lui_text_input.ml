@@ -10,6 +10,7 @@ open Lui_protocol
 
 type state = {
   node : int;           (* node this session is attached to *)
+  controlled : bool;
   session : int;
       (* session id — bumps on every attach, so model responses
          cannot be mistaken across session boundaries *)
@@ -43,7 +44,7 @@ type state = {
 }
 
 let initial =
-  { node = 0; session = 0; text = ""; local_rev = 0; model_rev = 0;
+  { node = 0; controlled = false; session = 0; text = ""; local_rev = 0; model_rev = 0;
     model = ""; dirty_since_model = false; response = `None;
     caret = 0; anchor = 0;
     undo = []; redo = []; ime = Lui_ime.initial }
@@ -82,9 +83,24 @@ let attach st ~node ~text =
   let ime, _ = Lui_ime.feed_event st.ime (`Focus false) in
   let ime, _ = Lui_ime.feed_event ime (`Focus (node <> 0)) in
   let caret = if node = 0 then 0 else String.length text in
-  { node; session = !session_seq; text; local_rev = 0; model_rev = 0;
+  { node; controlled = false; session = !session_seq; text; local_rev = 0; model_rev = 0;
     model = text; dirty_since_model = false; response = `None;
     caret; anchor = caret; undo = []; redo = []; ime }
+
+let adopt_controlled st ~text ~anchor ~head =
+  let anchor = Lui_query.clamp_boundary text anchor
+  and caret = Lui_query.clamp_boundary text head in
+  let ime =
+    if st.ime.active && (st.text <> text || st.anchor <> anchor || st.caret <> caret)
+    then
+      let ime, _ = Lui_ime.feed_event st.ime (`Focus false) in
+      fst (Lui_ime.feed_event ime (`Focus true))
+    else st.ime
+  in
+  { st with controlled = true; text; model = text; anchor; caret; ime;
+            dirty_since_model = false; undo = []; redo = [] }
+
+let release_control st = { st with controlled = false }
 
 (* Resume an editor after an owning overlay without reusing its old session id. *)
 let restore_edit st saved =
@@ -110,12 +126,13 @@ let splice_at st ~lo ~hi ins =
     ^ String.sub cur hi (String.length cur - hi)
   in
   let caret' = lo + String.length ins in
-  if next = cur then
+  if next = cur && (not st.controlled || (lo = hi && ins = "")) then
     ({ st with caret = caret'; anchor = caret' }, [])
   else begin
     let undo =
-      match st.undo with
-      | (s, _, _) :: _ when s = cur -> st.undo
+      match st.controlled, st.undo with
+      | true, _ -> []
+      | false, (s, _, _) :: _ when s = cur -> st.undo
       | _ ->
         let u = (cur, st.caret, st.anchor) :: st.undo in
         (* bound the chain *)
@@ -123,13 +140,15 @@ let splice_at st ~lo ~hi ins =
           List.rev (List.tl (List.rev u))
         else u
     in
-    ( { st with text = next; caret = caret'; anchor = caret';
-                local_rev = st.local_rev + 1;
-                dirty_since_model = true;
-                undo; redo = [] },
-      [ `Dispatch (TextChanged (st.node, next));
-        `Mirror_text (st.node, next);
-        `Repaint ] )
+    let actions =
+      if st.controlled then [ `Controlled_edit (lo, hi, ins); `Repaint ]
+      else [ `Dispatch (TextChanged (st.node, next)); `Mirror_text (st.node, next); `Repaint ]
+    in
+    { st with text = next; caret = caret'; anchor = caret';
+              local_rev = st.local_rev + 1;
+              dirty_since_model = true;
+              undo; redo = [] },
+    actions
   end
 
 let splice st ins =
