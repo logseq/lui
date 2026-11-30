@@ -342,7 +342,7 @@ static int map_grow(axw_bridge *b)
   int i;
   if (!nm) return 0;
   for (i = 0; i < b->map_cap; i++)
-    if (b->map[i].key > 0)
+    if (b->map[i].val)
       map_insert_raw(nm, ncap, b->map[i].key, b->map[i].val);
   free(b->map);
   b->map = nm;
@@ -369,10 +369,12 @@ static void map_insert(axw_bridge *b, int key, axw_node *v)
   if ((b->map_count + b->map_dead + 1) * 10 >= b->map_cap * 7)
     map_grow(b);
   i = axw_hash(key) & (unsigned)(b->map_cap - 1);
-  while (b->map[i].key > 0 && b->map[i].key != key)
+  while (b->map[i].val && b->map[i].key != key)
     i = (i + 1) & (unsigned)(b->map_cap - 1);
-  if (b->map[i].key == 0 || b->map[i].key == INT_MIN)
+  if (!b->map[i].val) {
     b->map_count++;
+    if (b->map[i].key == INT_MIN) b->map_dead--;
+  }
   b->map[i].key = key;
   b->map[i].val = v;
 }
@@ -489,7 +491,7 @@ static int node_id_of_runtime_id(SAFEARRAY *sa)
   }
   SafeArrayGetElement(sa, (LONG[]){lower + 1}, &lo);
   SafeArrayGetElement(sa, (LONG[]){lower + 2}, &hi);
-  return (int)((lo & 0xFFFF) | ((hi & 0xFFFF) << 16));
+  return (int)(((unsigned)lo & 0xFFFF) | (((unsigned)hi & 0xFFFF) << 16));
 }
 
 /* deepest element under a client-space point; reverse children order
@@ -1106,8 +1108,10 @@ static IRawElementProviderFragmentRootVtbl g_frag_root_vtbl = {
 static HRESULT STDMETHODCALLTYPE invoke_Invoke(IInvokeProvider *This)
 {
   axw_node *n = NODE_OF(This, i_invoke);
-  if (DEAD(n)) return UIA_E_ELEMENTNOTAVAILABLE;
-  queue_push(n->bridge, ACT_PRESS, n->id, NULL);
+  HRESULT hr = provider_enter(n, PAT_INVOKE);
+  if (FAILED(hr)) return hr;
+  queue_action(n->bridge, (axw_action){.code = ACT_PRESS, .node_id = n->id});
+  LeaveCriticalSection(&n->bridge->lock);
   return S_OK;
 }
 
@@ -1596,7 +1600,7 @@ CAMLprim value lui_axw_detach(value vid)
   /* mark every element dead; clients holding providers see them go */
   if (b->map)
     for (i = 0; i < b->map_cap; i++)
-      if (b->map[i].key > 0) b->map[i].val->alive = 0;
+      if (b->map[i].val) b->map[i].val->alive = 0;
   if (b->frame) b->frame->alive = 0;
   for (i = 0; i < b->q_count; i++) {
     axw_action *a = &b->queue[(b->q_head + i) % b->q_cap];
@@ -1607,7 +1611,7 @@ CAMLprim value lui_axw_detach(value vid)
   /* release the bridge-held refs; client refs keep objects alive */
   if (b->map)
     for (i = 0; i < b->map_cap; i++)
-      if (b->map[i].key > 0) axw_release(b->map[i].val);
+      if (b->map[i].val) axw_release(b->map[i].val);
   if (b->frame) axw_release(b->frame);
   free(b->map);
   free(b->queue);
@@ -1724,6 +1728,13 @@ CAMLprim value lui_axw_remove(value vid, value vid2)
       }
   }
   n->alive = 0;
+  if (id < AXW_FRAME_ID) {
+    /* A replacement companion can reuse this id before the host polls. */
+    for (i = 0; i < b->q_count; i++) {
+      axw_action *a = &b->queue[(b->q_head + i) % b->q_cap];
+      if (a->node_id == id && a->code == ACT_PRESS) a->code = -1;
+    }
+  }
   map_remove(b, id);
   LeaveCriticalSection(&b->lock);
   axw_release(n); /* drop the bridge ref; clients may still hold refs */

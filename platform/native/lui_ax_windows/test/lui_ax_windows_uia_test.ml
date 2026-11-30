@@ -160,6 +160,7 @@ let test_actions () =
   let acts = drain_actions t in
   let desc_of = function
     | Press -> "press"
+    | Custom_action -> "custom"
     | Increment -> "incr"
     | Decrement -> "decr"
     | Focus -> "focus"
@@ -271,6 +272,44 @@ let test_range_from_point_prefers_containing_box () =
     check_point 259. 1;
     check_point 260.75 2)
 
+let test_secondary_invoke () =
+  let store = build_store () in
+  apply store [ CreateNode (8, Link); InsertChild (1, 8, 0) ];
+  let win = test_create_window () in
+  let open Lui_ax_windows in
+  let pressable (node : Lui_a11y.node_a11y) =
+    node.id = 1 && List.length node.children = 6 in
+  let t = attach ~pressable ~frame_of:rect (Lui_a11y.of_store store) win in
+  Fun.protect ~finally:(fun () -> teardown (win, t)) (fun () ->
+    check bool "parent opted into Invoke" true (probe_pattern t 1 pattern_invoke);
+    set_custom_actions t [ 8, "Edit block" ];
+    check bool "synthetic children do not affect press eligibility" true
+      (probe_pattern t 1 pattern_invoke);
+    (* Exercise provider lookups after the node table has grown. *)
+    let extra = List.concat_map (fun id ->
+      [ CreateNode (id, Button); InsertChild (1, id, 1 + id - 9) ])
+      (List.init 48 (fun index -> 9 + index)) in
+    apply store extra;
+    ignore (sync t);
+    let root = probe_find t 1 in
+    let ids = Fun.protect ~finally:(fun () -> probe_free root)
+      (fun () -> probe_children root) in
+    check int "link and companion plus existing children" 55 (Array.length ids);
+    check int "original link" 8 ids.(0);
+    let button = ids.(1) in
+    check bool "secondary control has its own Invoke" true (probe_pattern t button pattern_invoke);
+    probe_invoke t 8;
+    probe_invoke t button;
+    check bool "distinct actions on the same semantic link" true
+      (drain_actions t = [ 8, Press; 8, Custom_action ]);
+    probe_invoke t button;
+    set_custom_actions t [];
+    check bool "withdrawn companion is gone" false (probe_pattern t button pattern_invoke);
+    set_custom_actions t [ 8, "Edit block again" ];
+    probe_invoke t button;
+    check bool "only the replacement companion's invocation survives" true
+      (drain_actions t = [ 8, Custom_action ]))
+
 let test_detach_safe () =
   let _, win, t = attach_test () in
   teardown (win, t);
@@ -288,6 +327,7 @@ let () =
           test_case "sync" `Quick test_sync_update ] );
       ( "actions",
         [ test_case "drain" `Quick test_actions;
+          test_case "secondary Invoke" `Quick test_secondary_invoke;
           test_case "focus + hit" `Quick test_focus_and_hit ] );
       ( "text",
         [ test_case "point prefers containing glyph" `Quick

@@ -62,6 +62,14 @@ val set_focused : t -> int -> unit
 val clear_focused : t -> unit
 (** Route focus through {!Lui_a11y} and push the resulting changes. *)
 
+val set_custom_actions : t -> (int * string) list -> unit
+(** Replace the named secondary actions, one per node id. For each enabled
+    node with a parent, the bridge inserts a separate UIA Button after it
+    in the control tree. The button is nonvisual, has no pointer hit target
+    and does not take keyboard focus. Its standard Invoke queues
+    [Custom_action] on the original node id. The original node retains its
+    normal patterns and actions. Pass an empty list to withdraw the buttons. *)
+
 type text_editor = { text : string; anchor : int; caret : int; editable : bool }
 
 val set_text_editor : ?line_starts:int list -> ?bounds:(int * int * rect) list ->
@@ -87,6 +95,7 @@ val wm_getobject : native_window -> nativeint -> nativeint ->
 
 type action =
   | Press
+  | Custom_action
   | Increment
   | Decrement
   | Focus
@@ -98,7 +107,7 @@ type action =
 
 val drain_actions : t -> (int * action) list
 (** Actions assistive technology performed on the elements since the
-    last call — invoke/toggle presses, range increments and
+    last call — invoke/toggle presses, named secondary invocations, range increments and
     decrements, focus, text set on fields, expand/collapse on tree
     items and combo boxes, scroll-into-view, and selection. The selection's
     [location] and [length] count UTF-16 code units. Apply it only if the
