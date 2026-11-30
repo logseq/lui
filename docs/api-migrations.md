@@ -295,6 +295,12 @@ Applications do not need source changes, but renderers must preserve the
 scene's existing `gsubpixel` semantics rather than treating subpixel glyph
 bitmaps as ordinary color glyphs.
 
+When using `LUI_TEXT_ANTIALIAS=gray`, outlined monochrome glyphs retain the
+fractional device-pixel position passed to `Lui_text_pango.rasterize`.
+Cairo uses slight hinting to reduce horizontal distortion while aligning
+glyphs to pixel rows. Consumers position the mask at its returned `left`
+and `top` offsets from the integer glyph origin.
+
 ### Native typed images paint alt text while no bitmap is available
 
 The native layout and paint backends now treat a typed `image` with non-empty
