@@ -129,6 +129,7 @@ static DBusConnection *(*p_dbus_connection_open)(const char *,
                                                  DBusError *) = 0;
 static dbus_bool_t (*p_dbus_bus_register)(DBusConnection *,
                                           DBusError *) = 0;
+static DBusConnection *(*p_dbus_connection_ref)(DBusConnection *) = 0;
 static void (*p_dbus_connection_unref)(DBusConnection *) = 0;
 static void (*p_dbus_connection_set_exit_on_disconnect)(DBusConnection *,
                                                       dbus_bool_t) = 0;
@@ -142,6 +143,7 @@ static void (*p_dbus_connection_remove_filter)(
 static dbus_bool_t (*p_dbus_message_has_path)(DBusMessage *, const char *) = 0;
 static dbus_bool_t (*p_dbus_message_is_method_call)(
     DBusMessage *, const char *, const char *) = 0;
+static const char *(*p_dbus_message_get_sender)(DBusMessage *) = 0;
 static void (*p_dbus_connection_flush)(DBusConnection *) = 0;
 static dbus_bool_t (*p_dbus_connection_read_write_dispatch)(
     DBusConnection *, int) = 0;
@@ -233,6 +235,7 @@ typedef struct {
 static int (*p_gtk_init_check)(int *, char ***) = 0;
 static int (*p_atk_bridge_adaptor_init)(int *, char ***) = 0;
 static void (*p_atk_bridge_adaptor_cleanup)(void) = 0;
+static void (*p_spi_atk_add_client)(const char *) = 0;
 static DBusConnection *(*p_atspi_get_a11y_bus)(void) = 0;
 static size_t (*p_gtk_widget_get_type)(void) = 0;
 static size_t (*p_gtk_file_chooser_dialog_get_type)(void) = 0;
@@ -639,10 +642,12 @@ static int probe_dbus(void)
   ok &= sym(h, "dbus_connection_send",
             (void **) &p_dbus_connection_send);
   if (gtk_a11y_dialogs_only) {
+    sym(h, "dbus_connection_ref", (void **) &p_dbus_connection_ref);
     sym(h, "dbus_connection_add_filter", (void **) &p_dbus_connection_add_filter);
     sym(h, "dbus_connection_remove_filter", (void **) &p_dbus_connection_remove_filter);
     sym(h, "dbus_message_has_path", (void **) &p_dbus_message_has_path);
     sym(h, "dbus_message_is_method_call", (void **) &p_dbus_message_is_method_call);
+    sym(h, "dbus_message_get_sender", (void **) &p_dbus_message_get_sender);
   }
   ok &= sym(h, "dbus_connection_flush",
             (void **) &p_dbus_connection_flush);
@@ -744,6 +749,7 @@ static int probe_gtk(void)
     /* Use the adaptor already loaded by GTK, if this build has one. */
     sym(h, "atk_bridge_adaptor_init", (void **) &p_atk_bridge_adaptor_init);
     sym(h, "atk_bridge_adaptor_cleanup", (void **) &p_atk_bridge_adaptor_cleanup);
+    sym(h, "spi_atk_add_client", (void **) &p_spi_atk_add_client);
     sym(h, "atspi_get_a11y_bus", (void **) &p_atspi_get_a11y_bus);
     sym(h, "gtk_widget_get_type", (void **) &p_gtk_widget_get_type);
     sym(h, "gtk_file_chooser_dialog_get_type",
@@ -1423,6 +1429,12 @@ static int chooser_bus_address(DBusConnection *bus, DBusMessage *msg, void *data
 
   DBusMessage *reply = p_dbus_message_new_method_return(msg);
   if (!reply) return DBUS_HANDLER_RESULT_NEED_MEMORY;
+  /* Keep the bridge's cache and event initialization for clients that
+     discover the chooser without subscribing to registry events. */
+  if (p_spi_atk_add_client && p_dbus_message_get_sender) {
+    const char *sender = p_dbus_message_get_sender(msg);
+    if (sender) p_spi_atk_add_client(sender);
+  }
   DBusMessageIter it;
   const char *address = "";
   p_dbus_message_iter_init_append(reply, &it);
@@ -1447,10 +1459,13 @@ static int file_chooser_mapped(GSignalInvocationHint *hint, unsigned int count,
 
   DBusConnection *bus = p_atspi_get_a11y_bus();
   if (bus && p_dbus_connection_add_filter(bus, chooser_bus_address, 0, 0)) {
+    p_dbus_connection_ref(bus);
     if (p_atk_bridge_adaptor_init(0, 0) == 0)
       *bridge_bus = bus;
-    else
+    else {
       p_dbus_connection_remove_filter(bus, chooser_bus_address, 0);
+      p_dbus_connection_unref(bus);
+    }
   }
   return 1;
 }
@@ -1466,6 +1481,7 @@ static int run_file_dialog(void *dialog)
       && p_g_signal_add_emission_hook && p_g_signal_remove_emission_hook
       && p_g_value_get_object && p_g_type_check_instance_is_a
       && p_dbus_connection_add_filter && p_dbus_connection_remove_filter
+      && p_dbus_connection_ref && p_dbus_connection_unref
       && p_dbus_message_is_method_call && p_dbus_message_has_path
       && p_dbus_message_new_method_return && p_dbus_message_iter_init_append
       && p_dbus_message_iter_append_basic && p_dbus_connection_send
@@ -1481,6 +1497,7 @@ static int run_file_dialog(void *dialog)
   if (bridge_bus) {
     p_dbus_connection_remove_filter(bridge_bus, chooser_bus_address, 0);
     p_atk_bridge_adaptor_cleanup();
+    p_dbus_connection_unref(bridge_bus);
   }
   return response;
 }
