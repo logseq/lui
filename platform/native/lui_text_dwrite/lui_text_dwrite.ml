@@ -959,18 +959,16 @@ let clamp_spans ~max_lines ~width ~rtl ?line_height font spans layout =
                      style = { style with sobject = None } } in
     layout_spans ~width ~rtl ?line_height font (prefix @ [ellipsis])
   in
-  let best = ref (candidate last.start) in
-  let lo = ref 0 and hi = ref (Array.length cuts - 1) in
-  while !lo <= !hi do
-    let mid = (!lo + !hi) / 2 in
-    let next = candidate cuts.(mid) in
+  (* Moving across a span boundary can make the ellipsis narrower.
+     Try longer prefixes first without assuming their widths are ordered. *)
+  let rec longest_fit i =
+    if i < 0 then candidate last.start else
+    let next = candidate cuts.(i) in
     if Array.length next.lay_lines <= max_lines
-       && (width <= 0. || next.lay_width <= width +. 0.001) then begin
-      best := next;
-      lo := mid + 1
-    end else hi := mid - 1
-  done;
-  !best
+       && (width <= 0. || next.lay_width <= width +. 0.001) then next
+    else longest_fit (i - 1)
+  in
+  longest_fit (Array.length cuts - 1)
 
 module Cache = struct
   (* Keep the full object metrics and quantize kern to thousandths of a point. *)
