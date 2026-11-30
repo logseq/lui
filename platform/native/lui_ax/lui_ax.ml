@@ -435,11 +435,11 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
     n.role = Outline_item,
     Option.is_some editor,
     (match editor with
-     | Some (editor, (0 :: _ as starts), _) when editor.editable ->
+     | Some (editor, (0 :: _ as starts), _) ->
        Array.of_list (utf16_boundaries editor.text starts)
      | _ -> [||]),
     (match editor with
-     | Some (editor, _, bounds) when editor.editable -> utf16_bounds editor.text bounds
+     | Some (editor, _, bounds) -> utf16_bounds editor.text bounds
      | _ -> [||]) )
 
 (* ---------- bridge ---------- *)
