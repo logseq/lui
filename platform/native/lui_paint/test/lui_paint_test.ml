@@ -1388,6 +1388,27 @@ let test_extension () =
   (* unregistered extension falls back to a box fill *)
   check int "fallback" 0 (List.length s.ops)
 
+let test_registered_extension_box_decoration () =
+  Lui_paint.register_extension ~identifier:"test.decorated"
+    { Lui_paint.paint =
+        (fun _ctx _store _node r ->
+          [ Hole
+              { hrect = r; hradii = (0., 0., 0., 0.);
+                hcontinuous = false; hopacity = 1. } ]) };
+  let t = store () in
+  apply t
+    [ Lui_protocol.CreateExtension (1, "test.decorated", "");
+      Lui_protocol.SetExtensionProp
+        (1, "shadow", Lui_protocol.StringValue "0 2px 4px #00000080") ];
+  let s = paint_with (hooks ()) t () in
+  match s.ops with
+  | [ Shadow sh; Hole h ] ->
+    check bool "dy" true (sh.srect.y = 2.);
+    check bool "blur" true (sh.sblur = 4.);
+    check bool "not inset" true (not sh.sinset);
+    check bool "custom paint after decoration" true (h.hrect.w = 100.)
+  | _ -> fail "registered extension lost its box shadow"
+
 (* ---------- secure field ---------- *)
 
 (* The strings the paint pass hands the text engine, in order. *)
@@ -2214,6 +2235,8 @@ let () =
          test_case "slider" `Quick test_slider;
          test_case "scrollbar" `Quick test_scrollbar;
          test_case "extension" `Quick test_extension;
+         test_case "registered extension decoration" `Quick
+           test_registered_extension_box_decoration;
          test_case "menu item single icon" `Quick test_menu_item_single_icon;
          test_case "menu item icon above state background" `Quick
            test_menu_item_icon_above_state_background;

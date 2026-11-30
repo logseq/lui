@@ -3002,7 +3002,13 @@ let paint_own ctx store id st kind r rs alpha =
         match Hashtbl.find_opt extension_renderers identifier with
         | Some renderer -> (
           match Lui_store.find_opt store id with
-          | Some node -> scale_ops alpha (renderer.paint ctx store node r)
+          | Some node ->
+            (* Extension renderers own their content, not the standard
+               box decoration props. Keep explicit background/border/
+               shadow decoration underneath the custom paint, just as on
+               standard labeled kinds. *)
+            box_ops ctx store id rs r alpha
+            @ scale_ops alpha (renderer.paint ctx store node r)
           | None -> box_ops ctx store id rs r alpha)
         | None -> box_ops ctx store id rs r alpha)
       | _ -> box_ops ctx store id rs r alpha))

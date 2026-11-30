@@ -761,22 +761,15 @@ let cells : cell list =
 
 (* ---------- extension renderer ----------
 
-   The gallery's own extension kind: paints a dark card, a row of
-   deterministic accent bars, and a Hole op knocking a rounded window
+   The gallery's own extension kind: the declared background and radius
+   supply the dark card, while the custom renderer paints a row of
+   deterministic accent bars and a Hole op knocking a rounded window
    out of the card — the only op family no standard kind emits. *)
 let () =
   Lui_paint.register_extension ~identifier:"lui_gallery.spark"
     { Lui_paint.paint =
         (fun _ctx _store _node r ->
-          let dark = color 15 23 42 255 and accent = color 34 211 238 255 in
-          let bg =
-            Fill
-              { frect = r; fradii = corners r (8., 8., 8., 8.) false;
-                fcontinuous = false; fcolor = dark; fpaint = Solid;
-                fcolor2 = dark; fgradient = (0., 0., 0., 0.);
-                fborder = (0., 0., 0., 0.); fborder_color = color 0 0 0 0;
-                fdashed = false; fwide = 0; fopacity = 1. }
-          in
+          let accent = color 34 211 238 255 in
           let bars =
             List.init 12
               (fun i ->
@@ -787,11 +780,11 @@ let () =
           let hole_r =
             rect (r.x +. r.w -. 30.) (r.y +. 8.) 20. 14.
           in
-          bg :: (bars
-                 @ [ Hole
-                       { hrect = hole_r;
-                         hradii = corners hole_r (4., 4., 4., 4.) false;
-                         hcontinuous = false; hopacity = 1. } ])) }
+          bars
+          @ [ Hole
+                { hrect = hole_r;
+                  hradii = corners hole_r (4., 4., 4., 4.) false;
+                  hcontinuous = false; hopacity = 1. } ]) }
 
 (* ---------- cell shell ---------- *)
 
