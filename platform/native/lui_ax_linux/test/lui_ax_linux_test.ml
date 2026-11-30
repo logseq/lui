@@ -819,6 +819,64 @@ let test_focus_events () =
 
 (* ---------- attributes ---------- *)
 
+let test_custom_text_editor () =
+  let store = Lui_store.create () in
+  apply store [ CreateNode (1, Column); CreateExtension (2, "editor", "fp");
+                InsertChild (1, 2, 0) ];
+  let bridge = Ax.create () in
+  Ax.attach bridge (Lui_a11y.of_store store);
+  let call ?(iargs = [||]) ?(sargs = [||]) iface member =
+    Ax.handle_call bridge
+      (call ~path:(Ax.path_of 2) ~iface:("org.a11y.atspi." ^ iface)
+         ~member ~iargs ~sargs ()) in
+  let editor : Ax.text_editor =
+    { text = "àé🦊\nxy"; anchor = 2; caret = 8; editable = true;
+      line_starts = [0; 4; 9]; bounds = [] } in
+  Ax.set_text_editor bridge (Some (2, editor));
+  Ax.set_focus bridge 2;
+  let expect name wanted actual = check bool name true (actual = Ax.Value wanted) in
+  expect "selection uses character offsets" [Ax.DInt 1; Ax.DInt 3]
+    (call ~iargs:[|0|] "Text" "GetSelection");
+  expect "visual line uses character offsets" [Ax.DStr "🦊\n"; Ax.DInt 2; Ax.DInt 4]
+    (call ~iargs:[|2; 3|] "Text" "GetStringAtOffset");
+  Ax.on_text_edit_request bridge (fun id ~source edit ->
+    match id, source, edit with
+    | 2, "àé🦊\nxy", Replace (2, 2, "é") ->
+      Some { editor with text = "àéé🦊\nxy"; anchor = 4; caret = 4; line_starts = [] }
+    | 2, "àéé🦊\nxy", Replace (0, 13, "àéé🦊\nxy!") ->
+      Some { editor with text = "àéé🦊\nxy!"; anchor = 14; caret = 14; line_starts = [] }
+    | _ -> None);
+  ignore (Ax.drain_events bridge);
+  expect "insert forwards byte offset and honors byte length" [Ax.DBool true]
+    (call ~iargs:[|1; 2|] ~sargs:[|"é!"|] "EditableText" "InsertText");
+  expect "caret reads the accepted snapshot" [Ax.DInt 2]
+    (call "Text" "GetCaretOffset");
+  expect "invalid range is rejected" [Ax.DBool false]
+    (call ~iargs:[|1; 99|] "EditableText" "DeleteText");
+  check bool "insert event disambiguates the edit offset in repeated text" true
+    (List.exists (function
+       | Ax.Object_event { member = "TextChanged"; detail = "insert";
+                          detail1 = 1; detail2 = 1; any = D_str "é"; _ } -> true
+       | _ -> false) (Ax.drain_events bridge));
+  expect "whole-text append accepted" [Ax.DBool true]
+    (call ~sargs:[|"àéé🦊\nxy!"|] "EditableText" "SetTextContents");
+  let changes = List.filter_map (function
+    | Ax.Object_event { member = "TextChanged"; detail; detail1; detail2; any; _ } ->
+      Some (detail, detail1, detail2, any)
+    | _ -> None) (Ax.drain_events bridge) in
+  check bool "whole-text append emits only the appended character" true
+    (changes = ["insert", 7, 1, Ax.D_str "!"]);
+  Ax.set_text_editor bridge (Some (2, { editor with
+    text = "café\u{00a0}noir"; anchor = 0; caret = 0; line_starts = [] }));
+  expect "nonbreaking space separates words" [Ax.DStr "café\u{00a0}"; Ax.DInt 0; Ax.DInt 5]
+    (call ~iargs:[|3; 1|] "Text" "GetStringAtOffset");
+  expect "word-start range includes the nonbreaking space" [Ax.DStr "café\u{00a0}"; Ax.DInt 0; Ax.DInt 5]
+    (call ~iargs:[|4; 1|] "Text" "GetTextAtOffset");
+  Ax.set_text_editor bridge None;
+  (match call ~sargs:[|"stale"|] "EditableText" "SetTextContents" with
+   | Ax.Error _ -> ()
+   | _ -> fail "blurred extension still accepts text edits")
+
 let test_attributes () =
   let t = Lui_store.create () in
   apply t
@@ -874,6 +932,7 @@ let () =
           test_case "method table" `Quick test_served_calls;
           test_case "component geometry" `Quick test_component_geometry;
           test_case "text calls" `Quick test_text_calls;
+          test_case "custom text editor" `Quick test_custom_text_editor;
           test_case "action+value callbacks" `Quick
             test_action_and_value_callbacks ] );
       ( "update",
