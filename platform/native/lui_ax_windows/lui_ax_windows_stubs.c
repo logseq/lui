@@ -2346,5 +2346,6 @@ AXW_STUB2(lui_axw_probe_collapse)
 AXW_STUB2(lui_axw_probe_scroll)
 AXW_STUB3(lui_axw_probe_hit)
 AXW_STUB1(lui_axw_probe_focused)
+AXW_STUB4(lui_axw_probe_select_from_point)
 
 #endif
