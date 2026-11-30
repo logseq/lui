@@ -624,6 +624,28 @@ let test_custom_actions () =
   check_cached_action "cached interface after custom-only action is removed" false;
   check bool "removed action cannot be called" false (single dbool (call ~index:1 "DoAction"))
 
+let test_pressable_text_toggle () =
+  let t = Lui_store.create () in
+  apply t
+    [ CreateNode (1, Text);
+      SetProp (1, PressEnabled, BoolValue true);
+      SetProp (1, DataAttrs,
+        StringValue (data_attrs_encode [ "aria-pressed", "mixed" ])) ];
+  let a = Lui_a11y.of_store t in
+  let br = Ax.create () in
+  Ax.attach br a;
+  let invoke = call ~serial:1 ~path:(Ax.path_of 1) in
+  (match value (Ax.handle_call br
+    (invoke ~iface:(itf ^ "Accessible") ~member:"GetState" ())) with
+   | [ Ax.DArr ("u", [ Ax.DUInt _; Ax.DUInt hi ]) ] ->
+     check bool "indeterminate state" true (hi land 1 <> 0)
+   | _ -> fail "GetState");
+  Ax.on_action_request br (fun id name -> id = 1 && name = "press");
+  match value (Ax.handle_call br
+    (invoke ~iface:(itf ^ "Action") ~member:"DoAction" ~iargs:[| 0 |] ())) with
+  | [ Ax.DBool handled ] -> check bool "text press action" true handled
+  | _ -> fail "DoAction reply"
+
 let test_action_and_value_callbacks () =
   let t = Lui_store.create () in
   apply t
@@ -978,6 +1000,7 @@ let () =
           test_case "text calls" `Quick test_text_calls;
           test_case "custom text editor" `Quick test_custom_text_editor;
           test_case "host custom actions" `Quick test_custom_actions;
+          test_case "pressable text toggle" `Quick test_pressable_text_toggle;
           test_case "action+value callbacks" `Quick
             test_action_and_value_callbacks ] );
       ( "update",

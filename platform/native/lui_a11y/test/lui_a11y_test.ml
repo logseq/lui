@@ -76,6 +76,27 @@ let test_role_prop_override () =
   check role_testable "treeitem" Lui_a11y.Outline_item (find_exn a 2).role;
   check (option bool) "expanded" (Some true) (find_exn a 2).state.expanded
 
+let test_pressable_text_pressed_state () =
+  let store = Lui_store.create () in
+  let attrs value =
+    SetProp (1, DataAttrs, StringValue (data_attrs_encode [ "aria-pressed", value ]))
+  in
+  apply store [ CreateNode (1, Text); SetProp (1, PressEnabled, BoolValue true);
+                attrs "false" ];
+  let a11y = Lui_a11y.of_store store in
+  let check_state label role checked =
+    let node = find_exn a11y 1 in
+    check role_testable label role node.role;
+    check (option check_state_testable) label checked node.state.checked
+  in
+  check_state "unpressed" Toggle_button (Some Unchecked);
+  apply store [ attrs "true" ];
+  ignore (Lui_a11y.sync a11y);
+  check_state "pressed" Toggle_button (Some Checked);
+  apply store [ RemoveProp (1, DataAttrs) ];
+  ignore (Lui_a11y.sync a11y);
+  check_state "attribute removed" Button None
+
 (* ---------- name / description precedence ---------- *)
 
 let test_name_precedence () =
@@ -560,7 +581,8 @@ let () =
     [ ( "roles",
         [ test_case "table covers all kinds" `Quick test_role_table_complete;
           test_case "fallbacks" `Quick test_role_fallbacks;
-          test_case "role prop override" `Quick test_role_prop_override ] );
+          test_case "role prop override" `Quick test_role_prop_override;
+          test_case "pressable text pressed state" `Quick test_pressable_text_pressed_state ] );
       ( "names",
         [ test_case "precedence" `Quick test_name_precedence;
           test_case "accessibility-label" `Quick test_accessibility_label_prop;

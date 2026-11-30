@@ -425,6 +425,18 @@ let compute_role store id kind =
      | None -> default)
   | _ -> default
 
+let pressed_state store id kind role =
+  if kind = "text" && role = Button && bool_prop store id "press-enabled" then
+    match prop store id "data-attrs" with
+    | Some (StringValue attrs) ->
+      (match List.assoc_opt "aria-pressed" (Lui_protocol.data_attrs_decode attrs) with
+       | Some "true" -> Some Checked
+       | Some "false" -> Some Unchecked
+       | Some "mixed" -> Some Mixed
+       | _ -> None)
+    | _ -> None
+  else None
+
 let compute_node_a11y t id =
   match Lui_store.find_opt t.store id with
   | None -> None
@@ -433,7 +445,14 @@ let compute_node_a11y t id =
     else begin
       let kind = Lui_store.node_kind n in
       let role = compute_role t.store id kind in
-      let state = compute_state t.store id kind role t.focused in
+      let role, state =
+        match pressed_state t.store id kind role with
+        | None -> role, compute_state t.store id kind role t.focused
+        | Some checked ->
+          let role = Toggle_button in
+          role, { (compute_state t.store id kind role t.focused) with
+                  checked = Some checked }
+      in
       let name =
         let props =
           if state.password then List.filter (( <> ) "text") name_props
