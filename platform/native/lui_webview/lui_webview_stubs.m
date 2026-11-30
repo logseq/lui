@@ -2171,12 +2171,11 @@ CAMLprim value lui_wv_dispatch_sdl_event(value v, value raw)
     unsigned button = e->button.button;
     unsigned down = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
     if (button < 1 || button > 5) CAMLreturn(Val_false);
-    unsigned mask = 1u << (19 + button);
-    w->buttons = down ? w->buttons | mask : w->buttons & ~mask;
-    /* Legacy WPE WebKit swaps middle and right event codes. The held
-       button modifier bits still use the usual X11 button numbering. */
+    /* Legacy WPE WebKit swaps middle and right button numbers. */
     unsigned wpe_button = button == SDL_BUTTON_RIGHT ? 2 :
                           button == SDL_BUTTON_MIDDLE ? 3 : button;
+    unsigned mask = 1u << (19 + wpe_button);
+    w->buttons = down ? w->buttons | mask : w->buttons & ~mask;
     lui_wpe_pointer_event click = {
       2, time, (int)(e->button.x - w->x), (int)(e->button.y - w->y),
       wpe_button, down, w->buttons | lui_wpe_modifiers(SDL_GetModState()),
