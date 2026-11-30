@@ -304,6 +304,7 @@ enum class LuiProperty(val wireName: String) {
     virtualRetentions("virtual-retentions"),
     virtualRetentionReleases("virtual-retention-releases"),
     selectionEnabled("selection-enabled"),
+    editEnabled("edit-enabled"),
     ;
 
     companion object {

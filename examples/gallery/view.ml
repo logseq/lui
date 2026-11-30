@@ -1935,6 +1935,7 @@ let event_payload = function
   | PointerMove _ -> "pointer-move"
   | VirtualRetention _ -> "virtual-retention"
   | SelectionChanged (_, anchor, head) -> Printf.sprintf "selection:%d:%d" anchor head
+  | TextEdit (_, from_, to_, insert) -> Printf.sprintf "edit:%d:%d:%s" from_ to_ insert
   | PointerCancel _ -> "pointer-cancel"
   | ToggleChangedDetail (_, checked, modifiers) ->
     Printf.sprintf "toggle-detail:%b:%d" checked modifiers

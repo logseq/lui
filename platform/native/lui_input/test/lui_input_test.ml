@@ -365,6 +365,18 @@ let test_text_selection_event () =
   | [ `Repaint; `Dispatch (SelectionChanged (1, 5, 4)) ] -> ()
   | _ -> Alcotest.fail "expected selection dispatch"
 
+
+let test_text_edit_event () =
+  let store = store_of [ CreateNode (1, Textarea); SetProp (1, TextValue, StringValue "hello"); SetProp (1, EditEnabled, BoolValue true) ] in
+  let st = Lui_text_input.attach Lui_text_input.initial ~node:1 ~text:"hello" in
+  let _, acts = Lui_text_input.insert store st "!" in
+  match acts with
+  | [ `Dispatch (TextEdit (1, 5, 5, "!"));
+      `Dispatch (TextChanged (1, "hello!"));
+      `Mirror_text (1, "hello!");
+      `Repaint ] -> ()
+  | _ -> Alcotest.fail "expected precise edit before text change"
+
 let test_text_navigation () =
   List.iter (fun kind ->
     let store = store_of [CreateNode (1,kind);
@@ -1404,7 +1416,8 @@ let () =
           Alcotest.test_case "model vs composition" `Quick
             test_revision_cancels_composition;
           Alcotest.test_case "session ids" `Quick test_session_ids;
-          Alcotest.test_case "selection event" `Quick test_text_selection_event ] );
+          Alcotest.test_case "selection event" `Quick test_text_selection_event;
+          Alcotest.test_case "edit event" `Quick test_text_edit_event ] );
       ( "selection",
         [ Alcotest.test_case "static" `Quick test_static_selection ] );
       ( "scroll",
