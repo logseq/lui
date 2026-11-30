@@ -370,6 +370,12 @@ module Ui : sig
     vh_view : int -> (float * float) option;
   }
 
+  val set_text_selection : t -> Lui_store.t -> anchor:int -> caret:int -> unit
+  (** Project an application-owned selection into the focused editable
+      text session. Offsets are UTF-8 byte offsets into {!shadow} and are
+      clamped to grapheme boundaries. This does not dispatch
+      [SelectionChanged] back to the application. *)
+
   val set_vlist_hook : t -> vlist_hook option -> unit
 
   (** Tell the Ui that layout rects were recomputed (the driver's
