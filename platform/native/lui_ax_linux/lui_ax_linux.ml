@@ -318,6 +318,8 @@ let actions_of (n : Lui_a11y.node_a11y) =
    | Lui_a11y.Button | Link | Tab | Menu_item | Outline_item | List_item
    | Combo_box ->
      acts := !acts @ [ { name = "press"; description = "Activate the control" } ]
+   | Toggle_button when n.kind = "text" ->
+     acts := !acts @ [ { name = "press"; description = "Toggle the pressed state" } ]
    | Toggle_button | Check_box | Radio_button | Switch ->
      acts := !acts @ [ { name = "toggle"; description = "Toggle the checked state" } ]
    | _ -> ());
