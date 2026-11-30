@@ -269,10 +269,11 @@ Applications do not need source changes, but renderers must preserve the
 scene's existing `gsubpixel` semantics rather than treating subpixel glyph
 bitmaps as ordinary color glyphs.
 
-When using `LUI_TEXT_ANTIALIAS=gray`, outlined monochrome glyphs now retain
-the fractional device-pixel position passed to `Lui_text_pango.rasterize`
-instead of snapping to whole pixels. Consumers still position the mask at
-its returned `left` and `top` offsets from the integer glyph origin.
+When using `LUI_TEXT_ANTIALIAS=gray`, outlined monochrome glyphs retain the
+fractional device-pixel position passed to `Lui_text_pango.rasterize`.
+Vertical hinting aligns the glyph to pixel rows while preserving the
+horizontal bearings used in shaping. Consumers position the mask at its
+returned `left` and `top` offsets from the integer glyph origin.
 
 ### Native typed images paint alt text while no bitmap is available
 

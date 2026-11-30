@@ -990,8 +990,15 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
   cairo_font_options_t *opts = cairo_font_options_create();
   cairo_scaled_font_get_font_options(src, opts);
   cairo_antialias_t aa = lui_cairo_antialias();
+  int color_font = lui_font_has_flag(h->font, FC_COLOR);
+  int gray_outline = aa == CAIRO_ANTIALIAS_GRAY && !color_font &&
+    lui_font_has_flag(h->font, FC_OUTLINE);
   cairo_font_options_set_antialias(opts, aa);
   cairo_font_options_set_subpixel_order(opts, CAIRO_SUBPIXEL_ORDER_RGB);
+  /* Pango shapes with fractional advances. Hint vertically so the outline
+     keeps the horizontal bearings those advances were designed for. */
+  if (gray_outline)
+    cairo_font_options_set_hint_style(opts, CAIRO_HINT_STYLE_SLIGHT);
   cairo_scaled_font_t *sf =
     cairo_scaled_font_create(cairo_scaled_font_get_font_face(src),
                              &m, &identity, opts);
@@ -1009,7 +1016,6 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
     CAMLreturn(Val_int(0));
   }
 
-  int color_font = lui_font_has_flag(h->font, FC_COLOR);
   int subpixel = aa == CAIRO_ANTIALIAS_SUBPIXEL && !color_font;
   int pad = subpixel ? 2 : 1;
   int left = (int)floor(ext.x_bearing + dx) - pad;
@@ -1029,9 +1035,7 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
   g.y = -(double)top;
   /* Cairo's cached grayscale masks snap to integer x coordinates.
      Filling the outline preserves the atlas slot's fractional x. */
-  if (!(aa == CAIRO_ANTIALIAS_GRAY && !color_font &&
-        lui_font_has_flag(h->font, FC_OUTLINE) &&
-        lui_draw_gray_outline(surface, sf, &g))) {
+  if (!(gray_outline && lui_draw_gray_outline(surface, sf, &g))) {
     cairo_t *cr = cairo_create(surface);
     cairo_set_scaled_font(cr, sf);
     cairo_set_source_rgba(cr, 1., 1., 1., 1.);
