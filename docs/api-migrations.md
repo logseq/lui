@@ -31,6 +31,20 @@ handler remains static. A nested focusable control keeps its own pointer
 activation inside pressable text. Text with `data-user-select="text"` can still
 be dragged to select and copy. A selection gesture does not dispatch a press.
 
+To expose a pressable text button's state on SDL hosts, include
+`"aria-pressed", "true"` or `"aria-pressed", "false"` in its
+`data_attrs`. For example:
+
+```ocaml
+text ~on_press:toggle ~data_attrs:[ "aria-pressed", "false" ] children
+```
+
+Update the attribute when the state changes. The native accessibility tree
+exposes a toggle button and reflects `true`, `false`, or `mixed` in its
+state. Keyboard, pointer and accessibility activation still dispatch the
+text's existing Press event. Without a valid value, pressable text keeps its
+button role. Explicit roles other than button keep their existing semantics.
+
 ### Compositing webviews on Linux Wayland
 
 After SDL initializes video, `Lui_webview.backend_name ()` reports
