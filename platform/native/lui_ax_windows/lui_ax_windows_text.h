@@ -607,15 +607,16 @@ static HRESULT STDMETHODCALLTYPE text_selection(ITextProvider2 *iface, SAFEARRAY
   *out = NULL;
   HRESULT hr = text_enter(n);
   if (FAILED(hr)) return hr;
-  BOOL selectable = n->enabled && !n->read_only;
-  SAFEARRAY *ranges = SafeArrayCreateVector(VT_UNKNOWN, 0, selectable ? 1 : 0);
-  if (!ranges) hr = E_OUTOFMEMORY;
-  else if (selectable) {
-    hr = put_text_range(ranges, 0, n, min(n->text_anchor, n->text_caret),
-                        max(n->text_anchor, n->text_caret));
+  if (n->enabled && !n->read_only) {
+    SAFEARRAY *ranges = SafeArrayCreateVector(VT_UNKNOWN, 0, 1);
+    if (!ranges) hr = E_OUTOFMEMORY;
+    else {
+      hr = put_text_range(ranges, 0, n, min(n->text_anchor, n->text_caret),
+                          max(n->text_anchor, n->text_caret));
+      if (SUCCEEDED(hr)) *out = ranges;
+      else SafeArrayDestroy(ranges);
+    }
   }
-  if (SUCCEEDED(hr)) *out = ranges;
-  else if (ranges) SafeArrayDestroy(ranges);
   LeaveCriticalSection(&n->bridge->lock);
   return hr;
 }
