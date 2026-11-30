@@ -10,8 +10,18 @@ and pass `None` when the editor closes. The snapshot uses UTF-8 byte offsets.
 The new `Set_text_selection` action returns UTF-16 offsets and the text
 snapshot they refer to. Check that snapshot against the current text and use
 `Lui_ax.utf8_offset_of_utf16` before applying the selection to your model.
-Hosts that match every action from `Lui_ax.drain_actions` must add a branch
-for `Set_text_selection` even if they do not publish a custom editor.
+Hosts that match every action from `Lui_ax.drain_actions` must add branches
+for `Set_text_selection` and `Replace_text_selection` even if they do not
+publish a custom editor. A replacement host branch has the shape:
+
+```ocaml
+| Lui_ax.Replace_text_selection { replacement; location; length } ->
+    replace_current_selection ~replacement ~location ~length ()
+```
+
+Convert the UTF-16 range with `Lui_ax.utf8_offset_of_utf16` before comparing
+it with host text. Selection notifications can also follow a text-only editor
+update because the same UTF-8 byte range may denote a different UTF-16 range.
 
 ### Native custom editors accept selected-text replacement
 
@@ -25,9 +35,10 @@ matches those offsets. Existing `Set_text_selection` behavior is unchanged.
 
 A native `box`, `row`, or `column` that opts into press handling now has
 button semantics by default, including `AXPress` on macOS. For example,
-an application can register a row's existing activation with
-`list_item ~on_press:open_page ~text:title []` and keep a supported explicit
-role override where one is already set. Retained toggle buttons publish their
+an application can register a plain row's existing activation with
+`row ~on_press_detail:(fun _ -> open_page ()) [text ~value:title []]` and
+keep a supported explicit role override where one is already set. Retained
+toggle buttons publish their
 `selected` property as the checked state when no explicit checked value
 is present. On macOS, changes to that state, or to the selected state of
 an explicit tab, notify accessibility clients of an AX value change.
