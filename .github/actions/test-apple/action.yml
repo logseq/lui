@@ -1,0 +1,35 @@
+name: Test Apple Swift package
+description: Run the macOS Swift tests with a reusable incremental build
+runs:
+  using: composite
+  steps:
+    - name: Identify macOS Swift toolchain
+      id: toolchain
+      shell: bash
+      run: |
+        xcode_build=$(xcodebuild -version)
+        sdk_build=$(xcrun --sdk macosx --show-sdk-build-version)
+        key=$(printf '%s\n' "$xcode_build" "$sdk_build" | shasum -a 256 | cut -d' ' -f1)
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+
+    - name: Restore incremental SwiftPM build
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: .build
+        key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.swift') }}-incremental-v1-${{ runner.arch }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('Package.resolved') }}-${{ hashFiles('platform/apple/Sources/LUIAppleBackend/**', 'platform/apple/Tests/LUIAppleBackendTests/**') }}
+        restore-keys: |
+          swiftpm-${{ runner.os }}-${{ hashFiles('Package.swift') }}-incremental-v1-${{ runner.arch }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('Package.resolved') }}-
+
+    - name: Run macOS Swift tests
+      shell: bash
+      env:
+        LUI_SWIFT_INCREMENTAL_FILE_HASHING: '1'
+      run: make test-apple
+
+    - name: Save incremental SwiftPM build
+      if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: .build
+        key: ${{ steps.cache.outputs.cache-primary-key }}

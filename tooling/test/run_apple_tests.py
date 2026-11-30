@@ -259,7 +259,11 @@ def cancel_owned(process, problems):
 
 
 def run(cancelled):
-    command = ["swift", "test", *sys.argv[1:]]
+    command = ["swift", "test"]
+    if os.environ.get("LUI_SWIFT_INCREMENTAL_FILE_HASHING") == "1":
+        # A fresh CI checkout gives unchanged source files new timestamps.
+        command.extend(["-Xswiftc", "-enable-incremental-file-hashing"])
+    command.extend(sys.argv[1:])
     completion = Completion()
     problems = []
     process = None
