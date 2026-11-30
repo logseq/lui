@@ -14,6 +14,9 @@ external c_gui : unit -> bool = "lui_shx_gui"
 external c_indicator : unit -> bool = "lui_shx_indicator"
 external c_pump : int -> (int * int * string) array = "lui_shx_pump"
 
+external scope_gtk_accessibility_to_dialogs : unit -> bool
+  = "lui_shx_scope_gtk_accessibility_to_dialogs"
+
 (* Well-known session-bus addresses, most specific first: the
    environment, the systemd per-user socket, then the X11 autolaunch
    transport. *)

@@ -100,6 +100,7 @@ struct DBusMessageIter {
 
 #define DBUS_HANDLER_RESULT_HANDLED         0
 #define DBUS_HANDLER_RESULT_NOT_YET_HANDLED 1
+#define DBUS_HANDLER_RESULT_NEED_MEMORY     2
 
 typedef int dbus_bool_t;
 typedef unsigned int dbus_uint32_t;
@@ -128,12 +129,21 @@ static DBusConnection *(*p_dbus_connection_open)(const char *,
                                                  DBusError *) = 0;
 static dbus_bool_t (*p_dbus_bus_register)(DBusConnection *,
                                           DBusError *) = 0;
+static DBusConnection *(*p_dbus_connection_ref)(DBusConnection *) = 0;
 static void (*p_dbus_connection_unref)(DBusConnection *) = 0;
 static void (*p_dbus_connection_set_exit_on_disconnect)(DBusConnection *,
                                                       dbus_bool_t) = 0;
 static dbus_bool_t (*p_dbus_connection_send)(DBusConnection *,
                                              DBusMessage *,
                                              dbus_uint32_t *) = 0;
+static dbus_bool_t (*p_dbus_connection_add_filter)(
+    DBusConnection *, DBusObjectPathMessageFunction, void *, void (*)(void *)) = 0;
+static void (*p_dbus_connection_remove_filter)(
+    DBusConnection *, DBusObjectPathMessageFunction, void *) = 0;
+static dbus_bool_t (*p_dbus_message_has_path)(DBusMessage *, const char *) = 0;
+static dbus_bool_t (*p_dbus_message_is_method_call)(
+    DBusMessage *, const char *, const char *) = 0;
+static const char *(*p_dbus_message_get_sender)(DBusMessage *) = 0;
 static void (*p_dbus_connection_flush)(DBusConnection *) = 0;
 static dbus_bool_t (*p_dbus_connection_read_write_dispatch)(
     DBusConnection *, int) = 0;
@@ -200,6 +210,16 @@ static void *(*p_g_object_ref_sink)(void *) = 0;
 static unsigned long (*p_g_signal_connect_data)(void *, const char *,
                                                 void *, void *, void *,
                                                 int) = 0;
+typedef struct _GValue GValue;
+typedef struct _GSignalInvocationHint GSignalInvocationHint;
+typedef int (*GSignalEmissionHook)(GSignalInvocationHint *, unsigned int,
+                                   const GValue *, void *);
+static unsigned int (*p_g_signal_lookup)(const char *, size_t) = 0;
+static unsigned long (*p_g_signal_add_emission_hook)(
+    unsigned int, unsigned int, GSignalEmissionHook, void *, void (*)(void *)) = 0;
+static void (*p_g_signal_remove_emission_hook)(unsigned int, unsigned long) = 0;
+static void *(*p_g_value_get_object)(const GValue *) = 0;
+static int (*p_g_type_check_instance_is_a)(void *, size_t) = 0;
 static void (*p_g_error_free)(GError *) = 0;
 static int (*p_g_app_info_launch_default_for_uri)(const char *, void *,
                                                   GError **) = 0;
@@ -213,6 +233,12 @@ typedef struct {
 } GtkTargetEntry;
 
 static int (*p_gtk_init_check)(int *, char ***) = 0;
+static int (*p_atk_bridge_adaptor_init)(int *, char ***) = 0;
+static void (*p_atk_bridge_adaptor_cleanup)(void) = 0;
+static void (*p_spi_atk_add_client)(const char *) = 0;
+static DBusConnection *(*p_atspi_get_a11y_bus)(void) = 0;
+static size_t (*p_gtk_widget_get_type)(void) = 0;
+static size_t (*p_gtk_file_chooser_dialog_get_type)(void) = 0;
 static void *(*p_gdk_atom_intern)(const char *, int) = 0;
 static void *(*p_gtk_clipboard_get)(void *) = 0;
 static int (*p_gtk_clipboard_set_with_data)(void *, const GtkTargetEntry *,
@@ -290,6 +316,7 @@ static int cap_bits = 0;   /* 1 session bus, 2 gui, 4 indicator lib */
 static int did_probe = 0;
 static DBusConnection *session = 0;
 static int gtk_ready = 0;
+static int gtk_a11y_dialogs_only = 0;
 static int clip_watch = 0;
 static long clip_generation = 0;
 static char openurl_path[256];
@@ -614,6 +641,14 @@ static int probe_dbus(void)
             (void **) &p_dbus_connection_set_exit_on_disconnect);
   ok &= sym(h, "dbus_connection_send",
             (void **) &p_dbus_connection_send);
+  if (gtk_a11y_dialogs_only) {
+    sym(h, "dbus_connection_ref", (void **) &p_dbus_connection_ref);
+    sym(h, "dbus_connection_add_filter", (void **) &p_dbus_connection_add_filter);
+    sym(h, "dbus_connection_remove_filter", (void **) &p_dbus_connection_remove_filter);
+    sym(h, "dbus_message_has_path", (void **) &p_dbus_message_has_path);
+    sym(h, "dbus_message_is_method_call", (void **) &p_dbus_message_is_method_call);
+    sym(h, "dbus_message_get_sender", (void **) &p_dbus_message_get_sender);
+  }
   ok &= sym(h, "dbus_connection_flush",
             (void **) &p_dbus_connection_flush);
   ok &= sym(h, "dbus_connection_read_write_dispatch",
@@ -686,6 +721,13 @@ static int probe_glib(void)
   ok &= sym(h, "g_object_ref_sink", (void **) &p_g_object_ref_sink);
   ok &= sym(h, "g_signal_connect_data",
             (void **) &p_g_signal_connect_data);
+  if (gtk_a11y_dialogs_only) {
+    sym(h, "g_signal_lookup", (void **) &p_g_signal_lookup);
+    sym(h, "g_signal_add_emission_hook", (void **) &p_g_signal_add_emission_hook);
+    sym(h, "g_signal_remove_emission_hook", (void **) &p_g_signal_remove_emission_hook);
+    sym(h, "g_value_get_object", (void **) &p_g_value_get_object);
+    sym(h, "g_type_check_instance_is_a", (void **) &p_g_type_check_instance_is_a);
+  }
   if (!ok) return 0;
   h = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_GLOBAL);
   if (h != 0)
@@ -703,6 +745,16 @@ static int probe_gtk(void)
   ok &= sym(h, "gdk_atom_intern", (void **) &p_gdk_atom_intern);
   h = dlopen("libgtk-3.so.0", RTLD_NOW | RTLD_GLOBAL);
   if (h == 0) return 0;
+  if (gtk_a11y_dialogs_only) {
+    /* Use the adaptor already loaded by GTK, if this build has one. */
+    sym(h, "atk_bridge_adaptor_init", (void **) &p_atk_bridge_adaptor_init);
+    sym(h, "atk_bridge_adaptor_cleanup", (void **) &p_atk_bridge_adaptor_cleanup);
+    sym(h, "spi_atk_add_client", (void **) &p_spi_atk_add_client);
+    sym(h, "atspi_get_a11y_bus", (void **) &p_atspi_get_a11y_bus);
+    sym(h, "gtk_widget_get_type", (void **) &p_gtk_widget_get_type);
+    sym(h, "gtk_file_chooser_dialog_get_type",
+        (void **) &p_gtk_file_chooser_dialog_get_type);
+  }
   ok &= sym(h, "gtk_init_check", (void **) &p_gtk_init_check);
   ok &= sym(h, "gtk_clipboard_get", (void **) &p_gtk_clipboard_get);
   ok &= sym(h, "gtk_clipboard_set_with_data",
@@ -837,6 +889,8 @@ static void do_probe(const char *bus_addr)
   if (probe_glib() && probe_gtk() && p_gtk_init_check(0, 0)) {
     gtk_ready = 1;
     cap_bits |= 2;
+    if (p_atk_bridge_adaptor_init && p_atk_bridge_adaptor_cleanup)
+      p_atk_bridge_adaptor_cleanup();
   }
   if (probe_indicator()) cap_bits |= 4;
 }
@@ -846,6 +900,14 @@ CAMLprim value lui_shx_probe(value vaddr)
   CAMLparam1(vaddr);
   do_probe(String_val(vaddr));
   CAMLreturn(Val_int(cap_bits));
+}
+
+CAMLprim value lui_shx_scope_gtk_accessibility_to_dialogs(value unit)
+{
+  CAMLparam1(unit);
+  if (did_probe) CAMLreturn(Val_false);
+  gtk_a11y_dialogs_only = 1;
+  CAMLreturn(Val_true);
 }
 
 CAMLprim value lui_shx_gui(value unit)
@@ -1355,6 +1417,91 @@ CAMLprim value lui_shx_clip_count(value unit)
 
 /* ---- Dialogs ---- */
 
+/* An empty address directs clients to the regular AT-SPI bus.
+   Some ATK adaptors leave their optional peer listener open on cleanup. */
+static int chooser_bus_address(DBusConnection *bus, DBusMessage *msg, void *data)
+{
+  (void) data;
+  if (!p_dbus_message_is_method_call(msg, "org.a11y.atspi.Application",
+                                     "GetApplicationBusAddress")
+      || !p_dbus_message_has_path(msg, "/org/a11y/atspi/accessible/root"))
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+
+  DBusMessage *reply = p_dbus_message_new_method_return(msg);
+  if (!reply) return DBUS_HANDLER_RESULT_NEED_MEMORY;
+  /* Keep the bridge's cache and event initialization for clients that
+     discover the chooser without subscribing to registry events. */
+  if (p_spi_atk_add_client && p_dbus_message_get_sender) {
+    const char *sender = p_dbus_message_get_sender(msg);
+    if (sender) p_spi_atk_add_client(sender);
+  }
+  DBusMessageIter it;
+  const char *address = "";
+  p_dbus_message_iter_init_append(reply, &it);
+  int sent = p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &address)
+             && p_dbus_connection_send(bus, reply, 0);
+  p_dbus_message_unref(reply);
+  return sent ? DBUS_HANDLER_RESULT_HANDLED : DBUS_HANDLER_RESULT_NEED_MEMORY;
+}
+
+static int file_chooser_mapped(GSignalInvocationHint *hint, unsigned int count,
+                               const GValue *values, void *data)
+{
+  DBusConnection **bridge_bus = data;
+  (void) hint;
+  if (*bridge_bus || count == 0
+      || !p_g_type_check_instance_is_a(p_g_value_get_object(values),
+                                        p_gtk_file_chooser_dialog_get_type()))
+    return 1;
+
+  const char *no_bridge = getenv("NO_AT_BRIDGE");
+  if (no_bridge && atoi(no_bridge) == 1) return 1;
+
+  DBusConnection *bus = p_atspi_get_a11y_bus();
+  if (bus && p_dbus_connection_add_filter(bus, chooser_bus_address, 0, 0)) {
+    p_dbus_connection_ref(bus);
+    if (p_atk_bridge_adaptor_init(0, 0) == 0)
+      *bridge_bus = bus;
+    else {
+      p_dbus_connection_remove_filter(bus, chooser_bus_address, 0);
+      p_dbus_connection_unref(bus);
+    }
+  }
+  return 1;
+}
+
+static int run_file_dialog(void *dialog)
+{
+  DBusConnection *bridge_bus = 0;
+  unsigned int map_signal = 0;
+  unsigned long hook = 0;
+  if (p_atk_bridge_adaptor_init && p_atk_bridge_adaptor_cleanup
+      && p_atspi_get_a11y_bus && p_gtk_widget_get_type
+      && p_gtk_file_chooser_dialog_get_type && p_g_signal_lookup
+      && p_g_signal_add_emission_hook && p_g_signal_remove_emission_hook
+      && p_g_value_get_object && p_g_type_check_instance_is_a
+      && p_dbus_connection_add_filter && p_dbus_connection_remove_filter
+      && p_dbus_connection_ref && p_dbus_connection_unref
+      && p_dbus_message_is_method_call && p_dbus_message_has_path
+      && p_dbus_message_new_method_return && p_dbus_message_iter_init_append
+      && p_dbus_message_iter_append_basic && p_dbus_connection_send
+      && p_dbus_message_unref) {
+    /* Only GTK's in-process chooser maps a GtkFileChooserDialog. */
+    map_signal = p_g_signal_lookup("map", p_gtk_widget_get_type());
+    if (map_signal)
+      hook = p_g_signal_add_emission_hook(map_signal, 0, file_chooser_mapped,
+                                          &bridge_bus, 0);
+  }
+  int response = p_gtk_native_dialog_run(dialog);
+  if (hook) p_g_signal_remove_emission_hook(map_signal, hook);
+  if (bridge_bus) {
+    p_dbus_connection_remove_filter(bridge_bus, chooser_bus_address, 0);
+    p_atk_bridge_adaptor_cleanup();
+    p_dbus_connection_unref(bridge_bus);
+  }
+  return response;
+}
+
 CAMLprim value lui_shx_can_present(value unit)
 {
   CAMLparam1(unit);
@@ -1392,7 +1539,7 @@ CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
         }
         p_gtk_file_chooser_add_filter(dlg, filter);
       }
-      response = p_gtk_native_dialog_run(dlg);
+      response = run_file_dialog(dlg);
       if (response == -3 || response == -5) {
         GSList *list = p_gtk_file_chooser_get_filenames(dlg);
         GSList *node;
@@ -1431,7 +1578,7 @@ CAMLprim value lui_shx_save_panel(value vname)
         p_gtk_file_chooser_set_current_name(dlg,
                                             String_val(vname));
       p_gtk_file_chooser_set_do_overwrite_confirmation(dlg, 1);
-      response = p_gtk_native_dialog_run(dlg);
+      response = run_file_dialog(dlg);
       if (response == -3 || response == -5) {
         char *path = p_gtk_file_chooser_get_filename(dlg);
         if (path != 0) {
@@ -1566,6 +1713,8 @@ static value unsupported(void)
 CAMLprim value lui_shx_probe(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_gui(value a) {
+  (void)a; return unsupported(); }
+CAMLprim value lui_shx_scope_gtk_accessibility_to_dialogs(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_indicator(value a) {
   (void)a; return unsupported(); }

@@ -43,6 +43,12 @@ val gui_available : unit -> bool
 (** Whether GTK bound and opened a display — clipboard, dialogs and
     tray menus are possible regardless of the indicator library. *)
 
+val scope_gtk_accessibility_to_dialogs : unit -> bool
+(** For hosts that publish their own AT-SPI application and use GTK for
+    file dialogs and clipboard services. Call before probing the shell
+    to activate the GTK bridge only while an in-process file dialog is visible.
+    Returns false if the shell has already been probed. *)
+
 val pump : ?timeout_ms:int -> unit -> int
 (** [pump ()] services the session once: it lets pending D-Bus traffic
     and GLib main-context work run, then dispatches every queued event
