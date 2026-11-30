@@ -203,7 +203,7 @@ let test_modal_press_swallow_and_dismiss () =
   let store = base_store () in
   (* modal dialog: a press outside its subtree is swallowed *)
   (match Lui_overlay.press store Lui_overlay.initial [ 4; 2; 1 ] with
-   | _, `Swallow -> ()
+   | _, `Swallow [] -> ()
    | _ -> Alcotest.fail "modal should swallow an outside press");
   (match Lui_overlay.press store Lui_overlay.initial [ 10; 9; 1 ] with
    | _, `Proceed [] -> ()

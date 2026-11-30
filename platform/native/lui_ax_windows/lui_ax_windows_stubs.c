@@ -1731,11 +1731,8 @@ CAMLprim value lui_axw_drain(value vid)
   CAMLreturn(res);
 }
 
-CAMLprim value lui_axw_get_object(value vhwnd, value vwp, value vlp)
+LRESULT lui_axw_return_provider(HWND hwnd, WPARAM wp, LPARAM lp)
 {
-  CAMLparam3(vhwnd, vwp, vlp);
-  HWND hwnd = (HWND)(uintptr_t)Nativeint_val(vhwnd);
-  LPARAM lp = (LPARAM)Nativeint_val(vlp);
   LRESULT res = 0;
   int i;
   if ((LONG)lp == UIA_ROOT_OBJECT_ID) {
@@ -1743,13 +1740,20 @@ CAMLprim value lui_axw_get_object(value vhwnd, value vwp, value vlp)
     for (i = 0; i < AXW_MAX_BRIDGES; i++) {
       axw_bridge *b = &g_bridges[i];
       if (b->used && b->hwnd == hwnd && b->frame && b->frame->alive) {
-        res = UiaReturnRawElementProvider(hwnd,
-                                          (WPARAM)Nativeint_val(vwp),
-                                          lp, &b->frame->i_simple);
+        res = UiaReturnRawElementProvider(hwnd, wp, lp, &b->frame->i_simple);
         break;
       }
     }
   }
+  return res;
+}
+
+CAMLprim value lui_axw_get_object(value vhwnd, value vwp, value vlp)
+{
+  CAMLparam3(vhwnd, vwp, vlp);
+  LRESULT res = lui_axw_return_provider((HWND)(uintptr_t)Nativeint_val(vhwnd),
+                                       (WPARAM)Nativeint_val(vwp),
+                                       (LPARAM)Nativeint_val(vlp));
   CAMLreturn(caml_copy_nativeint((intnat)res));
 }
 

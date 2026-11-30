@@ -303,7 +303,7 @@ let test_run_font_matches () =
 let fake_glyph x adv cluster = { id = 1; x; y = 0.; advance = adv; cluster }
 
 let fake_run start stop rtl glyphs =
-  { font = sys; start; stop; rtl; glyphs; rcolor = None; under = 0 }
+  { font = sys; start; stop; rtl; glyphs; rcolor = None; under = 0; rinline = false }
 
 let fake_line_r start stop runs =
   let w =
@@ -714,6 +714,18 @@ let test_cache_span_keys () =
   let _, misses = Cache.stats c in
   Alcotest.(check int) "both missed" 2 misses
 
+let test_mixed_font_line_limit () =
+  let text = "iii\nnext" in
+  let spans =
+    [ { text; range = (0, 2);
+        style = { default_style with sfont = Some (system ~size:48. ()) } };
+      { text; range = (2, 3);
+        style = { default_style with sfont = Some (system ~size:10. ()) } } ]
+  in
+  let lay = Cache.layout_spans (Cache.create 4) ~width:48. ~max_lines:1 sys spans in
+  Alcotest.(check int) "line count" 1 (Array.length lay.lay_lines);
+  Alcotest.(check string) "longest fitting prefix" "iii\xe2\x80\xa6" lay.lay_text
+
 
 let () =
   match Sys.getenv_opt "GITHUB_ACTIONS" with
@@ -790,4 +802,5 @@ let () =
           test_case "eviction" `Quick test_cache_eviction;
           test_case "version" `Quick test_cache_version;
           test_case "oversized" `Quick test_cache_oversized;
-          test_case "span keys" `Quick test_cache_span_keys ] ) ]
+          test_case "span keys" `Quick test_cache_span_keys;
+          test_case "mixed-font line limit" `Quick test_mixed_font_line_limit ] ) ]
