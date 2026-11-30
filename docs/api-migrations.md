@@ -26,6 +26,114 @@ Call `Ui.sync_textarea ui store ~node` after programmatic editor changes,
 caret, and the cancellation function returned by registration before
 destroying the editor. The driver supplies OS window focus separately.
 
+### WebView2 delivers asynchronous JavaScript results
+
+On Windows, callbacks registered with `Lui_webview.call_async` now receive
+the serialized JavaScript result after the host pumps and drains events.
+For example, `call_async view "return document.title" on_title` delivers
+the JSON string to `on_title`. A script with no return value delivers
+`null`. If the script throws, the callback receives a JSON string with
+the `Error: ` prefix, such as `"Error: Error: failed"` for
+`throw new Error('failed')`.
+Keep registering callbacks with the same `call_async` signature. If a callback
+expects a specific result type, decode the JSON and handle `null` and
+`Error: ` strings before processing that type.
+
+### Windows hosts can forward UI Automation requests
+
+Win32 hosts that attach `Lui_ax_windows` to their own HWND can forward
+`WM_GETOBJECT` to `lui_axw_return_provider(hwnd, wparam, lparam)` in C.
+Return a nonzero result from the window procedure and pass a zero result
+to the original handler. This entry point can run with the OCaml runtime
+lock released. The OCaml `wm_getobject` function remains available.
+
+On the HWND's UI thread, add the following to its window procedure:
+
+```c
+extern LRESULT lui_axw_return_provider(HWND, WPARAM, LPARAM);
+
+/* Inside the message handler, before calling the original procedure. */
+if (message == WM_GETOBJECT) {
+  LRESULT result = lui_axw_return_provider(hwnd, wparam, lparam);
+  if (result != 0) return result;
+}
+```
+
+Give `frame_of` client-pixel coordinates, applying the host's DPI scale
+first if its layout uses logical units. The bridge maps client pixels to
+screen coordinates.
+
+### DirectWrite supports measured inline objects and line limits
+
+DirectWrite now accepts the same inline-object metrics, line height and cached
+line limit as the macOS and Pango text engines. Existing layout calls keep their
+natural line height and full line count. For literal records, use
+`sobject = None` in ordinary span styles and `rinline = false` in ordinary
+glyph runs. Prefer updating `default_style` when constructing a style.
+
+```ocaml
+let style =
+  { Lui_text_dwrite.default_style with
+    sobject = Some { object_width = 28.; object_ascent = 16.; object_descent = 6. } }
+in
+Lui_text_dwrite.Cache.layout_spans cache ~width:180. ~line_height:24.
+  ~max_lines:2 font [{ text = "A\xef\xbf\xbcB"; range = (1, 4); style }]
+```
+
+Use byte offsets covering exactly one U+FFFC. Paint the host-owned content for
+runs with `rinline = true` using the geometry of the placeholder glyph.
+
+### Modal ownership for anchored native popovers
+
+Native dialogs, sheets and modal drawers keep their input scope while a
+popover is open. A portaled popover with an `anchor-target` inside the modal
+participates in that scope for pointer presses, Tab, list navigation, and
+assistive input. The target can itself be inside another owned popover.
+For example, set `anchor-target` to the identifier of a button inside a dialog
+when mounting its popup in an external overlay layer.
+Use `At_target { x; y; owner = "dialog-editor" }` for a popover positioned
+by viewport coordinates, such as editor autocomplete at the caret. Its
+`owner` identifies the input owner and leaves the viewport position intact.
+
+Native hosts dispatching assistive input can call
+`Lui_window.Ui.accepts_accessibility_input ui store id` before acting on a
+node. Opening an unrelated light overlay no longer permits pointer or
+keyboard input outside the modal. A backdrop press dismisses an owned
+light-dismissible popover and consumes the press. Escape dismisses the
+top overlay in the modal scope. Permanent overlay layers are skipped.
+
+Custom native input hosts must apply the dismissal actions even on a
+consumed press. Replace a bare `` `Swallow `` case with:
+
+```ocaml
+match Lui_overlay.press store overlay path with
+| next, `Swallow actions ->
+    apply_overlay_actions next actions
+| next, `Proceed actions ->
+    apply_overlay_actions next actions;
+    forward_press path
+```
+
+Existing calls to `Lui_overlay.top_scan store ~open_menu` still work.
+Permanent light layers are now skipped. Use
+`Lui_overlay.top_scan ~modal_only:true store ~open_menu` to find the
+top modal and `Lui_overlay.top_scan ~scope:modal_id store ~open_menu`
+to find the top overlay within it.
+
+Linux hosts that can decline AT-SPI focus requests should use the checked
+handler to return their decision to the caller:
+
+```ocaml
+Lui_ax_linux.on_focus_request_checked bridge (fun id ->
+  if Lui_window.Ui.accepts_accessibility_input ui store id then begin
+    focus_node id;
+    true
+  end else false)
+```
+
+The existing unit-returning handler still acknowledges every invocation.
+Without a handler, `GrabFocus` returns false.
+
 ### Registered native extensions keep standard box decoration
 
 Native registered extension renderers now receive the extension node's explicit

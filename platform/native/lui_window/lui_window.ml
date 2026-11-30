@@ -1158,6 +1158,14 @@ module Ui = struct
 
   let set_focused ?(kbd = false) t store id = focus_move ~kbd t store id
 
+  let accepts_accessibility_input t store id =
+    Lui_store.mem store id && Lui_query.chain_enabled store id
+    && Lui_focus.chain_visible store id
+    && not (Lui_store.inert_in_chain store id)
+    && match Lui_overlay.modal_scope store t.overlay with
+       | None -> true
+       | Some scope -> Lui_query.in_scope store ~scope id
+
   (* Perform one machine intent: side effects land on the composer
      state here and the driver-facing [action] list comes back. *)
   let rec perform t store = function
@@ -1690,10 +1698,14 @@ module Ui = struct
              outside presses entirely; a light-dismissible one
              emits its Dismiss *)
           (match Lui_overlay.press store t.overlay path with
-           | ov', `Swallow -> t.overlay <- ov'
+           | ov', `Swallow dismiss ->
+             t.overlay <- ov';
+             emit_all (perform_all t store dismiss)
            | ov', `Proceed dismiss ->
              t.overlay <- ov';
              emit_all (perform_all t store dismiss);
+             let modal = Lui_overlay.modal_scope store t.overlay in
+             let path = List.filter (Lui_overlay.in_modal_scope store modal) path in
              match split_target t store rects path ~x ~y with
              | Some id ->
                let first,second=match Lui_store.child_ids store id with
@@ -1762,12 +1774,17 @@ module Ui = struct
         | Input.Right ->
           let dx, dy = x *. t.scale, y *. t.scale in
           let path = hit_path ?spatial store rects ~x:dx ~y:dy in
-          let p, m =
-            Lui_pointer.down store t.pointer ~path ~x ~y
-              ~button:Lui_input.Right ~clicks ~mods:(conv_mods mods)
-          in
-          t.pointer <- p;
-          run m
+          let modal = Lui_overlay.modal_scope store t.overlay in
+          (match path with
+           | id :: _ when Lui_overlay.in_modal_scope store modal id ->
+             let path = List.filter (Lui_overlay.in_modal_scope store modal) path in
+             let p, m =
+               Lui_pointer.down store t.pointer ~path ~x ~y
+                 ~button:Lui_input.Right ~clicks ~mods:(conv_mods mods)
+             in
+             t.pointer <- p;
+             run m
+           | _ -> ())
         | _ -> ())
      | Input.Button_up (x, y, btn, mods) ->
        t.pointer <- Lui_pointer.note_pos t.pointer ~x ~y;
@@ -1796,7 +1813,13 @@ module Ui = struct
           t.pointer <- p;
           emit_all (perform_all t store up_acts);
           let dx, dy = x *. t.scale, y *. t.scale in
-          let path = hit_path ?spatial store rects ~x:dx ~y:dy in
+          let modal = Lui_overlay.modal_scope store t.overlay in
+          let in_scope = Lui_overlay.in_modal_scope store modal in
+          let path =
+            match hit_path ?spatial store rects ~x:dx ~y:dy with
+            | id :: _ as path when in_scope id -> List.filter in_scope path
+            | _ -> []
+          in
           let release =
             match Lui_query.press_target store path with
             | Some id -> id
@@ -1811,7 +1834,7 @@ module Ui = struct
               | target :: _ ->
                 let detail = detail_of store target x y mods 0 in
                 let rec bubble id =
-                  if node_enabled store id then begin
+                  if in_scope id && node_enabled store id then begin
                     if pointer_enabled store id
                        && event_supported store id (PressDetail (id, detail)) then
                       emit_all [Dispatch (PressDetail (id, detail))];
@@ -1968,7 +1991,7 @@ module Ui = struct
        let event = NavigationKey (target,name,mods.Input.shift) in
        let in_scope = match Lui_overlay.modal_scope store t.overlay with
          | None -> true
-         | Some scope -> target=scope || Lui_query.is_desc store target scope in
+         | Some scope -> Lui_query.in_scope store ~scope target in
        if in_scope && Lui_focus.chain_visible store target
           && (kind_name store target = "button" || Lui_query.chain_enabled store target)
           && event_supported store target event then begin
