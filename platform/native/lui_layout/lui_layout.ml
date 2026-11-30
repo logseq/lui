@@ -1869,7 +1869,9 @@ let refine_popups ctx =
                 if prp.h <= first || first >= other then preferred, first
                 else (if preferred = "above" then "below" else "above"), other in
               if available < prp.h then begin
-                Lui_flex.set_style pnode {pstyle with max_height = Pt available};
+                let side_style = { pstyle with max_height = Pt available } in
+                Hashtbl.replace refined_styles sid side_style;
+                Lui_flex.set_style pnode side_style;
                 Lui_flex.compute_layout pnode ~width:Lui_flex.undefined ~height:Lui_flex.undefined ();
                 Lui_flex.absolute_layout pnode, Some side
               end else prp, Some side
@@ -1954,22 +1956,6 @@ let refine_popups ctx =
   let pending = Hashtbl.create (List.length ordered)
   and visited = Hashtbl.create (List.length ordered) in
   List.iter (fun ((_,id) as popup) -> Hashtbl.add pending id popup) ordered;
-  let rec visit ((_,sid) as popup) =
-    if not (Hashtbl.mem visited sid) then begin
-      let rec ancestor id =
-        match Hashtbl.find_opt ctx.owner id with
-        | None -> ()
-        | Some parent when parent = frame_id -> ()
-        | Some parent ->
-          (match Hashtbl.find_opt pending parent with
-           | Some popup -> visit popup
-           | None -> ancestor parent)
-      in
-      ancestor sid;
-      Hashtbl.add visited sid ();
-      refine popup
-    end
-  in
   (* [position:fixed] uses the viewport as its containing block even
      when the flex parent is a collapsed overlay wrapper. Convert the
      viewport-relative result back into the parent's absolute-position
@@ -1982,20 +1968,19 @@ let refine_popups ctx =
     in
     go id 0
   in
+  let fixed_entries =
+    Hashtbl.fold
+      (fun id node acc ->
+        if pstr ctx.store id "position" = Some "fixed"
+           && List.exists (has_prop ctx.store id)
+                [ "inset"; "inset-top"; "inset-right"; "inset-bottom"; "inset-left" ]
+        then (id, node) :: acc
+        else acc)
+      ctx.nodes []
+    |> List.sort (fun (a, _) (b, _) -> compare (depth a) (depth b))
+  in
   let fixed_rects = Hashtbl.create 8 in
-  let correct_fixed popups_only =
-    let fixed =
-      Hashtbl.fold
-        (fun id node acc ->
-          if pstr ctx.store id "position" = Some "fixed"
-             && List.exists (has_prop ctx.store id)
-                  [ "inset"; "inset-top"; "inset-right"; "inset-bottom"; "inset-left" ]
-             && popup_kind (Lui_store.kind ctx.store id) = popups_only
-          then (id, node) :: acc
-          else acc)
-        ctx.nodes []
-      |> List.sort (fun (a, _) (b, _) -> compare (depth a) (depth b))
-    in
+  let correct_fixed fixed =
     List.iter
     (fun (sid, node) ->
       match ( (match Hashtbl.find_opt refined_styles sid with
@@ -2070,17 +2055,76 @@ let refine_popups ctx =
       | _ -> ())
       fixed
   in
-  (* Correct fixed non-popup surfaces before popup placement so anchors
-     read their final positions. Fixed popups are corrected after their
-     sizing pass has run. Popups themselves still run exactly once, so
-     stateful placement such as toast stacking cannot drift. *)
-  correct_fixed false;
-  Hashtbl.iter (Hashtbl.replace placed) fixed_rects;
+  (* Correct fixed surfaces at the point their containing popup becomes
+     final: viewport-fixed nodes outside popups first, then each popup's
+     fixed descendants immediately after that popup is placed. Descendant
+     popups therefore read corrected anchor geometry, while fixed nodes
+     still compensate for centered or clamped ancestors. *)
+  let rec nearest_popup id =
+    if Hashtbl.mem pending id then Some id
+    else
+      match Hashtbl.find_opt ctx.owner id with
+      | Some parent when parent <> frame_id -> nearest_popup parent
+      | _ -> None
+  in
+  let root_fixed = ref [] in
+  let popup_fixed = Hashtbl.create 4 in
+  List.iter
+    (fun (sid, node) ->
+      match nearest_popup sid with
+      | None -> root_fixed := (sid, node) :: !root_fixed
+      | Some owner ->
+        let members =
+          match Hashtbl.find_opt popup_fixed owner with
+          | Some members -> members
+          | None ->
+            let members = ref [] in
+            Hashtbl.replace popup_fixed owner members;
+            members
+        in
+        members := (sid, node) :: !members)
+    fixed_entries;
+  let fixed_members sid =
+    match Hashtbl.find_opt popup_fixed sid with
+    | Some members -> List.rev !members
+    | None -> []
+  in
+  let publish_fixed fixed =
+    List.iter
+      (fun (sid, _) ->
+        match Hashtbl.find_opt fixed_rects sid with
+        | Some rect -> Hashtbl.replace placed sid rect
+        | None -> ())
+      fixed
+  in
+  let root_fixed = List.rev !root_fixed in
+  correct_fixed root_fixed;
+  publish_fixed root_fixed;
+  let rec visit ((_,sid) as popup) =
+    if not (Hashtbl.mem visited sid) then begin
+      let rec ancestor id =
+        match Hashtbl.find_opt ctx.owner id with
+        | None -> ()
+        | Some parent when parent = frame_id -> ()
+        | Some parent ->
+          (match Hashtbl.find_opt pending parent with
+           | Some popup -> visit popup
+           | None -> ancestor parent)
+      in
+      ancestor sid;
+      Hashtbl.add visited sid ();
+      refine popup;
+      let fixed = fixed_members sid in
+      correct_fixed fixed;
+      publish_fixed fixed
+    end
+  in
   (* Full rebuilds register children before parents; incremental mounts
      can do the reverse. Respect ancestor dependencies in both cases,
-     preserving registration order for unrelated surfaces and toasts. *)
+     preserving registration order for unrelated surfaces and toasts.
+     Popups themselves still run exactly once, so stateful placement such
+     as toast stacking cannot drift. *)
   List.iter visit ordered;
-  correct_fixed true;
   Hashtbl.length fixed_rects > 0
 
 (* Union of the frame children's absolute rect edges — the extent the

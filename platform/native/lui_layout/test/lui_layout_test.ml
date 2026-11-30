@@ -2083,6 +2083,41 @@ let test_fixed_child_escapes_zero_height_parent () =
       [1.;2.])
     [Box;Popover]
 
+let test_fixed_popup_ordering () =
+  List.iter (fun scale ->
+    let store = Lui_store.create () and layout = Lui_layout.create () in
+    apply store [CreateNode (1, Root); CreateNode (2, Dialog);
+      InsertChild (1,2,0); SetProp (2,WidthValue,IntValue 400);
+      SetProp (2,HeightValue,IntValue 300); SetProp (2,PaddingValue,IntValue 0);
+      SetProp (2,BorderWidth,IntValue 0);
+      CreateNode (4,Popover); InsertChild (2,4,0);
+      SetProp (4,Position,StringValue "fixed");
+      SetProp (4,InsetLeft,FloatValue 600.); SetProp (4,InsetTop,FloatValue 450.);
+      SetProp (4,WidthValue,IntValue 100); SetProp (4,HeightValue,IntValue 80);
+      SetProp (4,PaddingValue,IntValue 0); SetProp (4,BorderWidth,IntValue 0);
+      CreateNode (5,Box); InsertChild (4,5,0);
+      SetProp (5,AccessibilityIdentifier,StringValue "fixed-target");
+      SetProp (5,WidthValue,IntValue 20); SetProp (5,HeightValue,IntValue 20);
+      CreateNode (6,DropdownMenu); InsertChild (5,6,0);
+      SetProp (6,AnchorTarget,StringValue "fixed-target");
+      SetProp (6,AnchorValue,StringValue "below");
+      SetProp (6,WidthValue,IntValue 100); SetProp (6,HeightValue,IntValue 40);
+      CreateNode (7,Box); InsertChild (2,7,1);
+      SetProp (7,Position,StringValue "fixed");
+      SetProp (7,InsetRight,FloatValue 20.); SetProp (7,InsetBottom,FloatValue 20.);
+      SetProp (7,WidthValue,IntValue 30); SetProp (7,HeightValue,IntValue 30)];
+    Lui_layout.sync ~scale ~width:(800.*.scale) ~height:(600.*.scale) layout store;
+    let panel = Option.get (Lui_layout.rect layout 4)
+    and menu = Option.get (Lui_layout.rect layout 6)
+    and fixed_box = Option.get (Lui_layout.rect layout 7) in
+    check_rect "fixed popup inside a centered dialog uses viewport coordinates"
+      (600.*.scale) (450.*.scale) (100.*.scale) (80.*.scale) panel;
+    check_rect "popup anchors follow descendants of corrected fixed popups"
+      (600.*.scale) (474.*.scale) (100.*.scale) (40.*.scale) menu;
+    check_rect "fixed non-popup inside a centered dialog uses viewport coordinates"
+      (750.*.scale) (550.*.scale) (30.*.scale) (30.*.scale) fixed_box)
+    [1.;2.]
+
 let test_surface_defaults () =
   List.iter (fun (kind, padding) ->
     List.iter (fun scale ->
@@ -2635,6 +2670,7 @@ let () =
          test_case "fixed box in overlay" `Quick (test_positioned_overlay_child Box "fixed");
          test_case "absolute box in overlay" `Quick (test_positioned_overlay_child Box "absolute");
          test_case "fixed child in collapsed parent" `Quick test_fixed_child_escapes_zero_height_parent;
+         test_case "fixed popup ordering" `Quick test_fixed_popup_ordering;
          test_case "frozen popover anchor" `Quick test_frozen_popover_anchor;
          test_case "retained popover target" `Quick test_retained_popover_target;
          test_case "anchor alignment offset" `Quick test_anchor_alignment_offset;
