@@ -129,7 +129,10 @@ val backend_name : unit -> string
 val destroy : t -> unit
 (** Detaches and releases the view. Idempotent; the handle must not be
     used afterwards (a handle dropped without [destroy] is finalized,
-    but engines release faster when asked). *)
+    but engines release faster when asked).
+
+    On X11, explicitly destroy every attached webview before destroying
+    its native host window. *)
 
 (** {1 Navigation} *)
 
