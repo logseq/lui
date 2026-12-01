@@ -2,8 +2,8 @@
    127.0.0.1 exercises the full JSON service contract — methods,
    arbitrary headers, bodies, redirect following and status codes.
 
-   If the platform transport or Python is absent, the loopback cases
-   report themselves skipped. *)
+   The Windows CI job provisions Python and runs this suite explicitly.
+   Missing WinHTTP or a usable interpreter is a test failure on Windows. *)
 
 module F = Lui_plugin_fetch
 module P = Lui_plugin
@@ -73,6 +73,8 @@ let server_ready port =
 (* [with_server f] spawns the echo server and calls [f base_url]. *)
 let with_server f () =
   match python_bin () with
+  | None when Sys.win32 ->
+    Alcotest.fail "Install Python 3 and put its executable on PATH before running the Windows Fetch tests"
   | None -> Printf.printf "python3 not found, skipping\n%!"
   | Some python ->
     let port = free_port () in
@@ -83,7 +85,7 @@ let with_server f () =
         (fun () ->
           match Unix.create_process python
             [| python; "fetch_test_server.py"; string_of_int port |]
-            stdin devnull devnull with
+            stdin devnull Unix.stderr with
           | pid -> pid
           | exception exn -> Unix.close stop; raise exn)
     in
@@ -235,7 +237,9 @@ let () =
   let policy =
     [ ("policy", [ Alcotest.test_case "url allowlist" `Quick test_url_policy ]) ]
   in
-  if F.available () then
+  let available = F.available () in
+  if Sys.win32 && not available then Alcotest.fail "WinHTTP transport is unavailable";
+  if available then
     Alcotest.run "lui_plugin_fetch"
       (policy
       @ [
