@@ -16,6 +16,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    post_headers = threading.Barrier(3, timeout=5)
+    release_posts = threading.Event()
+
+    def _wait_for_post_headers(self):
+        try:
+            self.post_headers.wait()
+            return True
+        except threading.BrokenBarrierError:
+            self.send_error(408, "Concurrent POST headers did not arrive")
+            return False
+
+    def handle_expect_100(self):
+        if self.path == "/concurrent-post":
+            if not self._wait_for_post_headers():
+                return False
+            if not self.release_posts.wait(timeout=5):
+                self.send_error(408, "Concurrent POSTs were not released")
+                return False
+        return super().handle_expect_100()
+
     def _echo(self):
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""
@@ -43,7 +64,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _route(self):
-        if self.path in ("/slow_redirect", "/slow_redirect_hop"):
+        if self.path == "/concurrent-post-ready":
+            if self._wait_for_post_headers():
+                self._fixed(b"")
+        elif self.path == "/concurrent-post-release":
+            self.release_posts.set()
+            self._fixed(b"")
+        elif self.path == "/concurrent-post":
+            self._fixed(self.rfile.read(int(self.headers["Content-Length"])))
+        elif self.path in ("/slow_redirect", "/slow_redirect_hop"):
             time.sleep(0.65)
             self.send_response(302)
             self.send_header("Location", "/slow_redirect_hop" if self.path == "/slow_redirect" else "/get")

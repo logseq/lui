@@ -166,6 +166,42 @@ let test_post_echo base =
          | `List [ `String "X-Custom-Header"; `String "lui-1" ] -> true
          | _ -> false))
 
+let test_concurrent_binary_posts base =
+  let post seed =
+    let payload = String.init 1024 (fun i -> Char.chr ((i + seed) mod 256)) in
+    let json = Yojson.Safe.to_string
+        (`Assoc [
+          "url", `String (base ^ "/concurrent-post");
+          "method", `String "POST";
+          "headers", `Assoc ["Expect", `String "100-continue"];
+          "body_base64", `String (F.Private.b64_encode payload);
+          "timeout_ms", `Int 10_000;
+        ]) in
+    let status, error, _, echoed = must_call json in
+    (payload, status, error, echoed)
+  in
+  let get path =
+    let status, _, _, _ = must_call
+        (Printf.sprintf {|{"url":"%s%s","timeout_ms":7000}|} base path) in
+    status
+  in
+  let first = Domain.spawn (fun () -> post 0) in
+  let second = Domain.spawn (fun () -> post 137) in
+  let ready = get "/concurrent-post-ready" in
+  (* libcurl is waiting for 100 Continue on both worker domains. Force a
+     collection while the freshly decoded request bodies are in flight. *)
+  Gc.minor ();
+  let released = get "/concurrent-post-release" in
+  let first = Domain.join first in
+  let second = Domain.join second in
+  check int "both POST headers arrived" 200 ready;
+  check int "POST body transmission released" 200 released;
+  List.iter (fun (payload, status, error, echoed) ->
+      check string "no transport error" "" error;
+      check int "POST succeeded" 200 status;
+      check bool "exact binary payload echoed" true (payload = echoed))
+    [first; second]
+
 let test_redirect base =
   let status, _, _, body =
     must_call
@@ -248,6 +284,12 @@ let () =
               Alcotest.test_case "get" `Quick (with_server test_get);
               Alcotest.test_case "post echo" `Quick
                 (with_server test_post_echo);
+            ]
+            @ (if Sys.win32 then [] else [
+                Alcotest.test_case "concurrent binary posts survive GC" `Quick
+                  (with_server test_concurrent_binary_posts);
+              ])
+            @ [
               Alcotest.test_case "redirect" `Quick (with_server test_redirect);
               Alcotest.test_case "no redirect" `Quick
                 (with_server test_no_redirect);
