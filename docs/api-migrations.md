@@ -30,6 +30,10 @@ let changed = Lui_ax.sync ~visibility_changed:affected_panels bridge
 
 Focus changes update the retained records. If focus moves to an unpublished
 item, the next sync publishes its focus state with the rest of its subtree.
+AppKit posts `AXFocusedUIElementChanged` after linking an already focused
+element on its first publication, including when attaching a pre-focused
+tree. AT-SPI emits its focus event after registering a newly published
+focused object in the cache.
 
 Hosts that omit these optional inputs continue to derive accessibility
 visibility from store props.

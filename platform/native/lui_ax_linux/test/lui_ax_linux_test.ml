@@ -898,7 +898,17 @@ let test_focus_events () =
     | Ax.Cache_remove path when path = removed_path -> Some "cache removal"
     | _ -> None) (Ax.drain_events br) in
   check (list string) "focused node loses focus before removal"
-    ["focus loss"; "cache removal"] removal_events
+    ["focus loss"; "cache removal"] removal_events;
+  apply t [ CreateNode (4, Button); InsertChild (1, 4, 0) ];
+  Ax.set_focus br 4;
+  Ax.sync br;
+  let added_path = Ax.path_of 4 in
+  let publication_events = List.filter_map (function
+    | Ax.Cache_add item when item.path = added_path -> Some "cache registration"
+    | Ax.Focus_event path when path = added_path -> Some "focus"
+    | _ -> None) (Ax.drain_events br) in
+  check (list string) "newly focused node is registered before focus"
+    ["cache registration"; "focus"] publication_events
 
 (* ---------- attributes ---------- *)
 

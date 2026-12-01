@@ -1152,7 +1152,11 @@ let update t changed =
   end;
   (* libatspi updates a cached object's interfaces on AddAccessible.
      Keep its identity: there is no RemoveAccessible for an interface change. *)
-  List.iter (fun s -> push t (Cache_add (cache_item_of t s))) refresh
+  List.iter (fun s -> push t (Cache_add (cache_item_of t s))) refresh;
+  List.iter
+    (fun (n : Lui_a11y.node_a11y) ->
+      if n.state.focused then push t (Focus_event (path_of n.id)))
+    added
 
 let sync t =
   match t.a11y with
@@ -1191,7 +1195,7 @@ let set_focus t id =
   | Some a ->
     let changed = Lui_a11y.set_focused a id in
     update t changed;
-    if Lui_a11y.focused a = Some id then
+    if Hashtbl.mem t.objs id then
       push t (Focus_event (path_of id))
 
 let clear_focus t =
