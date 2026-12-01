@@ -1613,7 +1613,12 @@ let refine_popups ctx =
      viewport's toasts stack downward like the web viewport. *)
   let toast_next = Hashtbl.create 2 in
   let toast_gap = 8. *. ctx.scale in
-  let compact_toast_height = 64. *. ctx.scale in
+  let toast_width = Float.min (360. *. ctx.scale)
+    (Float.max 0. (ctx.vw -. 32. *. ctx.scale)) in
+  let toast_style (style : Lui_flex.style) =
+    let width = match style.width with Unset -> Pt toast_width | width -> width in
+    { style with width; max_width = Pt toast_width }
+  in
   let anchored sid =
     List.exists (has_prop ctx.store sid) ["x"; "y"; "anchor"]
     || (match Lui_store.parent ctx.store sid with
@@ -1621,16 +1626,49 @@ let refine_popups ctx =
         | None -> false)
   in
   let toast_owner sid = Hashtbl.find_opt ctx.owner sid in
-  let toasts_remaining = Hashtbl.create 2 in
-  let toast_count owner =
-    Option.value ~default:0 (Hashtbl.find_opt toasts_remaining owner) in
-  List.iter (fun (_, sid) ->
+  let toast_stacks = Hashtbl.create 2 in
+  List.iter (fun (node, sid) ->
     if Lui_store.kind ctx.store sid = "toast"
        && not (anchored sid || popup_has_edges ctx.store sid)
     then
       let owner = toast_owner sid in
-      Hashtbl.replace toasts_remaining owner (toast_count owner + 1))
+      let stack = Option.value ~default:[] (Hashtbl.find_opt toast_stacks owner) in
+      Hashtbl.replace toast_stacks owner ((node, sid) :: stack))
     !(ctx.popups);
+  (* Measure stacked cards at their actual wrapping width. Short follow-up
+     messages can then keep their full height while long bodies share a
+     constrained viewport. *)
+  let toast_heights = Hashtbl.create 4 in
+  let toasts_remaining = Hashtbl.create 2 in
+  Hashtbl.iter (fun owner -> function
+    | [] | [_] -> ()
+    | stack ->
+      let count, total = List.fold_left (fun (count, total) (node, sid) ->
+        match Hashtbl.find_opt ctx.applied sid with
+        | None -> count, total
+        | Some style ->
+          Lui_flex.set_style node (toast_style style);
+          Lui_flex.compute_layout node ~width:Lui_flex.undefined
+            ~height:Lui_flex.undefined ();
+          let height = (Lui_flex.absolute_layout node).h in
+          Lui_flex.set_style node style;
+          Hashtbl.replace toast_heights sid height;
+          count + 1, total +. height) (0, 0.) stack in
+      Hashtbl.replace toasts_remaining owner (count, total))
+    toast_stacks;
+  let toast_budget sid available =
+    match Hashtbl.find_opt toast_heights sid with
+    | None -> available
+    | Some height ->
+      let owner = toast_owner sid in
+      let count, total = Hashtbl.find toasts_remaining owner in
+      let later = count - 1 in
+      let later_height = Float.max 0. (total -. height) in
+      Hashtbl.replace toasts_remaining owner (later, later_height);
+      let usable = Float.max 0. (available -. toast_gap *. float_of_int later) in
+      let later_share = usable *. float_of_int later /. float_of_int count in
+      usable -. Float.min later_height later_share
+  in
   (* Ancestor surfaces are positioned before the final flex pass. Resolve
      descendant anchors in that final coordinate space, especially when a
      viewport collision clamps a menu inside a newly centered dialog. *)
@@ -1861,26 +1899,15 @@ let refine_popups ctx =
              gutters available even when the window is narrower than the card. *)
           (match kind with
            | "toast" ->
-             let available = Float.max 0. (ctx.vw -. 32. *. ctx.scale) in
-             let w = Float.min (360. *. ctx.scale) available in
-             let width = match pstyle.width with Unset -> Pt w | width -> width in
+             let pstyle = toast_style pstyle in
              let max_height =
                if is_anchored then pstyle.max_height
-               else begin
-                 let owner = toast_owner sid in
-                 let later = toast_count owner - 1 in
-                 Hashtbl.replace toasts_remaining owner later;
+               else
                  let remaining = ctx.vh -. toast_top () -. 16. *. ctx.scale in
-                 let usable = Float.max 0. (remaining -. toast_gap *. float_of_int later) in
-                 (* Leave room for a compact message and its close control
-                    before letting a long body take the rest of the stack. *)
-                 let reserve = Float.min compact_toast_height
-                   (usable /. float_of_int (later + 1)) in
+                 let available = toast_budget sid remaining in
                  let limit = len_px ~owner:ctx.vh pstyle.max_height in
-                 Pt (Float.max 0. (Float.min (usable -. reserve *. float_of_int later) limit))
-               end in
-             Lui_flex.set_style pnode
-               { pstyle with width; max_width = Pt w; max_height };
+                 Pt (Float.max 0. (Float.min available limit)) in
+             Lui_flex.set_style pnode { pstyle with max_height };
              Lui_flex.compute_layout pnode ~width:Lui_flex.undefined
                ~height:Lui_flex.undefined ()
            | _ -> ());
