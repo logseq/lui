@@ -813,9 +813,26 @@ let test_percent_owner_axis_allocation () =
     allocated (!calls-measured);
   Alcotest.(check int) "large unchanged offers reuse measured leaves" measured !calls
 
+let test_fitting_after_hidden_edit () =
+  let value = leaf ~style:{default_style with width = Pt 80.; height = Pt 10.} () in
+  let preferred = box ~style:{default_style with align_items = Align_flex_start} [value] in
+  let fallback = leaf ~style:{default_style with width = Pt 20.; height = Pt 10.} () in
+  let fitting = box [preferred; fallback] in
+  set_fit_axis fitting (Some Horizontal);
+  let root = box [fitting] in
+  run ~w:60. root;
+  set_style value {default_style with width = Pt 70.; height = Pt 10.};
+  run ~w:60. root;
+  Alcotest.(check bool) "still too wide" true (fit_child_hidden preferred);
+  set_style value {default_style with width = Pt 50.; height = Pt 10.};
+  run ~w:60. root;
+  Alcotest.(check bool) "now fits" false (fit_child_hidden preferred)
+
 let () =
   Alcotest.run "lui_flex"
-    [ "axis",
+    [ "fitting",
+      [ Alcotest.test_case "hidden edit" `Quick test_fitting_after_hidden_edit ];
+      "axis",
       [ Alcotest.test_case "row" `Quick test_row;
         Alcotest.test_case "column" `Quick test_column;
         Alcotest.test_case "justify_center" `Quick test_justify_center;

@@ -1354,11 +1354,11 @@ let pos_seed (n : node) (axis : flex_direction) : float =
   | Row_reverse -> n.pos_seed_r
 
 let rec mark_dirty_internal (n : node) : unit =
-  if not n.is_dirty then begin
-    n.is_dirty <- true;
-    n.layout.computed_flex_basis <- undefined;
-    if n.parent != null_node then mark_dirty_internal n.parent
-  end
+  (* Rejected fitting candidates can remain dirty after their parent
+     finishes layout, so a dirty ancestor is not a stopping point. *)
+  n.is_dirty <- true;
+  n.layout.computed_flex_basis <- undefined;
+  if n.parent != null_node then mark_dirty_internal n.parent
 
 let mark_dirty (n : node) : unit = mark_dirty_internal n
 
