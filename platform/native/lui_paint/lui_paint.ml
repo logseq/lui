@@ -2791,19 +2791,17 @@ let frame_at ~scale ~viewport ~hidden store ~layout id =
     else
       let parent =
         match Lui_store.parent store id with
-        | None -> Some (viewport, None)
+        | None -> Some (viewport, Some viewport)
         | Some pid ->
             Option.map (fun (f, clip) -> f.f_parent_r, clip) (step pid) in
       Option.map (fun (parent_r, clip) ->
         let kind = Lui_store.kind store id in
         let clip =
-          if popup_kind kind && not (unboxed store id) then None else clip in
+          if popup_kind kind && not (unboxed store id) then Some viewport else clip in
         frame_of ~scale ~viewport store id kind (layout id) parent_r clip)
         parent in
   if not (Lui_store.mem store id) then None
-  else
-    Option.map (fun (f, _) ->
-      { f with f_clipped = rect_intersect viewport f.f_clipped }) (step id)
+  else Option.map fst (step id)
 
 (* Walk the forest in paint order — z-sorted siblings, popups
    promoted out of their ancestors' clips into a deferred overlay

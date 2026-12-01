@@ -91,6 +91,11 @@ type transition = {
   easing : string;
 }
 
+type scroll_placement = {
+  current : int -> rect option;
+  at_scroll : scrollport:int -> x:float -> y:float -> int -> rect option;
+}
+
 type t = {
   store : Lui_store.t;
   scene : Lui_scene.t;
@@ -124,7 +129,7 @@ type t = {
      honest across external measure/visibility changes. *)
   mutable inv_count : int;
   mutable layout_epoch : int;
-  mutable scroll_placement : (int -> rect option) option;
+  mutable scroll_placement : scroll_placement option;
   mutable sticky_shift : int -> float * float;
   mutable sticky_enabled : Lui_store.t -> int -> bool;
   mutable sticky_ids : int list;
@@ -233,7 +238,7 @@ module Scroll_placement = struct
     let translate (box : rect) dx dy =
       if dx = 0. && dy = 0. then box
       else { box with x = box.x +. dx; y = box.y +. dy } in
-    let rec placement store id =
+    let rec placement cache scroll_x scroll_y store id =
       match Hashtbl.find_opt cache id with
       | Some result -> result
       | None ->
@@ -241,7 +246,7 @@ module Scroll_placement = struct
             match Lui_store.parent store id with
             | None -> root
             | Some parent ->
-                let above = placement store parent in
+                let above = placement cache scroll_x scroll_y store parent in
                 let boxed = not (Lui_paint.unboxed store parent) in
                 { above with dx = above.dx -. scroll_x parent;
                   dy = above.dy -. scroll_y parent;
@@ -258,7 +263,7 @@ module Scroll_placement = struct
                 let rec bounds = function
                   | None -> viewport
                   | Some ancestor ->
-                      let p = placement store ancestor in
+                      let p = placement cache scroll_x scroll_y store ancestor in
                       match base ancestor with
                       | Some r ->
                           let raw = translate r p.dx p.dy in
@@ -289,10 +294,17 @@ module Scroll_placement = struct
         Hashtbl.reset cache;
         stamps := stamp
       end;
-      placement store id in
-    (fun id ->
+      placement cache scroll_x scroll_y store id in
+    let rect_of lookup id =
       let p = lookup id in
-      Option.map (fun box -> translate box p.dx p.dy) (base id)),
+      Option.map (fun box -> translate box p.dx p.dy) (base id) in
+    let at_scroll ~scrollport ~x ~y =
+      let override value offset id = if id = scrollport then value else offset id in
+      let lookup =
+        placement (Hashtbl.create 16) (override x scroll_x) (override y scroll_y)
+          (store ()) in
+      rect_of lookup in
+    { current = rect_of lookup; at_scroll },
     (fun id -> let p = lookup id in p.sticky_dx, p.sticky_dy)
 end
 
@@ -320,8 +332,13 @@ let set_scroll_offsets ?(sticky = fun _ _ -> true) h ~epoch ~x ~y =
 
 let presented_rect h id =
   match h.scroll_placement with
-  | Some rect_of -> rect_of id
+  | Some p -> p.current id
   | None -> layout_rect h id
+
+let layout_with_rects l rect_of id =
+  match rect_of id with
+  | Some r -> Lui_paint.placement_of_rect r
+  | None -> l.lhook id
 
 (* An explicit paint hook takes precedence over the engine layout. *)
 let paint_layout h =
@@ -329,16 +346,20 @@ let paint_layout h =
   | Some l when h.hooks.layout == Lui_paint.default_hooks.layout ->
       (match h.scroll_placement with
        | None -> l.lhook
-       | Some rect_of ->
-           fun id ->
-             match rect_of id with
-             | Some rect -> Lui_paint.placement_of_rect rect
-             | None -> l.lhook id)
+       | Some p -> layout_with_rects l p.current)
   | _ -> h.hooks.layout
 
-let presented_frame h id =
+let frame_with_layout h layout id =
   Lui_paint.frame_at ~scale:h.scale ~viewport:(viewport h) ~hidden:h.hidden
-    h.store ~layout:(paint_layout h) id
+    h.store ~layout id
+
+let presented_frame h id = frame_with_layout h (paint_layout h) id
+
+let presented_frame_at_scroll h ~scrollport ~x ~y id =
+  match h.layout, h.scroll_placement with
+  | Some l, Some p when h.hooks.layout == Lui_paint.default_hooks.layout ->
+      frame_with_layout h (layout_with_rects l (p.at_scroll ~scrollport ~x ~y)) id
+  | _ -> None
 
 let add_sticky_moves h moved =
   let store = h.store in

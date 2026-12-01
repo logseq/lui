@@ -582,6 +582,8 @@ module Ui = struct
     mutable content_rect : int -> rect;
     mutable presented_rect : int -> rect option;
     mutable presented_frame : int -> Lui_paint.frame option;
+    mutable frame_at_scroll :
+      scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option;
     (* Layout engine forwards for virtual-list math, consumed by the
        scroll machine through {!senv}. *)
     mutable vlist_hook : Lui_scroll.vlist option;
@@ -660,6 +662,7 @@ module Ui = struct
       content_rect = (fun _ -> rect 0. 0. 0. 0.);
       presented_rect = (fun _ -> None);
       presented_frame = (fun _ -> None);
+      frame_at_scroll = (fun ~scrollport:_ ~x:_ ~y:_ _ -> None);
       vlist_hook = None;
       pointer = Lui_pointer.initial;
       focus = Lui_focus.initial;
@@ -697,9 +700,11 @@ module Ui = struct
   let set_caret_ops t f = t.caret_ops <- Some f
   let notify_layout t = t.rects_epoch <- t.rects_epoch + 1
   let set_content_rect t f = t.content_rect <- f
-  let set_presented_rect t ~frame f =
+  let set_presented_rect t ~frame
+      ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None) f =
     t.presented_rect <- f;
-    t.presented_frame <- frame
+    t.presented_frame <- frame;
+    t.frame_at_scroll <- frame_at_scroll
   let set_vlist_hook t h = t.vlist_hook <- h
 
   (* ---- state accessors -------------------------------------------- *)
@@ -1141,7 +1146,7 @@ module Ui = struct
 
   let scroll_show_state ?within t store id =
     Lui_scroll.scroll_show ?within ~presented_rect:t.presented_rect
-      ~presented_frame:t.presented_frame
+      ~presented_frame:t.presented_frame ~frame_at_scroll:t.frame_at_scroll
       (senv t) store t.scroll id
 
   (* The public [Input] vocabulary predates the machines' own event
@@ -3315,8 +3320,6 @@ module Assembly = struct
       Lui_paint.
         { Lui_paint.default_hooks with color_of = Theme.color_of;
           hidden = (fun _ -> false);
-          layout =
-            (fun id -> Lui_paint.placement_of_rect (shifted_rect id));
           state_of =
             (fun id ->
                match !host_cell with
@@ -3430,6 +3433,7 @@ module Assembly = struct
     Lui_host.set_scroll_offsets host ~epoch:(fun () -> Ui.scroll_epoch ui)
       ~x:(Ui.scroll_offset_x ui) ~y:(Ui.scroll_offset ui);
     Ui.set_presented_rect ui ~frame:(Lui_host.presented_frame host)
+      ~frame_at_scroll:(Lui_host.presented_frame_at_scroll host)
       (Lui_host.presented_rect host);
     Lui_host.set_anchor_shift host (Ui.anchor_shift ui store);
     (* Trigger-owned menu panels stay hidden until opened; the

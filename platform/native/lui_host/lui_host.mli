@@ -205,6 +205,11 @@ val presented_frame : t -> int -> Lui_paint.frame option
 (** Resolve the node's paint geometry and clip against its paint
     ancestors and the window viewport, using the last synced layout. *)
 
+val presented_frame_at_scroll :
+  t -> scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option
+(** Project the frame at absolute device-pixel offsets in one scrollport,
+    using the last synced layout. Available with the default layout hook. *)
+
 val set_vport : t -> (int -> (float * float) option) -> unit
 (** Install the virtual-list viewport feed: [f id] reports the node's
     content-space visible range (start, extent, device px) — the scroll

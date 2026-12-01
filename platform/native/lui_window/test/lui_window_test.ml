@@ -3620,9 +3620,9 @@ let assembly_renderer =
       (fun (s : Lui_scene.t) ->
          Bytes.create (s.Lui_scene.width * s.Lui_scene.height * 4)) }
 
-let assembly_of store =
+let assembly_of ?(layout = (module Fake_layout : Lui_host.LAYOUT_ENGINE)) store =
   let asm =
-    Assembly.create ~layout:(module Fake_layout)
+    Assembly.create ~layout
       ~scale_cell:(ref 1.) ~text:assembly_text
       ~renderer:assembly_renderer ~width:200 ~height:200 ()
   in
@@ -3797,7 +3797,63 @@ let test_assembly_sticky_caret_reveal () =
   ignore (Ui.reveal_textarea_caret ui store);
   ignore (Assembly.repaint asm);
   check_y "the first caret line is fully visible" 0. (Rects.get rects 5).y;
-  cancel ()
+  cancel ();
+  let module Caret_layout = struct
+    include Fake_layout
+    let sync ?scale ?measure ?text_flow ?image_measure ?hidden ?ctx_anchor
+        ?vport ?anchor_shift ~width ~height t store =
+      Fake_layout.sync ?scale ?measure ?text_flow ?image_measure ?hidden
+        ?ctx_anchor ?vport ?anchor_shift ~width ~height t store;
+      let set_width id w = Hashtbl.replace t id { (Hashtbl.find t id) with w } in
+      set_width 2 100.;
+      set_width 3 240.;
+      set_width 5 240.
+  end in
+  let verify_caret ~x ~y ~offset_x ~label =
+    let asm = assembly_of ~layout:(module Caret_layout)
+      [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
+        CreateNode (4, Box); CreateNode (5, Textarea); CreateNode (6, Box);
+        InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+        InsertChild (3, 4, 0); InsertChild (3, 5, 1); InsertChild (2, 6, 1);
+        SetProp (2, HeightValue, IntValue 100);
+        SetProp (3, HeightValue, IntValue 320);
+        SetProp (4, HeightValue, IntValue 30);
+        SetProp (5, HeightValue, IntValue 120);
+        SetProp (5, Position, StringValue "sticky");
+        SetProp (5, InsetTop, FloatValue 0.);
+        SetProp (6, HeightValue, IntValue 250) ] in
+    let store = Assembly.store asm and ui = Assembly.ui asm in
+    let cancel =
+      Ui.register_textarea ui store ~node:5
+        { snapshot = (fun () -> { text = "a"; selection = { anchor = 0; head = 0 } });
+          propose = ignore; focus_changed = ignore; key_down = (fun _ _ ~repeat:_ -> false) } in
+    Ui.set_caret_ops ui (fun _ _ _ ~lw:_ ~lh:_ ->
+      { c_before = Fun.id; c_after = Fun.id; c_up = Fun.id; c_down = Fun.id;
+        c_rect = (fun _ -> x, y, 16.) });
+    Ui.set_focused ui store 5;
+    ignore (Ui.scroll_to ui store 2 66.);
+    ignore (Ui.scroll_to ~axis:X ui store 2 offset_x);
+    ignore (Assembly.repaint asm);
+    let visible () =
+      match Lui_host.presented_frame (Assembly.host asm) 5 with
+      | None -> false
+      | Some { f_rect = r; f_clipped = clip; _ } ->
+          let caret = Lui_scene.rect (r.x +. x) (r.y +. y) 2. 16. in
+          Lui_scene.rect_intersect caret clip = caret in
+    Alcotest.(check bool) (label ^ " initially clipped") false (visible ());
+    ignore (Ui.reveal_textarea_caret ui store);
+    ignore (Assembly.repaint asm);
+    Alcotest.(check bool) (label ^ " caret revealed") true (visible ());
+    let scroll = Ui.scroll_offset ui 2 in
+    cancel ();
+    scroll in
+  let section_end = verify_caret ~x:5. ~y:90. ~offset_x:0.
+      ~label:"sticky section end" in
+  Alcotest.(check bool) "section advanced far enough to release the inset"
+    true (section_end > 200.);
+  let horizontal = verify_caret ~x:5. ~y:5. ~offset_x:20.
+      ~label:"horizontal-only clip" in
+  check_y "horizontal reveal preserves vertical scroll" 66. horizontal
 
 let ordinary_menu_ops selected =
   [
