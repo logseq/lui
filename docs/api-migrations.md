@@ -15,6 +15,11 @@ input and synchronizing the store, dispatch the actions returned by
 `Lui_window.Ui.next_input_deadline ui` in any idle wait. Both use the driver's
 monotonic millisecond clock.
 
+SDL drivers can pass
+`~pointer_in_window:(Lui_sdl3.has_mouse_focus window)` to
+`tick_toasts` so stale hover state cannot pause a toast after the pointer
+exits the window. This option defaults to true.
+
 Unanchored native cards default to 360 logical px, with a smaller width when
 needed to keep the viewport gutters clear. Toasts with arbitrary children
 can keep their existing content. For a status icon, scrollable body and
@@ -24,6 +29,9 @@ close control, applications can use the same layout on all backends:
 toast ~duration:0 ~on_dismiss:dismiss
   [toast_content ~status:status_icon ~close:close_button [body]]
 ```
+
+Pass `~body_action:(`After copy_button)` to keep a Copy button below the
+scrolling body and always visible. Use `Before` to place the button above it.
 
 On Web, gestures beginning in the scrollable body are reserved for scrolling.
 The surrounding toast still supports swipe dismissal.

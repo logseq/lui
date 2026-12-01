@@ -993,11 +993,12 @@ module Ui = struct
     else if kind_name store id = "toast" then Some id
     else Option.bind (Lui_store.parent store id) (toast_ancestor store)
 
-  let tick_toasts t store ~now_ms =
+  let tick_toasts ?(pointer_in_window = true) t store ~now_ms =
     let active id =
       kind_name store id = "toast" && Lui_focus.chain_visible store id
       && not (Lui_store.inert_in_chain store id) in
-    let hovered_toast = toast_ancestor store (hovered t)
+    let hovered_toast =
+      if pointer_in_window then toast_ancestor store (hovered t) else None
     and focused_toast = toast_ancestor store (Lui_focus.focused t.focus) in
     let duration id =
       Option.value ~default:5000 (Lui_store.int_prop store id "duration") in

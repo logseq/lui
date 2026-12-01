@@ -103,6 +103,10 @@ val destroy_window : Sdl3.T.window -> unit
 val show_window : Sdl3.T.window -> unit
 val raise_window : Sdl3.T.window -> unit
 val get_window_id : Sdl3.T.window -> int
+
+val has_mouse_focus : window -> bool
+(** Whether SDL currently routes mouse input to the given window. *)
+
 val get_window_size : Sdl3.T.window -> int * int
 val get_window_size_in_pixels : Sdl3.T.window -> int * int
 

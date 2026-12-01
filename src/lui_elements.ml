@@ -2383,17 +2383,23 @@ let toast ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_ho
   mount_children context node children;
   node
 
-let toast_content ?status ~close ?(max_height = 320) children context parent =
+let toast_content ?status ~close ?(max_height = 320) ?body_action children context parent =
   let fixed child = column ~shrink:0. [child] in
+  let body =
+    scroll ~max_height ~style_class:"lui-toast-body"
+      ~data_attrs:["data-lui-swipe-ignore", ""]
+      [column ~min_width:0 children] in
+  let body_children =
+    match body_action with
+    | None -> [body]
+    | Some (`Before action) -> [fixed action; body]
+    | Some (`After action) -> [body; fixed action] in
   (* Web places the row inside a flex row. Native toasts already stretch
      their children, and SwiftUI frames resolve against the enclosing window. *)
   let frame = if Lui_ui.host context = WebHost then Some `horizontal else None in
   row ?container_relative_frame:frame ~min_width:0 ~cross:`start ~gap:8
     (Option.to_list (Option.map fixed status)
-     @ [ column ~grow:1. ~min_width:0
-           [ scroll ~max_height ~style_class:"lui-toast-body"
-               ~data_attrs:["data-lui-swipe-ignore", ""]
-               [column ~min_width:0 children] ]
+     @ [ column ~grow:1. ~min_width:0 ~gap:12 body_children
        ; fixed close ]) context parent
 
 let file_picker ?key ?accessibility_identifier ?accessibility_identifier_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?source ?request ?request_signal ?types ?types_signal ?multiple ?multiple_signal ?disabled ?disabled_signal ?completion ?completion_signal ?on_picked ?on_dismiss ?accept ?accept_signal ?directory ?directory_signal (children : t list) : t =

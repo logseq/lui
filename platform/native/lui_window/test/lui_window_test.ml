@@ -3313,7 +3313,7 @@ let test_toast_lifecycle () =
   let check_dismiss label expected actions =
     Alcotest.(check (list int)) label expected
       (List.filter_map (function Dispatch (Dismiss id) -> Some id | _ -> None) actions) in
-  let tick at = Ui.tick_toasts ui store ~now_ms:at in
+  let tick ?pointer_in_window at = Ui.tick_toasts ?pointer_in_window ui store ~now_ms:at in
   check_dismiss "outside press" []
     (handle (Input.Button_down (5., 5., Input.Left, 1, Input.mods_none)));
   ignore (handle (Input.Button_up (5., 5., Input.Left, Input.mods_none)));
@@ -3322,13 +3322,13 @@ let test_toast_lifecycle () =
   ignore (handle (Input.Move (card.x +. 1., card.y +. 1.)));
   check_dismiss "hover pauses" [] (tick 120.);
   Ui.set_focused ~kbd:true ui store 5;
-  ignore (handle (Input.Move (5., 5.)));
-  check_dismiss "focus still pauses after pointer leaves" [] (tick 240.);
+  let tick_outside = tick ~pointer_in_window:false in
+  check_dismiss "focus still pauses after pointer leaves the window" [] (tick_outside 240.);
   Ui.set_focused ui store 2;
-  ignore (tick 250.);
-  check_dismiss "duration restarts after blur" [] (tick 349.);
-  check_dismiss "only the timed card expires" [4] (tick 350.);
-  check_dismiss "expiration fires once" [] (tick 500.)
+  ignore (tick_outside 250.);
+  check_dismiss "duration restarts after blur" [] (tick_outside 349.);
+  check_dismiss "only the timed card expires" [4] (tick_outside 350.);
+  check_dismiss "expiration fires once" [] (tick_outside 500.)
 
 let test_autofocus () =
   let s =

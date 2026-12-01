@@ -387,7 +387,8 @@ let tick ?(live_resize = false) (s : surf) ~t0 =
   ignore (Lui_app.flush d.app);
   apply_actions s (Ui.store_changed s.ui store);
   if not !headless then
-    apply_actions s (Ui.tick_toasts s.ui store ~now_ms:(perf_s () *. 1000.));
+    apply_actions s (Ui.tick_toasts s.ui store
+      ~pointer_in_window:(Sdl.has_mouse_focus d.sdl) ~now_ms:(perf_s () *. 1000.));
   (* Effects can dispatch back into the app — flush once more so the
      patches they produced land in this same frame instead of waiting
      for the next wake-up. *)
