@@ -28,6 +28,14 @@ module Damage : sig
 end
 
 val render : ?workers:int -> scene:Lui_scene.t -> unit -> Image.t
+
+(** Draw once on the caller's domain, resolving each visible image op just
+    before drawing it. Return the original image, a replacement with the same
+    dimensions, or [None] to skip the op. The scene keeps its original image
+    references and the renderer does not retain replacements. *)
+val render_with_images :
+  scene:Lui_scene.t -> resolve_image:(Lui_scene.image -> Lui_scene.image option) -> Image.t
+
 val render_into :
   ?workers:int ->
   image:Image.t ->

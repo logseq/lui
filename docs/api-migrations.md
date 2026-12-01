@@ -674,6 +674,18 @@ ignore (Ui.set_selection ui store id ~anchor:0 ~caret:(String.length text))
 ```
 
 
+### Resolving images during a one-shot CPU raster export
+
+Existing calls to `Lui_raster.render` still read image pixels from the scene.
+For an export that loads images on demand, call
+`Lui_raster.render_with_images ~scene ~resolve_image`. The callback runs
+on the caller's domain for each visible image op. For example,
+`fun image -> if is_deferred image then load image else Some image` keeps
+ordinary scene images and loads deferred ones as needed. Replacements must
+match the dimensions of the original image. Return `None` to skip an
+unavailable image. The rasterizer keeps the original paint order and does
+not retain replacements.
+
 ### Linux native text rasterizes with subpixel antialiasing by default
 
 The Linux Pango text backend now rasterizes monochrome glyphs as horizontal
