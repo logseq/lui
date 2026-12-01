@@ -683,11 +683,9 @@ on macOS to avoid correcting coverage a second time. Keep any explicit
 contrast settings.
 
 ```ocaml
-let gamma_ratios =
-  if is_macos then Lui_scene.default_text_params.gamma_ratios
-  else Lui_scene.gamma_ratios 2.2
-in
-scene.Lui_scene.text <- { scene.Lui_scene.text with gamma_ratios }
+if is_macos then
+  let gamma_ratios = Lui_scene.default_text_params.gamma_ratios in
+  scene.Lui_scene.text <- { scene.Lui_scene.text with gamma_ratios }
 ```
 
 Linux and Windows keep their existing mask behavior. Color glyphs keep
