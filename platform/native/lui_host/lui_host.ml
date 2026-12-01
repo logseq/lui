@@ -494,26 +494,33 @@ let reveal_below_sticky h ~scrollport ~x ~y id =
                 (area.y, 0.) (List.sort compare !cover) in
             let uncovered = uncovered +. max 0. (bottom -. last) in
             let next = if !cover = [] then y else max 0. (y -. (last -. box.y)) in
-            uncovered, next
-        | _ -> 0., y in
-      let revealed, next = probe y in
-      if revealed > 0. then y else
+            Some (uncovered, next)
+        | _ -> None in
+      (match probe y with
+      | None -> y
+      | Some (revealed, _) when revealed > 0. -> y
+      | Some (_, next) ->
         (* Each step puts the target below the headers covering it at the
            current candidate. A stacked header can require another step.
            Keep the best partial reveal if the scroll limit is reached. *)
-        let rec search offset next best pixels step =
+        let rec search offset next best pixels step floor =
           if offset -. next < 0.001 then best else
-          let uncovered, after = probe next in
-          if after >= next then
-            if uncovered > pixels then next else best
-          else if uncovered > pixels then
-            search next after next uncovered 0.
-          else
-            (* If a pinned or releasing header keeps the same area hidden
-               at successive candidates, expand the probe distance. *)
-            let step = max (next -. after) (step *. 2.) in
-            search next (max 0. (next -. step)) best pixels step in
-        search y next y 0. (y -. next)
+          match probe next with
+          | None ->
+              (* An expanded step can exit the clip. Bracket its edge
+                 with the last in-view offset and probe between them. *)
+              search offset ((next +. offset) /. 2.) best pixels 0. next
+          | Some (uncovered, after) ->
+              let best, pixels =
+                if uncovered > pixels then next, uncovered else best, pixels in
+              if after >= next then best
+              else
+                (* If the same area stays hidden, expand the probe distance. *)
+                let step =
+                  if best = next then next -. after
+                  else max (next -. after) (step *. 2.) in
+                search next (max floor (next -. step)) best pixels step floor in
+        search y next y 0. (y -. next) 0.)
   | _ -> y
 
 let layout_virtual_extent h id =
