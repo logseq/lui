@@ -12,6 +12,8 @@ external c_perform :
 external resolve_redirect : string -> string -> string option
   = "lui_fetch_resolve_redirect"
 
+external same_origin : string -> string -> bool = "lui_fetch_same_origin"
+
 type request = {
   url : string;
   meth : string;
@@ -170,9 +172,6 @@ let request_once (r : request) =
     if not ok then Error (if err = "" then "request failed" else err)
     else Ok { status; headers = parse_headers raw_headers; body }
 
-let redirect_origin url =
-  url_scheme url, String.lowercase_ascii (url_authority url)
-
 let rec perform_windows (r : request) remaining =
   match request_once r with
   | Ok response when r.follow_redirects ->
@@ -190,14 +189,14 @@ let rec perform_windows (r : request) remaining =
         (match resolve_redirect r.url location with
         | Some url when url_allowed ~allow_private:r.allow_private url
                         && (url_scheme r.url <> "https" || url_scheme url = "https") ->
-          let same_origin = redirect_origin r.url = redirect_origin url in
+          let keep_credentials = same_origin r.url url in
           let switch_to_get =
             (response.status = 303 && r.meth <> "HEAD")
             || ((response.status = 301 || response.status = 302) && r.meth = "POST")
           in
           let headers = List.filter (fun (name, _) ->
               match String.lowercase_ascii name with
-              | "authorization" | "proxy-authorization" | "cookie" | "host" -> same_origin
+              | "authorization" | "proxy-authorization" | "cookie" | "host" -> keep_credentials
               | "content-length" | "content-type" | "transfer-encoding" -> not switch_to_get
               | _ -> true) r.headers in
           let meth, body = if switch_to_get then "GET", "" else r.meth, r.body in

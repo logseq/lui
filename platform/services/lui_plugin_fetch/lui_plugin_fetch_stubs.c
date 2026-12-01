@@ -348,6 +348,35 @@ static char *utf8_string(const WCHAR *wide)
   return text;
 }
 
+static BOOL crack_http_url(const WCHAR *url, URL_COMPONENTS *parts)
+{
+  parts->dwStructSize = sizeof(*parts);
+  parts->dwHostNameLength = parts->dwUrlPathLength = parts->dwExtraInfoLength = (DWORD)-1;
+  if (!p_WinHttpCrackUrl(url, 0, ICU_REJECT_USERPWD, parts)) return FALSE;
+  if (!parts->dwHostNameLength ||
+      (parts->nScheme != INTERNET_SCHEME_HTTP && parts->nScheme != INTERNET_SCHEME_HTTPS)) {
+    SetLastError(ERROR_WINHTTP_UNRECOGNIZED_SCHEME);
+    return FALSE;
+  }
+  return TRUE;
+}
+
+CAMLprim value lui_fetch_same_origin(value left_v, value right_v)
+{
+  if (!winhttp_available()) return Val_false;
+  WCHAR *left_url = wide_string(left_v);
+  WCHAR *right_url = wide_string(right_v);
+  URL_COMPONENTS left = {0}, right = {0};
+  BOOL match = left_url && right_url &&
+      crack_http_url(left_url, &left) && crack_http_url(right_url, &right) &&
+      left.nScheme == right.nScheme && left.nPort == right.nPort &&
+      CompareStringOrdinal(left.lpszHostName, left.dwHostNameLength,
+          right.lpszHostName, right.dwHostNameLength, TRUE) == CSTR_EQUAL;
+  free(right_url);
+  free(left_url);
+  return Val_bool(match);
+}
+
 static WCHAR *wide_headers(value headers)
 {
   size_t length = 0;
@@ -455,12 +484,7 @@ static DWORD winhttp_request(WCHAR *url, const WCHAR *method, const WCHAR *heade
                              struct win_response *response)
 {
   URL_COMPONENTS parts = {0};
-  parts.dwStructSize = sizeof(parts);
-  parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = (DWORD)-1;
-  if (!p_WinHttpCrackUrl(url, 0, ICU_REJECT_USERPWD, &parts)) return GetLastError();
-  if (parts.dwHostNameLength == 0 ||
-      (parts.nScheme != INTERNET_SCHEME_HTTP && parts.nScheme != INTERNET_SCHEME_HTTPS))
-    return ERROR_WINHTTP_UNRECOGNIZED_SCHEME;
+  if (!crack_http_url(url, &parts)) return GetLastError();
   WCHAR *host = malloc(((size_t)parts.dwHostNameLength + 1) * sizeof(*host));
   WCHAR *path = malloc(((size_t)parts.dwUrlPathLength + parts.dwExtraInfoLength + 2) * sizeof(*path));
   HINTERNET session = NULL, connection = NULL, request = NULL;
@@ -596,6 +620,12 @@ CAMLprim value lui_fetch_perform_bc(value *argv, int argn)
 #endif
 
 #if !defined(_WIN32)
+CAMLprim value lui_fetch_same_origin(value left_v, value right_v)
+{
+  (void)left_v; (void)right_v;
+  return Val_false;
+}
+
 CAMLprim value lui_fetch_resolve_redirect(value base_v, value location_v)
 {
   (void)base_v; (void)location_v;
