@@ -3751,8 +3751,11 @@ Windows supports HTTP and HTTPS. For example, existing callers can continue
 to use `Lui_plugin_fetch.perform (Lui_plugin_fetch.request image_url)` for
 remote images. Windows follow mode rechecks the URL policy on each redirect,
 blocks HTTPS-to-HTTP downgrades, and drops explicit credentials when the
-redirect changes origin. Use the application's local-file loader for file
-URLs on Windows.
+redirect changes origin. Windows rejects credentials embedded in HTTP or
+HTTPS URLs. Supply credentials in an explicit `Authorization` header instead.
+The fetch timeout covers the full request, including redirect hops and response
+body reads. Setting `timeout_ms` to zero disables this deadline. Use the
+application's local-file loader for file URLs on Windows.
 
 ## Unreleased: Apple minimum scroll viewport reference
 
