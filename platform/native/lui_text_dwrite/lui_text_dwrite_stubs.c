@@ -3,8 +3,8 @@
    positioned glyph runs, and rasterizes glyphs into coverage masks or
    color bitmaps.
 
-   The stack on Windows: DirectWrite finds fonts in the system
-   collection, IDWriteTextLayout itemizes, shapes and breaks paragraphs
+   The stack on Windows: DirectWrite finds fonts in private and system
+   collections, IDWriteTextLayout itemizes, shapes and breaks paragraphs
    (handing its glyph runs to a renderer), and IDWriteGlyphRunAnalysis
    rasterizes glyphs, layer by layer for color fonts. */
 
@@ -35,6 +35,7 @@
    are the resolved font's own values. */
 struct lui_font {
   IDWriteFontFace *face;
+  IDWriteFontCollection *collection; /* Borrowed from the text backend. */
   IDWriteTextFormat *format;
   IDWriteFontFallback *fallback;
   WCHAR *family;
@@ -103,14 +104,15 @@ static IDWriteFactory *lui_factory = NULL;
 static IDWriteFactory2 *lui_factory2 = NULL;
 static IDWriteFactory3 *lui_factory3 = NULL;
 static IDWriteFontCollection *lui_coll = NULL;
+static IDWriteFontCollection *lui_private_coll = NULL;
 static IDWriteFontFallback *lui_sysfallback = NULL;
 static IDWriteRenderingParams *lui_params = NULL;
 static WCHAR lui_locale[LOCALE_NAME_MAX_LENGTH];
 static int lui_ready = 0;
 
-static void lui_ensure(void)
+static void lui_init_factory(void)
 {
-  if (lui_ready) return;
+  if (lui_factory != NULL) return;
   HRESULT hr =
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
                         &IID_IDWriteFactory,
@@ -121,8 +123,14 @@ static void lui_ensure(void)
                                 (void **)&lui_factory2);
   IDWriteFactory_QueryInterface(lui_factory, &IID_IDWriteFactory3,
                                 (void **)&lui_factory3);
-  hr = IDWriteFactory_GetSystemFontCollection(lui_factory, &lui_coll,
-                                              FALSE);
+}
+
+static void lui_ensure(void)
+{
+  if (lui_ready) return;
+  lui_init_factory();
+  HRESULT hr = IDWriteFactory_GetSystemFontCollection(lui_factory, &lui_coll,
+                                                     FALSE);
   if (FAILED(hr) || lui_coll == NULL)
     caml_failwith("lui_text_dwrite: no system font collection");
   if (lui_factory2 != NULL) {
@@ -157,6 +165,74 @@ static char *lui_to_utf8(const WCHAR *w)
   if (s == NULL) return NULL;
   WideCharToMultiByte(CP_UTF8, 0, w, -1, s, n, NULL, NULL);
   return s;
+}
+
+static HRESULT lui_add_font_file(IDWriteFontSetBuilder *builder, const WCHAR *path)
+{
+  IDWriteFontFile *file = NULL;
+  HRESULT hr = IDWriteFactory_CreateFontFileReference(lui_factory, path, NULL, &file);
+  if (FAILED(hr)) return hr;
+
+  BOOL supported = FALSE;
+  DWRITE_FONT_FILE_TYPE type;
+  DWRITE_FONT_FACE_TYPE face_type;
+  UINT32 count = 0;
+  hr = IDWriteFontFile_Analyze(file, &supported, &type, &face_type, &count);
+  if (SUCCEEDED(hr) && (!supported || count == 0)) hr = DWRITE_E_FILEFORMAT;
+  for (UINT32 index = 0; SUCCEEDED(hr) && index < count; index++) {
+    IDWriteFontFaceReference *reference = NULL;
+    hr = IDWriteFactory3_CreateFontFaceReference_(lui_factory3, file, index,
+      DWRITE_FONT_SIMULATIONS_NONE, &reference);
+    if (SUCCEEDED(hr)) {
+      hr = IDWriteFontSetBuilder_AddFontFaceReference(builder, reference);
+      IDWriteFontFaceReference_Release(reference);
+    }
+  }
+  IDWriteFontFile_Release(file);
+  return hr;
+}
+
+CAMLprim value lui_dwrite_register_font_files(value paths)
+{
+  CAMLparam1(paths);
+  if (lui_ready)
+    caml_invalid_argument("Lui_text_dwrite.register_font_files: call once before text layout");
+  lui_init_factory();
+  if (lui_factory3 == NULL)
+    caml_failwith("Lui_text_dwrite.register_font_files: requires Windows 10 DirectWrite");
+
+  IDWriteFontSetBuilder *builder = NULL;
+  HRESULT hr = IDWriteFactory3_CreateFontSetBuilder(lui_factory3, &builder);
+  if (FAILED(hr))
+    caml_failwith("Lui_text_dwrite.register_font_files: cannot create a font set builder");
+  for (mlsize_t i = 0; i < Wosize_val(paths); i++) {
+    const char *name = String_val(Field(paths, i));
+    WCHAR *path = lui_to_utf16(name);
+    hr = path != NULL ? lui_add_font_file(builder, path) : E_INVALIDARG;
+    free(path);
+    if (FAILED(hr)) {
+      char message[1024];
+      IDWriteFontSetBuilder_Release(builder);
+      snprintf(message, sizeof(message),
+        "Lui_text_dwrite.register_font_files: cannot load %s (0x%08lx)",
+        name, (unsigned long)hr);
+      caml_failwith(message);
+    }
+  }
+
+  IDWriteFontSet *set = NULL;
+  hr = IDWriteFontSetBuilder_CreateFontSet(builder, &set);
+  IDWriteFontSetBuilder_Release(builder);
+  if (FAILED(hr))
+    caml_failwith("Lui_text_dwrite.register_font_files: cannot create a font set");
+  IDWriteFontCollection1 *collection = NULL;
+  hr = IDWriteFactory3_CreateFontCollectionFromFontSet(lui_factory3, set, &collection);
+  IDWriteFontSet_Release(set);
+  if (FAILED(hr))
+    caml_failwith("Lui_text_dwrite.register_font_files: cannot create a font collection");
+  lui_private_coll = (IDWriteFontCollection *)collection;
+  lui_ensure();
+  CAMLreturn(Val_unit);
 }
 
 /* The English name of localized strings, or their first. */
@@ -245,38 +321,39 @@ static WCHAR *lui_text_utf16(const char *s, int len, int **index,
 
 /* -------------------------------------------------------------- lookup */
 
-/* Whether the system collection has a family. */
-static int lui_has_family(const char *name)
+static BOOL lui_has_family(IDWriteFontCollection *collection, const WCHAR *name,
+                           UINT32 *index)
 {
-  WCHAR *w = lui_to_utf16(name);
-  if (w == NULL) return 0;
-  UINT32 index = 0;
   BOOL exists = FALSE;
   HRESULT hr = IDWriteFontCollection_FindFamilyName(
-    lui_coll, w, &index, &exists);
-  free(w);
-  return !FAILED(hr) && exists;
+    collection, name, index, &exists);
+  return SUCCEEDED(hr) && exists;
 }
 
-/* The face of the family's font best matching weight and style, and
-   the matched font's own weight/style/stretch/family for identity. */
+static IDWriteFontCollection *lui_find_family(const WCHAR *name, UINT32 *index,
+                                               BOOL use_private)
+{
+  if (use_private && lui_private_coll != NULL &&
+      lui_has_family(lui_private_coll, name, index))
+    return lui_private_coll;
+  return lui_has_family(lui_coll, name, index) ? lui_coll : NULL;
+}
+
+/* The face of the family's font best matching weight and style. */
 static IDWriteFontFace *lui_match(const char *family, int weight,
-                                  int italic, WCHAR **fam_out,
-                                  int *w_out, int *st_out, int *sty_out)
+                                  int italic, BOOL use_private)
 {
   WCHAR *w = lui_to_utf16(family);
   if (w == NULL) return NULL;
   UINT32 index = 0;
-  BOOL exists = FALSE;
-  HRESULT hr = IDWriteFontCollection_FindFamilyName(
-    lui_coll, w, &index, &exists);
+  IDWriteFontCollection *collection = lui_find_family(w, &index, use_private);
   free(w);
-  if (FAILED(hr) || !exists) return NULL;
+  if (collection == NULL) return NULL;
 
   IDWriteFontFamily *fam = NULL;
   IDWriteFont *font = NULL;
   IDWriteFontFace *face = NULL;
-  if (FAILED(IDWriteFontCollection_GetFontFamily(lui_coll, index,
+  if (FAILED(IDWriteFontCollection_GetFontFamily(collection, index,
                                                  &fam)))
     return NULL;
   if (FAILED(IDWriteFontFamily_GetFirstMatchingFont(
@@ -284,30 +361,10 @@ static IDWriteFontFace *lui_match(const char *family, int weight,
         italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
         &font)))
     goto done;
-  if (FAILED(IDWriteFont_CreateFontFace(font, &face))) goto done;
-
-  {
-    IDWriteFontFamily *ff = NULL;
-    IDWriteLocalizedStrings *names = NULL;
-    WCHAR *fn = NULL;
-    *w_out = (int)IDWriteFont_GetWeight(font);
-    *st_out = (int)IDWriteFont_GetStretch(font);
-    *sty_out = (int)IDWriteFont_GetStyle(font);
-    if (SUCCEEDED(IDWriteFont_GetFontFamily(font, &ff)) &&
-        SUCCEEDED(IDWriteFontFamily_GetFamilyNames(ff, &names))) {
-      fn = lui_name(names);
-      IDWriteLocalizedStrings_Release(names);
-      IDWriteFontFamily_Release(ff);
-    }
-    *fam_out = fn;
-  }
+  IDWriteFont_CreateFontFace(font, &face);
 done:
   if (font != NULL) IDWriteFont_Release(font);
   if (fam != NULL) IDWriteFontFamily_Release(fam);
-  if (face == NULL) {
-    free(*fam_out);
-    *fam_out = NULL;
-  }
   return face;
 }
 
@@ -327,12 +384,13 @@ static int lui_face_color(IDWriteFontFace *face)
 
 /* A shaping format for a family at size: carries no fallback unless the
    caller sets one (the layout then uses the system's own). */
-static IDWriteTextFormat *lui_format(const WCHAR *family, int weight,
+static IDWriteTextFormat *lui_format(IDWriteFontCollection *collection,
+                                     const WCHAR *family, int weight,
                                      int stretch, int style, double size)
 {
   IDWriteTextFormat *format = NULL;
   HRESULT hr = IDWriteFactory_CreateTextFormat(
-    lui_factory, family, lui_coll, (DWRITE_FONT_WEIGHT)weight,
+    lui_factory, family, collection, (DWRITE_FONT_WEIGHT)weight,
     (DWRITE_FONT_STYLE)style, (DWRITE_FONT_STRETCH)stretch,
     (FLOAT)size, lui_locale, &format);
   if (FAILED(hr)) return NULL;
@@ -360,19 +418,25 @@ static value lui_wrap(IDWriteFontFace *face, FLOAT em_size,
      face, not the request. */
   WCHAR *fam = NULL;
   int weight = 400, stretch = DWRITE_FONT_STRETCH_NORMAL, style = 0;
+  IDWriteFontCollection *collection = lui_coll;
   {
     IDWriteFont *font = NULL;
-    if (SUCCEEDED(IDWriteFontCollection_GetFontFromFontFace(
-          lui_coll, face, &font)) && font != NULL) {
+    if (lui_private_coll != NULL &&
+        SUCCEEDED(IDWriteFontCollection_GetFontFromFontFace(lui_private_coll, face, &font)))
+      collection = lui_private_coll;
+    else
+      IDWriteFontCollection_GetFontFromFontFace(lui_coll, face, &font);
+    if (font != NULL) {
       IDWriteFontFamily *ff = NULL;
       IDWriteLocalizedStrings *names = NULL;
       weight = (int)IDWriteFont_GetWeight(font);
       stretch = (int)IDWriteFont_GetStretch(font);
       style = (int)IDWriteFont_GetStyle(font);
-      if (SUCCEEDED(IDWriteFont_GetFontFamily(font, &ff)) &&
-          SUCCEEDED(IDWriteFontFamily_GetFamilyNames(ff, &names))) {
-        fam = lui_name(names);
-        IDWriteLocalizedStrings_Release(names);
+      if (SUCCEEDED(IDWriteFont_GetFontFamily(font, &ff))) {
+        if (SUCCEEDED(IDWriteFontFamily_GetFamilyNames(ff, &names))) {
+          fam = lui_name(names);
+          IDWriteLocalizedStrings_Release(names);
+        }
         IDWriteFontFamily_Release(ff);
       }
       IDWriteFont_Release(font);
@@ -383,12 +447,12 @@ static value lui_wrap(IDWriteFontFace *face, FLOAT em_size,
   if (fam == NULL) fam = lui_to_utf16(fam8);
 
   char id[768];
-  snprintf(id, sizeof(id), "%s|%d|%d|%d|%.6g",
-           fam8 != NULL ? fam8 : "", weight, stretch, style,
+  snprintf(id, sizeof(id), "%d|%s|%d|%d|%d|%.6g",
+           collection == lui_private_coll, fam8 != NULL ? fam8 : "", weight, stretch, style,
            (double)em_size);
 
   if (format == NULL) {
-    format = lui_format(fam, weight, stretch, style, (double)em_size);
+    format = lui_format(collection, fam, weight, stretch, style, (double)em_size);
   }
 
   v = caml_alloc_custom(&lui_font_ops, sizeof(struct lui_font *), 0, 1);
@@ -396,6 +460,7 @@ static value lui_wrap(IDWriteFontFace *face, FLOAT em_size,
   struct lui_font *h = calloc(1, sizeof(*h));
   if (h == NULL) caml_failwith("lui_text_dwrite: out of memory");
   h->face = face;
+  h->collection = collection;
   h->format = format;
   h->fallback = fb;
   h->family = fam;
@@ -411,25 +476,20 @@ static value lui_wrap(IDWriteFontFace *face, FLOAT em_size,
   CAMLreturn(out);
 }
 
-/* named : family -> size -> weight -> italic -> font option
+/* named : family -> size -> weight -> italic -> use_private -> font option
    The face of [family] best matching weight and italics, or None when
-   the family is not installed. */
+   the family is absent from both collections. */
 CAMLprim value lui_dwrite_named(value vname, value vsize, value vweight,
-                                value vitalic)
+                                value vitalic, value vprivate)
 {
-  CAMLparam4(vname, vsize, vweight, vitalic);
+  CAMLparam5(vname, vsize, vweight, vitalic, vprivate);
   CAMLlocal2(vopt, vfont);
   lui_ensure();
-  WCHAR *fam = NULL;
-  int w, st, sty;
   IDWriteFontFace *face =
     lui_match(String_val(vname), (int)lround(Double_val(vweight)),
-              Bool_val(vitalic), &fam, &w, &st, &sty);
+              Bool_val(vitalic), Bool_val(vprivate));
   if (face == NULL) CAMLreturn(Val_int(0));
-  IDWriteTextFormat *format =
-    lui_format(fam, w, st, sty, Double_val(vsize));
-  free(fam);
-  vfont = lui_wrap(face, (FLOAT)Double_val(vsize), format, NULL);
+  vfont = lui_wrap(face, (FLOAT)Double_val(vsize), NULL, NULL);
   vopt = caml_alloc(1, 0);
   Store_field(vopt, 0, vfont);
   CAMLreturn(vopt);
@@ -455,32 +515,34 @@ CAMLprim value lui_dwrite_system(value vsize, value vweight,
   int weight = (int)lround(Double_val(vweight));
   int italic = Bool_val(vitalic);
   IDWriteFontFace *face = NULL;
-  WCHAR *fam = NULL;
-  int w = 400, st = DWRITE_FONT_STRETCH_NORMAL, sty = 0;
   for (int i = 0; cand[i] != NULL && face == NULL; i++) {
-    face = lui_match(cand[i], weight, italic, &fam, &w, &st, &sty);
+    face = lui_match(cand[i], weight, italic, FALSE);
   }
   /* A system always has some UI font; last resort is its name. */
   if (face == NULL) {
-    face = lui_match("Segoe UI", weight, italic, &fam, &w, &st, &sty);
+    face = lui_match("Segoe UI", weight, italic, FALSE);
   }
   if (face == NULL)
     caml_failwith("lui_text_dwrite: no system font");
-  IDWriteTextFormat *format =
-    lui_format(fam, w, st, sty, Double_val(vsize));
-  free(fam);
-  vfont = lui_wrap(face, (FLOAT)Double_val(vsize), format, NULL);
+  vfont = lui_wrap(face, (FLOAT)Double_val(vsize), NULL, NULL);
   CAMLreturn(vfont);
 }
 
-/* cascade : font -> string array -> weight -> italic -> font
-   [font] with the named families (the installed ones) tried before the
+CAMLprim value lui_dwrite_cascade_id(value vfont)
+{
+  /* The cache key holds the font as well, keeping this COM reference
+     alive. Interface pointers are aligned, so drop the low bit to make
+     room for the OCaml integer tag. */
+  return Val_long((uintnat)Lui_font_val(vfont)->fallback >> 1);
+}
+
+/* cascade : font -> (string * bool) array -> font
+   [font] with the available named families tried before the
    system's own fallbacks for glyphs it lacks: the shaping format gets
    an explicit font fallback chain. */
-CAMLprim value lui_dwrite_cascade(value vfont, value vnames,
-                                  value vweight, value vitalic)
+CAMLprim value lui_dwrite_cascade(value vfont, value vnames)
 {
-  CAMLparam4(vfont, vnames, vweight, vitalic);
+  CAMLparam2(vfont, vnames);
   CAMLlocal1(vout);
   struct lui_font *base = Lui_font_val(vfont);
   mlsize_t n = Wosize_val(vnames);
@@ -495,13 +557,17 @@ CAMLprim value lui_dwrite_cascade(value vfont, value vnames,
           lui_factory2, &builder)) && builder != NULL) {
       DWRITE_UNICODE_RANGE all = { 0, 0x10FFFF };
       for (mlsize_t i = 0; i < n; i++) {
-        const char *name = String_val(Field(vnames, i));
-        if (!lui_has_family(name)) continue;
+        value entry = Field(vnames, i);
+        const char *name = String_val(Field(entry, 0));
         WCHAR *w = lui_to_utf16(name);
         if (w == NULL) continue;
+        UINT32 index = 0;
+        IDWriteFontCollection *collection =
+          lui_find_family(w, &index, Bool_val(Field(entry, 1)));
         const WCHAR *targets[1] = { w };
-        IDWriteFontFallbackBuilder_AddMapping(
-          builder, &all, 1, targets, 1, lui_coll, NULL, NULL, 1.0f);
+        if (collection != NULL)
+          IDWriteFontFallbackBuilder_AddMapping(
+            builder, &all, 1, targets, 1, collection, NULL, NULL, 1.0f);
         free(w);
       }
       if (lui_sysfallback != NULL) {
@@ -511,7 +577,7 @@ CAMLprim value lui_dwrite_cascade(value vfont, value vnames,
       IDWriteFontFallbackBuilder_CreateFontFallback(builder, &fb);
       IDWriteFontFallbackBuilder_Release(builder);
     }
-    format = lui_format(base->family, base->weight, base->stretch,
+    format = lui_format(base->collection, base->family, base->weight, base->stretch,
                         base->style, base->size);
     if (format != NULL && fb != NULL) {
       IDWriteTextFormat1 *f1 = NULL;
@@ -641,7 +707,7 @@ CAMLprim value lui_dwrite_fallback(value vfont, value vstr)
   FLOAT scale = 1.0f;
   HRESULT hr = IDWriteFontFallback_MapCharacters(
     fb, (IDWriteTextAnalysisSource *)&tas, 0, (UINT32)nunits,
-    lui_coll, h->family, (DWRITE_FONT_WEIGHT)h->weight,
+    h->collection, h->family, (DWRITE_FONT_WEIGHT)h->weight,
     (DWRITE_FONT_STYLE)h->style, (DWRITE_FONT_STRETCH)h->stretch,
     &mlen, &mapped, &scale);
   free(text);
@@ -733,21 +799,22 @@ struct lui_run {
   UINT16 *clusters;
 };
 
-static struct lui_run *lui_runs = NULL;
-static int lui_nruns = 0;
-static int lui_capruns = 0;
+struct lui_run_buffer {
+  struct lui_run *runs;
+  int count, capacity;
+};
 
-static void lui_runs_clear(void)
+static void lui_runs_free(struct lui_run_buffer *buffer)
 {
-  for (int i = 0; i < lui_nruns; i++) {
-    struct lui_run *r = &lui_runs[i];
+  for (int i = 0; i < buffer->count; i++) {
+    struct lui_run *r = &buffer->runs[i];
     if (r->face != NULL) IDWriteFontFace_Release(r->face);
     free(r->glyphs);
     free(r->advances);
     free(r->offsets);
     free(r->clusters);
   }
-  lui_nruns = 0;
+  free(buffer->runs);
 }
 
 /* What SetDrawingEffect hands each glyph run: the span's resolved
@@ -855,19 +922,20 @@ static int lui_u16_of_byte(const int *index, int nunits, int b)
   return lo;
 }
 
-static void lui_collect(const DWRITE_GLYPH_RUN *run,
-                        const DWRITE_GLYPH_RUN_DESCRIPTION *desc,
-                        IUnknown *effect)
+static struct lui_run *lui_collect(struct lui_run_buffer *buffer,
+                                   const DWRITE_GLYPH_RUN *run,
+                                   const DWRITE_GLYPH_RUN_DESCRIPTION *desc,
+                                   IUnknown *effect)
 {
-  if (lui_nruns == lui_capruns) {
-    int cap = lui_capruns ? lui_capruns * 2 : 16;
+  if (buffer->count == buffer->capacity) {
+    int cap = buffer->capacity ? buffer->capacity * 2 : 16;
     struct lui_run *nr =
-      realloc(lui_runs, (size_t)cap * sizeof(*nr));
-    if (nr == NULL) return;
-    lui_runs = nr;
-    lui_capruns = cap;
+      realloc(buffer->runs, (size_t)cap * sizeof(*nr));
+    if (nr == NULL) return NULL;
+    buffer->runs = nr;
+    buffer->capacity = cap;
   }
-  struct lui_run *r = &lui_runs[lui_nruns];
+  struct lui_run *r = &buffer->runs[buffer->count++];
   memset(r, 0, sizeof(*r));
   r->face = run->fontFace;
   if (r->face != NULL) IDWriteFontFace_AddRef(r->face);
@@ -904,7 +972,7 @@ static void lui_collect(const DWRITE_GLYPH_RUN *run,
              (size_t)r->n * sizeof(UINT16));
     }
   }
-  lui_nruns++;
+  return r;
 }
 
 /* ----------------------------------------------------------- renderer */
@@ -960,8 +1028,8 @@ static HRESULT STDMETHODCALLTYPE ren_draw(
   DWRITE_MEASURING_MODE mode, const DWRITE_GLYPH_RUN *run,
   const DWRITE_GLYPH_RUN_DESCRIPTION *desc, IUnknown *effect)
 {
-  (void)This; (void)ctx; (void)x; (void)y; (void)mode;
-  lui_collect(run, desc, effect);
+  (void)This; (void)x; (void)y; (void)mode;
+  lui_collect(ctx, run, desc, effect);
   return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE ren_underline(
@@ -983,7 +1051,7 @@ static HRESULT STDMETHODCALLTYPE ren_inline(
   IDWriteInlineObject *obj, WINBOOL sideways, WINBOOL rtl,
   IUnknown *effect)
 {
-  (void)This; (void)ctx; (void)x; (void)y; (void)sideways;
+  (void)This; (void)x; (void)y; (void)sideways;
   if (obj->lpVtbl != &lui_inline_vtbl) return S_OK;
   const struct lui_inline *object = (const struct lui_inline *)obj;
   const UINT16 glyph = LUI_INLINE_GLYPH;
@@ -999,10 +1067,8 @@ static HRESULT STDMETHODCALLTYPE ren_inline(
     .textPosition = object->position,
     .stringLength = 1
   };
-  int previous_count = lui_nruns;
-  lui_collect(&run, &desc, effect);
-  if (lui_nruns > previous_count)
-    lui_runs[previous_count].object = object;
+  struct lui_run *collected = lui_collect(ctx, &run, &desc, effect);
+  if (collected != NULL) collected->object = object;
   return S_OK;
 }
 
@@ -1133,8 +1199,8 @@ static value lui_lines_of_layout(struct lui_font *h,
     if (FAILED(hr)) nlines = 0;
   }
 
-  lui_runs_clear();
-  IDWriteTextLayout_Draw(layout, NULL, &lui_renderer, 0.f, 0.f);
+  struct lui_run_buffer buffer = {0};
+  IDWriteTextLayout_Draw(layout, &buffer, &lui_renderer, 0.f, 0.f);
 
   /* Line ends in code units, cumulative. */
   UINT32 *ends = malloc((size_t)(nlines ? nlines : 1) * sizeof(UINT32));
@@ -1145,12 +1211,12 @@ static value lui_lines_of_layout(struct lui_font *h,
   }
 
   /* Per-run line, origin and total advance. */
-  int *rl = malloc((size_t)lui_nruns * sizeof(int));
-  float *rx = malloc((size_t)lui_nruns * sizeof(float));
-  float *rt = malloc((size_t)lui_nruns * sizeof(float));
+  int *rl = malloc((size_t)buffer.count * sizeof(int));
+  float *rx = malloc((size_t)buffer.count * sizeof(float));
+  float *rt = malloc((size_t)buffer.count * sizeof(float));
   int *rnr = calloc((size_t)(nlines ? nlines : 1), sizeof(int));
-  for (int i = 0; i < lui_nruns; i++) {
-    struct lui_run *r = &lui_runs[i];
+  for (int i = 0; i < buffer.count; i++) {
+    struct lui_run *r = &buffer.runs[i];
     rl[i] = -1;
     for (UINT32 li = 0; li < nlines; li++) {
       if (ends[li] >= r->pos + 1) { rl[i] = (int)li; break; }
@@ -1176,10 +1242,10 @@ static value lui_lines_of_layout(struct lui_font *h,
   for (UINT32 li = 0; li < nlines; li++) {
     /* Typographic width: the right edge of the rightmost run. */
     float lw = 0.f;
-    for (int i = 0; i < lui_nruns; i++) {
+    for (int i = 0; i < buffer.count; i++) {
       if (rl[i] != (int)li) continue;
       float right =
-        lui_runs[i].rtl ? rx[i] : rx[i] + rt[i];
+        buffer.runs[i].rtl ? rx[i] : rx[i] + rt[i];
       if (right > lw) lw = right;
     }
 
@@ -1187,9 +1253,9 @@ static value lui_lines_of_layout(struct lui_font *h,
        below the baseline, like the line's typographic bounds. */
     double asc = 0., desc = 0.;
     int any = 0;
-    for (int i = 0; i < lui_nruns; i++) {
+    for (int i = 0; i < buffer.count; i++) {
       if (rl[i] != (int)li) continue;
-      struct lui_run *r = &lui_runs[i];
+      struct lui_run *r = &buffer.runs[i];
       if (r->object != NULL) {
         any = 1;
         if (r->object->ascent > asc) asc = r->object->ascent;
@@ -1221,10 +1287,10 @@ static value lui_lines_of_layout(struct lui_font *h,
 
     vruns = caml_alloc((mlsize_t)rnr[li], 0);
     int ri = 0;
-    for (int i = 0; i < lui_nruns; i++) {
+    for (int i = 0; i < buffer.count; i++) {
       if (rl[i] != (int)li) continue;
       Store_field(vruns, ri,
-                  lui_shape_run(&lui_runs[i], rx[i], index, nunits,
+                  lui_shape_run(&buffer.runs[i], rx[i], index, nunits,
                                 base));
       ri++;
     }
@@ -1249,7 +1315,7 @@ static value lui_lines_of_layout(struct lui_font *h,
     made++;
   }
 
-  lui_runs_clear();
+  lui_runs_free(&buffer);
   free(metrics);
   free(ends);
   free(rl); free(rx); free(rt); free(rnr);
@@ -1418,6 +1484,7 @@ CAMLprim value lui_dwrite_shape_spans(value vfont, value vstr,
     }
     if (Field(sp, 2) != Val_int(0)) {
       struct lui_font *hf = Lui_font_val(Field(Field(sp, 2), 0));
+      IDWriteTextLayout_SetFontCollection(layout, hf->collection, rng);
       if (hf->family != NULL)
         IDWriteTextLayout_SetFontFamilyName(layout, hf->family, rng);
       IDWriteTextLayout_SetFontWeight(
@@ -1797,12 +1864,16 @@ static value unsupported(void) {
   return Val_unit;
 }
 
-CAMLprim value lui_dwrite_named(value a, value b, value c, value d) {
-  (void)a; (void)b; (void)c; (void)d; return unsupported(); }
+CAMLprim value lui_dwrite_register_font_files(value paths) {
+  (void)paths; return unsupported(); }
+CAMLprim value lui_dwrite_cascade_id(value font) {
+  (void)font; return Val_int(0); }
+CAMLprim value lui_dwrite_named(value a, value b, value c, value d, value e) {
+  (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
 CAMLprim value lui_dwrite_system(value a, value b, value c, value d) {
   (void)a; (void)b; (void)c; (void)d; return unsupported(); }
-CAMLprim value lui_dwrite_cascade(value a, value b, value c, value d) {
-  (void)a; (void)b; (void)c; (void)d; return unsupported(); }
+CAMLprim value lui_dwrite_cascade(value a, value b) {
+  (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_dwrite_fallback(value a, value b) {
   (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_dwrite_metrics(value a) {

@@ -47,11 +47,14 @@ type bitmap = {
   pixels : bytes;
 }
 
-external c_named : string -> float -> float -> bool -> font option
+external c_register_font_files : string array -> unit
+  = "lui_dwrite_register_font_files"
+
+external c_named : string -> float -> float -> bool -> bool -> font option
   = "lui_dwrite_named"
 external c_system : float -> float -> bool -> bool -> font
   = "lui_dwrite_system"
-external c_cascade : font -> string array -> float -> bool -> font
+external c_cascade : font -> (string * bool) array -> font
   = "lui_dwrite_cascade"
 external c_fallback : font -> string -> font option
   = "lui_dwrite_fallback"
@@ -59,6 +62,7 @@ external c_metrics : font -> float * float * float * float
   = "lui_dwrite_metrics"
 external c_is_color : font -> bool = "lui_dwrite_is_color"
 external c_family : font -> string = "lui_dwrite_family"
+external c_cascade_id : font -> int = "lui_dwrite_cascade_id" [@@noalloc]
 external c_shape : font -> string -> float -> bool -> int -> line array
   = "lui_dwrite_shape"
 external c_rasterize : font -> int -> float -> float -> float ->
@@ -82,7 +86,7 @@ external c_shape_spans : font -> string -> float -> bool -> int ->
 (* CSS weight, which the platform font matching takes natively. *)
 let dwrite_weight w = float (min (max w 100) 900)
 (* Generic family names and their concrete expansions. *)
-type slot = System of bool | Named of string list
+type slot = System of bool | Named of { names : string list; use_private : bool }
 
 let slot_of_family f =
   let n = String.lowercase_ascii (String.trim f) in
@@ -91,10 +95,11 @@ let slot_of_family f =
   | "-apple-system" | "blinkmacsystemfont" -> Some (System false)
   | "monospace" | "ui-monospace" -> Some (System true)
   | "serif" | "ui-serif" ->
-    Some (Named [ "Times New Roman"; "Cambria"; "Georgia" ])
+    Some (Named { names = [ "Times New Roman"; "Cambria"; "Georgia" ];
+                  use_private = false })
   | "cursive" | "fantasy" | "emoji" | "math" | "fangsong" ->
-    Some (Named [ n ])
-  | _ -> Some (Named [ String.trim f ])
+    Some (Named { names = [ n ]; use_private = true })
+  | _ -> Some (Named { names = [ String.trim f ]; use_private = true })
 
 let slots_of_families families =
   List.concat_map (String.split_on_char ',') families
@@ -102,20 +107,20 @@ let slots_of_families families =
 
 let make_font ~families ~weight ~italic ~size =
   let w = dwrite_weight weight in
-  (* The first family the system has decides the font; the rest of the
+  (* The first available family decides the font; the rest of the
      named families come before the system's fallbacks. *)
-  let rec first_match = function
+  let rec first_match use_private = function
     | [] -> None
     | n :: ns ->
-      (match c_named n size w italic with
+      (match c_named n size w italic use_private with
        | Some _ as f -> f
-       | None -> first_match ns)
+       | None -> first_match use_private ns)
   in
   let rec pick = function
     | [] -> `Sys (c_system size w italic false)
     | System mono :: _ -> `Sys (c_system size w italic mono)
-    | Named names :: rest ->
-      (match first_match names with
+    | Named { names; use_private } :: rest ->
+      (match first_match use_private names with
        | Some f -> `Named (f, rest)
        | None -> pick rest)
   in
@@ -123,27 +128,37 @@ let make_font ~families ~weight ~italic ~size =
   | `Sys f -> f
   | `Named (f, rest) ->
     let cascade =
-      List.concat_map (function Named ns -> ns | System _ -> []) rest
+      List.concat_map (function
+        | Named { names; use_private } -> List.map (fun name -> name, use_private) names
+        | System _ -> []) rest
     in
     (match cascade with
      | [] -> f
-     | ns -> c_cascade f (Array.of_list ns) w italic)
+     | ns -> c_cascade f (Array.of_list ns))
 (* The same arguments give the same font. *)
 let cache : (string list * float * int * bool, font) Hashtbl.t =
   Hashtbl.create 16
 
+(* Protect both the first DirectWrite lookup and the shared font cache. *)
+let font_mutex = Mutex.create ()
+
+let register_font_files paths =
+  Mutex.protect font_mutex (fun () -> c_register_font_files paths)
+
 let create ?(families = []) ?(weight = 400) ?(italic = false) ~size () =
   let key = (families, size, weight, italic) in
-  match Hashtbl.find_opt cache key with
-  | Some f -> f
-  | None ->
-    let f = make_font ~families ~weight ~italic ~size in
-    Hashtbl.add cache key f;
-    f
+  Mutex.protect font_mutex (fun () ->
+    match Hashtbl.find_opt cache key with
+    | Some f -> f
+    | None ->
+      let f = make_font ~families ~weight ~italic ~size in
+      Hashtbl.add cache key f;
+      f)
 
 let system ?(weight = 400) ?(italic = false) ?(monospace = false)
     ~size () =
-  c_system size (dwrite_weight weight) italic monospace
+  Mutex.protect font_mutex (fun () ->
+    c_system size (dwrite_weight weight) italic monospace)
 
 let fallback = c_fallback
 
@@ -971,13 +986,19 @@ let clamp_spans ~max_lines ~width ~rtl ?line_height font spans layout =
   longest_fit (Array.length cuts - 1)
 
 module Cache = struct
+  (* Font equality identifies a glyph face. Layout also depends on the
+     fallback chain, which may differ between handles for the same face. *)
+  type font_key = font * int
+
+  let font_key font = font, c_cascade_id font
+
   (* Keep the full object metrics and quantize kern to thousandths of a point. *)
   type span_sig =
-    (int * int * font option * int option * int * int * inline_object option) list
+    (int * int * font_key option * int option * int * int * inline_object option) list
 
   type key =
     | K_sentinel
-    | K of string * float * bool * float option * font * span_sig * int option
+    | K of string * float * bool * float option * font_key * span_sig * int option
 
   (* Intrusive doubly-linked list behind the table: head.next is the
      hottest entry, head.prev the eviction candidate. *)
@@ -1059,7 +1080,7 @@ module Cache = struct
       v
 
   let layout t ?(rtl = false) ?(width = 0.) ?line_height f s =
-    get t ~key:(K (s, width, rtl, line_height, f, [], None))
+    get t ~key:(K (s, width, rtl, line_height, font_key f, [], None))
       ~text_len:(String.length s)
       (fun () -> layout ~width ~rtl ?line_height f s)
 
@@ -1071,13 +1092,13 @@ module Cache = struct
     List.map
       (fun sp ->
          let a, b = sp.range in
-         (a, b, sp.style.sfont, sp.style.scolor,
+         (a, b, Option.map font_key sp.style.sfont, sp.style.scolor,
           int_of_float (sp.style.skern *. 1024.), sp.style.sunder, sp.style.sobject))
       spans
 
   let layout_spans t ?(rtl = false) ?(width = 0.) ?line_height ?max_lines f spans =
     let s = span_text spans in
-    get t ~key:(K (s, width, rtl, line_height, f, sig_of_spans spans, max_lines))
+    get t ~key:(K (s, width, rtl, line_height, font_key f, sig_of_spans spans, max_lines))
       ~text_len:(String.length s)
       (fun () ->
         let layout = layout_spans ~width ~rtl ?line_height f spans in
