@@ -181,7 +181,7 @@ val set_frame : t -> rect -> unit
 
 val frame : t -> rect
 (** The native overlay's visible frame, or the full frame for composited
-    views, in top-left logical points. *)
+    views, in top-left logical points. X11 overlay readback returns zeros. *)
 
 val capture_page : t -> bytes option
 (** [capture_page t] snapshots the visible page as PNG bytes. Pumps the
