@@ -761,6 +761,7 @@ body {
 
   .lui-toast-body {
     overflow-wrap: anywhere;
+    touch-action: pan-y pinch-zoom;
   }
 
   :where(.lui-toast-viewport:not(:hover):not(:focus-within) > .lui-toast:not(:last-child)) {

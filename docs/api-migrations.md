@@ -25,6 +25,9 @@ toast ~duration:0 ~on_dismiss:dismiss
   [toast_content ~status:status_icon ~close:close_button [body]]
 ```
 
+On Web, gestures beginning in the scrollable body are reserved for scrolling.
+The surrounding toast still supports swipe dismissal.
+
 ### Clipping native webviews without changing the WKWebView viewport
 
 Hosts that previously passed a visible intersection to
