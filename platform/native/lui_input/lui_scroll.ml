@@ -231,7 +231,8 @@ let scroll_ancestor store id =
 
 (* Reveal [id] inside its nearest scrollable ancestor — minimal
    reveal on both axes (a clipped column scrolls horizontally too). *)
-let scroll_show ?within ?(presented_rect = fun _ -> None) env store st id =
+let scroll_show ?within ?(presented_rect = fun _ -> None)
+    ?(presented_frame = fun _ -> None) env store st id =
   match scroll_ancestor store id with
   | None -> (st, [])
   | Some a ->
@@ -250,22 +251,29 @@ let scroll_show ?within ?(presented_rect = fun _ -> None) env store st id =
       in
       let top = nr.y -. ar.y and left = nr.x -. ar.x in
       let off_y = offset st Y a and off_x = offset st X a in
+      let on_screen =
+        match presented_frame id, presented_rect a, presented_rect id with
+        | Some frame, Some (port : rect), Some (target : rect) ->
+            let painted = area frame.Lui_paint.f_rect in
+            let clip = frame.f_clipped in
+            let visible =
+              match within with
+              | None -> not (rect_empty (rect_intersect painted clip))
+              | Some _ ->
+                  painted.x >= clip.x && painted.y >= clip.y
+                  && painted.x +. painted.w <= clip.x +. clip.w
+                  && painted.y +. painted.h <= clip.y +. clip.h in
+            if not visible
+            then None
+            else Some (target.x -. port.x, target.y -. port.y)
+        | _ -> None in
       let choose off lo size view projected =
         match projected with
         | Some on_screen when abs_float (on_screen -. (lo -. off)) > 1e-6 ->
-          (* A sticky inset can intentionally leave a visible part outside
-             the clip. Focus on the visible control must not scroll back
-             to its flow slot. Explicit caret ranges still reveal fully. *)
-          if within = None then off
-          else reveal (on_screen +. off) (on_screen +. off +. size) off view
+            off
+        (* A clipped caret can remain pinned after a small scroll.
+           Reveal its flow position so the sticky inset can release. *)
         | _ -> reveal lo (lo +. size) off view in
-      let on_screen =
-        match presented_rect a, presented_rect id with
-        | Some port, Some target ->
-            let target = area target in
-            if rect_empty (rect_intersect port target) then None
-            else Some (target.x -. port.x, target.y -. port.y)
-        | _ -> None in
       let st, a1 =
         set_offset env store st Y a
           (choose off_y top nr.h ar.h (Option.map snd on_screen))

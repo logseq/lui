@@ -347,9 +347,11 @@ module Ui : sig
 
   val set_content_rect : t -> (int -> Lui_scene.rect) -> unit
 
-  val set_presented_rect : t -> (int -> Lui_scene.rect option) -> unit
-  (** Supply translated geometry for revealing keyboard and accessibility
-      focus. Keep [set_content_rect] on the unscrolled layout. *)
+  val set_presented_rect :
+    t -> frame:(int -> Lui_paint.frame option) ->
+    (int -> Lui_scene.rect option) -> unit
+  (** Supply translated layout boxes and clipped paint frames for focus
+      and caret reveal. Keep [set_content_rect] on the unscrolled layout. *)
 
   (** Layout-engine forwards for virtual-list math: the pieces
       scroll-target resolution, visible-range reports and

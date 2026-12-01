@@ -2784,6 +2784,27 @@ let frame_of ~scale ~viewport store id kind p parent_r clip =
       f_parent_r = (if contents then parent_r else r) },
     if clips_own then Some clipped else clip )
 
+(* Resolve one node along its paint ancestry without walking siblings. *)
+let frame_at ~scale ~viewport ~hidden store ~layout id =
+  let rec step id =
+    if hidden id || not (node_shown store id) then None
+    else
+      let parent =
+        match Lui_store.parent store id with
+        | None -> Some (viewport, None)
+        | Some pid ->
+            Option.map (fun (f, clip) -> f.f_parent_r, clip) (step pid) in
+      Option.map (fun (parent_r, clip) ->
+        let kind = Lui_store.kind store id in
+        let clip =
+          if popup_kind kind && not (unboxed store id) then None else clip in
+        frame_of ~scale ~viewport store id kind (layout id) parent_r clip)
+        parent in
+  if not (Lui_store.mem store id) then None
+  else
+    Option.map (fun (f, _) ->
+      { f with f_clipped = rect_intersect viewport f.f_clipped }) (step id)
+
 (* Walk the forest in paint order — z-sorted siblings, popups
    promoted out of their ancestors' clips into a deferred overlay
    pass, display:contents unboxed — carrying [clip] (the accumulated

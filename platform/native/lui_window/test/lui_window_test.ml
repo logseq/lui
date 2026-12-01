@@ -3733,6 +3733,72 @@ let test_assembly_sticky_scroll () =
   Alcotest.(check (option int)) "next section wins below the released header" (Some 7)
     (hit store rects ~x:10. ~y:10.)
 
+let test_assembly_sticky_focus_clip () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Split);
+      CreateNode (4, Column); CreateNode (5, Column); CreateNode (6, Box);
+      CreateNode (7, Button); CreateNode (8, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 8, 1);
+      InsertChild (3, 4, 0); InsertChild (4, 5, 0);
+      InsertChild (5, 6, 0); InsertChild (5, 7, 1);
+      SetProp (2, HeightValue, IntValue 100);
+      SetProp (3, HeightValue, IntValue 50);
+      SetProp (4, HeightValue, IntValue 50);
+      SetProp (5, HeightValue, IntValue 130);
+      SetProp (6, HeightValue, IntValue 30);
+      SetProp (7, HeightValue, IntValue 20);
+      SetProp (7, Position, StringValue "sticky");
+      SetProp (7, InsetTop, FloatValue (-4.));
+      SetProp (8, HeightValue, IntValue 250) ] in
+  let store = Assembly.store asm and ui = Assembly.ui asm in
+  let rects = Assembly.rects asm in
+  let check_y = Alcotest.(check (float 0.001)) in
+  ignore (Assembly.handle asm (Input.Move (10., 10.)));
+  ignore (Assembly.handle asm (Input.Wheel (0., -1.5)));
+  ignore (Assembly.repaint asm);
+  check_y "header is pinned to the outer scrollport" (-4.) (Rects.get rects 7).y;
+  Alcotest.(check bool) "pane clips the pinned header" true
+    (hit store rects ~x:10. ~y:10. <> Some 7);
+  ignore (Assembly.handle asm (key Input.Tab));
+  Alcotest.(check int) "Tab focuses the header" 7 (Ui.focused ui);
+  check_y "focus reveals the clipped header" 30. (Ui.scroll_offset ui 2);
+  ignore (Assembly.repaint asm);
+  Alcotest.(check (option int)) "revealed header can be hit" (Some 7)
+    (hit store rects ~x:10. ~y:10.)
+
+let test_assembly_sticky_caret_reveal () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
+      CreateNode (4, Box); CreateNode (5, Textarea); CreateNode (6, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+      InsertChild (3, 4, 0); InsertChild (3, 5, 1); InsertChild (3, 6, 2);
+      SetProp (2, HeightValue, IntValue 100);
+      SetProp (3, HeightValue, IntValue 320);
+      SetProp (4, HeightValue, IntValue 30);
+      SetProp (5, HeightValue, IntValue 40);
+      SetProp (5, Position, StringValue "sticky");
+      SetProp (5, InsetTop, FloatValue (-4.));
+      SetProp (6, HeightValue, IntValue 250) ] in
+  let store = Assembly.store asm and ui = Assembly.ui asm in
+  let cancel =
+    Ui.register_textarea ui store ~node:5
+      { snapshot = (fun () -> { text = "a"; selection = { anchor = 0; head = 0 } });
+        propose = ignore; focus_changed = ignore; key_down = (fun _ _ ~repeat:_ -> false) }
+  in
+  Ui.set_caret_ops ui (fun _ _ _ ~lw:_ ~lh:_ ->
+    { c_before = Fun.id; c_after = Fun.id; c_up = Fun.id; c_down = Fun.id;
+      c_rect = (fun _ -> 5., 0., 16.) });
+  Ui.set_focused ui store 5;
+  ignore (Ui.scroll_to ui store 2 66.);
+  ignore (Assembly.repaint asm);
+  let check_y = Alcotest.(check (float 0.001)) in
+  let rects = Assembly.rects asm in
+  check_y "the first caret line starts above the clip" (-4.) (Rects.get rects 5).y;
+  ignore (Ui.reveal_textarea_caret ui store);
+  ignore (Assembly.repaint asm);
+  check_y "the first caret line is fully visible" 0. (Rects.get rects 5).y;
+  cancel ()
+
 let ordinary_menu_ops selected =
   [
     CreateNode (5, DropdownMenu);
@@ -5645,6 +5711,8 @@ let () =
           Alcotest.test_case "scroll caps" `Quick
             test_assembly_scroll_caps;
           Alcotest.test_case "sticky scroll" `Quick test_assembly_sticky_scroll;
+          Alcotest.test_case "sticky focus clip" `Quick test_assembly_sticky_focus_clip;
+          Alcotest.test_case "sticky caret reveal" `Quick test_assembly_sticky_caret_reveal;
           Alcotest.test_case "inset scroll caps" `Quick test_assembly_inset_scroll_caps;
           Alcotest.test_case "nested clip scroll caps" `Quick test_assembly_nested_clip_caps;
           Alcotest.test_case "intrinsic menu scroll" `Quick test_assembly_menu_scroll;

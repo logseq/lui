@@ -10,7 +10,8 @@ through the window assembly. Custom hosts can supply live scroll state:
 ```ocaml
 Lui_host.set_scroll_offsets host ~epoch:(fun () -> Ui.scroll_epoch ui)
   ~x:(Ui.scroll_offset_x ui) ~y:(Ui.scroll_offset ui);
-Ui.set_presented_rect ui (Lui_host.presented_rect host);
+Ui.set_presented_rect ui ~frame:(Lui_host.presented_frame host)
+  (Lui_host.presented_rect host);
 let pointer_rect id = Lui_host.presented_rect host id
 ```
 
@@ -22,6 +23,9 @@ To phase in sticky placement, pass `~sticky:(fun store id -> ...)` with
 a stable eligibility predicate for the supported nodes. Omit it to
 enable all sticky nodes. Virtual lists still decide which rows to mount
 using flow geometry, so put a sticky header outside their recycled rows.
+Focus reveal preserves the scroll position of a pinned control with any
+visible area. A fully clipped control or a partially or fully clipped
+caret uses its flow position for reveal.
 
 Use `Lui_host.viewport host` for the window's device-pixel bounds, with
 origin `(0, 0)`. For example, clip a presented frame with

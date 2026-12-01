@@ -201,6 +201,10 @@ val presented_rect : t -> int -> Lui_scene.rect option
     and sticky constraints. Clipping and popup presentation are applied
     by the paint walk. Use {!layout_rect} when computing scroll extents. *)
 
+val presented_frame : t -> int -> Lui_paint.frame option
+(** Resolve the node's paint geometry and clip against its paint
+    ancestors and the window viewport, using the last synced layout. *)
+
 val set_vport : t -> (int -> (float * float) option) -> unit
 (** Install the virtual-list viewport feed: [f id] reports the node's
     content-space visible range (start, extent, device px) — the scroll

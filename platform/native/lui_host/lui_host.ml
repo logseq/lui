@@ -323,6 +323,23 @@ let presented_rect h id =
   | Some rect_of -> rect_of id
   | None -> layout_rect h id
 
+(* An explicit paint hook takes precedence over the engine layout. *)
+let paint_layout h =
+  match h.layout with
+  | Some l when h.hooks.layout == Lui_paint.default_hooks.layout ->
+      (match h.scroll_placement with
+       | None -> l.lhook
+       | Some rect_of ->
+           fun id ->
+             match rect_of id with
+             | Some rect -> Lui_paint.placement_of_rect rect
+             | None -> l.lhook id)
+  | _ -> h.hooks.layout
+
+let presented_frame h id =
+  Lui_paint.frame_at ~scale:h.scale ~viewport:(viewport h) ~hidden:h.hidden
+    h.store ~layout:(paint_layout h) id
+
 let add_sticky_moves h moved =
   let store = h.store in
   let revision = Lui_store.layout_rev store in
@@ -583,35 +600,22 @@ let sync_layout h l =
 (* Paint the current tree and render; returns pixel bytes. *)
 let repaint h =
   prof "repaint begin";
-  let hooks, moved =
+  let moved =
     match h.layout with
-    | None -> (h.hooks, None)
+    | None -> None
     | Some l ->
       (* Rebuilt every repaint, never per batch: the engine must see
          the store as it is NOW (several batches may land between
          paints) and the current frame size — layout is the single
          place that resolves both. *)
       let mv = sync_layout h l in
-      (* The engine hook yields to an explicitly supplied
-         hooks.layout; the zero-rect default does. *)
-      let hooks =
-        if h.hooks.layout != Lui_paint.default_hooks.layout then h.hooks
-        else match h.scroll_placement with
-          | None -> { h.hooks with layout = l.lhook }
-          | Some rect_of ->
-            let layout id =
-              match rect_of id with
-              | Some rect -> Lui_paint.placement_of_rect rect
-              | None -> l.lhook id in
-            { h.hooks with layout }
-      in
       if Option.is_some h.scroll_placement then add_sticky_moves h mv;
       Hashtbl.iter
         (fun id () -> Hashtbl.replace mv id ())
         h.moved_hints;
-      (hooks, Some mv)
+      Some mv
   in
-  let hooks = { hooks with Lui_paint.hidden = h.hidden } in
+  let hooks = { h.hooks with layout = paint_layout h; hidden = h.hidden } in
   prof "layout done";
   (* The window clear follows the app theme's "background" token —
      what the web paints on <body>. Regions the tree does not cover
