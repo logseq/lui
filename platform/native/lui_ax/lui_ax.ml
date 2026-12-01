@@ -527,6 +527,9 @@ let push_changed t changed =
           c_set_rows t.id n.Lui_a11y.id (rows_of t n)
       | None -> ())
     snapshot;
+  (* Update the answer to AppKit focus queries before notifying observers. *)
+  c_set_focus t.id
+    (Option.value (Lui_a11y.focused t.a11y) ~default:(-1));
   (* per-element notifications *)
   List.iter
     (fun (id, old, cur) ->
@@ -545,8 +548,6 @@ let push_changed t changed =
           (notifications_of ~old ~cur)
       | None -> ())
     snapshot;
-  c_set_focus t.id
-    (Option.value (Lui_a11y.focused t.a11y) ~default:(-1));
   c_finish t.id
     (Array.of_list (Lui_a11y.root_ids t.a11y))
     !layout
