@@ -35,10 +35,12 @@ for each moved scroll container so retained paint also updates ordinary
 descendants. Window assembly forwards these hints from `Ui.paint_hints`.
 
 Custom AppKit hosts can call `Lui_ax.set_hit_order bridge visible_ids`
-with the visible element IDs in back-to-front paint order after refreshing
-frames. This affects point hits while retaining semantic traversal order.
-Hosts that never supply an order keep semantic point hits. Passing an
-empty list leaves point hits to AppKit.
+after refreshing frames. Supply the complete list of point-hit candidates
+with nonempty clipped frames, in back-to-front paint order. Omitted
+elements remain in semantic traversal and are excluded from point hits.
+Logseq builds this list from the same clipped paint walk it uses to publish
+AppKit frames. Hosts that never supply an order keep semantic point hits.
+Passing an empty list leaves point hits to AppKit.
 
 ### Canceling a Linux file chooser when the host closes
 

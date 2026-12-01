@@ -62,9 +62,9 @@ val refresh_frames : t -> unit
     moves elements without touching their a11y records. *)
 
 val set_hit_order : t -> int list -> unit
-(** Supply visible element ids in back-to-front paint order for point
-    hits. An empty list leaves point hits to AppKit. Semantic children
-    and keyboard traversal keep their order. *)
+(** Supply all eligible visible element IDs in back-to-front paint order.
+    Point hits consider only these IDs. An empty list leaves point hits to
+    AppKit. Semantic children and keyboard traversal keep their order. *)
 
 val set_focused : t -> int -> unit
 val clear_focused : t -> unit
