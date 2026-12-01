@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+### Static text states in the Linux accessibility bridge
+
+AT-SPI static text and headings expose the Text interface without the
+Editable state. Hosts can keep exposing a press action for rendered text
+that opens a separate editor. For example, an outline block can expose
+`press` on its rendered text, then publish a writable editor snapshot
+with `Lui_ax_linux.set_text_editor` when editing begins.
+
 ### Experimental native toast lifetime and layout
 
 Native retained toasts dispatch `Dismiss` once after their duration in
