@@ -1189,6 +1189,8 @@ let test_checkbox_indicator_borders () =
         check bool "independent state border color" true (face.fborder_color = expected);
         check bool "one logical point in either state" true
           (face.fborder = (scale, scale, scale, scale));
+        check bool "circular indicator corners in either state" false
+          face.fcontinuous;
         check bool "checked fill remains primary; unchecked remains transparent" true
           (if checked then face.fcolor = primary else face.fcolor.a = 0)) [false; true];
       apply t [RemoveProp (1, IndicatorBorderColor); RemoveProp (1, CheckedIndicatorBorderColor)];
