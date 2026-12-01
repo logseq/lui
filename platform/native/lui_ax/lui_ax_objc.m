@@ -798,7 +798,19 @@ CAMLprim value lui_ax_set_focus(value vb, value vid)
   CAMLparam2(vb, vid);
   @autoreleasepool {
     LuiAxBridge *b = lui_bridge_at((int)Int_val(vb));
-    if (b != nil) b.focusedId = (NSInteger)Int_val(vid);
+    NSInteger focusedId = Int_val(vid);
+    if (b != nil && b.focusedId != focusedId) {
+      b.focusedId = focusedId;
+      if (focusedId < 0) {
+        NSWindow *window = b.view.window;
+        if (window.isKeyWindow) {
+          id focused = [window accessibilityFocusedUIElement] ?: window;
+          id target = NSAccessibilityUnignoredAncestor(focused) ?: window;
+          NSAccessibilityPostNotification(target,
+                                          NSAccessibilityFocusedUIElementChangedNotification);
+        }
+      }
+    }
   }
   CAMLreturn(Val_unit);
 }
