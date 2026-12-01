@@ -16,37 +16,28 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class Handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    post_headers = threading.Barrier(3, timeout=5)
+    pending_posts = threading.Barrier(3, timeout=8)
     release_posts = threading.Event()
 
-    def _wait_for_post_headers(self):
+    def _wait_for_posts(self):
         try:
-            self.post_headers.wait()
+            self.pending_posts.wait()
             return True
         except threading.BrokenBarrierError:
-            self.send_error(408, "Concurrent POST headers did not arrive")
+            self.send_error(408, "Concurrent POSTs did not arrive")
             return False
 
-    def handle_expect_100(self):
-        if self.path == "/concurrent-post":
-            if not self._wait_for_post_headers():
-                return False
-            if not self.release_posts.wait(timeout=5):
-                self.send_error(408, "Concurrent POSTs were not released")
-                return False
-            # libcurl can send without 100 Continue after its Expect timeout.
-            # Check both the buffered reader and the socket for early bytes.
-            timeout = self.connection.gettimeout()
-            self.connection.setblocking(False)
-            try:
-                early_body = self.rfile.peek(1)
-            finally:
-                self.connection.settimeout(timeout)
-            if early_body:
-                self.send_error(417, "POST body arrived before 100 Continue")
-                return False
-        return super().handle_expect_100()
+    def _redirect_post(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        if not self._wait_for_posts():
+            return
+        if not self.release_posts.wait(timeout=8):
+            self.send_error(408, "Concurrent POSTs were not released")
+            return
+        self.send_response(307)
+        self.send_header("Location", "/concurrent-post-echo")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _echo(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -76,12 +67,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _route(self):
         if self.path == "/concurrent-post-ready":
-            if self._wait_for_post_headers():
+            if self._wait_for_posts():
                 self._fixed(b"")
         elif self.path == "/concurrent-post-release":
             self.release_posts.set()
             self._fixed(b"")
         elif self.path == "/concurrent-post":
+            self._redirect_post()
+        elif self.path == "/concurrent-post-echo":
             self._fixed(self.rfile.read(int(self.headers["Content-Length"])))
         elif self.path in ("/slow_redirect", "/slow_redirect_hop"):
             time.sleep(0.65)

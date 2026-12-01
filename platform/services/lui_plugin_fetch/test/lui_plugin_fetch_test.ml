@@ -173,29 +173,27 @@ let test_concurrent_binary_posts base =
         (`Assoc [
           "url", `String (base ^ "/concurrent-post");
           "method", `String "POST";
-          "headers", `Assoc ["Expect", `String "100-continue"];
           "body_base64", `String (F.Private.b64_encode payload);
-          "timeout_ms", `Int 10_000;
         ]) in
     let status, error, _, echoed = must_call json in
     (payload, status, error, echoed)
   in
   let get path =
     let status, _, _, _ = must_call
-        (Printf.sprintf {|{"url":"%s%s","timeout_ms":7000}|} base path) in
+        (Printf.sprintf {|{"url":"%s%s"}|} base path) in
     status
   in
   let first = Domain.spawn (fun () -> post 0) in
   let second = Domain.spawn (fun () -> post 137) in
   let ready = get "/concurrent-post-ready" in
-  (* libcurl is waiting for 100 Continue on both worker domains. Force a
-     collection while the freshly decoded request bodies are in flight. *)
+  (* Both POSTs are waiting for the 307 response. Collect before libcurl
+     follows the redirects and sends the same request bodies again. *)
   Gc.minor ();
   let released = get "/concurrent-post-release" in
   let first = Domain.join first in
   let second = Domain.join second in
-  check int "both POST headers arrived" 200 ready;
-  check int "POST body transmission released" 200 released;
+  check int "both initial POSTs arrived" 200 ready;
+  check int "POST redirects released" 200 released;
   List.iter (fun (payload, status, error, echoed) ->
       check string "no transport error" "" error;
       check int "POST succeeded" 200 status;
