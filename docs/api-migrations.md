@@ -1,5 +1,43 @@
 # LUI API migration guide
 
+### Experimental native toast lifetime and layout
+
+Native retained toasts dispatch `Dismiss` once after their duration in
+milliseconds. The default is 5000 ms. Set `~duration:0` for a persistent
+notification. Entering a toast with the pointer or focusing a descendant
+pauses that card. Its full duration restarts when both have left. Outside
+clicks leave toasts mounted. Escape can dismiss a focused toast when it has
+no menu or modal to close first. Remove the toast in its dismissal callback.
+
+Native window drivers can remove their toast-specific timers. After handling
+input and synchronizing the store, dispatch the actions returned by
+`Lui_window.Ui.tick_toasts ui store ~now_ms`. Include
+`Lui_window.Ui.next_input_deadline ui` in any idle wait. Both use the driver's
+monotonic millisecond clock.
+
+SDL drivers can pass
+`~pointer_in_window:(Lui_sdl3.has_mouse_focus window)` to
+`tick_toasts` so stale hover state cannot pause a toast after the pointer
+exits the window. This option defaults to true.
+
+Unanchored native cards default to 360 logical px, with a smaller width when
+needed to keep the viewport gutters clear. Their height is capped at the
+space below the top inset or previous card. A stack reserves space for
+follow-up cards before sizing longer bodies. Toasts with arbitrary children
+can keep their existing content. For a status icon, scrollable body and close
+control, applications can use the same layout on all backends:
+
+```ocaml
+toast ~duration:0 ~on_dismiss:dismiss
+  [toast_content ~status:status_icon ~close:close_button [body]]
+```
+
+Pass `~body_action:(`After copy_button)` to keep a Copy button below the
+scrolling body and always visible. Use `Before` to place the button above it.
+
+On Web, gestures beginning in the scrollable body are reserved for scrolling.
+The surrounding toast still supports swipe dismissal.
+
 ### Clipping native webviews without changing the WKWebView viewport
 
 Hosts that previously passed a visible intersection to

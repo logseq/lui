@@ -1612,6 +1612,63 @@ let refine_popups ctx =
   (* Bottom y of the last placed toast per containing block, so a
      viewport's toasts stack downward like the web viewport. *)
   let toast_next = Hashtbl.create 2 in
+  let toast_gap = 8. *. ctx.scale in
+  let toast_width = Float.min (360. *. ctx.scale)
+    (Float.max 0. (ctx.vw -. 32. *. ctx.scale)) in
+  let toast_style (style : Lui_flex.style) =
+    let width = match style.width with Unset -> Pt toast_width | width -> width in
+    { style with width; max_width = Pt toast_width }
+  in
+  let anchored sid =
+    List.exists (has_prop ctx.store sid) ["x"; "y"; "anchor"]
+    || (match Lui_store.parent ctx.store sid with
+        | Some p -> Lui_store.kind ctx.store p = "menu-trigger"
+        | None -> false)
+  in
+  let toast_owner sid = Hashtbl.find_opt ctx.owner sid in
+  let toast_stacks = Hashtbl.create 2 in
+  List.iter (fun (node, sid) ->
+    if Lui_store.kind ctx.store sid = "toast"
+       && not (anchored sid || popup_has_edges ctx.store sid)
+    then
+      let owner = toast_owner sid in
+      let stack = Option.value ~default:[] (Hashtbl.find_opt toast_stacks owner) in
+      Hashtbl.replace toast_stacks owner ((node, sid) :: stack))
+    !(ctx.popups);
+  (* Measure stacked cards at their actual wrapping width. Short follow-up
+     messages can then keep their full height while long bodies share a
+     constrained viewport. *)
+  let toast_heights = Hashtbl.create 4 in
+  let toasts_remaining = Hashtbl.create 2 in
+  Hashtbl.iter (fun owner -> function
+    | [] | [_] -> ()
+    | stack ->
+      let count, total = List.fold_left (fun (count, total) (node, sid) ->
+        match Hashtbl.find_opt ctx.applied sid with
+        | None -> count, total
+        | Some style ->
+          Lui_flex.set_style node (toast_style style);
+          Lui_flex.compute_layout node ~width:Lui_flex.undefined
+            ~height:Lui_flex.undefined ();
+          let height = (Lui_flex.absolute_layout node).h in
+          Lui_flex.set_style node style;
+          Hashtbl.replace toast_heights sid height;
+          count + 1, total +. height) (0, 0.) stack in
+      Hashtbl.replace toasts_remaining owner (count, total))
+    toast_stacks;
+  let toast_budget sid available =
+    match Hashtbl.find_opt toast_heights sid with
+    | None -> available
+    | Some height ->
+      let owner = toast_owner sid in
+      let count, total = Hashtbl.find toasts_remaining owner in
+      let later = count - 1 in
+      let later_height = Float.max 0. (total -. height) in
+      Hashtbl.replace toasts_remaining owner (later, later_height);
+      let usable = Float.max 0. (available -. toast_gap *. float_of_int later) in
+      let later_share = usable *. float_of_int later /. float_of_int count in
+      usable -. Float.min later_height later_share
+  in
   (* Ancestor surfaces are positioned before the final flex pass. Resolve
      descendant anchors in that final coordinate space, especially when a
      viewport collision clamps a menu inside a newly centered dialog. *)
@@ -1831,22 +1888,26 @@ let refine_popups ctx =
           and _mb =
             edge_px ~owner:pr.h pstyle.margin.bottom pstyle.margin.vertical pstyle.margin
           in
-          let anchored =
-            List.exists (has_prop ctx.store sid) [ "x"; "y"; "anchor" ]
-            || (* trigger-owned menu panels anchor below their trigger *)
-               (match Lui_store.parent ctx.store sid with
-                | Some p -> Lui_store.kind ctx.store p = "menu-trigger"
-                | None -> false)
-          in
-          if (not anchored) && popup_has_edges ctx.store sid then ()
+          let is_anchored = anchored sid in
+          if (not is_anchored) && popup_has_edges ctx.store sid then ()
           else
           let kind = Lui_store.kind ctx.store sid in
-          (* Toasts keep the shared 22.5rem viewport cap. *)
+          let toast_top () =
+            Option.value (Hashtbl.find_opt toast_next (cb.x, cb.y))
+              ~default:(cb.y +. 48. *. ctx.scale) in
+          (* Give text a definite wrapping width and leave both viewport
+             gutters available even when the window is narrower than the card. *)
           (match kind with
            | "toast" ->
-             let w = Float.min (360. *. ctx.scale) ctx.vw in
-             Lui_flex.set_style pnode
-               { pstyle with max_width = Pt w };
+             let pstyle = toast_style pstyle in
+             let max_height =
+               if is_anchored then pstyle.max_height
+               else
+                 let remaining = ctx.vh -. toast_top () -. 16. *. ctx.scale in
+                 let available = toast_budget sid remaining in
+                 let limit = len_px ~owner:ctx.vh pstyle.max_height in
+                 Pt (Float.max 0. (Float.min available limit)) in
+             Lui_flex.set_style pnode { pstyle with max_height };
              Lui_flex.compute_layout pnode ~width:Lui_flex.undefined
                ~height:Lui_flex.undefined ()
            | _ -> ());
@@ -1889,7 +1950,7 @@ let refine_popups ctx =
             (ax -. pr.x -. bor_l -. ml, ay -. pr.y -. bor_t -. mt)
           in
           let left, top =
-            if anchored then
+            if is_anchored then
               abs_of
                 (match Option.bind psid_opt (fun parent -> select_alignment sid parent prp) with
                  | Some xy -> xy
@@ -1914,19 +1975,14 @@ let refine_popups ctx =
               | "toast" ->
                 (* Web .lui-toast-viewport: top:3rem right:1rem
                    (2rem when vw ≥ 500px), stacking downward. *)
-                let top_m = 48. *. ctx.scale
-                and right_m =
+                let right_m =
                   (if ctx.vw >= 500. *. ctx.scale then 32. else 16.)
                   *. ctx.scale
                 in
-                let y =
-                  match Hashtbl.find_opt toast_next (cb.x, cb.y) with
-                  | Some next -> next
-                  | None -> cby +. top_m
-                in
+                let y = toast_top () in
                 Hashtbl.replace toast_next (cb.x, cb.y)
-                  (y +. prp.h +. (8. *. ctx.scale));
-                (cbx +. cb.w -. prp.w -. right_m -. bor_r -. mr, y)
+                  (y +. prp.h +. toast_gap);
+                (cbx +. cb.w -. prp.w -. right_m -. bor_r -. mr, y -. pr.y)
               | _ -> center
           in
           (* Pin the viewport-measured box as explicit dimensions —

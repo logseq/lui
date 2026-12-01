@@ -3302,6 +3302,13 @@ val toast :
   ?toast_class:string ->
   ?on_dismiss:(unit -> unit) -> t list -> t
 
+(** Layout for a toast with a fixed status or close control and a flexible,
+    vertically scrolling body. The default body limit is 320 logical px.
+    [body_action] places a control above or below the scrolling body. *)
+val toast_content :
+  ?status:t -> close:t -> ?max_height:int ->
+  ?body_action:[ `Before of t | `After of t ] -> t list -> t
+
 (** Non-visual element that presents the platform file/photo/camera picker
     when [~request] changes to a new token. [~on_picked] receives a JSON
     payload echoing the request token plus a [files] array of

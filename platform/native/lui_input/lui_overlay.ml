@@ -35,7 +35,7 @@ let overlay_class store id =
     match Lui_store.prop store id "selected" with
     | Some _ -> `none
     | None -> `modal)
-  | "popover" | "dropdown-menu" | "context-menu" | "toast" -> `light
+  | "popover" | "dropdown-menu" | "context-menu" -> `light
   | _ -> `none
 
 (* Host-owned menu tracking: menu panels declared under a

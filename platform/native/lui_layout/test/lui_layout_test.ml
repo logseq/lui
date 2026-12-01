@@ -1999,6 +1999,72 @@ let test_menu_height_cap () =
         ])
     [ 1.; 2. ]
 
+(* Protect the intrinsic height of a toast whose body can scroll. *)
+let test_toast_content_height () =
+  List.iter (fun (body_height, viewport_height, with_action) ->
+    let store = Lui_store.create () and layout = Lui_layout.create () in
+    let backend = { backend_profile = profile MacOS GenericHost;
+      apply_batch = (fun batch -> Lui_store.apply_batch store batch; true) } in
+    let open Lui_elements in
+    let body_action =
+      if with_action then Some (`After (button ~height:28 ~text:"Copy" [])) else None in
+    let app = Lui_app.create backend () (fun () () -> ())
+      (fun _ _ _ -> column [toast ~padding:12
+        [toast_content ?body_action ~close:(box ~width:32 ~height:32 [])
+          [box ~height:body_height []]]]) in
+    Fun.protect ~finally:(fun () -> ignore (Lui_app.dispose app)) (fun () ->
+      ignore (Lui_app.start app);
+      ignore (Lui_app.flush app);
+      Lui_layout.sync ~width:640. ~height:viewport_height layout store;
+      let rect kind =
+        let id = List.find (fun id -> Lui_store.kind store id = kind)
+            (Lui_store.preorder store) in
+        Option.get (Lui_layout.rect layout id) in
+      let card = rect "toast" and scroll = rect "scroll" in
+      if with_action then begin
+        let copy = rect "button" in
+        check bool "body remains scrollable" true (scroll.h > 0. && scroll.h < 320.);
+        check bool "copy keeps enough height for its label" true (copy.h >= 24.);
+        check bool "copy stays below the scroll and inside the card" true
+          (copy.y >= scroll.y +. scroll.h && copy.y +. copy.h <= card.y +. card.h);
+        check bool "card fits below the top inset" true
+          (card.y +. card.h <= viewport_height)
+      end else begin
+        check (float eps) "body uses its height up to the scroll cap"
+          (float_of_int (min body_height 320)) scroll.h;
+        check (float 2.) "toast wraps content and padding"
+          (float_of_int (24 + max 32 (min body_height 320))) card.h
+      end))
+    [20, 720., false; 480, 720., false; 480, 400., true]
+
+let test_short_toast_stack () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  let backend = { backend_profile = profile MacOS GenericHost;
+    apply_batch = (fun batch -> Lui_store.apply_batch store batch; true) } in
+  let open Lui_elements in
+  let card body_height =
+    toast ~padding:12
+      [toast_content ~close:(box ~width:32 ~height:32 [])
+         [box ~height:body_height []]] in
+  let app = Lui_app.create backend () (fun () () -> ())
+      (fun _ _ _ -> column [card 480; card 44]) in
+  Fun.protect ~finally:(fun () -> ignore (Lui_app.dispose app)) (fun () ->
+    ignore (Lui_app.start app);
+    ignore (Lui_app.flush app);
+    Lui_layout.sync ~width:640. ~height:400. layout store;
+    let rects kind =
+      Lui_store.preorder store
+      |> List.filter_map (fun id ->
+        if Lui_store.kind store id = kind then Lui_layout.rect layout id else None) in
+    match rects "toast", rects "scroll" with
+    | [warning; error], [warning_body; error_body] ->
+      check bool "warning retains scrollable space" true (warning_body.h > 0.);
+      check bool "error stays below the warning" true
+        (error.y >= warning.y +. warning.h);
+      check (float eps) "error shows its full message" 44. error_body.h;
+      check bool "error stays in the viewport" true (error.y +. error.h <= 400.)
+    | _ -> fail "expected two toast cards and their scroll bodies")
+
 let test_popover_capped_content () =
   List.iter (fun scale ->
     let store=Lui_store.create () and layout=Lui_layout.create () in
@@ -2624,6 +2690,8 @@ let () =
          test_case "nested table and empty cells" `Quick test_table_nested_and_empty_cells;
          test_case "table cell content alignment" `Quick test_table_cell_content_alignment;
          test_case "dialog viewport width" `Quick test_dialog_viewport_width;
+         test_case "toast content height" `Quick test_toast_content_height;
+         test_case "short toast stack" `Quick test_short_toast_stack;
          test_case "auto container width" `Quick test_auto_container_width;
          test_case "auto field height" `Quick test_auto_field_height;
          test_case "choice intrinsic size" `Quick test_choice_intrinsic_size;

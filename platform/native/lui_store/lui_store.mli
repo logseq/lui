@@ -53,6 +53,8 @@ val iter_anchor_targets : t -> (int -> unit) -> unit
     indexed incrementally because input hit paths consult them on pointer
     motion. *)
 val iter_tooltips : t -> (int -> unit) -> unit
+val iter_toasts : t -> (int -> unit) -> unit
+(** Visit retained toast nodes without walking the full tree. *)
 
 val find_opt : t -> int -> node option
 val mem : t -> int -> bool

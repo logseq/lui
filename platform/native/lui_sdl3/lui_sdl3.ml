@@ -172,6 +172,10 @@ let destroy_window = S.Window.destroy
 let show_window window = require (S.Window.show window)
 let raise_window window = require (S.Window.raise_ window)
 let get_window_id = S.Window.get_id
+let has_mouse_focus window =
+  match S.Mouse.get_focus () with
+  | Ok focused -> get_window_id focused = get_window_id window
+  | Error _ -> false
 type native_handle =
   | Cocoa_window of nativeint
   | X11_window of int

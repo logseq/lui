@@ -562,6 +562,8 @@ module Ui = struct
     vh_view : int -> (float * float) option;
   }
 
+  type toast_timer = { duration : int; deadline : float option; fired : bool }
+
   type t = {
     mutable scale : float;
     mutable dirty : bool;
@@ -592,6 +594,7 @@ module Ui = struct
     mutable scroll : Lui_scroll.state;
     mutable scroll_clock_ms : float;
     scrollbar_deadlines : (int, float) Hashtbl.t;
+    toast_timers : (int, toast_timer) Hashtbl.t;
     mutable drag : Lui_drag.state;
     mutable overlay : Lui_overlay.state;
     mutable tooltip_open : int;
@@ -664,6 +667,7 @@ module Ui = struct
       scroll = Lui_scroll.initial;
       scroll_clock_ms = 0.;
       scrollbar_deadlines = Hashtbl.create 8;
+      toast_timers = Hashtbl.create 4;
       drag = Lui_drag.initial;
       overlay = Lui_overlay.initial;
       tooltip_open = 0; tooltip_candidate = 0;
@@ -984,6 +988,44 @@ module Ui = struct
 
   let scrollbar_visible t id = Hashtbl.mem t.scrollbar_deadlines id
 
+  let rec toast_ancestor store id =
+    if id = 0 then None
+    else if kind_name store id = "toast" then Some id
+    else Option.bind (Lui_store.parent store id) (toast_ancestor store)
+
+  let tick_toasts ?(pointer_in_window = true) t store ~now_ms =
+    let active id =
+      kind_name store id = "toast" && Lui_focus.chain_visible store id
+      && not (Lui_store.inert_in_chain store id) in
+    let hovered_toast =
+      if pointer_in_window then toast_ancestor store (hovered t) else None
+    and focused_toast = toast_ancestor store (Lui_focus.focused t.focus) in
+    let duration id =
+      Option.value ~default:5000 (Lui_store.int_prop store id "duration") in
+    Hashtbl.filter_map_inplace (fun id timer ->
+      if active id && duration id = timer.duration then Some timer else None)
+      t.toast_timers;
+    let actions = ref [] in
+    Lui_store.iter_toasts store (fun id ->
+      let duration = duration id in
+      if duration > 0 && active id then begin
+        let timer = Option.value (Hashtbl.find_opt t.toast_timers id)
+            ~default:{ duration; deadline = None; fired = false } in
+        let timer =
+          if timer.fired then timer
+          else if hovered_toast = Some id || focused_toast = Some id then
+            {timer with deadline = None}
+          else match timer.deadline with
+            | None -> {timer with deadline = Some (now_ms +. float duration)}
+            | Some deadline when now_ms >= deadline ->
+                actions := Dispatch (Dismiss id) :: !actions;
+                {timer with deadline = None; fired = true}
+            | Some _ -> timer
+        in
+        Hashtbl.replace t.toast_timers id timer
+      end);
+    List.rev !actions
+
   let next_input_deadline t =
     let initial =
       if t.menu_typeahead_deadline > 0. then t.menu_typeahead_deadline
@@ -996,8 +1038,11 @@ module Ui = struct
       if t.tooltip_open <> 0 && t.tooltip_hide_deadline > 0. then
         Float.min initial t.tooltip_hide_deadline
       else initial in
-    Hashtbl.fold (fun _ deadline next -> Float.min deadline next)
-      t.scrollbar_deadlines initial
+    let initial = Hashtbl.fold (fun _ deadline next -> Float.min deadline next)
+        t.scrollbar_deadlines initial in
+    Hashtbl.fold (fun _ timer next ->
+      match timer.deadline with None -> next | Some deadline -> Float.min deadline next)
+      t.toast_timers initial
 
   (* Install the next scroll state, recording which containers'
      offsets moved (a moved offset shifts every descendant rect, so
@@ -2058,6 +2103,9 @@ module Ui = struct
                  then a dismissible overlay; a non-dismissible top
                  overlay eats the key. *)
               let ov', res = Lui_overlay.escape store t.overlay in
+              let res = match res, toast_ancestor store (focused t) with
+                | `Pass, Some id -> `Dismissed id
+                | _ -> res in
               t.overlay <- ov';
               (match res with
                | `Closed_menu -> on_component_input ();t.dirty <- true
