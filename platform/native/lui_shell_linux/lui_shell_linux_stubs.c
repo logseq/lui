@@ -208,6 +208,7 @@ static unsigned int (*p_g_timeout_add)(unsigned int, int (*)(void *),
                                        void *) = 0;
 static int (*p_g_source_remove)(unsigned int) = 0;
 static void (*p_g_object_unref)(void *) = 0;
+static void *(*p_g_object_ref)(void *) = 0;
 static void *(*p_g_object_ref_sink)(void *) = 0;
 static unsigned long (*p_g_signal_connect_data)(void *, const char *,
                                                 void *, void *, void *,
@@ -241,6 +242,9 @@ static void (*p_spi_atk_add_client)(const char *) = 0;
 static DBusConnection *(*p_atspi_get_a11y_bus)(void) = 0;
 static size_t (*p_gtk_widget_get_type)(void) = 0;
 static size_t (*p_gtk_file_chooser_dialog_get_type)(void) = 0;
+static size_t (*p_gtk_message_dialog_get_type)(void) = 0;
+static void *(*p_gtk_window_get_transient_for)(void *) = 0;
+static void (*p_gtk_widget_hide)(void *) = 0;
 static void *(*p_gdk_atom_intern)(const char *, int) = 0;
 static void *(*p_gtk_clipboard_get)(void *) = 0;
 static int (*p_gtk_clipboard_set_with_data)(void *, const GtkTargetEntry *,
@@ -723,16 +727,17 @@ static int probe_glib(void)
   h = dlopen("libgobject-2.0.so.0", RTLD_NOW | RTLD_GLOBAL);
   if (h == 0) return 0;
   ok &= sym(h, "g_object_unref", (void **) &p_g_object_unref);
+  ok &= sym(h, "g_object_ref", (void **) &p_g_object_ref);
   ok &= sym(h, "g_object_ref_sink", (void **) &p_g_object_ref_sink);
   ok &= sym(h, "g_signal_connect_data",
             (void **) &p_g_signal_connect_data);
-  if (gtk_a11y_dialogs_only) {
-    sym(h, "g_signal_lookup", (void **) &p_g_signal_lookup);
-    sym(h, "g_signal_add_emission_hook", (void **) &p_g_signal_add_emission_hook);
-    sym(h, "g_signal_remove_emission_hook", (void **) &p_g_signal_remove_emission_hook);
-    sym(h, "g_value_get_object", (void **) &p_g_value_get_object);
-    sym(h, "g_type_check_instance_is_a", (void **) &p_g_type_check_instance_is_a);
-  }
+  ok &= sym(h, "g_signal_lookup", (void **) &p_g_signal_lookup);
+  ok &= sym(h, "g_signal_add_emission_hook",
+            (void **) &p_g_signal_add_emission_hook);
+  ok &= sym(h, "g_signal_remove_emission_hook",
+            (void **) &p_g_signal_remove_emission_hook);
+  ok &= sym(h, "g_value_get_object", (void **) &p_g_value_get_object);
+  ok &= sym(h, "g_type_check_instance_is_a", (void **) &p_g_type_check_instance_is_a);
   if (!ok) return 0;
   h = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_GLOBAL);
   if (h != 0)
@@ -756,10 +761,15 @@ static int probe_gtk(void)
     sym(h, "atk_bridge_adaptor_cleanup", (void **) &p_atk_bridge_adaptor_cleanup);
     sym(h, "spi_atk_add_client", (void **) &p_spi_atk_add_client);
     sym(h, "atspi_get_a11y_bus", (void **) &p_atspi_get_a11y_bus);
-    sym(h, "gtk_widget_get_type", (void **) &p_gtk_widget_get_type);
-    sym(h, "gtk_file_chooser_dialog_get_type",
-        (void **) &p_gtk_file_chooser_dialog_get_type);
   }
+  ok &= sym(h, "gtk_widget_get_type", (void **) &p_gtk_widget_get_type);
+  ok &= sym(h, "gtk_file_chooser_dialog_get_type",
+            (void **) &p_gtk_file_chooser_dialog_get_type);
+  ok &= sym(h, "gtk_message_dialog_get_type",
+            (void **) &p_gtk_message_dialog_get_type);
+  ok &= sym(h, "gtk_window_get_transient_for",
+            (void **) &p_gtk_window_get_transient_for);
+  ok &= sym(h, "gtk_widget_hide", (void **) &p_gtk_widget_hide);
   ok &= sym(h, "gtk_init_check", (void **) &p_gtk_init_check);
   ok &= sym(h, "gtk_clipboard_get", (void **) &p_gtk_clipboard_get);
   ok &= sym(h, "gtk_clipboard_set_with_data",
@@ -1451,15 +1461,36 @@ static int chooser_bus_address(DBusConnection *bus, DBusMessage *msg, void *data
   return sent ? DBUS_HANDLER_RESULT_HANDLED : DBUS_HANDLER_RESULT_NEED_MEMORY;
 }
 
-static int file_chooser_mapped(GSignalInvocationHint *hint, unsigned int count,
+struct file_dialog {
+  void *native;
+  void *chooser;
+  void *prompt;
+  value *predicate;
+  value *exception;
+  int cancel_requested;
+  int bridge_enabled;
+  DBusConnection *bridge_bus;
+};
+
+static int file_dialog_mapped(GSignalInvocationHint *hint, unsigned int count,
                                const GValue *values, void *data)
 {
-  DBusConnection **bridge_bus = data;
+  struct file_dialog *dialog = data;
   (void) hint;
-  if (*bridge_bus || count == 0
-      || !p_g_type_check_instance_is_a(p_g_value_get_object(values),
-                                        p_gtk_file_chooser_dialog_get_type()))
+  if (count == 0) return 1;
+  void *widget = p_g_value_get_object(values);
+  if (dialog->chooser
+      && p_g_type_check_instance_is_a(widget, p_gtk_message_dialog_get_type())
+      && p_gtk_window_get_transient_for(widget) == dialog->chooser) {
+    if (dialog->prompt) p_g_object_unref(dialog->prompt);
+    dialog->prompt = p_g_object_ref(widget);
     return 1;
+  }
+  if (!p_g_type_check_instance_is_a(widget, p_gtk_file_chooser_dialog_get_type()))
+    return 1;
+  if (!dialog->chooser && Is_block(*dialog->predicate))
+    dialog->chooser = p_g_object_ref(widget);
+  if (!dialog->bridge_enabled || dialog->bridge_bus) return 1;
 
   const char *no_bridge = getenv("NO_AT_BRIDGE");
   if (no_bridge && atoi(no_bridge) == 1) return 1;
@@ -1468,7 +1499,7 @@ static int file_chooser_mapped(GSignalInvocationHint *hint, unsigned int count,
   if (bus && p_dbus_connection_add_filter(bus, chooser_bus_address, 0, 0)) {
     p_dbus_connection_ref(bus);
     if (p_atk_bridge_adaptor_init(0, 0) == 0)
-      *bridge_bus = bus;
+      dialog->bridge_bus = bus;
     else {
       p_dbus_connection_remove_filter(bus, chooser_bus_address, 0);
       p_dbus_connection_unref(bus);
@@ -1477,57 +1508,56 @@ static int file_chooser_mapped(GSignalInvocationHint *hint, unsigned int count,
   return 1;
 }
 
-struct dialog_cancel {
-  void *dialog;
-  value *predicate;
-  value *exception;
-};
-
 static int check_dialog_cancel(void *data)
 {
-  struct dialog_cancel *cancel = data;
-  value result = caml_callback_exn(Field(*cancel->predicate, 0), Val_unit);
+  struct file_dialog *dialog = data;
+  if (dialog->cancel_requested) return 1;
+  value result = caml_callback_exn(Field(*dialog->predicate, 0), Val_unit);
   if (Is_exception_result(result)) {
-    *cancel->exception = Extract_exception(result);
-    p_gtk_native_dialog_hide(cancel->dialog);
-  } else if (Bool_val(result)) {
-    p_gtk_native_dialog_hide(cancel->dialog);
+    *dialog->exception = Extract_exception(result);
+  } else if (!Bool_val(result)) {
+    return 1;
   }
+  dialog->cancel_requested = 1;
+  /* GTK runs another modal loop for overwrite and error prompts.
+     Unmap the transient prompt to let that loop unwind too. */
+  if (dialog->prompt) p_gtk_widget_hide(dialog->prompt);
+  p_gtk_native_dialog_hide(dialog->native);
   return 1;
 }
 
-static int run_file_dialog(void *dialog, value *predicate, value *error)
+static int run_file_dialog(void *native, value *predicate, value *error)
 {
-  DBusConnection *bridge_bus = 0;
+  struct file_dialog dialog = { .native = native, .predicate = predicate,
+                                .exception = error };
   unsigned int map_signal = 0;
   unsigned long hook = 0;
-  if (p_atk_bridge_adaptor_init && p_atk_bridge_adaptor_cleanup
-      && p_atspi_get_a11y_bus && p_gtk_widget_get_type
-      && p_gtk_file_chooser_dialog_get_type && p_g_signal_lookup
-      && p_g_signal_add_emission_hook && p_g_signal_remove_emission_hook
-      && p_g_value_get_object && p_g_type_check_instance_is_a
+  dialog.bridge_enabled = p_atk_bridge_adaptor_init && p_atk_bridge_adaptor_cleanup
+      && p_atspi_get_a11y_bus
       && p_dbus_connection_add_filter && p_dbus_connection_remove_filter
       && p_dbus_connection_ref && p_dbus_connection_unref
       && p_dbus_message_is_method_call && p_dbus_message_has_path
       && p_dbus_message_new_method_return && p_dbus_message_iter_init_append
       && p_dbus_message_iter_append_basic && p_dbus_connection_send
-      && p_dbus_message_unref) {
+      && p_dbus_message_unref;
+  if (dialog.bridge_enabled || Is_block(*predicate)) {
     /* Only GTK's in-process chooser maps a GtkFileChooserDialog. */
     map_signal = p_g_signal_lookup("map", p_gtk_widget_get_type());
     if (map_signal)
-      hook = p_g_signal_add_emission_hook(map_signal, 0, file_chooser_mapped,
-                                          &bridge_bus, 0);
+      hook = p_g_signal_add_emission_hook(map_signal, 0, file_dialog_mapped,
+                                          &dialog, 0);
   }
-  struct dialog_cancel cancel = { dialog, predicate, error };
   unsigned int timer = Is_block(*predicate)
-    ? p_g_timeout_add(16, check_dialog_cancel, &cancel) : 0;
-  int response = p_gtk_native_dialog_run(dialog);
+    ? p_g_timeout_add(16, check_dialog_cancel, &dialog) : 0;
+  int response = p_gtk_native_dialog_run(native);
   if (timer) p_g_source_remove(timer);
   if (hook) p_g_signal_remove_emission_hook(map_signal, hook);
-  if (bridge_bus) {
-    p_dbus_connection_remove_filter(bridge_bus, chooser_bus_address, 0);
+  if (dialog.prompt) p_g_object_unref(dialog.prompt);
+  if (dialog.chooser) p_g_object_unref(dialog.chooser);
+  if (dialog.bridge_bus) {
+    p_dbus_connection_remove_filter(dialog.bridge_bus, chooser_bus_address, 0);
     p_atk_bridge_adaptor_cleanup();
-    p_dbus_connection_unref(bridge_bus);
+    p_dbus_connection_unref(dialog.bridge_bus);
   }
   return response;
 }
