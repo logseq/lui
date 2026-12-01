@@ -1841,6 +1841,9 @@ let refine_popups ctx =
           if (not anchored) && popup_has_edges ctx.store sid then ()
           else
           let kind = Lui_store.kind ctx.store sid in
+          let toast_top () =
+            Option.value (Hashtbl.find_opt toast_next (cb.x, cb.y))
+              ~default:(cb.y +. 48. *. ctx.scale) in
           (* Give text a definite wrapping width and leave both viewport
              gutters available even when the window is narrower than the card. *)
           (match kind with
@@ -1848,8 +1851,14 @@ let refine_popups ctx =
              let available = Float.max 0. (ctx.vw -. 32. *. ctx.scale) in
              let w = Float.min (360. *. ctx.scale) available in
              let width = match pstyle.width with Unset -> Pt w | width -> width in
+             let max_height =
+               if anchored then pstyle.max_height
+               else
+                 let remaining = ctx.vh -. toast_top () -. 16. *. ctx.scale in
+                 let limit = len_px ~owner:ctx.vh pstyle.max_height in
+                 Pt (Float.max 0. (Float.min remaining limit)) in
              Lui_flex.set_style pnode
-               { pstyle with width; max_width = Pt w };
+               { pstyle with width; max_width = Pt w; max_height };
              Lui_flex.compute_layout pnode ~width:Lui_flex.undefined
                ~height:Lui_flex.undefined ()
            | _ -> ());
@@ -1917,19 +1926,14 @@ let refine_popups ctx =
               | "toast" ->
                 (* Web .lui-toast-viewport: top:3rem right:1rem
                    (2rem when vw ≥ 500px), stacking downward. *)
-                let top_m = 48. *. ctx.scale
-                and right_m =
+                let right_m =
                   (if ctx.vw >= 500. *. ctx.scale then 32. else 16.)
                   *. ctx.scale
                 in
-                let y =
-                  match Hashtbl.find_opt toast_next (cb.x, cb.y) with
-                  | Some next -> next
-                  | None -> cby +. top_m
-                in
+                let y = toast_top () in
                 Hashtbl.replace toast_next (cb.x, cb.y)
                   (y +. prp.h +. (8. *. ctx.scale));
-                (cbx +. cb.w -. prp.w -. right_m -. bor_r -. mr, y)
+                (cbx +. cb.w -. prp.w -. right_m -. bor_r -. mr, y -. pr.y)
               | _ -> center
           in
           (* Pin the viewport-measured box as explicit dimensions —

@@ -2001,28 +2001,41 @@ let test_menu_height_cap () =
 
 (* Protect the intrinsic height of a toast whose body can scroll. *)
 let test_toast_content_height () =
-  List.iter (fun body_height ->
+  List.iter (fun (body_height, viewport_height, with_action) ->
     let store = Lui_store.create () and layout = Lui_layout.create () in
     let backend = { backend_profile = profile MacOS GenericHost;
       apply_batch = (fun batch -> Lui_store.apply_batch store batch; true) } in
     let open Lui_elements in
+    let body_action =
+      if with_action then Some (`After (button ~height:28 ~text:"Copy" [])) else None in
     let app = Lui_app.create backend () (fun () () -> ())
       (fun _ _ _ -> column [toast ~padding:12
-        [toast_content ~close:(box ~width:32 ~height:32 [])
+        [toast_content ?body_action ~close:(box ~width:32 ~height:32 [])
           [box ~height:body_height []]]]) in
     Fun.protect ~finally:(fun () -> ignore (Lui_app.dispose app)) (fun () ->
       ignore (Lui_app.start app);
       ignore (Lui_app.flush app);
-      Lui_layout.sync ~width:640. ~height:720. layout store;
+      Lui_layout.sync ~width:640. ~height:viewport_height layout store;
       let rect kind =
         let id = List.find (fun id -> Lui_store.kind store id = kind)
             (Lui_store.preorder store) in
         Option.get (Lui_layout.rect layout id) in
-      check (float eps) "body uses its height up to the scroll cap"
-        (float_of_int (min body_height 320)) (rect "scroll").h;
-      check (float 2.) "toast wraps content and padding"
-        (float_of_int (24 + max 32 (min body_height 320))) (rect "toast").h))
-    [20; 480]
+      let card = rect "toast" and scroll = rect "scroll" in
+      if with_action then begin
+        let copy = rect "button" in
+        check bool "body remains scrollable" true (scroll.h > 0. && scroll.h < 320.);
+        check bool "copy keeps enough height for its label" true (copy.h >= 24.);
+        check bool "copy stays below the scroll and inside the card" true
+          (copy.y >= scroll.y +. scroll.h && copy.y +. copy.h <= card.y +. card.h);
+        check bool "card fits below the top inset" true
+          (card.y +. card.h <= viewport_height)
+      end else begin
+        check (float eps) "body uses its height up to the scroll cap"
+          (float_of_int (min body_height 320)) scroll.h;
+        check (float 2.) "toast wraps content and padding"
+          (float_of_int (24 + max 32 (min body_height 320))) card.h
+      end))
+    [20, 720., false; 480, 720., false; 480, 400., true]
 
 let test_popover_capped_content () =
   List.iter (fun scale ->
