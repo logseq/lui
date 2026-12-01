@@ -774,25 +774,21 @@ CAMLprim value lui_ax_remove(value vb, value vid)
   CAMLreturn(Val_unit);
 }
 
-/* finish : bridge id -> top ids -> layout changed -> unit.
-   Replaces the top-level array; posts AXLayoutChanged on the view when
-   the top set or any link changed. */
-CAMLprim value lui_ax_finish(value vb, value vtop, value vchanged)
+/* set_roots : bridge id -> top ids -> bool (whether the roots changed). */
+CAMLprim value lui_ax_set_roots(value vb, value vtop)
 {
-  CAMLparam3(vb, vtop, vchanged);
+  CAMLparam2(vb, vtop);
+  BOOL changed = NO;
   @autoreleasepool {
     int bid = (int)Int_val(vb);
     LuiAxBridge *b = lui_bridge_at(bid);
     if (b != nil) {
       NSArray *top = lui_elems_of(b, bid, vtop);
-      BOOL same = [top isEqualToArray:b.topLevel ?: @[]];
+      changed = ![top isEqualToArray:b.topLevel ?: @[]];
       b.topLevel = top;
-      if (!same || Bool_val(vchanged))
-        NSAccessibilityPostNotification(
-          b.view, NSAccessibilityLayoutChangedNotification);
     }
   }
-  CAMLreturn(Val_unit);
+  CAMLreturn(Val_bool(changed));
 }
 
 /* post : bridge id -> node id -> notification name -> unit.
@@ -950,8 +946,8 @@ CAMLprim value lui_ax_set_hit_order(value a, value b) {
   (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_ax_remove(value a, value b) {
   (void)a; (void)b; return unsupported(); }
-CAMLprim value lui_ax_finish(value a, value b, value c) {
-  (void)a; (void)b; (void)c; return unsupported(); }
+CAMLprim value lui_ax_set_roots(value a, value b) {
+  (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_ax_post(value a, value b, value c) {
   (void)a; (void)b; (void)c; return unsupported(); }
 CAMLprim value lui_ax_set_focus(value a, value b) {
