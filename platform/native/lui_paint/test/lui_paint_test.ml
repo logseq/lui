@@ -1135,40 +1135,39 @@ let test_progress () =
   | _ -> fail "expected track + fill"
 
 let test_checkbox () =
-  let calls = ref [] in
-  let h =
-    { (hooks ()) with
-      Lui_paint.text_ops = (fun _ _ _ s -> calls := s :: !calls; []) }
-  in
   let t = store () in
   apply t
     [ Lui_protocol.CreateNode (1, Checkbox);
       SetProp (1, Checked, BoolValue true) ];
-  let s = paint_with h t () in
-  (match s.ops with
-   | [ Fill f ] ->
-     (* checked: accent-filled control box *)
-     check int "accent fill" 235 f.fcolor.b
-   | _ -> fail "expected control fill");
-  check bool "check glyph" true (List.mem "\xe2\x9c\x93" !calls)
+  let s = paint_with (hooks ()) t () in
+  match s.ops with
+  | [ Fill face; Image mark ] ->
+    check int "primary fill" 235 face.fcolor.b;
+    check bool "check stays in the indicator" true (mark.irect2 = face.frect)
+  | _ -> fail "expected the filled indicator and its check mark"
 
 let test_checkbox_primary_palette () =
   List.iter (fun checked ->
     let t=store () in
     apply t [Lui_protocol.CreateNode (1,Checkbox);SetProp (1,Checked,BoolValue checked)];
     let primary=color 12 131 67 255 and ink=color 245 241 224 255 in
-    let glyph=ref None in
     let h={(hooks ()) with Lui_paint.color_of=(function
       | "primary" -> Some primary | "primary-foreground" -> Some ink
-      | "accent" -> Some (color 200 20 30 255) | _ -> None);
-      text_ops=(fun _ _ foreground _ -> glyph:=Some foreground;[])} in
+      | "accent" -> Some (color 200 20 30 255) | _ -> None)} in
     let scene=paint_with h t () in
-    match scene.ops with
-    | [Fill face] ->
-      check bool "checkbox chrome uses primary rather than accent" true
-        ((if checked then face.fcolor else face.fborder_color)=primary);
-      if checked then check bool "check mark uses primary foreground" true (!glyph=Some ink)
-    | _ -> fail "expected one checkbox indicator") [false;true]
+    match checked, scene.ops with
+    | false, [Fill face] ->
+      check bool "unchecked border uses primary" true (face.fborder_color = primary)
+    | true, [Fill face; Image mark] ->
+      check bool "checked fill uses primary" true (face.fcolor = primary);
+      let pixels = mark.iimage.ipix in
+      let has_ink i =
+        let channel offset = Char.code (Bytes.get pixels ((4 * i) + offset)) in
+        channel 0 = ink.r && channel 1 = ink.g && channel 2 = ink.b && channel 3 = ink.a
+      in
+      check bool "check mark uses primary foreground" true
+        (Seq.exists has_ink (Seq.ints 0 |> Seq.take (Bytes.length pixels / 4)))
+    | _ -> fail "expected the checkbox indicator") [false;true]
 
 let test_checkbox_indicator_borders () =
   let open Lui_protocol in
@@ -1183,18 +1182,20 @@ let test_checkbox_indicator_borders () =
         let primary = color 3 125 186 255 in
         let h = {(hooks ()) with Lui_paint.color_of = (function
           | "primary" -> Some primary | value -> Lui_paint.color_of_hex value)} in
-        let face = match (paint_with h t ~scale ()).ops with
-          | [Fill face] -> face
+        let face = match checked, (paint_with h t ~scale ()).ops with
+          | false, [Fill face] | true, [Fill face; Image _] -> face
           | _ -> fail "Indicator styling must not add a border to the caption" in
         let expected = Option.get (Lui_paint.color_of_hex (if checked then checked_edge else edge)) in
         check bool "independent state border color" true (face.fborder_color = expected);
         check bool "one logical point in either state" true
           (face.fborder = (scale, scale, scale, scale));
+        check bool "circular indicator corners in either state" false
+          face.fcontinuous;
         check bool "checked fill remains primary; unchecked remains transparent" true
           (if checked then face.fcolor = primary else face.fcolor.a = 0)) [false; true];
       apply t [RemoveProp (1, IndicatorBorderColor); RemoveProp (1, CheckedIndicatorBorderColor)];
       let face = match (paint_with (hooks ()) t ~scale ()).ops with
-        | [Fill face] -> face | _ -> fail "Expected only the indicator" in
+        | [Fill face; Image _] -> face | _ -> fail "Expected only the indicator" in
       check bool "removing checked border restores the default" true
         (face.fborder = (0.,0.,0.,0.)))
       ["#171717", "#ebeaeb"; "#a4b5b6", "#334447"])

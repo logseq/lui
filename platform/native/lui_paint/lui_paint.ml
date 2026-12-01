@@ -1682,6 +1682,65 @@ let progress_ops ctx store id rs r alpha =
         ~c2:fill_c ~grad:(0., 0., 0., 0.) ~border:(0., 0., 0., 0.)
         ~bcolor:(color 0 0 0 0) ~dashed:false ~alpha ]
 
+(* Reuse the Tabler check bitmap at the current scale and ink color. *)
+let make_checkmark_painter () =
+  let cache = ref None in
+  let bitmap size c =
+    match !cache with
+    | Some (cached_size, cached_color, image)
+      when cached_size = size && cached_color = c ->
+        image
+    | _ ->
+        let distance x y ax ay bx by =
+          let dx = bx -. ax and dy = by -. ay in
+          let t =
+            Float.max 0.
+              (Float.min 1.
+                 ((((x -. ax) *. dx) +. ((y -. ay) *. dy))
+                 /. ((dx *. dx) +. (dy *. dy))))
+          in
+          Float.hypot (x -. ax -. (t *. dx)) (y -. ay -. (t *. dy))
+        in
+        let pixels = Bytes.make (size * size * 4) '\000' in
+        let step = 24. /. float size in
+        for y = 0 to size - 1 do
+          for x = 0 to size - 1 do
+            let coverage = ref 0 in
+            for sy = 0 to 3 do
+              for sx = 0 to 3 do
+                let px = (float x +. ((float sx +. 0.5) /. 4.)) *. step in
+                let py = (float y +. ((float sy +. 0.5) /. 4.)) *. step in
+                if
+                  Float.min
+                    (distance px py 5. 12. 10. 17.)
+                    (distance px py 10. 17. 20. 7.)
+                  <= 1.
+                then incr coverage
+              done
+            done;
+            let alpha = ((c.a * !coverage) + 8) / 16 in
+            let offset = ((y * size) + x) * 4 in
+            Bytes.set pixels offset (Char.chr (((c.r * alpha) + 127) / 255));
+            Bytes.set pixels (offset + 1) (Char.chr (((c.g * alpha) + 127) / 255));
+            Bytes.set pixels (offset + 2) (Char.chr (((c.b * alpha) + 127) / 255));
+            Bytes.set pixels (offset + 3) (Char.chr alpha)
+          done
+        done;
+        let image = new_image ~w:size ~h:size pixels in
+        cache := Some (size, c, image);
+        image
+  in
+  fun bounds alpha color ->
+    let size = max 1 (int_of_float (Float.ceil bounds.w)) in
+    let image = bitmap size color in
+    Image
+      { irect2 = bounds; iradii = (0., 0., 0., 0.); icontinuous = false;
+        iimage = image; isrc = rect 0. 0. (float image.iw) (float image.ih);
+        igrayscale = false; iopacity = alpha }
+
+let checkbox_checkmark = make_checkmark_painter ()
+let menu_checkmark = make_checkmark_painter ()
+
 (* Checkbox uses the same primary indicator and transparent unchecked
    face as the Web component. *)
 let checkbox_ops ctx store id _st rs r alpha =
@@ -1699,14 +1758,13 @@ let checkbox_ops ctx store id _st rs r alpha =
   let rad = chrome_radii ctx store id (4. *. s) in
   let chrome =
     if checked then
-      fill ~continuous:true b (corners b rad false) ~paint:Solid ~c1:accent ~c2:accent
-        ~grad:(0., 0., 0., 0.)
-        ~border:(checked_width, checked_width, checked_width, checked_width)
-        ~bcolor:(Option.value checked_edge ~default:(color 0 0 0 0)) ~dashed:false ~alpha
-      :: scale_ops alpha
-           (ctx.hooks.text_ops id b (col_primary_fg ctx) "\xe2\x9c\x93")
+      [ fill b (corners b rad false) ~paint:Solid ~c1:accent ~c2:accent
+          ~grad:(0., 0., 0., 0.)
+          ~border:(checked_width, checked_width, checked_width, checked_width)
+          ~bcolor:(Option.value checked_edge ~default:(color 0 0 0 0)) ~dashed:false ~alpha;
+        checkbox_checkmark b alpha (col_primary_fg ctx) ]
     else
-      [ fill ~continuous:true b (corners b rad false) ~paint:Solid
+      [ fill b (corners b rad false) ~paint:Solid
           ~c1:(color 0 0 0 0) ~c2:(color 0 0 0 0)
           ~grad:(0., 0., 0., 0.)
           ~border:(1. *. s, 1. *. s, 1. *. s, 1. *. s) ~bcolor:edge
@@ -1975,55 +2033,6 @@ let control_icon_ops ctx store id r alpha =
                 { x = 0.; y = 0.; w = float img.iw; h = float img.ih };
               igrayscale = false; iopacity = alpha } ]))
 
-(* A single immutable bitmap is reused across rows and frames. The bounded
-   cache also allows theme or display-scale changes without retaining old sizes. *)
-let menu_check_cache = ref None
-
-let menu_check_image size c =
-  match !menu_check_cache with
-  | Some (cached_size, cached_color, image)
-    when cached_size = size && cached_color = c ->
-      image
-  | _ ->
-      let distance x y ax ay bx by =
-        let dx = bx -. ax and dy = by -. ay in
-        let t =
-          Float.max 0.
-            (Float.min 1.
-               ((((x -. ax) *. dx) +. ((y -. ay) *. dy))
-               /. ((dx *. dx) +. (dy *. dy))))
-        in
-        Float.hypot (x -. ax -. (t *. dx)) (y -. ay -. (t *. dy))
-      in
-      let pixels = Bytes.make (size * size * 4) '\000' in
-      let step = 24. /. float size in
-      for y = 0 to size - 1 do
-        for x = 0 to size - 1 do
-          let coverage = ref 0 in
-          for sy = 0 to 3 do
-            for sx = 0 to 3 do
-              let px = (float x +. ((float sx +. 0.5) /. 4.)) *. step in
-              let py = (float y +. ((float sy +. 0.5) /. 4.)) *. step in
-              if
-                Float.min
-                  (distance px py 5. 12. 10. 17.)
-                  (distance px py 10. 17. 20. 7.)
-                <= 1.
-              then incr coverage
-            done
-          done;
-          let alpha = ((c.a * !coverage) + 8) / 16 in
-          let offset = ((y * size) + x) * 4 in
-          Bytes.set pixels offset (Char.chr (((c.r * alpha) + 127) / 255));
-          Bytes.set pixels (offset + 1) (Char.chr (((c.g * alpha) + 127) / 255));
-          Bytes.set pixels (offset + 2) (Char.chr (((c.b * alpha) + 127) / 255));
-          Bytes.set pixels (offset + 3) (Char.chr alpha)
-        done
-      done;
-      let image = new_image ~w:size ~h:size pixels in
-      menu_check_cache := Some (size, c, image);
-      image
-
 let menu_selection_ops ctx store id r alpha fg =
   if not (pbool store id "selected") then []
   else
@@ -2039,19 +2048,7 @@ let menu_selection_ops ctx store id r alpha fg =
         r.x +. ((tp.tp_pad_left -. 16. -. gap -. icon_zone) *. s)
       else r.x +. r.w -. ((tp.tp_pad_right -. gap) *. s)
     in
-    let image = menu_check_image (max 1 (int_of_float (Float.ceil size))) fg in
-    [
-      Image
-        {
-          irect2 = rect x (r.y +. ((r.h -. size) /. 2.)) size size;
-          iradii = (0., 0., 0., 0.);
-          icontinuous = false;
-          iimage = image;
-          isrc = rect 0. 0. (float image.iw) (float image.ih);
-          igrayscale = false;
-          iopacity = alpha;
-        };
-    ]
+    [ menu_checkmark (rect x (r.y +. ((r.h -. size) /. 2.)) size size) alpha fg ]
 
 (* Labeled chrome carrying an [icon] prop and no children paints the
    glyph in a side slot — on the web the icon is a flex child sitting
