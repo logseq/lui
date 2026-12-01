@@ -1,5 +1,28 @@
 # LUI API migration guide
 
+### Canceling a Linux file chooser when the host closes
+
+`Lui_shell_linux.open_dialog` and `save_dialog` accept an optional
+`~should_cancel` predicate. Existing calls can continue to omit it. Hosts
+with their own event loop can pump window-system events from the predicate
+and return `true` when shutdown has been requested. For example:
+
+```ocaml
+let selected = Lui_shell_linux.open_dialog ~should_cancel:close_pending ()
+```
+
+Keep close events queued for the host to handle after the chooser returns
+`None`. If the predicate raises, the dialog is dismissed and the same
+exception propagates to the caller.
+
+Portal dismissal depends on GTK. Upstream GTK 3.24.39 fixed sending
+`Close` to the portal request. With an older GTK build that lacks the fix,
+canceling returns `None`, but the portal's window can remain open while
+the host is still running. GTK 3.24 also has a pending-reply race:
+canceling before the portal returns its request handle can crash in GTK
+when the successful reply is dispatched. Applications that use the portal
+should omit the predicate on GTK builds that lack a fix for this race.
+
 ### Private fonts for Windows text
 
 Windows hosts can load bundled TrueType and OpenType files on Windows 10

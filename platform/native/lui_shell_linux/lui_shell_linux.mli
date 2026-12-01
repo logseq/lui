@@ -289,17 +289,25 @@ val can_present_dialogs : unit -> bool
     dialogs below return [None] immediately instead of blocking. *)
 
 val open_dialog : ?dirs:bool -> ?files:bool -> ?multi:bool ->
-  ?filters:string list -> unit -> string list option
+  ?filters:string list -> ?should_cancel:(unit -> bool) ->
+  unit -> string list option
 (** File/directory picker. [files] defaults to [true], [dirs] and
     [multi] to [false]. [filters] restricts to extensions (["md"]),
     any string when empty. [Some paths] when the user confirms —
     the confirmed selection even if it is empty — [None] on cancel or
     when dialogs cannot run. Uses the native chooser, which the portal
-    serves where it exists. *)
+    serves where it exists. While the chooser runs, [should_cancel],
+    when supplied, runs periodically on the calling thread. Return
+    [true] to dismiss the chooser and return [None]. An exception
+    dismisses the chooser and propagates to the caller. Portal dismissal
+    requires GTK 3.24.39 or a build with its portal Close fix. The callback
+    must not open another chooser. *)
 
-val save_dialog : ?default_name:string -> unit -> string option
+val save_dialog : ?default_name:string -> ?should_cancel:(unit -> bool) ->
+  unit -> string option
 (** Save-as dialog. [Some path] on confirm, [None] on cancel or when
-    dialogs cannot run. *)
+    dialogs cannot run. [should_cancel] has the same behavior as for
+    [open_dialog]. *)
 
 (** {1 Open-url} *)
 
