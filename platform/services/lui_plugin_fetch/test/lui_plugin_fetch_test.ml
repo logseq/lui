@@ -26,18 +26,37 @@ let free_port () =
   Unix.close sock;
   port
 
-let python_bin () =
+let windows_python () =
   List.find_map
     (fun name ->
-      let ic =
-        if Sys.win32 then
-          Unix.open_process_args_in "where.exe" [| "where.exe"; name |]
-        else Unix.open_process_in ("command -v " ^ name ^ " 2>/dev/null")
-      in
+      let ic = Unix.open_process_args_in "where.exe" [| "where.exe"; name |] in
+      let paths = In_channel.input_lines ic in
+      ignore (Unix.close_process_in ic);
+      List.find_map (fun path ->
+          let path = String.trim path in
+          (* Launching the App Installer aliases can open the Store. *)
+          let directory = String.lowercase_ascii (Filename.basename (Filename.dirname path)) in
+          if path = "" || directory = "windowsapps" then None
+          else
+            try
+              let ic = Unix.open_process_args_in path
+                  [| path; "-I"; "-S"; "-c"; "import sys; print(sys.version_info.major)" |] in
+              let output = In_channel.input_all ic |> String.trim in
+              if Unix.close_process_in ic = Unix.WEXITED 0 && output = "3"
+              then Some path else None
+            with Unix.Unix_error _ -> None)
+        paths)
+    ["python.exe"; "python3.exe"]
+
+let python_bin () =
+  if Sys.win32 then windows_python ()
+  else List.find_map
+    (fun name ->
+      let ic = Unix.open_process_in ("command -v " ^ name ^ " 2>/dev/null") in
       let line = try String.trim (input_line ic) with End_of_file -> "" in
       let status = Unix.close_process_in ic in
       if line <> "" && status = Unix.WEXITED 0 then Some line else None)
-    (if Sys.win32 then [ "python.exe"; "python3.exe" ] else [ "python3"; "python" ])
+    [ "python3"; "python" ]
 
 let server_ready port =
   let s = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
