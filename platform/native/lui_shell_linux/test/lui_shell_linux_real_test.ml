@@ -84,6 +84,22 @@ let test_dialogs () =
     check "save-none" true (save_dialog () = None)
   end
 
+exception Cancel_probe
+
+let test_dialog_cancellation () =
+  if Sys.getenv_opt "LUI_TEST_GTK_DIALOGS" <> Some "1" then
+    Alcotest.skip ()
+  else begin
+    check "GTK chooser available" true (can_present_dialogs ());
+    check "open canceled" true
+      (open_dialog ~should_cancel:(fun () -> true) () = None);
+    Alcotest.check_raises "save propagates predicate exception" Cancel_probe
+      (fun () ->
+        ignore (save_dialog ~should_cancel:(fun () -> raise Cancel_probe) ()));
+    check "reopened chooser canceled" true
+      (open_dialog ~should_cancel:(fun () -> true) () = None)
+  end
+
 let test_open_url () =
   let ok = open_url "luitest-nothing://x" in
   Printf.printf "[lui_shell_linux] open_url ok=%b\n%!" ok;
@@ -131,7 +147,8 @@ let () =
       "clipboard",
       [ Alcotest.test_case "roundtrip" `Quick test_clipboard ];
       "dialogs",
-      [ Alcotest.test_case "headless" `Quick test_dialogs ];
+      [ Alcotest.test_case "headless" `Quick test_dialogs;
+        Alcotest.test_case "cancellation" `Quick test_dialog_cancellation ];
       "url",
       [ Alcotest.test_case "open" `Quick test_open_url;
         Alcotest.test_case "handler" `Quick test_open_url_handler ] ]
