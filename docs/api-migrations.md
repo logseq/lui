@@ -1,5 +1,12 @@
 # LUI API migration guide
 
+### Checkbox decoration in the experimental native renderer
+
+The 16-point indicator uses circular corners and a centered check icon.
+Applications can continue to supply the same checked state and themed
+indicator borders. For example, `checkbox ~checked:true []` draws the
+icon in the theme's primary foreground without using the host text font.
+
 ### Native flex growth under size limits
 
 With only a maximum main-axis size, a native row or column sizes to its
