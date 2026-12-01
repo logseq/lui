@@ -36,9 +36,14 @@ Pass `~frame_at_scroll:(Lui_host.presented_frame_at_scroll host)` to
 preview offsets with the default layout hook. Hosts with a custom paint
 layout hook can supply a preview that uses their own paint geometry.
 
+Both host frame queries include the viewport in `f_clip`. Promoted
+popups start a new clip chain at the viewport. In a `Lui_paint.walk`,
+the root and promoted popups start with `f_clip = None` instead.
+Use `Lui_scene.rect_empty frame.f_clipped` to test visibility. A
+presented frame can have an empty intersection on one axis and a
+positive span on the other.
 Use `Lui_host.viewport host` for the window's device-pixel bounds, with
-origin `(0, 0)`. For example, clip a presented frame with
-`Lui_scene.rect_intersect (Lui_host.viewport host) bounds`.
+origin `(0, 0)`.
 When scroll offsets change, continue to call `Lui_host.note_moved host id`
 for each moved scroll container so retained paint also updates ordinary
 descendants. Window assembly forwards these hints from `Ui.paint_hints`.

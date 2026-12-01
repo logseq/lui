@@ -203,12 +203,16 @@ val presented_rect : t -> int -> Lui_scene.rect option
 
 val presented_frame : t -> int -> Lui_paint.frame option
 (** Resolve the node's paint geometry and clip against its paint
-    ancestors and the window viewport, using the last synced layout. *)
+    ancestors and the window viewport, using the last synced layout.
+    The clip is bounded by the viewport. Promoted popups start a fresh
+    clip at the viewport. Use [Lui_scene.rect_empty] to test for an empty rect since
+    clipping preserves the intersection on each axis independently. *)
 
 val presented_frame_at_scroll :
   t -> scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option
 (** Project the frame at absolute device-pixel offsets in one scrollport,
-    using the last synced layout. Available with the default layout hook. *)
+    using the last synced layout and the same clip rules as
+    {!presented_frame}. Available with the default layout hook. *)
 
 val set_vport : t -> (int -> (float * float) option) -> unit
 (** Install the virtual-list viewport feed: [f id] reports the node's

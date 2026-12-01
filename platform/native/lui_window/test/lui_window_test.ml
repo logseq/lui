@@ -3798,18 +3798,19 @@ let test_assembly_sticky_caret_reveal () =
   ignore (Assembly.repaint asm);
   check_y "the first caret line is fully visible" 0. (Rects.get rects 5).y;
   cancel ();
-  let module Caret_layout = struct
-    include Fake_layout
-    let sync ?scale ?measure ?text_flow ?image_measure ?hidden ?ctx_anchor
-        ?vport ?anchor_shift ~width ~height t store =
-      Fake_layout.sync ?scale ?measure ?text_flow ?image_measure ?hidden
-        ?ctx_anchor ?vport ?anchor_shift ~width ~height t store;
-      let set_width id w = Hashtbl.replace t id { (Hashtbl.find t id) with w } in
-      set_width 2 100.;
-      set_width 3 240.;
-      set_width 5 240.
-  end in
-  let verify_caret ~x ~y ~offset_x ~label =
+  let verify_caret ~x ~y ~offset_x ~section_x ~label =
+    let module Caret_layout = struct
+      include Fake_layout
+      let sync ?scale ?measure ?text_flow ?image_measure ?hidden ?ctx_anchor
+          ?vport ?anchor_shift ~width ~height t store =
+        Fake_layout.sync ?scale ?measure ?text_flow ?image_measure ?hidden
+          ?ctx_anchor ?vport ?anchor_shift ~width ~height t store;
+        let place id x w = Hashtbl.replace t id { (Hashtbl.find t id) with x; w } in
+        place 2 0. 100.;
+        place 3 section_x 240.;
+        place 4 section_x 240.;
+        place 5 section_x 240.
+    end in
     let asm = assembly_of ~layout:(module Caret_layout)
       [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
         CreateNode (4, Box); CreateNode (5, Textarea); CreateNode (6, Box);
@@ -3817,6 +3818,7 @@ let test_assembly_sticky_caret_reveal () =
         InsertChild (3, 4, 0); InsertChild (3, 5, 1); InsertChild (2, 6, 1);
         SetProp (2, HeightValue, IntValue 100);
         SetProp (3, HeightValue, IntValue 320);
+        SetProp (3, Overflow, StringValue "clip");
         SetProp (4, HeightValue, IntValue 30);
         SetProp (5, HeightValue, IntValue 120);
         SetProp (5, Position, StringValue "sticky");
@@ -3847,13 +3849,15 @@ let test_assembly_sticky_caret_reveal () =
     let scroll = Ui.scroll_offset ui 2 in
     cancel ();
     scroll in
-  let section_end = verify_caret ~x:5. ~y:90. ~offset_x:0.
+  let section_end = verify_caret ~x:5. ~y:90. ~offset_x:0. ~section_x:0.
       ~label:"sticky section end" in
   Alcotest.(check bool) "section advanced far enough to release the inset"
     true (section_end > 200.);
-  let horizontal = verify_caret ~x:5. ~y:5. ~offset_x:20.
+  let horizontal = verify_caret ~x:5. ~y:5. ~offset_x:20. ~section_x:0.
       ~label:"horizontal-only clip" in
-  check_y "horizontal reveal preserves vertical scroll" 66. horizontal
+  check_y "horizontal reveal preserves vertical scroll" 66. horizontal;
+  ignore (verify_caret ~x:5. ~y:90. ~offset_x:0. ~section_x:120.
+    ~label:"sticky section with a horizontally offscreen clip")
 
 let ordinary_menu_ops selected =
   [
