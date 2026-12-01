@@ -501,12 +501,14 @@ let reveal_below_sticky h ~scrollport ~x ~y id =
         (* Each step puts the target below the headers covering it at the
            current candidate. A stacked header can require another step.
            Keep the best partial reveal if the scroll limit is reached. *)
-        let rec search remaining offset next best pixels =
-          if remaining = 0 || next >= offset then best else
+        let rec search offset next best pixels =
+          (* The projected paint edges are pixel-snapped. A releasing
+             header may need more than one step before the target clears it. *)
+          if offset -. next < 0.001 then best else
           let uncovered, after = probe next in
           let best, pixels = if uncovered > pixels then next, uncovered else best, pixels in
-          search (remaining - 1) next after best pixels in
-        search (Hashtbl.length sticky) y next y 0.
+          search next after best pixels in
+        search y next y 0.
   | _ -> y
 
 let layout_virtual_extent h id =
