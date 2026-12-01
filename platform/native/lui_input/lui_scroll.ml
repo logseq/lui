@@ -231,17 +231,16 @@ let scroll_ancestor store id =
 
 (* Reveal [id] inside its nearest scrollable ancestor — minimal
    reveal on both axes (a clipped column scrolls horizontally too). *)
-let scroll_show ?within env store st id =
+let scroll_show ?within ?(presented_rect = fun _ -> None) env store st id =
   match scroll_ancestor store id with
   | None -> (st, [])
   | Some a ->
     let ar = env.content_rect a and node = env.content_rect id in
-    let nr =
+    let area (node : rect) =
       match within with
       | None -> node
-      | Some (r : Lui_scene.rect) ->
-          { r with x = node.x +. r.x; y = node.y +. r.y }
-    in
+      | Some (r : rect) -> { r with x = node.x +. r.x; y = node.y +. r.y } in
+    let nr = area node in
     if rect_empty ar || rect_empty nr then (st, [])
     else begin
       let reveal lo hi off view =
@@ -249,17 +248,31 @@ let scroll_show ?within env store st id =
         else if hi > off +. view then hi -. view
         else off
       in
-      let top = nr.Lui_scene.y -. ar.Lui_scene.y in
-      let left = nr.Lui_scene.x -. ar.Lui_scene.x in
+      let top = nr.y -. ar.y and left = nr.x -. ar.x in
+      let off_y = offset st Y a and off_x = offset st X a in
+      let choose off lo size view projected =
+        match projected with
+        | Some on_screen when abs_float (on_screen -. (lo -. off)) > 1e-6 ->
+          (* A sticky inset can intentionally leave a visible part outside
+             the clip. Focus on the visible control must not scroll back
+             to its flow slot. Explicit caret ranges still reveal fully. *)
+          if within = None then off
+          else reveal (on_screen +. off) (on_screen +. off +. size) off view
+        | _ -> reveal lo (lo +. size) off view in
+      let on_screen =
+        match presented_rect a, presented_rect id with
+        | Some port, Some target ->
+            let target = area target in
+            if rect_empty (rect_intersect port target) then None
+            else Some (target.x -. port.x, target.y -. port.y)
+        | _ -> None in
       let st, a1 =
         set_offset env store st Y a
-          (reveal top (top +. nr.Lui_scene.h)
-             (offset st Y a) ar.Lui_scene.h)
+          (choose off_y top nr.h ar.h (Option.map snd on_screen))
       in
       let st, a2 =
         set_offset env store st X a
-          (reveal left (left +. nr.Lui_scene.w)
-             (offset st X a) ar.Lui_scene.w)
+          (choose off_x left nr.w ar.w (Option.map fst on_screen))
       in
       (st, a1 @ a2)
     end

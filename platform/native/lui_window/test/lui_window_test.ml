@@ -3713,6 +3713,21 @@ let test_assembly_sticky_scroll () =
       | _ -> false) scene.ops);
   Alcotest.(check (option int)) "header wins the overlap" (Some 5)
     (hit store rects ~x:10. ~y:10.);
+  ignore (Assembly.handle asm (key Input.Tab));
+  let ui = Assembly.ui asm in
+  Alcotest.(check int) "Tab focuses the pinned header" 5 (Ui.focused ui);
+  check_y "focus does not scroll to the header's flow slot" 44.
+    (Ui.scroll_offset ui 2);
+  let move_scrollport generation ops =
+    Lui_store.apply_batch store { generation; ops };
+    ignore (Assembly.repaint asm) in
+  move_scrollport 2
+    [ SetProp (2, Position, StringValue "relative");
+      SetProp (2, InsetTop, FloatValue 12.) ];
+  check_y "header follows the shifted scrollport edge" 8. (header_y ());
+  Alcotest.(check (option int)) "shifted clip keeps the pinned header hittable"
+    (Some 5) (hit store rects ~x:10. ~y:21.);
+  move_scrollport 3 [ RemoveProp (2, Position); RemoveProp (2, InsetTop) ];
   scroll (-2.5);
   check_y "header releases at the end of its group" (-14.) (header_y ());
   Alcotest.(check (option int)) "next section wins below the released header" (Some 7)

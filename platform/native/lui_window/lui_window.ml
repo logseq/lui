@@ -580,6 +580,7 @@ module Ui = struct
       (Lui_store.t -> int -> string -> lw:float -> lh:float ->
        caret_ops) option;
     mutable content_rect : int -> rect;
+    mutable presented_rect : int -> rect option;
     (* Layout engine forwards for virtual-list math, consumed by the
        scroll machine through {!senv}. *)
     mutable vlist_hook : Lui_scroll.vlist option;
@@ -656,6 +657,7 @@ module Ui = struct
         (fun _store _id s -> (8. *. float (String.length s), 16.));
       hit_text = None; caret_ops = None;
       content_rect = (fun _ -> rect 0. 0. 0. 0.);
+      presented_rect = (fun _ -> None);
       vlist_hook = None;
       pointer = Lui_pointer.initial;
       focus = Lui_focus.initial;
@@ -693,6 +695,7 @@ module Ui = struct
   let set_caret_ops t f = t.caret_ops <- Some f
   let notify_layout t = t.rects_epoch <- t.rects_epoch + 1
   let set_content_rect t f = t.content_rect <- f
+  let set_presented_rect t f = t.presented_rect <- f
   let set_vlist_hook t h = t.vlist_hook <- h
 
   (* ---- state accessors -------------------------------------------- *)
@@ -1132,6 +1135,10 @@ module Ui = struct
       rects_epoch = t.rects_epoch;
       vlist = t.vlist_hook }
 
+  let scroll_show_state ?within t store id =
+    Lui_scroll.scroll_show ?within ~presented_rect:t.presented_rect
+      (senv t) store t.scroll id
+
   (* The public [Input] vocabulary predates the machines' own event
      types — identical shapes, so the boundary converts. *)
   let conv_key : Input.key -> Lui_input.key = function
@@ -1246,7 +1253,7 @@ module Ui = struct
       []
     | `Ime_rect r -> [ Ime_rect r ]
     | `Scroll_show id ->
-      let s', m = Lui_scroll.scroll_show (senv t) store t.scroll id in
+      let s', m = scroll_show_state t store id in
       set_scroll t s';
       perform_all t store m
     | `Scroll_by (axis, id, d) ->
@@ -2172,7 +2179,7 @@ module Ui = struct
               focus_move ~kbd:true t store next;
               acts := Focus_changed next :: !acts;
               let s', m =
-                Lui_scroll.scroll_show (senv t) store t.scroll next
+                scroll_show_state t store next
               in
               set_scroll t s';
               run m
@@ -2428,7 +2435,7 @@ module Ui = struct
   let drop_accepts = Lui_query.drop_accepts
 
   let scroll_show t store id =
-    let s', m = Lui_scroll.scroll_show (senv t) store t.scroll id in
+    let s', m = scroll_show_state t store id in
     set_scroll t s';
     perform_all t store m
 
@@ -2443,7 +2450,7 @@ module Ui = struct
         let ops = caret_ops store node (shadow t) ~lw:r.w ~lh:r.h in
         let x, y, h = ops.c_rect (caret t) in
         let within = Lui_scene.rect x y 2. (Float.max 2. h) in
-        let scroll, actions = Lui_scroll.scroll_show ~within (senv t) store t.scroll node in
+        let scroll, actions = scroll_show_state ~within t store node in
         set_scroll t scroll;
         perform_all t store actions
     | _ -> []
@@ -3417,6 +3424,7 @@ module Assembly = struct
     let store = Lui_host.store host in
     Lui_host.set_scroll_offsets host ~epoch:(fun () -> Ui.scroll_epoch ui)
       ~x:(Ui.scroll_offset_x ui) ~y:(Ui.scroll_offset ui);
+    Ui.set_presented_rect ui (Lui_host.presented_rect host);
     Lui_host.set_anchor_shift host (Ui.anchor_shift ui store);
     (* Trigger-owned menu panels stay hidden until opened; the
        predicate reads the interaction state's mutable open-menu slot
