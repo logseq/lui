@@ -13,9 +13,10 @@ Lui_webview.bypass_http_cache view (fun bypassed ->
   if bypassed then Lui_webview.eval view "document.querySelector('video').load()")
 ```
 
-Hosts with a custom loop must continue to pump and drain WebView2 on its
-owning thread. The native completion is dispatched by `pump`, and the
-callback runs while draining the view.
+Hosts must dispatch Win32 messages and drain WebView2 on its owning thread.
+If the host already runs a Win32 message loop, it only needs to add the
+`drain` call. Otherwise use `pump` to dispatch messages before draining.
+The callback runs while draining the view.
 
 ```ocaml
 let webview_tick view handle_event =

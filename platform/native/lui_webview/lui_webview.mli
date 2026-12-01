@@ -143,8 +143,9 @@ val reload : t -> unit
 val bypass_http_cache : t -> (bool -> unit) -> unit
 (** Ask WebView2 to bypass its HTTP cache for subsequent requests from this
     view's top-level page. Out-of-process frames are outside its scope.
-    After {!pump} dispatches the native completion, {!drain} invokes the
-    callback with [true] on success or [false] on failure. Other backends
+    Once the host's Win32 message loop (or {!pump}) dispatches the native
+    completion, {!drain} invokes the callback with [true] on success or
+    [false] on failure. Other backends
     call back with [false] immediately. The setting lasts until the view
     is destroyed. *)
 val stop : t -> unit
