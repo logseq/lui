@@ -29,10 +29,11 @@ end
 
 val render : ?workers:int -> scene:Lui_scene.t -> unit -> Image.t
 
-(** Draw once on the caller's domain, resolving each visible image op just
-    before drawing it. Return the original image, a replacement with the same
-    dimensions, or [None] to skip the op. The scene keeps its original image
-    references and the renderer does not retain replacements. *)
+(** Draw once on the caller's domain. Resolve each image op that intersects
+    the rasterizer's conservative clip bounds just before drawing it. An
+    op can still contribute no pixels, for example at a rounded corner.
+    Return the original image, a replacement with the same dimensions, or
+    [None] to skip the op. The renderer does not retain replacements. *)
 val render_with_images :
   scene:Lui_scene.t -> resolve_image:(Lui_scene.image -> Lui_scene.image option) -> Image.t
 
