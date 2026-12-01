@@ -2385,7 +2385,7 @@ let toast ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_ho
 
 let toast_content ?status ~close ?(max_height = 320) children =
   let fixed child = column ~shrink:0. [child] in
-  row ~grow:1. ~min_width:0 ~cross:`start ~gap:8
+  row ~container_relative_frame:`horizontal ~min_width:0 ~cross:`start ~gap:8
     (Option.to_list (Option.map fixed status)
      @ [ column ~grow:1. ~min_width:0 ~style_class:"lui-toast-body"
            [ scroll ~max_height [column ~min_width:0 children] ]
