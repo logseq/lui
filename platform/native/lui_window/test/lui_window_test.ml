@@ -3764,10 +3764,13 @@ let test_assembly_focus_under_sticky_header () =
       SetProp (7, HeightValue, IntValue 140) ] @ extra) in
     let rects = Assembly.rects asm and ui = Assembly.ui asm in
     let store = Assembly.store asm in
-    ignore (Ui.scroll_to ui store 2 (if stacked then 86. else 66.));
+    ignore (Ui.scroll_to ui store 2 66.);
     ignore (Assembly.repaint asm);
     Alcotest.(check (option int)) "header covers the visible part of the row"
-      (Some 5) (hit store rects ~x:10. ~y:2.);
+      (Some 5) (hit store rects ~x:10. ~y:6.);
+    if stacked then
+      Alcotest.(check (option int)) "second header covers the rest of the row"
+        (Some 8) (hit store rects ~x:10. ~y:23.);
     Ui.set_focused ui store 5;
     ignore (Assembly.handle asm (key Input.Tab));
     Alcotest.(check int) "Tab focuses the row" 6 (Ui.focused ui);
@@ -3777,6 +3780,51 @@ let test_assembly_focus_under_sticky_header () =
       (Some 6) (hit store rects ~x:10. ~y:(row.y +. 1.)) in
   check_reveal ~stacked:false;
   check_reveal ~stacked:true
+
+let test_assembly_sticky_focus_full_reveal () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
+      CreateNode (4, Button); CreateNode (5, Box); CreateNode (6, Box);
+      CreateNode (7, Button); CreateNode (8, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 8, 1);
+      InsertChild (3, 4, 0); InsertChild (3, 5, 1);
+      InsertChild (3, 6, 2); InsertChild (3, 7, 3);
+      SetProp (2, HeightValue, IntValue 24);
+      SetProp (3, HeightValue, IntValue 48);
+      SetProp (4, HeightValue, IntValue 12);
+      SetProp (4, Position, StringValue "sticky");
+      SetProp (4, InsetTop, FloatValue 0.);
+      SetProp (4, ZIndex, IntValue 2);
+      SetProp (4, BackgroundValue, StringValue "#c11729");
+      SetProp (5, HeightValue, IntValue 12);
+      SetProp (5, Position, StringValue "sticky");
+      SetProp (5, InsetTop, FloatValue 4.);
+      SetProp (5, ZIndex, IntValue 2);
+      SetProp (5, BackgroundValue, StringValue "#c11729");
+      SetProp (6, HeightValue, IntValue 16);
+      SetProp (7, HeightValue, IntValue 4);
+      SetProp (8, HeightValue, IntValue 140) ] in
+  let rects = Assembly.rects asm and ui = Assembly.ui asm in
+  let store = Assembly.store asm in
+  let row_hit () =
+    let row = Rects.get rects 7 in
+    List.init 4 (fun pixel -> hit store rects ~x:10. ~y:(row.y +. float pixel +. 0.5)) in
+  let scroll_to y =
+    ignore (Ui.scroll_to ui store 2 y);
+    ignore (Assembly.repaint asm) in
+  let check_hit = Alcotest.(check (list (option int))) in
+  check_hit "a full reveal exists" (List.init 4 (fun _ -> Some 7))
+    (scroll_to 24.; row_hit ());
+  check_hit "the same releasing header still covers the row at the first adjustment"
+    [Some 5; Some 5; Some 5; Some 5] (scroll_to 35.; row_hit ());
+  scroll_to 43.;
+  Alcotest.(check (option int)) "sticky header covers the in-view pixel"
+    (Some 5) (hit store rects ~x:10. ~y:0.5);
+  Ui.set_focused ui store 4;
+  ignore (Assembly.handle asm (key Input.Tab));
+  Alcotest.(check int) "Tab focuses the row" 7 (Ui.focused ui);
+  ignore (Assembly.repaint asm);
+  check_hit "Tab exposes the whole row" (List.init 4 (fun _ -> Some 7)) (row_hit ())
 
 let test_assembly_sticky_focus_short_scrollport () =
   let asm = assembly_of
@@ -5858,6 +5906,8 @@ let () =
           Alcotest.test_case "sticky scroll" `Quick test_assembly_sticky_scroll;
           Alcotest.test_case "focus under sticky header" `Quick
             test_assembly_focus_under_sticky_header;
+          Alcotest.test_case "sticky focus fully revealed after release" `Quick
+            test_assembly_sticky_focus_full_reveal;
           Alcotest.test_case "sticky focus in a short scrollport" `Quick
             test_assembly_sticky_focus_short_scrollport;
           Alcotest.test_case "sticky focus clip" `Quick test_assembly_sticky_focus_clip;

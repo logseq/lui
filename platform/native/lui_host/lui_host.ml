@@ -452,10 +452,23 @@ let reveal_below_sticky h ~scrollport ~x ~y id =
       Hashtbl.iter (fun id parents ->
         List.iter (fun ancestor -> Hashtbl.replace relevant ancestor ()) (id :: parents))
         sticky;
+      let rec follows_scroll = function
+        | node :: _ when node = scrollport -> true
+        | node :: parents ->
+            Option.is_some (l.lrect node)
+            && not (Lui_paint.popup_kind (Lui_store.kind store node))
+            && Lui_store.float_prop store node "y" = None
+            && (match Lui_store.string_prop store node "position" with
+                | None | Some ("static" | "relative") -> true
+                | _ -> false)
+            && follows_scroll parents
+        | [] -> false in
+      let moving_target = follows_scroll target_path in
       let viewport = viewport h in
       let probe y =
         let layout = layout_with_rects l (p.at_scroll ~scrollport ~x ~y) in
         let target = ref None and cover = ref [] in
+        let covers_whole = ref [] in
         let style node =
           let state = Lui_paint.effective_state h.hooks store node in
           state, Lui_paint.resolve_style store node state in
@@ -474,12 +487,20 @@ let reveal_below_sticky h ~scrollport ~x ~y id =
             if node = id then target := Some (frame.f_rect, visible)
             else if alpha = 1. && not frame.f_contents && Hashtbl.mem sticky node
                     && Lui_paint.opaque_background h.hooks style then
-              Option.iter (fun (_, (area : rect)) ->
+              Option.iter (fun ((box : rect), (area : rect)) ->
                 let bottom = visible.y +. visible.h in
                 if not (rect_empty area) && visible.x <= area.x
                    && visible.x +. visible.w >= area.x +. area.w
-                   && visible.y < area.y +. area.h && bottom > area.y then
-                  cover := (visible.y, bottom) :: !cover) !target;
+                   && visible.y < area.y +. area.h && bottom > area.y then begin
+                  cover := (visible.y, bottom) :: !cover;
+                  if moving_target && area = box
+                     && visible.y <= box.y && bottom >= box.y +. box.h
+                     && Option.is_some (l.lrect node)
+                     && not (Lui_paint.popup_kind (Lui_store.kind store node))
+                     && Lui_store.float_prop store node "y" = None
+                     && follows_scroll (Hashtbl.find sticky node) then
+                    covers_whole := node :: !covers_whole
+                end) !target;
             { Lui_paint.b_emit = false; b_down = true; b_ctx = alpha })
           ~ghost_enter:(fun alpha node contents ->
             if contents then alpha
@@ -494,33 +515,41 @@ let reveal_below_sticky h ~scrollport ~x ~y id =
                 (area.y, 0.) (List.sort compare !cover) in
             let uncovered = uncovered +. max 0. (bottom -. last) in
             let next = if !cover = [] then y else max 0. (y -. (last -. box.y)) in
-            Some (uncovered, next)
+            Some (uncovered, area = box && !cover = [], next, !covers_whole)
         | _ -> None in
       (match probe y with
       | None -> y
-      | Some (revealed, _) when revealed > 0. -> y
-      | Some (_, next) ->
-        (* Each step puts the target below the headers covering it at the
-           current candidate. A stacked header can require another step.
-           Keep the best partial reveal if the scroll limit is reached. *)
-        let rec search offset next best pixels step floor =
+      | Some (revealed, _, _, _) when revealed > 0. -> y
+      | Some (_, _, next, cover) ->
+        (* Use the projected clearance unless a single header covers
+           the whole flowing row across a longer interval. The header
+           can move with the row or stay pinned. At whole-pixel steps
+           its edges relative to the row therefore remain monotone. *)
+        let rec search offset next cover best pixels step floor =
           if offset -. next < 0.001 then best else
-          match probe next with
+          let expanded = max floor (offset -. step *. 2.) in
+          let next, result =
+            if cover = [] || expanded >= next
+               || offset -. expanded <> Float.floor (offset -. expanded) then
+              next, probe next
+            else match probe expanded with
+              | Some (_, _, _, later) as covered
+                when List.exists (fun node -> List.mem node later) cover ->
+                  expanded, covered
+              | _ -> next, probe next in
+          match result with
           | None ->
-              (* An expanded step can exit the clip. Bracket its edge
-                 with the last in-view offset and probe between them. *)
-              search offset ((next +. offset) /. 2.) best pixels 0. next
-          | Some (uncovered, after) ->
+              (* The clearance can exit the clip if the whole row does
+                 not fit. Bracket its edge to recover a partial reveal. *)
+              search offset ((next +. offset) /. 2.) [] best pixels 0. next
+          | Some (_, true, _, _) -> next
+          | Some (uncovered, _, after, later) ->
               let best, pixels =
                 if uncovered > pixels then next, uncovered else best, pixels in
               if after >= next then best
               else
-                (* If the same area stays hidden, expand the probe distance. *)
-                let step =
-                  if best = next then next -. after
-                  else max (next -. after) (step *. 2.) in
-                search next (max floor (next -. step)) best pixels step floor in
-        search y next y 0. (y -. next) 0.)
+                search next (max floor after) later best pixels (offset -. next) floor in
+        search y next cover y 0. 0. 0.)
   | _ -> y
 
 let layout_virtual_extent h id =
