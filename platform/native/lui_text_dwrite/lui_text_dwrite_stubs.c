@@ -476,18 +476,18 @@ static value lui_wrap(IDWriteFontFace *face, FLOAT em_size,
   CAMLreturn(out);
 }
 
-/* named : family -> size -> weight -> italic -> font option
+/* named : family -> size -> weight -> italic -> use_private -> font option
    The face of [family] best matching weight and italics, or None when
    the family is absent from both collections. */
 CAMLprim value lui_dwrite_named(value vname, value vsize, value vweight,
-                                value vitalic)
+                                value vitalic, value vprivate)
 {
-  CAMLparam4(vname, vsize, vweight, vitalic);
+  CAMLparam5(vname, vsize, vweight, vitalic, vprivate);
   CAMLlocal2(vopt, vfont);
   lui_ensure();
   IDWriteFontFace *face =
     lui_match(String_val(vname), (int)lround(Double_val(vweight)),
-              Bool_val(vitalic), TRUE);
+              Bool_val(vitalic), Bool_val(vprivate));
   if (face == NULL) CAMLreturn(Val_int(0));
   vfont = lui_wrap(face, (FLOAT)Double_val(vsize), NULL, NULL);
   vopt = caml_alloc(1, 0);
@@ -536,14 +536,13 @@ CAMLprim value lui_dwrite_cascade_id(value vfont)
   return Val_long((uintnat)Lui_font_val(vfont)->fallback >> 1);
 }
 
-/* cascade : font -> string array -> weight -> italic -> font
-   [font] with the named families (the installed ones) tried before the
+/* cascade : font -> (string * bool) array -> font
+   [font] with the available named families tried before the
    system's own fallbacks for glyphs it lacks: the shaping format gets
    an explicit font fallback chain. */
-CAMLprim value lui_dwrite_cascade(value vfont, value vnames,
-                                  value vweight, value vitalic)
+CAMLprim value lui_dwrite_cascade(value vfont, value vnames)
 {
-  CAMLparam4(vfont, vnames, vweight, vitalic);
+  CAMLparam2(vfont, vnames);
   CAMLlocal1(vout);
   struct lui_font *base = Lui_font_val(vfont);
   mlsize_t n = Wosize_val(vnames);
@@ -558,11 +557,13 @@ CAMLprim value lui_dwrite_cascade(value vfont, value vnames,
           lui_factory2, &builder)) && builder != NULL) {
       DWRITE_UNICODE_RANGE all = { 0, 0x10FFFF };
       for (mlsize_t i = 0; i < n; i++) {
-        const char *name = String_val(Field(vnames, i));
+        value entry = Field(vnames, i);
+        const char *name = String_val(Field(entry, 0));
         WCHAR *w = lui_to_utf16(name);
         if (w == NULL) continue;
         UINT32 index = 0;
-        IDWriteFontCollection *collection = lui_find_family(w, &index, TRUE);
+        IDWriteFontCollection *collection =
+          lui_find_family(w, &index, Bool_val(Field(entry, 1)));
         const WCHAR *targets[1] = { w };
         if (collection != NULL)
           IDWriteFontFallbackBuilder_AddMapping(
@@ -1867,12 +1868,12 @@ CAMLprim value lui_dwrite_register_font_files(value paths) {
   (void)paths; return unsupported(); }
 CAMLprim value lui_dwrite_cascade_id(value font) {
   (void)font; return Val_int(0); }
-CAMLprim value lui_dwrite_named(value a, value b, value c, value d) {
-  (void)a; (void)b; (void)c; (void)d; return unsupported(); }
+CAMLprim value lui_dwrite_named(value a, value b, value c, value d, value e) {
+  (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
 CAMLprim value lui_dwrite_system(value a, value b, value c, value d) {
   (void)a; (void)b; (void)c; (void)d; return unsupported(); }
-CAMLprim value lui_dwrite_cascade(value a, value b, value c, value d) {
-  (void)a; (void)b; (void)c; (void)d; return unsupported(); }
+CAMLprim value lui_dwrite_cascade(value a, value b) {
+  (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_dwrite_fallback(value a, value b) {
   (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_dwrite_metrics(value a) {

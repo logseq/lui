@@ -50,11 +50,11 @@ type bitmap = {
 external register_font_files : string array -> unit
   = "lui_dwrite_register_font_files"
 
-external c_named : string -> float -> float -> bool -> font option
+external c_named : string -> float -> float -> bool -> bool -> font option
   = "lui_dwrite_named"
 external c_system : float -> float -> bool -> bool -> font
   = "lui_dwrite_system"
-external c_cascade : font -> string array -> float -> bool -> font
+external c_cascade : font -> (string * bool) array -> font
   = "lui_dwrite_cascade"
 external c_fallback : font -> string -> font option
   = "lui_dwrite_fallback"
@@ -86,7 +86,7 @@ external c_shape_spans : font -> string -> float -> bool -> int ->
 (* CSS weight, which the platform font matching takes natively. *)
 let dwrite_weight w = float (min (max w 100) 900)
 (* Generic family names and their concrete expansions. *)
-type slot = System of bool | Named of string list
+type slot = System of bool | Named of { names : string list; use_private : bool }
 
 let slot_of_family f =
   let n = String.lowercase_ascii (String.trim f) in
@@ -95,10 +95,11 @@ let slot_of_family f =
   | "-apple-system" | "blinkmacsystemfont" -> Some (System false)
   | "monospace" | "ui-monospace" -> Some (System true)
   | "serif" | "ui-serif" ->
-    Some (Named [ "Times New Roman"; "Cambria"; "Georgia" ])
+    Some (Named { names = [ "Times New Roman"; "Cambria"; "Georgia" ];
+                  use_private = false })
   | "cursive" | "fantasy" | "emoji" | "math" | "fangsong" ->
-    Some (Named [ n ])
-  | _ -> Some (Named [ String.trim f ])
+    Some (Named { names = [ n ]; use_private = true })
+  | _ -> Some (Named { names = [ String.trim f ]; use_private = true })
 
 let slots_of_families families =
   List.concat_map (String.split_on_char ',') families
@@ -106,20 +107,20 @@ let slots_of_families families =
 
 let make_font ~families ~weight ~italic ~size =
   let w = dwrite_weight weight in
-  (* The first family the system has decides the font; the rest of the
+  (* The first available family decides the font; the rest of the
      named families come before the system's fallbacks. *)
-  let rec first_match = function
+  let rec first_match use_private = function
     | [] -> None
     | n :: ns ->
-      (match c_named n size w italic with
+      (match c_named n size w italic use_private with
        | Some _ as f -> f
-       | None -> first_match ns)
+       | None -> first_match use_private ns)
   in
   let rec pick = function
     | [] -> `Sys (c_system size w italic false)
     | System mono :: _ -> `Sys (c_system size w italic mono)
-    | Named names :: rest ->
-      (match first_match names with
+    | Named { names; use_private } :: rest ->
+      (match first_match use_private names with
        | Some f -> `Named (f, rest)
        | None -> pick rest)
   in
@@ -127,11 +128,13 @@ let make_font ~families ~weight ~italic ~size =
   | `Sys f -> f
   | `Named (f, rest) ->
     let cascade =
-      List.concat_map (function Named ns -> ns | System _ -> []) rest
+      List.concat_map (function
+        | Named { names; use_private } -> List.map (fun name -> name, use_private) names
+        | System _ -> []) rest
     in
     (match cascade with
      | [] -> f
-     | ns -> c_cascade f (Array.of_list ns) w italic)
+     | ns -> c_cascade f (Array.of_list ns))
 (* The same arguments give the same font. *)
 let cache : (string list * float * int * bool, font) Hashtbl.t =
   Hashtbl.create 16
