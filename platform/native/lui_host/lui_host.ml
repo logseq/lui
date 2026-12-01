@@ -196,6 +196,10 @@ module Scroll_placement = struct
      or change the space a node takes in flex layout. *)
   let sticky store id = Lui_store.string_prop store id "position" = Some "sticky"
 
+  let is_scrollport store id =
+    Lui_paint.scrollable (Lui_store.kind store id) store id
+    || Lui_store.string_prop store id "overflow" = Some "hidden"
+
   let inset store id name =
     match Lui_store.float_prop store id name with
     | Some _ as value -> value
@@ -252,8 +256,7 @@ module Scroll_placement = struct
                   dy = above.dy -. scroll_y parent;
                   containing = (if boxed then Some parent else above.containing);
                   scrollport =
-                    (if boxed && (Lui_paint.scrollable (Lui_store.kind store parent) store parent
-                         || Lui_store.string_prop store parent "overflow" = Some "hidden")
+                    (if boxed && is_scrollport store parent
                      then Some parent else above.scrollport) } in
           let result =
             match base id with
@@ -433,21 +436,26 @@ let reveal_below_sticky h ~scrollport ~x ~y id =
         id :: (match Lui_store.parent store id with
                | Some parent -> path parent | None -> []) in
       let target_path = path id in
-      let sticky =
-        List.filter (fun sticky ->
-          not (List.mem sticky target_path)
-          && Option.is_some (Scroll_placement.inset store sticky "inset-top")
-          && List.mem scrollport (path sticky)) (sticky_ids h) in
-      if sticky = [] then y else
+      let sticky = Hashtbl.create 8 in
+      List.iter (fun node ->
+        if not (List.mem node target_path)
+           && Option.is_some (Scroll_placement.inset store node "inset-top") then
+          let parents = List.tl (path node) in
+          let nearest = List.find_opt (fun parent ->
+            not (Lui_paint.unboxed store parent)
+            && Scroll_placement.is_scrollport store parent) parents in
+          if nearest = Some scrollport then Hashtbl.replace sticky node parents)
+        (sticky_ids h);
+      if Hashtbl.length sticky = 0 then y else
       let relevant = Hashtbl.create 16 in
       List.iter (fun id -> Hashtbl.replace relevant id ()) target_path;
-      List.iter (fun id ->
-        List.iter (fun ancestor -> Hashtbl.replace relevant ancestor ()) (path id))
+      Hashtbl.iter (fun id parents ->
+        List.iter (fun ancestor -> Hashtbl.replace relevant ancestor ()) (id :: parents))
         sticky;
       let viewport = viewport h in
       let probe y =
         let layout = layout_with_rects l (p.at_scroll ~scrollport ~x ~y) in
-        let target = ref None and cover = ref None and fully_covered = ref false in
+        let target = ref None and cover = ref [] in
         let style node =
           let state = Lui_paint.effective_state h.hooks store node in
           state, Lui_paint.resolve_style store node state in
@@ -464,31 +472,41 @@ let reveal_below_sticky h ~scrollport ~x ~y id =
               else opacity alpha node state style in
             let visible = rect_intersect frame.f_clipped viewport in
             if node = id then target := Some (frame.f_rect, visible)
-            else if alpha = 1. && not frame.f_contents && List.mem node sticky
+            else if alpha = 1. && not frame.f_contents && Hashtbl.mem sticky node
                     && Lui_paint.opaque_background h.hooks style then
-              Option.iter (fun ((box : rect), (area : rect)) ->
+              Option.iter (fun (_, (area : rect)) ->
                 let bottom = visible.y +. visible.h in
                 if not (rect_empty area) && visible.x <= area.x
                    && visible.x +. visible.w >= area.x +. area.w
-                   && visible.y < area.y +. area.h && bottom > area.y then begin
-                  if visible.y <= area.y && bottom >= area.y +. area.h then
-                    fully_covered := true;
-                  let offset = y -. (bottom -. box.y) in
-                  cover := Some (min offset (Option.value ~default:y !cover))
-                end) !target;
+                   && visible.y < area.y +. area.h && bottom > area.y then
+                  cover := (visible.y, bottom) :: !cover) !target;
             { Lui_paint.b_emit = false; b_down = true; b_ctx = alpha })
           ~ghost_enter:(fun alpha node contents ->
             if contents then alpha
             else let state, style = style node in opacity alpha node state style)
           ~leave:(fun _ _ -> ()) 1.;
-        !target, !cover, !fully_covered in
-      (match probe y with
-       | _, Some offset, true ->
-           let offset = max 0. offset in
-           (match probe offset with
-           | Some (_, visible), None, _ when not (rect_empty visible) -> offset
-           | _ -> y)
-       | _ -> y)
+        match !target with
+        | Some ((box : rect), area) when not (rect_empty area) ->
+            let bottom = area.y +. area.h in
+            let last, uncovered =
+              List.fold_left (fun (y, uncovered) (top, bottom) ->
+                max y bottom, uncovered +. max 0. (top -. y))
+                (area.y, 0.) (List.sort compare !cover) in
+            let uncovered = uncovered +. max 0. (bottom -. last) in
+            let next = if !cover = [] then y else max 0. (y -. (last -. box.y)) in
+            uncovered, next
+        | _ -> 0., y in
+      let revealed, next = probe y in
+      if revealed > 0. then y else
+        (* Each step puts the target below the headers covering it at the
+           current candidate. A stacked header can require another step.
+           Keep the best partial reveal if the scroll limit is reached. *)
+        let rec search remaining offset next best pixels =
+          if remaining = 0 || next >= offset then best else
+          let uncovered, after = probe next in
+          let best, pixels = if uncovered > pixels then next, uncovered else best, pixels in
+          search (remaining - 1) next after best pixels in
+        search (Hashtbl.length sticky) y next y 0.
   | _ -> y
 
 let layout_virtual_extent h id =

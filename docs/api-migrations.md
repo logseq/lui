@@ -17,6 +17,11 @@ The optional callback returns the proposed vertical offset unchanged by
 default. The same callback can be passed to `Lui_scroll.scroll_show` by
 custom focus drivers. Caret reveal continues to use the paint clip chain.
 
+`Lui_paint.opaque_background hooks style` reports whether an explicit,
+resolved background has fully opaque color stops. Resolve the style with
+`Lui_paint.resolve_style` first and account for node and ancestor opacity
+separately.
+
 ### Host-owned menu visibility in native accessibility
 
 Native layout gives icon-only menu triggers a 32 × 32 logical-pixel size.

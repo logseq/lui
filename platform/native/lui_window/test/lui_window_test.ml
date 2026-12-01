@@ -3734,8 +3734,18 @@ let test_assembly_sticky_scroll () =
     (hit store rects ~x:10. ~y:10.)
 
 let test_assembly_focus_under_sticky_header () =
-  let asm = assembly_of
-    [ CreateNode (1, Root); CreateNode (2, Scroll);
+  let check_reveal ~stacked =
+    let extra =
+      if stacked then
+        [ CreateNode (8, Box); InsertChild (4, 8, 1);
+          SetProp (8, HeightValue, IntValue 20);
+          SetProp (8, Position, StringValue "sticky");
+          SetProp (8, InsetTop, FloatValue 14.);
+          SetProp (8, ZIndex, IntValue 2);
+          SetProp (8, BackgroundValue, StringValue "#c11729") ]
+      else [] in
+    let asm = assembly_of
+      ([ CreateNode (1, Root); CreateNode (2, Scroll);
       CreateNode (3, Box); CreateNode (4, Column); CreateNode (5, Button);
       CreateNode (6, Button); CreateNode (7, Box);
       InsertChild (1, 2, 0); InsertChild (2, 3, 0);
@@ -3750,20 +3760,22 @@ let test_assembly_focus_under_sticky_header () =
       SetProp (5, ZIndex, IntValue 2);
       SetProp (5, BackgroundValue, StringValue "#c11729");
       SetProp (6, HeightValue, IntValue 20);
-      SetProp (7, HeightValue, IntValue 140) ] in
-  let rects = Assembly.rects asm and ui = Assembly.ui asm in
-  let store = Assembly.store asm in
-  ignore (Ui.scroll_to ui store 2 66.);
-  ignore (Assembly.repaint asm);
-  Alcotest.(check (option int)) "header covers the visible part of the row"
-    (Some 5) (hit store rects ~x:10. ~y:2.);
-  Ui.set_focused ui store 5;
-  ignore (Assembly.handle asm (key Input.Tab));
-  Alcotest.(check int) "Tab focuses the row" 6 (Ui.focused ui);
-  ignore (Assembly.repaint asm);
-  let row = Rects.get rects 6 in
-  Alcotest.(check (option int)) "focused row can be hit below the header"
-    (Some 6) (hit store rects ~x:10. ~y:(row.y +. row.h /. 2.))
+      SetProp (7, HeightValue, IntValue 140) ] @ extra) in
+    let rects = Assembly.rects asm and ui = Assembly.ui asm in
+    let store = Assembly.store asm in
+    ignore (Ui.scroll_to ui store 2 (if stacked then 86. else 66.));
+    ignore (Assembly.repaint asm);
+    Alcotest.(check (option int)) "header covers the visible part of the row"
+      (Some 5) (hit store rects ~x:10. ~y:2.);
+    Ui.set_focused ui store 5;
+    ignore (Assembly.handle asm (key Input.Tab));
+    Alcotest.(check int) "Tab focuses the row" 6 (Ui.focused ui);
+    ignore (Assembly.repaint asm);
+    let row = Rects.get rects 6 in
+    Alcotest.(check (option int)) "top of the focused row is below the headers"
+      (Some 6) (hit store rects ~x:10. ~y:(row.y +. 1.)) in
+  check_reveal ~stacked:false;
+  check_reveal ~stacked:true
 
 let test_assembly_sticky_focus_clip () =
   let asm = assembly_of
