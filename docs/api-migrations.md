@@ -18,7 +18,10 @@ exception propagates to the caller.
 Portal dismissal depends on GTK. Upstream GTK 3.24.39 fixed sending
 `Close` to the portal request. With an older GTK build that lacks the fix,
 canceling returns `None`, but the portal's window can remain open while
-the host is still running.
+the host is still running. GTK 3.24 also has a pending-reply race:
+canceling before the portal returns its request handle can crash in GTK
+when the successful reply is dispatched. Applications that use the portal
+should omit the predicate on GTK builds that lack a fix for this race.
 
 ### Private fonts for Windows text
 
