@@ -678,11 +678,18 @@ See the later macOS display coverage migration for the replacement.
 `Lui_text.rasterize` now derives monochrome masks from CoreText smoothing
 on an opaque sRGB surface. The masks keep the one-byte atlas layout and
 already include the display transfer function. Hosts that set a custom
-`Lui_scene.gamma_ratios` for sRGB output should use
-`Lui_scene.default_text_params` on macOS to avoid correcting coverage a
-second time. For example, a host using gamma 2.2 on other platforms can use
-`if is_macos then Lui_scene.default_text_params else
-{ Lui_scene.default_text_params with gamma_ratios = Lui_scene.gamma_ratios 2.2 }`.
+`Lui_scene.gamma_ratios` for sRGB output should use the default gamma ratios
+on macOS to avoid correcting coverage a second time. Keep any explicit
+contrast settings.
+
+```ocaml
+let gamma_ratios =
+  if is_macos then Lui_scene.default_text_params.gamma_ratios
+  else Lui_scene.gamma_ratios 2.2
+in
+scene.Lui_scene.text <- { scene.Lui_scene.text with gamma_ratios }
+```
+
 Linux and Windows keep their existing mask behavior. Color glyphs keep
 their premultiplied RGBA format.
 
