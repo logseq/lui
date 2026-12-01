@@ -352,7 +352,7 @@ object LuiSchemaMatrix {
         LuiNodeKind.row to setOf(LuiProperty.orientation, LuiProperty.focusWithinEnabled, LuiProperty.shrink),
         LuiNodeKind.column to setOf(LuiProperty.focusWithinEnabled, LuiProperty.shrink),
         LuiNodeKind.listItem to setOf(LuiProperty.display),
-        LuiNodeKind.dialog to setOf(LuiProperty.description, LuiProperty.background, LuiProperty.foreground, LuiProperty.borderColor, LuiProperty.borderWidth, LuiProperty.cornerRadius, LuiProperty.gap, LuiProperty.transition),
+        LuiNodeKind.dialog to setOf(LuiProperty.accessibilityLabel, LuiProperty.description, LuiProperty.background, LuiProperty.foreground, LuiProperty.borderColor, LuiProperty.borderWidth, LuiProperty.cornerRadius, LuiProperty.gap, LuiProperty.transition),
         LuiNodeKind.drawer to setOf(LuiProperty.transition),
         LuiNodeKind.sheet to setOf(LuiProperty.transition),
         LuiNodeKind.box to setOf(LuiProperty.inert, LuiProperty.focusWithinEnabled, LuiProperty.shrink),
