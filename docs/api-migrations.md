@@ -2,10 +2,12 @@
 
 ### Focus released by the macOS accessibility bridge
 
-When a host clears its LUI focus in a key window with
-`Lui_ax.clear_focused bridge`, the bridge posts
+When a host releases an existing LUI focus in a key window with
+`Lui_ax.clear_focused bridge`, the bridge posts one
 `AXFocusedUIElementChanged` on the element AppKit now reports as focused,
-or on the window itself. After dismissing an editor, use
+or on the window itself. Repeated clears while focus is absent are silent.
+AppKit focus is updated before the bridge posts per-element change
+notifications. After dismissing an editor, use
 `Lui_ax.set_focused bridge next_id` if another LUI element takes focus, and
 `Lui_ax.clear_focused bridge` if focus returns to AppKit. Hosts that
 already forward these transitions keep the same calls.
