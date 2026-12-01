@@ -140,14 +140,6 @@ val load_url : t -> string -> unit
 val load_html : t -> ?base_url:string -> string -> unit
 val load_file : t -> string -> unit
 val reload : t -> unit
-val bypass_http_cache : t -> (bool -> unit) -> unit
-(** Ask WebView2 to bypass its HTTP cache for subsequent requests from this
-    view's top-level page. Out-of-process frames are outside its scope.
-    Once the host's Win32 message loop (or {!pump}) dispatches the native
-    completion, {!drain} invokes the callback with [true] on success or
-    [false] on failure. Other backends
-    call back with [false] immediately. The setting lasts until the view
-    is destroyed. *)
 val stop : t -> unit
 val go_back : t -> unit
 val go_forward : t -> unit
@@ -157,6 +149,14 @@ val url : t -> string
 (** Currently committed URL, or the last one requested. [""] when none. *)
 
 val is_loading : t -> bool
+
+val bypass_http_cache : t -> (bool -> unit) -> unit
+(** Ask WebView2 to bypass its HTTP cache for subsequent requests from this
+    view's top-level page. Out-of-process frames are outside its scope.
+    Once the host's Win32 message loop (or {!pump}) dispatches the native
+    completion, {!drain} invokes the callback with [true] on success or
+    [false] on failure. Other backends call back with [false] immediately.
+    The setting lasts until the view is destroyed. *)
 
 (** {1 Scripts} *)
 
