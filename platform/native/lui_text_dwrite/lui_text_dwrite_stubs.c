@@ -1544,8 +1544,8 @@ CAMLprim value lui_dwrite_shape_spans_byte(value *argv, int argn)
 
 /* ---------------------------------------------------------- rasterize */
 
-/* The rendering mode DirectWrite recommends for a face at a size. */
-static void lui_mode(IDWriteFontFace *face, float size, float scale,
+/* DirectWrite uses the logical em size and DPI to choose the rendering mode. */
+static void lui_mode(IDWriteFontFace *face, float size_dip, float scale,
                      DWRITE_RENDERING_MODE1 *mode,
                      DWRITE_GRID_FIT_MODE *grid)
 {
@@ -1556,7 +1556,7 @@ static void lui_mode(IDWriteFontFace *face, float size, float scale,
       SUCCEEDED(IDWriteFontFace_QueryInterface(
         face, &IID_IDWriteFontFace3, (void **)&f3)) && f3 != NULL) {
     HRESULT hr = IDWriteFontFace3_GetRecommendedRenderingMode(
-      f3, size, 96.f * scale, 96.f * scale, NULL, FALSE,
+      f3, size_dip, 96.f * scale, 96.f * scale, NULL, FALSE,
       DWRITE_OUTLINE_THRESHOLD_ANTIALIASED,
       DWRITE_MEASURING_MODE_NATURAL, lui_params, mode, grid);
     IDWriteFontFace3_Release(f3);
@@ -1571,7 +1571,7 @@ static void lui_mode(IDWriteFontFace *face, float size, float scale,
         face, &IID_IDWriteFontFace2, (void **)&f2)) && f2 != NULL) {
     DWRITE_RENDERING_MODE m;
     HRESULT hr = IDWriteFontFace2_GetRecommendedRenderingMode(
-      f2, size, 96.f * scale, 96.f * scale, NULL, FALSE,
+      f2, size_dip, 96.f * scale, 96.f * scale, NULL, FALSE,
       DWRITE_OUTLINE_THRESHOLD_ANTIALIASED,
       DWRITE_MEASURING_MODE_NATURAL, lui_params, &m, grid);
     IDWriteFontFace2_Release(f2);
@@ -1818,7 +1818,7 @@ CAMLprim value lui_dwrite_rasterize(value vfont, value vid, value vscale,
 
   DWRITE_RENDERING_MODE1 mode;
   DWRITE_GRID_FIT_MODE grid;
-  lui_mode(h->face, (float)(h->size * s), (float)s, &mode, &grid);
+  lui_mode(h->face, (float)h->size, (float)s, &mode, &grid);
 
   RECT r;
   IDWriteGlyphRunAnalysis *a =
