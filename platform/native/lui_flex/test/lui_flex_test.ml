@@ -154,6 +154,97 @@ let test_wrap_gap () =
   check_rect "line0" (r 0. 0. 60. 10.) c0;
   check_rect "line1" (r 0. 15. 60. 10.) c1
 
+let test_wrap_intrinsic_height () =
+  let item () =
+    box ~style:{ default_style with width = Pt 60. }
+      [leaf ~style:{ default_style with flex_grow = 1.; height = Pt 10. } ()]
+  in
+  let first, second = item (), item () in
+  let strip =
+    box ~style:{ default_style with flex_direction = Row; flex_wrap = Wrap;
+                 align_items = Align_center; width = Pt 100.; row_gap = Pt 5. }
+      [first; second]
+  in
+  let root =
+    box ~style:{ default_style with flex_direction = Row; align_items = Align_center }
+      [strip]
+  in
+  run root ~h:40.;
+  Alcotest.(check (float eps)) "strip remains content-sized" 25. (layout strip).h;
+  check_rect "first intrinsic line" (r 0. 0. 60. 10.) first;
+  check_rect "second intrinsic line" (r 0. 15. 60. 10.) second
+
+let test_grow_to_minimum () =
+  let label = leaf ~style:{ default_style with width = Pt 20.; height = Pt 10. } () in
+  let measure _ ~width ~width_mode:_ ~height:_ ~height_mode:_ =
+    { width; height = (if width < 30. then 20. else 10.) }
+  in
+  let spacer =
+    create ~style:{ default_style with flex_grow = 1.; flex_basis = Pt 0. }
+      ~measure []
+  in
+  let trailing =
+    leaf ~style:{ default_style with width = Pt 10.; height = Pt 10.;
+                  margin = { edges_auto with left = Auto } } ()
+  in
+  let row =
+    box ~style:{ default_style with flex_direction = Row; min_width = Pt 80.;
+                 max_width = Pt 100.; padding = edges_xy ~h:(Pt 10.) ~v:Unset }
+      [label; spacer; trailing]
+  in
+  let root = box ~style:{ default_style with align_items = Align_center } [row] in
+  run root ~w:120.;
+  check_rect "row takes minimum width" (r 20. 0. 80. 10.) row;
+  check_rect "spacer fills remaining content width" (r 30. 0. 30. 10.) spacer;
+  check_rect "auto margin receives no residual space" (r 60. 0. 10. 10.) trailing
+
+let test_bounded_flex_constraints () =
+  let child ?(grow = 0.) ?(min_width = Unset) ?(max_width = Unset) basis =
+    leaf ~style:{ default_style with flex_basis = Pt basis; flex_grow = grow;
+                  min_width; max_width; height = Pt 10. } ()
+  in
+  let verify ?(min_width = Unset) ?(justify_content = Justify_flex_start)
+      ?(x = 0.) ?(between = 0.)
+      ~row_width children =
+    let row =
+      box ~style:{ default_style with flex_direction = Row; min_width;
+                   max_width = Pt 120.; justify_content }
+        (List.map fst children)
+    in
+    let root = box ~style:{ default_style with align_items = Align_center } [row] in
+    run root ~w:140.;
+    check_rect "bounded row" (r ((140. -. row_width) /. 2.) 0. row_width 10.) row;
+    let x = ref x in
+    List.iter (fun (item, width) ->
+      check_rect "child bound and position" (r !x 0. width 10.) item;
+      x := !x +. width +. between) children
+  in
+  verify ~min_width:(Pt 80.) ~row_width:80.
+    [child ~grow:1. ~min_width:(Pt 30.) 0., 30.;
+     child ~grow:1. ~max_width:(Pt 10.) 0., 10.; child 30., 30.];
+  verify ~min_width:(Pt 80.) ~row_width:100.
+    [child ~grow:1. ~min_width:(Pt 40.) 0., 40.; child 60., 60.];
+  verify ~justify_content:Justify_flex_end ~row_width:75.
+    [child ~max_width:(Pt 25.) 80., 25.; child 50., 50.];
+  verify ~min_width:(Pt 80.) ~justify_content:Justify_space_around
+    ~x:10. ~between:20. ~row_width:80.
+    [child ~grow:1. ~max_width:(Pt 20.) 0., 20.; child 20., 20.];
+  verify ~min_width:(Pt 80.) ~justify_content:Justify_space_around ~row_width:120.
+    [child ~grow:1. ~min_width:(Pt 90.) 0., 90.;
+     child ~min_width:(Pt 40.) 40., 40.];
+  let grower = child ~grow:1. ~max_width:(Pt 50.) 0. in
+  let sibling = child 20. in
+  let row =
+    box ~style:{ default_style with flex_direction = Row; min_width = Pt 80.;
+                 max_width = Pt 120. } [grower; sibling]
+  in
+  let root = box ~style:{ default_style with align_items = Align_center } [row] in
+  run root ~w:140.;
+  check_rect "before relayout grower reaches its maximum" (r 0. 0. 50. 10.) grower;
+  set_style sibling { default_style with flex_basis = Pt 40.; height = Pt 10. };
+  run root ~w:140.;
+  check_rect "retained grower uses the current remainder" (r 0. 0. 40. 10.) grower
+
 (* -- gap ---------------------------------------------------------------- *)
 
 let test_column_gap () =
@@ -731,11 +822,14 @@ let () =
         Alcotest.test_case "space_between" `Quick test_justify_space_between;
         Alcotest.test_case "space_evenly" `Quick test_justify_space_evenly;
         Alcotest.test_case "flex_grow" `Quick test_flex_grow;
+        Alcotest.test_case "grow_to_minimum" `Quick test_grow_to_minimum;
+        Alcotest.test_case "bounded_flex_constraints" `Quick test_bounded_flex_constraints;
         Alcotest.test_case "flex_shrink" `Quick test_flex_shrink;
         Alcotest.test_case "min_max" `Quick test_min_max ];
       "wrap",
       [ Alcotest.test_case "wrap" `Quick test_wrap;
-        Alcotest.test_case "wrap_gap" `Quick test_wrap_gap ];
+        Alcotest.test_case "wrap_gap" `Quick test_wrap_gap;
+        Alcotest.test_case "wrap_intrinsic_height" `Quick test_wrap_intrinsic_height ];
       "gap",
       [ Alcotest.test_case "column_gap" `Quick test_column_gap;
         Alcotest.test_case "row_gap" `Quick test_row_gap ];

@@ -1,5 +1,18 @@
 # LUI API migration guide
 
+### Native flex growth under size limits
+
+With only a maximum main-axis size, a native row or column sizes to its
+content up to that cap. Growable children can use any free space guaranteed
+by the container's minimum size. A definite width or height still distributes
+the full available space.
+
+For example, a centered `row ~max_width:320 [label; spacer]` previously
+could stretch a growable `spacer` to the cap during final layout. Use
+`row ~width:320 ~max_width:320 [label; spacer]` when the row should fill
+320 logical pixels. For a responsive fill, have the parent allocate a definite
+width by stretching the row on its cross axis.
+
 ### Focus reveal under sticky headers
 
 Native window assembly scrolls a fully covered focus target below an
