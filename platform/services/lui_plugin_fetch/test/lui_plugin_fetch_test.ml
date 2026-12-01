@@ -188,9 +188,11 @@ let test_request_deadline base =
         check bool "deadline error reported" true (error <> "")
       ) else (
         check int "disabled deadline permits completion" 200 status;
-        check string "complete response body" "body" body
+        check string "complete response body" "lui fetch test body\n" body
       ))
-    ["/slow_redirect", 900, true; "/slow_body", 800, true; "/slow_redirect", 0, false]
+    (* Each redirect takes about 650 ms, with a fast final response. The
+       chain can only time out if both redirects share the same budget. *)
+    ["/slow_redirect", 1000, true; "/slow_body", 800, true; "/slow_redirect", 0, false]
 
 let test_status_passthrough base =
   let status, error, _, _ =

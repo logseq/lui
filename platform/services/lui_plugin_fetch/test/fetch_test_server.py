@@ -44,9 +44,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _route(self):
         if self.path in ("/slow_redirect", "/slow_redirect_hop"):
-            time.sleep(0.35)
+            time.sleep(0.65)
             self.send_response(302)
-            self.send_header("Location", "/slow_redirect_hop" if self.path == "/slow_redirect" else "/slow_body")
+            self.send_header("Location", "/slow_redirect_hop" if self.path == "/slow_redirect" else "/get")
             self.send_header("Content-Length", "0")
             self.end_headers()
         elif self.path == "/slow_body":
