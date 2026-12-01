@@ -1019,6 +1019,11 @@ let emit_text_event t (s : served) member detail1 =
   push t (Object_event { path = s.path; iface = evt_object; member;
                          detail = ""; detail1; detail2 = 0; any = D_unit })
 
+let emit_state_change t (s : served) state enabled =
+  push t (Object_event { path = s.path; iface = evt_object; member = "StateChanged";
+                         detail = state_name state; detail1 = (if enabled then 1 else 0);
+                         detail2 = 0; any = D_unit })
+
 let diff_served t s ?edit_start (n : Lui_a11y.node_a11y) =
   let o = s.node in
   let atspi_role, new_states, interfaces, actions, editor, new_text = node_profile t n in
@@ -1044,16 +1049,7 @@ let diff_served t s ?edit_start (n : Lui_a11y.node_a11y) =
     (fun st ->
       let in_old = List.mem st s.states in
       let in_new = List.mem st new_states in
-      if in_old <> in_new then
-        push t
-          (Object_event
-             { path = s.path;
-               iface = evt_object;
-               member = "StateChanged";
-               detail = state_name st;
-               detail1 = (if in_new then 1 else 0);
-               detail2 = 0;
-               any = D_unit }))
+      if in_old <> in_new then emit_state_change t s st in_new)
     (List.sort_uniq compare (s.states @ new_states));
   (match s.editor, editor, s.text, new_text with
    | Some _, Some _, Some a, Some b when a <> b -> editor_text_change t s ?edit_start a b
@@ -1102,6 +1098,8 @@ let update t changed =
      children-changed event comes from its own membership diff. *)
   List.iter
     (fun (s : served) ->
+      if List.mem state_focused s.states then
+        emit_state_change t s state_focused false;
       push t (Cache_remove s.path);
       Hashtbl.remove t.objs s.id)
     (List.rev removed);

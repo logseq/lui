@@ -216,6 +216,11 @@ one selection. The host handles clipboard requests and returns the accepted
 editor snapshot, or `None` to reject the request. Subsequent reads observe the
 returned snapshot before the next tree sync.
 
+Removing a focused accessible now emits `object:state-changed:focused`
+with value false before the bridge removes the cache entry. For example,
+closing an inline editor by unmounting it sends the focus-loss event
+without a separate tree update to clear focus first.
+
 The bridge publishes caret, selection, and text-change events from snapshot
 differences. Range edits use the requested start offset to disambiguate the
 change when the text repeats. Whole-content replacements report the changed

@@ -881,7 +881,19 @@ let test_focus_events () =
          && e.Ax.path = Ax.path_of 2)
        (obj_events evs));
   Ax.clear_focus br;
-  check (option int) "none" None (Ax.focused br)
+  check (option int) "none" None (Ax.focused br);
+  Ax.set_focus br 3;
+  ignore (Ax.drain_events br);
+  apply t [ DropNode 3 ];
+  Ax.sync br;
+  let removed_path = Ax.path_of 3 in
+  let removal_events = List.filter_map (function
+    | Ax.Object_event { path; member = "StateChanged"; detail = "focused";
+                        detail1 = 0; _ } when path = removed_path -> Some "focus loss"
+    | Ax.Cache_remove path when path = removed_path -> Some "cache removal"
+    | _ -> None) (Ax.drain_events br) in
+  check (list string) "focused node loses focus before removal"
+    ["focus loss"; "cache removal"] removal_events
 
 (* ---------- attributes ---------- *)
 
