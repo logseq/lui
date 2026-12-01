@@ -277,9 +277,8 @@ let check_cold_start_availability () =
   Atomic.set start true;
   let results = Array.map Domain.join workers in
   let available = F.available () in
-  Array.iter
-    (check bool "cold-start callers agree with transport availability" available)
-    results;
+  if not (Array.for_all (( = ) available) results) then
+    Alcotest.fail "A cold-start caller disagreed with transport availability";
   available
 
 let () =
