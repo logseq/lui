@@ -35,6 +35,17 @@ class Handler(BaseHTTPRequestHandler):
             if not self.release_posts.wait(timeout=5):
                 self.send_error(408, "Concurrent POSTs were not released")
                 return False
+            # libcurl can send without 100 Continue after its Expect timeout.
+            # Check both the buffered reader and the socket for early bytes.
+            timeout = self.connection.gettimeout()
+            self.connection.setblocking(False)
+            try:
+                early_body = self.rfile.peek(1)
+            finally:
+                self.connection.settimeout(timeout)
+            if early_body:
+                self.send_error(417, "POST body arrived before 100 Continue")
+                return False
         return super().handle_expect_100()
 
     def _echo(self):
