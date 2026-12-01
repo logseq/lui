@@ -231,6 +231,9 @@ val layout_hook : t -> int -> Lui_paint.placement
 
 val rect : t -> int -> Lui_scene.rect option
 
+(** A candidate the last fitting layout did not select. *)
+val fit_child_hidden : t -> int -> bool
+
 (** [take_rect_changes t] is the set of store ids whose absolute rect
     differed at the last rect refresh, drained: the caller owns the
     returned table and the next refresh starts a fresh one. The

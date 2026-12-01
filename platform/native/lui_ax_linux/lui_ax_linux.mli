@@ -197,7 +197,7 @@ val update : t -> int list -> unit
     PropertyChange (name/description/value/parent/role) and
     TextChanged/TextCaretMoved where the payloads changed. *)
 
-val sync : t -> unit
+val sync : ?visibility_changed:int list -> t -> unit
 (** [sync t] drains the bound store's dirty set through
     [Lui_a11y.sync] then [update]. *)
 

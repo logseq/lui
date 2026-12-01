@@ -1158,9 +1158,9 @@ let update t changed =
       if n.state.focused then push t (Focus_event (path_of n.id)))
     added
 
-let sync t =
+let sync ?visibility_changed t =
   match t.a11y with
-  | Some a -> update t (Lui_a11y.sync a)
+  | Some a -> update t (Lui_a11y.sync ?visibility_changed a)
   | None -> ()
 
 let set_custom_actions t actions =

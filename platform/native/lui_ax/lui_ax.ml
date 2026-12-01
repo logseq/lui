@@ -589,8 +589,7 @@ let bridge_id t = t.id
 let sync ?(visibility_changed = []) t =
   let store = Lui_a11y.store t.a11y in
   t.custom_actions <- Node_map.filter (fun id _ -> Lui_store.mem store id) t.custom_actions;
-  let changed = Lui_a11y.update t.a11y
-    (List.rev_append visibility_changed (Lui_store.drain_dirty store)) in
+  let changed = Lui_a11y.sync ~visibility_changed t.a11y in
   push_changed t changed;
   changed
 

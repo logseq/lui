@@ -3576,6 +3576,7 @@ module Fake_layout = struct
       (Option.value ~default:Rects.zero (Hashtbl.find_opt t id))
 
   let rect t id = Hashtbl.find_opt t id
+  let fit_child_hidden _ _ = false
 
   (* No virtualization — the empty surface every non-virtualizing
      engine answers. *)

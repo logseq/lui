@@ -40,6 +40,7 @@ module type LAYOUT_ENGINE = sig
   val layout_hook : t -> int -> Lui_paint.placement
 
   val rect : t -> int -> Lui_scene.rect option
+  val fit_child_hidden : t -> int -> bool
 
   (* Virtual-list surface: engines without virtualization return
      [[]]/[None] everywhere, which reproduces the unwindowed path. *)
@@ -70,6 +71,7 @@ type layout_state = {
   linvalidate : unit -> unit;
   lhook : int -> Lui_paint.placement;
   lrect : int -> rect option;
+  lfit_hidden : int -> bool;
   llists : unit -> int list;
   lrange : int -> (int * int) option;
   lchildren : int -> int list option;
@@ -162,6 +164,7 @@ let create ~hooks ?layout ?(measure = no_measure) ~renderer ~width ~height ~scal
           linvalidate = (fun () -> L.invalidate engine);
           lhook = L.layout_hook engine;
           lrect = L.rect engine;
+          lfit_hidden = L.fit_child_hidden engine;
           llists = (fun () -> L.vlists engine);
           lrange = (fun id -> L.mounted_range engine id);
           lchildren = (fun id -> L.mounted_children engine id);
@@ -320,6 +323,13 @@ let layout_rect h id =
   | Some l -> l.lrect id
   | None -> None
 
+let fit_child_hidden h id =
+  match h.layout with
+  | Some l -> l.lfit_hidden id
+  | None -> false
+
+let hidden h id = h.hidden id || fit_child_hidden h id
+
 let set_scroll_offsets ?(sticky = fun _ _ -> true) h ~epoch ~x ~y =
   let placement, sticky_shift = Scroll_placement.create
     ~store:(fun () -> h.store) ~enabled:sticky ~base:(layout_rect h) ~viewport:(fun () -> viewport h)
@@ -353,7 +363,7 @@ let paint_layout h =
   | _ -> h.hooks.layout
 
 let frame_with_layout h layout id =
-  Lui_paint.frame_at ~scale:h.scale ~viewport:(viewport h) ~hidden:h.hidden
+  Lui_paint.frame_at ~scale:h.scale ~viewport:(viewport h) ~hidden:(hidden h)
     h.store ~layout id
 
 let presented_frame h id = frame_with_layout h (paint_layout h) id
@@ -476,7 +486,7 @@ let reveal_below_sticky h ~scrollport ~x ~y id =
           alpha *. style.Lui_paint.rs_opacity *. Lui_paint.disabled_alpha store node state in
         Lui_paint.walk ~scale:h.scale ~viewport store ~layout
           ~mounted:(layout_mounted_children h)
-          ~hidden:(fun id -> h.hidden id || not (Hashtbl.mem relevant id))
+          ~hidden:(fun id -> hidden h id || not (Hashtbl.mem relevant id))
           ~enter:(fun alpha (frame : Lui_paint.frame) ->
             let node = frame.f_id in
             let state, style = style node in
@@ -766,7 +776,7 @@ let repaint h =
         h.moved_hints;
       Some mv
   in
-  let hooks = { h.hooks with layout = paint_layout h; hidden = h.hidden } in
+  let hooks = { h.hooks with layout = paint_layout h; hidden = hidden h } in
   prof "layout done";
   (* The window clear follows the app theme's "background" token —
      what the web paints on <body>. Regions the tree does not cover

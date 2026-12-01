@@ -199,7 +199,7 @@ val event_supported :
     mirror — the walk then visits only subtrees that could contain
     the point. *)
 val hit_path :
-  ?spatial:Lui_spatial.t -> Lui_store.t -> Rects.t -> x:float ->
+  ?spatial:Lui_spatial.t -> ?hidden:(int -> bool) -> Lui_store.t -> Rects.t -> x:float ->
   y:float -> int list
 
 val hit :
@@ -351,6 +351,7 @@ module Ui : sig
     t -> frame:(int -> Lui_paint.frame option) ->
     ?frame_at_scroll:(scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option) ->
     ?reveal_below_sticky:(scrollport:int -> x:float -> y:float -> int -> float) ->
+    ?fit_child_hidden:(int -> bool) ->
     (int -> Lui_scene.rect option) -> unit
   (** Supply translated layout boxes and clipped paint frames for focus
       and caret reveal. [frame_at_scroll] projects a frame at candidate

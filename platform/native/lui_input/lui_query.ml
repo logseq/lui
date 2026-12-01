@@ -154,7 +154,7 @@ let rec hit_flags_of store id =
    the walk descends only toward subtrees that could contain the
    point instead of visiting every node — O(log n + path) instead of
    O(n) per pointer event. *)
-let hit_path ?spatial store rects ~x ~y =
+let hit_path ?spatial ?hidden store rects ~x ~y =
   let path = ref [] in
   (* Effective pointer flags are cached with their ancestors; the walk
      context carries only the hit ancestry and allocates no flag wrappers. *)
@@ -178,7 +178,7 @@ let hit_path ?spatial store rects ~x ~y =
   (* The walk's "viewport" is the pointer point itself: a clip that
      misses it can contain no hit, so the walk prunes the subtree —
      promoted popups still escape. *)
-  Lui_paint.walk ~scale:1.
+  Lui_paint.walk ~scale:1. ?hidden
     ~viewport:(rect x y 1e-4 1e-4) store
     ~layout:(fun id ->
       let r = Rects.get rects id in

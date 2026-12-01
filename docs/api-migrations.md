@@ -1,5 +1,30 @@
 # LUI API migration guide
 
+### Fitting candidates in the experimental SDL renderer
+
+`ViewThatFits` now lays out the first candidate whose natural size fits
+along its orientation, with the last candidate as the fallback. The other
+candidates stay mounted and are skipped for geometry, painting, pointer
+events, accessibility, and keyboard traversal. If a candidate is hidden
+while it contains keyboard focus, the native window tries the first
+focusable item in the newly selected branch. For example, to supply two
+versions of a toolbar:
+
+```ocaml
+view_that_fits ~orientation:`horizontal [wide_toolbar; compact_toolbar]
+```
+
+Use an `overlay` for simultaneously visible children.
+
+Custom layout engines implementing `Lui_host.LAYOUT_ENGINE` provide
+`fit_child_hidden t id`. Return whether the node is a direct, unselected
+candidate from the latest layout, or return `false` if the engine has no
+fitting containers. A custom window host can pass
+`~fit_child_hidden:(Lui_host.fit_child_hidden host)` to
+`Lui_window.Ui.set_presented_rect` and use the same predicate when creating
+its accessibility tree. When selection changes, pass the affected
+candidate IDs to the platform bridge's `sync ~visibility_changed`.
+
 ### Accessible names for dialogs
 
 A `Dialog` now accepts `AccessibilityLabel`. Use it when the dialog content

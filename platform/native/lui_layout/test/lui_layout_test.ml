@@ -2097,7 +2097,7 @@ let test_positioned_overlay_child kind position () =
       SetProp (2,BorderWidth,IntValue 0);
       CreateNode (3,Box); InsertChild (2,3,0);
       SetProp (3,HeightValue,IntValue 600);
-      CreateNode (4,kind); InsertChild (2,4,1);
+      CreateNode (4,kind); InsertChild (2,4,if parent_kind = ViewThatFits then 0 else 1);
       SetProp (4,Position,StringValue position);
       SetProp (4,InsetRight,FloatValue 32.); SetProp (4,InsetBottom,FloatValue 58.);
       SetProp (4,WidthValue,IntValue 200); SetProp (4,HeightValue,IntValue 180);
@@ -2681,6 +2681,34 @@ let test_auto_field_height () =
       check (float eps) "auto restored without remount" (Float.round (33.5 *. scale)) (height ()))
       [Input;TextField;SearchField]) [1.;2.]
 
+let test_view_that_fits () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  apply store
+    [ CreateNode (1, Column); CreateNode (2, ViewThatFits);
+      SetProp (2, OrientationValue, StringValue "horizontal");
+      CreateNode (3, Row); CreateNode (4, Box); CreateNode (5, Row);
+      CreateNode (6, Box); CreateNode (7, Box);
+      SetProp (4, WidthValue, IntValue 100);
+      SetProp (4, HeightValue, IntValue 20);
+      SetProp (6, WidthValue, IntValue 0);
+      SetProp (6, GrowValue, FloatValue 1.);
+      SetProp (7, WidthValue, IntValue 40);
+      SetProp (7, HeightValue, IntValue 30);
+      InsertChild (5, 6, 0); InsertChild (5, 7, 1);
+      InsertChild (3, 4, 0); InsertChild (2, 3, 0); InsertChild (2, 5, 1);
+      InsertChild (1, 2, 0) ];
+  List.iter (fun (width, shown, hidden, height) ->
+    Lui_layout.sync ~width ~height:100. layout store;
+    check bool "only the selected candidate has geometry" true
+      (Option.is_some (Lui_layout.rect layout shown)
+       && Lui_layout.rect layout hidden = None);
+    check (float eps) "only the selected candidate determines height" height
+      (Option.get (Lui_layout.rect layout 2)).h;
+    if shown = 5 then
+      check (float eps) "the selected row distributes the full cell width" 40.
+        (Option.get (Lui_layout.rect layout 6)).w)
+    [120., 4, 5, 20.; 80., 5, 4, 30.; 120., 4, 5, 20.]
+
 let () =
   run "lui_layout"
     [ ("layout",
@@ -2693,6 +2721,7 @@ let () =
          test_case "toast content height" `Quick test_toast_content_height;
          test_case "short toast stack" `Quick test_short_toast_stack;
          test_case "auto container width" `Quick test_auto_container_width;
+         test_case "view that fits" `Quick test_view_that_fits;
          test_case "auto field height" `Quick test_auto_field_height;
          test_case "choice intrinsic size" `Quick test_choice_intrinsic_size;
          test_case "column padding/gap" `Quick test_column_padding_gap;

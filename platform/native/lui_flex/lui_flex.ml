@@ -292,6 +292,8 @@ type ilayout = {
   mutable height : float;
 }
 
+type fit_axis = Horizontal | Vertical
+
 type node = {
   mutable spec : style;
   mutable style : istyle;
@@ -305,6 +307,8 @@ type node = {
                      -> dims) option;
   mutable children : node array;
   mutable children_count : int;
+  mutable fit_axis : fit_axis option;
+  mutable fit_selected : node;
   mutable is_dirty : bool;
   mutable owner_independent : bool option;
   (* Auto margins resolved by the parent during its flex line layout,
@@ -509,6 +513,8 @@ let rec null_node : node = {
   measure = None;
   children = [||];
   children_count = 0;
+  fit_axis = None;
+  fit_selected = null_node;
   is_dirty = false;
   owner_independent = None;
   res_margin_left = zero;
@@ -1898,6 +1904,59 @@ and absolute_layout_child
    end)
 
 and layout_node_impl
+    (node : node) available_width available_height parent_direction
+    width_measure_mode height_measure_mode perform_layout =
+  match node.fit_axis with
+  | Some axis when node.children_count > 0 ->
+    let inner axis available =
+      if is_undefined available then undefined
+      else bound_axis node axis (available -. get_margin_axis node axis)
+        -. get_padding_and_border_axis node axis
+    in
+    let width = inner Row available_width
+    and height = inner Column available_height in
+    let horizontal = axis = Horizontal in
+    let offered = if horizontal then width else height in
+    let direction = resolve_direction node parent_direction in
+    let rec choose i =
+      let child = node.children.(i) in
+      if i = node.children_count - 1 || is_undefined offered then child
+      else begin
+        ignore (resolve_specs child ~owner_w:width ~owner_h:height
+          ~owner_main:(if is_row_direction node.style.flex_direction then width else height));
+        let measure axis defined constrained =
+          if is_style_dim_defined child axis then
+            let size = if is_row_direction axis then child.style.width else child.style.height in
+            (size +. get_margin_axis child axis, Measure_exactly)
+          else if constrained && is_defined defined then (defined, Measure_at_most)
+          else (undefined, Measure_undefined)
+        in
+        let w, wm = measure Row width (not horizontal)
+        and h, hm = measure Column height horizontal in
+        ignore (layout_node_internal child w h direction wm hm false);
+        let size =
+          if horizontal then child.layout.measured_width +. get_margin_axis child Row
+          else child.layout.measured_height +. get_margin_axis child Column
+        in
+        if size <= offered then child else choose (i + 1)
+      end
+    in
+    let selected = choose 0 in
+    if perform_layout then node.fit_selected <- selected;
+    let children = node.children in
+    let count = node.children_count in
+    Fun.protect
+      ~finally:(fun () -> node.children <- children; node.children_count <- count)
+      (fun () ->
+        node.children <- [| selected |];
+        node.children_count <- 1;
+        layout_flex_node node available_width available_height parent_direction
+          width_measure_mode height_measure_mode perform_layout)
+  | _ ->
+    layout_flex_node node available_width available_height parent_direction
+      width_measure_mode height_measure_mode perform_layout
+
+and layout_flex_node
     (node : node)
     (available_width : float)
     (available_height : float)
@@ -3055,6 +3114,17 @@ let child_count (n : node) : int = n.children_count
 let parent (n : node) : node option =
   if n.parent == null_node then None else Some n.parent
 
+let set_fit_axis (n : node) axis =
+  if axis <> n.fit_axis then begin
+    n.fit_axis <- axis;
+    n.fit_selected <- null_node;
+    invalidate_owner_independent n;
+    mark_dirty_internal n
+  end
+
+let fit_child_hidden (n : node) =
+  n.parent.fit_selected != null_node && n.parent.fit_selected != n
+
 let set_style (n : node) (s : style) : unit =
   invalidate_owner_independent n;
   n.spec <- s;
@@ -3074,6 +3144,8 @@ let set_children (n : node) (kids : node list) : unit =
   Array.iter (fun c -> c.parent <- n) arr;
   n.children <- arr;
   n.children_count <- Array.length arr;
+  if n.fit_selected != null_node && n.fit_selected.parent != n then
+    n.fit_selected <- null_node;
   mark_dirty_internal n
 
 (* Text/leaf re-measure: the mirror rebuilds the closure when a measure
