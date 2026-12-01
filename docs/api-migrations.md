@@ -3740,6 +3740,20 @@ Historical entries below describing the removed renderer record previous
 releases; they do not promise those APIs remain available. Build and schema
 checks do not establish visual parity or native interaction acceptance.
 
+## Unreleased: Native Windows Fetch transport
+
+`Lui_plugin_fetch.available ()` can now return true on Windows. The same
+`lui.plugin_fetch` library and `plugin:fetch` request and response fields are
+used on every supported desktop platform. Windows uses the system WinHTTP
+trust and proxy configuration, with no additional DLL to ship.
+
+Windows supports HTTP and HTTPS. For example, existing callers can continue
+to use `Lui_plugin_fetch.perform (Lui_plugin_fetch.request image_url)` for
+remote images. Windows follow mode rechecks the URL policy on each redirect,
+blocks HTTPS-to-HTTP downgrades, and drops explicit credentials when the
+redirect changes origin. Use the application's local-file loader for file
+URLs on Windows.
+
 ## Unreleased: Apple minimum scroll viewport reference
 
 Apple hosts may set the optional `EnvironmentValues.luiMinimumScrollViewport`

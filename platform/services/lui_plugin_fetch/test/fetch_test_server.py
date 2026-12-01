@@ -10,6 +10,7 @@ Endpoints:
 """
 import json
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -71,4 +72,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+    with ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler) as server:
+        def stop_at_eof():
+            sys.stdin.buffer.read()
+            server.shutdown()
+
+        threading.Thread(target=stop_at_eof, daemon=True).start()
+        server.serve_forever(poll_interval=0.05)

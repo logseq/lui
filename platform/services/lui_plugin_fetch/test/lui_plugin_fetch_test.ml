@@ -2,8 +2,8 @@
    127.0.0.1 exercises the full JSON service contract — methods,
    arbitrary headers, bodies, redirect following and status codes.
 
-   The transport is libcurl via dlopen; when libcurl or python3 is
-   absent the e2e cases report themselves skipped. *)
+   If the platform transport or Python is absent, the loopback cases
+   report themselves skipped. *)
 
 module F = Lui_plugin_fetch
 module P = Lui_plugin
@@ -27,15 +27,17 @@ let free_port () =
   port
 
 let python_bin () =
-  List.find_opt
+  List.find_map
     (fun name ->
       let ic =
-        Unix.open_process_in ("command -v " ^ name ^ " 2>/dev/null")
+        if Sys.win32 then
+          Unix.open_process_args_in "where.exe" [| "where.exe"; name |]
+        else Unix.open_process_in ("command -v " ^ name ^ " 2>/dev/null")
       in
-      let line = try input_line ic with End_of_file -> "" in
-      ignore (Unix.close_process_in ic);
-      line <> "")
-    [ "python3"; "python" ]
+      let line = try String.trim (input_line ic) with End_of_file -> "" in
+      let status = Unix.close_process_in ic in
+      if line <> "" && status = Unix.WEXITED 0 then Some line else None)
+    (if Sys.win32 then [ "python.exe"; "python3.exe" ] else [ "python3"; "python" ])
 
 let server_ready port =
   let s = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
@@ -55,30 +57,28 @@ let with_server f () =
   | None -> Printf.printf "python3 not found, skipping\n%!"
   | Some python ->
     let port = free_port () in
-    let devnull = Unix.openfile "/dev/null" [ Unix.O_RDWR ] 0 in
+    let stdin, stop = Unix.pipe ~cloexec:true () in
+    let devnull = Unix.openfile Filename.null [ Unix.O_RDWR; Unix.O_CLOEXEC ] 0 in
     let pid =
-      Unix.create_process python
-        [| python; "fetch_test_server.py"; string_of_int port |]
-        devnull devnull devnull
+      Fun.protect ~finally:(fun () -> Unix.close stdin; Unix.close devnull)
+        (fun () ->
+          match Unix.create_process python
+            [| python; "fetch_test_server.py"; string_of_int port |]
+            stdin devnull devnull with
+          | pid -> pid
+          | exception exn -> Unix.close stop; raise exn)
     in
-    Unix.close devnull;
-    let deadline = Unix.gettimeofday () +. 5.0 in
-    while (not (server_ready port)) && Unix.gettimeofday () < deadline do
-      Unix.sleepf 0.05
-    done;
-    if not (server_ready port) then Alcotest.fail "server did not start";
     Fun.protect
       ~finally:(fun () ->
-        (* Unix.kill cannot deliver SIGTERM on Windows; taskkill is the
-           equivalent (same approach as lui_updater_test). *)
-        if Sys.win32 then
-          ignore
-            (Sys.command
-               ("taskkill /F /PID " ^ string_of_int pid))
-        else (
-          Unix.kill pid Sys.sigterm;
-          ignore (Unix.waitpid [] pid)))
-      (fun () -> f (Printf.sprintf "http://127.0.0.1:%d" port))
+        Unix.close stop;
+        ignore (Unix.waitpid [] pid))
+      (fun () ->
+        let deadline = Unix.gettimeofday () +. 5.0 in
+        while (not (server_ready port)) && Unix.gettimeofday () < deadline do
+          Unix.sleepf 0.05
+        done;
+        if not (server_ready port) then Alcotest.fail "server did not start";
+        f (Printf.sprintf "http://127.0.0.1:%d" port))
 
 (* ---- service calls through the plugin registry ---- *)
 
@@ -220,8 +220,8 @@ let () =
             ] );
         ])
   else begin
-    Printf.printf "libcurl unavailable, e2e skipped\n%!";
+    Printf.printf "HTTP transport unavailable, loopback tests skipped\n%!";
     Alcotest.run "lui_plugin_fetch"
       (policy
-      @ [ ("skip", [ Alcotest.test_case "no libcurl" `Quick (fun () -> ()) ]) ])
+      @ [ ("skip", [ Alcotest.test_case "no HTTP transport" `Quick (fun () -> ()) ]) ])
   end
