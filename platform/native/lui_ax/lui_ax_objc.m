@@ -55,6 +55,7 @@ enum {
 @property(nonatomic, weak) NSView *view;
 @property(nonatomic) NSMutableDictionary<NSNumber *, LuiAxElement *> *elements;
 @property(nonatomic) NSArray<LuiAxElement *> *topLevel;
+@property(nonatomic) NSDictionary<NSNumber *, NSNumber *> *hitRanks;
 @property(nonatomic) NSInteger focusedId; /* -1 when nothing focused */
 @end
 @implementation LuiAxBridge
@@ -744,6 +745,21 @@ CAMLprim value lui_ax_set_frame(value vb, value vid, value vr)
   CAMLreturn(Val_unit);
 }
 
+CAMLprim value lui_ax_set_hit_order(value vb, value vids)
+{
+  CAMLparam2(vb, vids);
+  @autoreleasepool {
+    LuiAxBridge *b = lui_bridge_at((int)Int_val(vb));
+    if (b != nil) {
+      NSMutableDictionary *ranks = [NSMutableDictionary dictionary];
+      for (mlsize_t i = 0; i < Wosize_val(vids); i++)
+        ranks[@(Int_val(Field(vids, i)))] = @(i + 1);
+      b.hitRanks = ranks;
+    }
+  }
+  CAMLreturn(Val_unit);
+}
+
 /* remove : bridge id -> node id -> unit.
    Drops the element silently; the OCaml side posts the destroyed
    notification beforehand so it still resolves. */
@@ -866,14 +882,20 @@ NSArray *LuiAxTopElements(id view)
 
 /* Deepest element containing the point wins; when several siblings
    cover it, the later one (painted on top) is kept. */
-static id lui_hit_in(NSArray *kids, NSPoint p)
+static LuiAxElement *lui_hit_in(NSArray *kids, NSPoint p, NSDictionary *ranks)
 {
-  id hit = nil;
+  LuiAxElement *hit = nil;
+  NSInteger best = 0;
   for (LuiAxElement *el in kids) {
     if ([el isKindOfClass:[LuiAxElement class]] &&
         NSPointInRect(p, el.accessibilityFrame)) {
-      id sub = lui_hit_in(el.accessibilityChildren ?: @[], p);
-      hit = sub != nil ? sub : el;
+      LuiAxElement *candidate =
+        lui_hit_in(el.accessibilityChildren ?: @[], p, ranks) ?: el;
+      NSInteger rank = [ranks[@(candidate.luiNodeId)] integerValue];
+      if (rank >= best) {
+        hit = candidate;
+        best = rank;
+      }
     }
   }
   return hit;
@@ -883,7 +905,7 @@ id LuiAxHitTest(id view, NSPoint p)
 {
   LuiAxBridge *b = lui_bridge_for_view(view);
   if (b != nil) {
-    id hit = lui_hit_in(b.topLevel ?: @[], p);
+    id hit = lui_hit_in(b.topLevel ?: @[], p, b.hitRanks);
     if (hit != nil) return hit;
   }
   return view;
@@ -925,6 +947,8 @@ CAMLprim value lui_ax_set_rows(value a, value b, value c) {
   (void)a; (void)b; (void)c; return unsupported(); }
 CAMLprim value lui_ax_set_frame(value a, value b, value c) {
   (void)a; (void)b; (void)c; return unsupported(); }
+CAMLprim value lui_ax_set_hit_order(value a, value b) {
+  (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_ax_remove(value a, value b) {
   (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_ax_finish(value a, value b, value c) {

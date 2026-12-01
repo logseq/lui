@@ -109,6 +109,7 @@ val create :
 
 val store : t -> Lui_store.t
 val scene : t -> Lui_scene.t
+val viewport : t -> Lui_scene.rect
 val wants_repaint : t -> bool
 
 val set_popup_presenter :
@@ -183,6 +184,17 @@ val repaint : t -> Bytes.t
     returns the frame's premultiplied-BGRA bytes. *)
 
 val layout_rect : t -> int -> Lui_scene.rect option
+
+val set_scroll_offsets : t -> epoch:(unit -> int) ->
+  x:(int -> float) -> y:(int -> float) -> unit
+(** Install the live scroll offsets in device pixels. Advance [epoch] on
+    every offset change. The host tracks sticky movements separately
+    from content-space flow geometry. *)
+
+val presented_rect : t -> int -> Lui_scene.rect option
+(** Content-space layout translated by the live ancestor scroll offsets
+    and sticky constraints. Clipping and popup presentation are applied
+    by the paint walk. Use {!layout_rect} when computing scroll extents. *)
 (** [layout_rect h id] is the node's rect from the last engine sync —
     the hit-testing surface for the window driver. [None] when the host
     has no engine or the mirror skipped the id. *)

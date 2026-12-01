@@ -3677,6 +3677,47 @@ let test_assembly_scroll_caps () =
   Alcotest.(check (option int)) "scrolled hit" (Some 4)
     (hit (Assembly.store asm) (Assembly.rects asm) ~x:10. ~y:90.)
 
+let test_assembly_sticky_scroll () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll);
+      CreateNode (3, Box); CreateNode (4, Column); CreateNode (5, Button);
+      CreateNode (6, Button); CreateNode (7, Button);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+      InsertChild (2, 4, 1); InsertChild (2, 7, 2);
+      InsertChild (4, 5, 0); InsertChild (4, 6, 1);
+      SetProp (2, HeightValue, IntValue 100);
+      SetProp (3, HeightValue, IntValue 30);
+      SetProp (4, HeightValue, IntValue 130);
+      SetProp (5, HeightValue, IntValue 20);
+      SetProp (5, Position, StringValue "sticky");
+      SetProp (5, InsetTop, FloatValue (-4.));
+      SetProp (5, ZIndex, IntValue 2);
+      SetProp (5, BackgroundValue, StringValue "#c11729");
+      SetProp (6, HeightValue, IntValue 110);
+      SetProp (7, HeightValue, IntValue 140) ] in
+  let rects = Assembly.rects asm and store = Assembly.store asm in
+  let header_y () = (Rects.get rects 5).y in
+  let scroll delta =
+    ignore (Assembly.handle asm (Input.Wheel (0., delta)));
+    ignore (Assembly.repaint asm) in
+  let check_y = Alcotest.(check (float 0.001)) in
+  check_y "header begins in flow" 30. (header_y ());
+  ignore (Assembly.handle asm (Input.Move (10., 10.)));
+  scroll (-1.);
+  check_y "header sticks at the inset" (-4.) (header_y ());
+  check_y "row keeps its flow slot" 6. (Rects.get rects 6).y;
+  let scene = Lui_host.scene (Assembly.host asm) in
+  Alcotest.(check bool) "retained header paint uses the pinned position" true
+    (List.exists (function
+      | Fill f -> f.fcolor = Lui_scene.color 193 23 41 255 && f.frect.y = -4.
+      | _ -> false) scene.ops);
+  Alcotest.(check (option int)) "header wins the overlap" (Some 5)
+    (hit store rects ~x:10. ~y:10.);
+  scroll (-2.5);
+  check_y "header releases at the end of its group" (-14.) (header_y ());
+  Alcotest.(check (option int)) "next section wins below the released header" (Some 7)
+    (hit store rects ~x:10. ~y:10.)
+
 let ordinary_menu_ops selected =
   [
     CreateNode (5, DropdownMenu);
@@ -5588,6 +5629,7 @@ let () =
           Alcotest.test_case "native IME marked position" `Quick test_native_ime_marked_position;
           Alcotest.test_case "scroll caps" `Quick
             test_assembly_scroll_caps;
+          Alcotest.test_case "sticky scroll" `Quick test_assembly_sticky_scroll;
           Alcotest.test_case "inset scroll caps" `Quick test_assembly_inset_scroll_caps;
           Alcotest.test_case "nested clip scroll caps" `Quick test_assembly_nested_clip_caps;
           Alcotest.test_case "intrinsic menu scroll" `Quick test_assembly_menu_scroll;

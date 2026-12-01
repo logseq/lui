@@ -1,5 +1,28 @@
 # LUI API migration guide
 
+### Sticky positioning in native window hosts
+
+Sticky nodes keep their normal flow slot. The host resolves inset
+constraints against the nearest scrollport and limits the offset to the
+containing block. Existing `Lui_window` hosts get the translated geometry
+through the window assembly. Custom hosts can supply live scroll state:
+
+```ocaml
+Lui_host.set_scroll_offsets host ~epoch:(fun () -> Ui.scroll_epoch ui)
+  ~x:(Ui.scroll_offset_x ui) ~y:(Ui.scroll_offset ui);
+let pointer_rect id = Lui_host.presented_rect host id
+```
+
+Read `Lui_host.layout_rect` for unscrolled content extents. Hosts with a
+custom paint layout hook should feed `presented_rect` into that hook,
+and use the same rectangles for pointer and accessibility geometry.
+Set `z-index` on a sticky header that should cover neighboring rows.
+
+Custom AppKit hosts can call `Lui_ax.set_hit_order bridge visible_ids`
+with the visible element IDs in back-to-front paint order after refreshing
+frames. This affects point hits while retaining semantic traversal order.
+Passing an empty list restores the default semantic hit order.
+
 ### Canceling a Linux file chooser when the host closes
 
 `Lui_shell_linux.open_dialog` and `save_dialog` accept an optional
