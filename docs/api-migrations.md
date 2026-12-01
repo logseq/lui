@@ -42,6 +42,10 @@ the root and promoted popups start with `f_clip = None` instead.
 Use `Lui_scene.rect_empty frame.f_clipped` to test visibility. A
 presented frame can have an empty intersection on one axis and a
 positive span on the other.
+`Lui_paint.frame_of` accepts `?intersect` for computing the node's
+clipped bounds and its children's inherited clip. Existing callers can
+omit it to keep using `Lui_scene.rect_intersect`. The host frame queries
+supply an intersection that preserves both axes independently.
 Use `Lui_host.viewport host` for the window's device-pixel bounds, with
 origin `(0, 0)`.
 When scroll offsets change, continue to call `Lui_host.note_moved host id`
