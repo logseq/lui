@@ -110,6 +110,8 @@ val create :
 val store : t -> Lui_store.t
 val scene : t -> Lui_scene.t
 val viewport : t -> Lui_scene.rect
+(** Current host viewport in device pixels, with its origin at [(0, 0)]. *)
+
 val wants_repaint : t -> bool
 
 val set_popup_presenter :
@@ -187,11 +189,12 @@ val layout_rect : t -> int -> Lui_scene.rect option
 (** The node's flow rect from the last engine sync. Returns [None] when
     the host has no engine or the layout engine skipped the node. *)
 
-val set_scroll_offsets : t -> epoch:(unit -> int) ->
+val set_scroll_offsets : ?sticky:(Lui_store.t -> int -> bool) -> t -> epoch:(unit -> int) ->
   x:(int -> float) -> y:(int -> float) -> unit
 (** Install the live scroll offsets in device pixels. Advance [epoch] on
-    every offset change. The host tracks sticky movements separately
-    from content-space flow geometry. *)
+    every offset change. [sticky] can limit sticky placement to selected
+    nodes during adoption. By default every sticky node is eligible.
+    The eligibility predicate should be stable for a layout revision. *)
 
 val presented_rect : t -> int -> Lui_scene.rect option
 (** Content-space layout translated by the live ancestor scroll offsets
