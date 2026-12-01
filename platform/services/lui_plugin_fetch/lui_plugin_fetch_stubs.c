@@ -14,6 +14,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <dlfcn.h>
+#include <pthread.h>
 
 #include <caml/mlvalues.h>
 #include <caml/alloc.h>
@@ -61,8 +62,8 @@ static struct curl_slist *(*p_curl_slist_append)(struct curl_slist *,
                                                 const char *) = 0;
 static void (*p_curl_slist_free_all)(struct curl_slist *) = 0;
 
-/* 0 = not tried, 1 = usable, -1 = absent */
-static int curl_state = 0;
+static pthread_once_t curl_once = PTHREAD_ONCE_INIT;
+static int curl_ready = 0;
 
 static int sym(void *h, const char *name, void **out)
 {
@@ -70,10 +71,8 @@ static int sym(void *h, const char *name, void **out)
   return *out != 0;
 }
 
-static int curl_resolve(void)
+static void curl_load_once(void)
 {
-  if (curl_state != 0) return curl_state;
-  curl_state = -1;
   static const char *names[] = {
 #if defined(__APPLE__)
     "libcurl.4.dylib", "libcurl.dylib", "/usr/lib/libcurl.dylib",
@@ -85,7 +84,7 @@ static int curl_resolve(void)
   void *h = 0;
   for (int i = 0; names[i] && !h; i++)
     h = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
-  if (!h) return -1;
+  if (!h) return;
   int ok = 1;
   ok &= sym(h, "curl_easy_init", (void **)&p_curl_easy_init);
   ok &= sym(h, "curl_easy_setopt", (void **)&p_curl_easy_setopt);
@@ -95,14 +94,19 @@ static int curl_resolve(void)
   ok &= sym(h, "curl_easy_cleanup", (void **)&p_curl_easy_cleanup);
   ok &= sym(h, "curl_slist_append", (void **)&p_curl_slist_append);
   ok &= sym(h, "curl_slist_free_all", (void **)&p_curl_slist_free_all);
-  curl_state = ok ? 1 : -1;
-  return curl_state;
+  curl_ready = ok;
+}
+
+static int curl_resolve(void)
+{
+  pthread_once(&curl_once, curl_load_once);
+  return curl_ready;
 }
 
 CAMLprim value lui_fetch_available(value unit)
 {
   CAMLparam1(unit);
-  CAMLreturn(Val_bool(curl_resolve() == 1));
+  CAMLreturn(Val_bool(curl_resolve()));
 }
 
 /* ---- Response accumulators ---- */
@@ -164,7 +168,7 @@ static value perform_impl(value v_url, value v_method, value v_headers,
   CAMLxparam2(v_maxredirs, v_timeout);
   CAMLlocal4(v_err, v_hraw, v_resp, v_body_out);
 
-  if (curl_resolve() != 1)
+  if (!curl_resolve())
     caml_failwith("lui_plugin_fetch: libcurl not available");
 
   CURL *c = p_curl_easy_init();
