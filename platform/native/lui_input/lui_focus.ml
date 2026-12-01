@@ -72,7 +72,19 @@ let step ?hidden store ~scope ~cur ~dir =
      | Some i -> List.nth ids (((i + dir) mod n + n) mod n)
      | None ->
        let positional =
-         if Lui_store.mem store cur && not (Lui_query.node_enabled store cur) then begin
+         let origin_in_traversal_tree =
+           Lui_store.mem store cur
+           && not (Lui_query.node_enabled store cur)
+           && Lui_query.focus_candidate store cur
+           && sequential cur
+           && chain_visible ?hidden store cur
+           && not (Lui_store.inert_in_chain store cur)
+           &&
+           match scope with
+           | None -> true
+           | Some ov -> Lui_query.in_scope store ~scope:ov cur
+         in
+         if origin_in_traversal_tree then begin
            let order = Lui_store.preorder store in
            let positions = Hashtbl.create (List.length order) in
            List.iteri (fun index id -> Hashtbl.replace positions id index) order;
