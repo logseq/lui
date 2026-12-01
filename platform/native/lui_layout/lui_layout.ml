@@ -1612,6 +1612,25 @@ let refine_popups ctx =
   (* Bottom y of the last placed toast per containing block, so a
      viewport's toasts stack downward like the web viewport. *)
   let toast_next = Hashtbl.create 2 in
+  let toast_gap = 8. *. ctx.scale in
+  let compact_toast_height = 64. *. ctx.scale in
+  let anchored sid =
+    List.exists (has_prop ctx.store sid) ["x"; "y"; "anchor"]
+    || (match Lui_store.parent ctx.store sid with
+        | Some p -> Lui_store.kind ctx.store p = "menu-trigger"
+        | None -> false)
+  in
+  let toast_owner sid = Hashtbl.find_opt ctx.owner sid in
+  let toasts_remaining = Hashtbl.create 2 in
+  let toast_count owner =
+    Option.value ~default:0 (Hashtbl.find_opt toasts_remaining owner) in
+  List.iter (fun (_, sid) ->
+    if Lui_store.kind ctx.store sid = "toast"
+       && not (anchored sid || popup_has_edges ctx.store sid)
+    then
+      let owner = toast_owner sid in
+      Hashtbl.replace toasts_remaining owner (toast_count owner + 1))
+    !(ctx.popups);
   (* Ancestor surfaces are positioned before the final flex pass. Resolve
      descendant anchors in that final coordinate space, especially when a
      viewport collision clamps a menu inside a newly centered dialog. *)
@@ -1831,14 +1850,8 @@ let refine_popups ctx =
           and _mb =
             edge_px ~owner:pr.h pstyle.margin.bottom pstyle.margin.vertical pstyle.margin
           in
-          let anchored =
-            List.exists (has_prop ctx.store sid) [ "x"; "y"; "anchor" ]
-            || (* trigger-owned menu panels anchor below their trigger *)
-               (match Lui_store.parent ctx.store sid with
-                | Some p -> Lui_store.kind ctx.store p = "menu-trigger"
-                | None -> false)
-          in
-          if (not anchored) && popup_has_edges ctx.store sid then ()
+          let is_anchored = anchored sid in
+          if (not is_anchored) && popup_has_edges ctx.store sid then ()
           else
           let kind = Lui_store.kind ctx.store sid in
           let toast_top () =
@@ -1852,11 +1865,20 @@ let refine_popups ctx =
              let w = Float.min (360. *. ctx.scale) available in
              let width = match pstyle.width with Unset -> Pt w | width -> width in
              let max_height =
-               if anchored then pstyle.max_height
-               else
+               if is_anchored then pstyle.max_height
+               else begin
+                 let owner = toast_owner sid in
+                 let later = toast_count owner - 1 in
+                 Hashtbl.replace toasts_remaining owner later;
                  let remaining = ctx.vh -. toast_top () -. 16. *. ctx.scale in
+                 let usable = Float.max 0. (remaining -. toast_gap *. float_of_int later) in
+                 (* Leave room for a compact message and its close control
+                    before letting a long body take the rest of the stack. *)
+                 let reserve = Float.min compact_toast_height
+                   (usable /. float_of_int (later + 1)) in
                  let limit = len_px ~owner:ctx.vh pstyle.max_height in
-                 Pt (Float.max 0. (Float.min remaining limit)) in
+                 Pt (Float.max 0. (Float.min (usable -. reserve *. float_of_int later) limit))
+               end in
              Lui_flex.set_style pnode
                { pstyle with width; max_width = Pt w; max_height };
              Lui_flex.compute_layout pnode ~width:Lui_flex.undefined
@@ -1901,7 +1923,7 @@ let refine_popups ctx =
             (ax -. pr.x -. bor_l -. ml, ay -. pr.y -. bor_t -. mt)
           in
           let left, top =
-            if anchored then
+            if is_anchored then
               abs_of
                 (match Option.bind psid_opt (fun parent -> select_alignment sid parent prp) with
                  | Some xy -> xy
@@ -1932,7 +1954,7 @@ let refine_popups ctx =
                 in
                 let y = toast_top () in
                 Hashtbl.replace toast_next (cb.x, cb.y)
-                  (y +. prp.h +. (8. *. ctx.scale));
+                  (y +. prp.h +. toast_gap);
                 (cbx +. cb.w -. prp.w -. right_m -. bor_r -. mr, y -. pr.y)
               | _ -> center
           in

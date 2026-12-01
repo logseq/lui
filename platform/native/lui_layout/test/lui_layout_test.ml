@@ -2037,6 +2037,34 @@ let test_toast_content_height () =
       end))
     [20, 720., false; 480, 720., false; 480, 400., true]
 
+let test_short_toast_stack () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  let backend = { backend_profile = profile MacOS GenericHost;
+    apply_batch = (fun batch -> Lui_store.apply_batch store batch; true) } in
+  let open Lui_elements in
+  let card body_height =
+    toast ~padding:12
+      [toast_content ~close:(box ~width:32 ~height:32 [])
+         [box ~height:body_height []]] in
+  let app = Lui_app.create backend () (fun () () -> ())
+      (fun _ _ _ -> column [card 480; card 20]) in
+  Fun.protect ~finally:(fun () -> ignore (Lui_app.dispose app)) (fun () ->
+    ignore (Lui_app.start app);
+    ignore (Lui_app.flush app);
+    Lui_layout.sync ~width:640. ~height:400. layout store;
+    let rects kind =
+      Lui_store.preorder store
+      |> List.filter_map (fun id ->
+        if Lui_store.kind store id = kind then Lui_layout.rect layout id else None) in
+    match rects "toast", rects "scroll" with
+    | [warning; error], [warning_body; error_body] ->
+      check bool "warning retains scrollable space" true (warning_body.h > 0.);
+      check bool "error stays below the warning" true
+        (error.y >= warning.y +. warning.h);
+      check (float eps) "error shows its full message" 20. error_body.h;
+      check bool "error stays in the viewport" true (error.y +. error.h <= 400.)
+    | _ -> fail "expected two toast cards and their scroll bodies")
+
 let test_popover_capped_content () =
   List.iter (fun scale ->
     let store=Lui_store.create () and layout=Lui_layout.create () in
@@ -2663,6 +2691,7 @@ let () =
          test_case "table cell content alignment" `Quick test_table_cell_content_alignment;
          test_case "dialog viewport width" `Quick test_dialog_viewport_width;
          test_case "toast content height" `Quick test_toast_content_height;
+         test_case "short toast stack" `Quick test_short_toast_stack;
          test_case "auto container width" `Quick test_auto_container_width;
          test_case "auto field height" `Quick test_auto_field_height;
          test_case "choice intrinsic size" `Quick test_choice_intrinsic_size;

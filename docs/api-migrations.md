@@ -22,7 +22,8 @@ exits the window. This option defaults to true.
 
 Unanchored native cards default to 360 logical px, with a smaller width when
 needed to keep the viewport gutters clear. Their height is capped at the
-space below the top inset or previous card. Toasts with arbitrary children
+space below the top inset or previous card. A stack reserves space for
+follow-up cards before sizing longer bodies. Toasts with arbitrary children
 can keep their existing content. For a status icon, scrollable body and close
 control, applications can use the same layout on all backends:
 
