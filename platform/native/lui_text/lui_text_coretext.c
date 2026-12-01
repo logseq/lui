@@ -997,9 +997,6 @@ static CGColorSpaceRef lui_srgb(void)
   return cs;
 }
 
-/* sRGB gray for a relative luminance: the fill the context rasterizes
-   mask glyphs with, and the input to the coverage gain applied after
-   drawing (see below). */
 static double lui_shade_gray(double shade)
 {
   if (shade <= 0.0031308) return shade * 12.92;
@@ -1019,7 +1016,7 @@ CAMLprim value lui_ct_rasterize(value vfont, value vid, value vscale,
   CGGlyph g = (CGGlyph)Int_val(vid);
   double s = Double_val(vscale);
   double dx = Double_val(vdx);
-  double shade = Double_val(vshade);
+  double shade = fmin(1.0, fmax(0.0, Double_val(vshade)));
 
   CGRect r = CGRectZero;
   CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationDefault, &g,
@@ -1029,7 +1026,7 @@ CAMLprim value lui_ct_rasterize(value vfont, value vid, value vscale,
   CTFontSymbolicTraits traits = CTFontGetSymbolicTraits(font);
   int color = (traits & kCTFontTraitColorGlyphs) != 0;
   /* Font smoothing spreads a mask glyph up to a pixel further. */
-  int smooth = !color && shade > 0.0;
+  int smooth = !color;
   int pad = smooth ? 2 : 1;
 
   /* Core Graphics y goes up: the box from r.y to r.y+r.h above the
@@ -1044,53 +1041,62 @@ CAMLprim value lui_ct_rasterize(value vfont, value vid, value vscale,
 
   size_t bpp = color ? 4 : 1;
   vbytes = caml_alloc_string((mlsize_t)(w * h * bpp));
-  memset(Bytes_val(vbytes), 0, (size_t)(w * h * bpp));
 
   CGContextRef ctx;
+  double gray = color ? 0.0 : lui_shade_gray(shade);
+  int backdrop = gray < 0.5 ? 255 : 0;
   if (color) {
     /* Premultiplied RGBA: the atlas and every backend sample the bytes
        as R,G,B,A, so the context must write that memory order. */
+    memset(Bytes_val(vbytes), 0, (size_t)(w * h * bpp));
     ctx = CGBitmapContextCreate(Bytes_val(vbytes), (size_t)w, (size_t)h, 8,
                                 (size_t)(4 * w), lui_srgb(),
                                 kCGImageAlphaPremultipliedLast |
                                 kCGBitmapByteOrder32Big);
   } else {
-    ctx = CGBitmapContextCreate(Bytes_val(vbytes), (size_t)w, (size_t)h, 8,
-                                (size_t)w, NULL,
-                                (CGBitmapInfo)kCGImageAlphaOnly);
+    /* CoreText's smoothing depends on the foreground shade in an opaque
+       context. Use a contrasting reference background to keep the
+       denominator away from zero when recovering coverage. */
+    CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (srgb == NULL) CAMLreturn(Val_int(0));
+    ctx = CGBitmapContextCreate(NULL, (size_t)w, (size_t)h, 8,
+                                (size_t)(4 * w), srgb,
+                                kCGImageAlphaNoneSkipLast |
+                                kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(srgb);
+    if (ctx != NULL)
+      memset(CGBitmapContextGetData(ctx), backdrop,
+             CGBitmapContextGetBytesPerRow(ctx) * (size_t)h);
   }
   if (ctx == NULL) CAMLreturn(Val_int(0));
 
   CGContextSetShouldAntialias(ctx, true);
-  CGContextSetShouldSmoothFonts(ctx, color ? false : smooth);
+  CGContextSetShouldSmoothFonts(ctx, smooth);
   CGContextSetAllowsFontSubpixelPositioning(ctx, true);
   CGContextSetShouldSubpixelPositionFonts(ctx, true);
   CGContextSetAllowsFontSubpixelQuantization(ctx, false);
   CGContextSetShouldSubpixelQuantizeFonts(ctx, false);
-  double gray = smooth ? lui_shade_gray(shade) : 0.0;
   CGContextSetRGBFillColor(ctx, gray, gray, gray, 1.0);
   CGContextScaleCTM(ctx, s, s);
   /* The bitmap's rows go from its top; the context's origin is at its
      bottom left and the baseline sits [bottom] pixels above it. */
   CGPoint pos = CGPointMake((dx - left) / s, bottom / s);
   CTFontDrawGlyphs(font, &g, &pos, 1, ctx);
-  CGContextRelease(ctx);
-
-  /* Font smoothing in an alpha-only context takes the fill's alpha
-     only — the gray above no longer biases dilation. Light ink still
-     needs coverage thickening because it optically shrinks on dark
-     surfaces. Dark ink does not: applying the same gain there spreads
-     small glyph edges and makes text look fuzzy. */
-  if (!color && smooth && shade >= 0.5) {
-    double gain = 1.0 + 0.35 * gray;
-    if (gain > 1.0) {
-      unsigned char *px = (unsigned char *)Bytes_val(vbytes);
-      for (size_t i = 0; i < (size_t)w * (size_t)h; i++) {
-        int v = (int)(px[i] * gain + 0.5);
-        px[i] = (unsigned char)(v > 255 ? 255 : v);
+  if (!color) {
+    /* Recover display-encoded coverage from the native composite. */
+    const unsigned char *pixels = CGBitmapContextGetData(ctx);
+    size_t stride = CGBitmapContextGetBytesPerRow(ctx);
+    unsigned char *mask = (unsigned char *)Bytes_val(vbytes);
+    double to_coverage = 255.0 / (255.0 * gray - backdrop);
+    for (int y = 0; y < h; y++) {
+      for (int x = 0; x < w; x++) {
+        double coverage = (pixels[(size_t)y * stride + 4 * x] - backdrop)
+                          * to_coverage;
+        *mask++ = (unsigned char)(fmin(255.0, fmax(0.0, coverage)) + 0.5);
       }
     }
   }
+  CGContextRelease(ctx);
 
   vtup = caml_alloc(6, 0);
   Store_field(vtup, 0, Val_int(left));

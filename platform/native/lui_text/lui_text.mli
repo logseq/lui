@@ -128,6 +128,9 @@ val rasterize : ?scale:float -> ?dx:float -> ?shade:float -> font ->
 
     [shade] is the ink's relative luminance (0 black .. 1 white,
     default 1): platforms that thicken glyphs by fill luminance use it.
+    On macOS, monochrome masks contain display-encoded coverage derived
+    from CoreText's sRGB drawing. Composite them into sRGB output without
+    applying scene text gamma correction again.
     [None] when the glyph has no ink or is too large. *)
 
 val subpixel_positions : ?scale:float -> font -> int

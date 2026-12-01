@@ -683,14 +683,30 @@ after opening the video.
 
 ### Native dark text masks no longer receive light-ink coverage gain
 
-`Lui_text.rasterize` still applies its manual coverage gain for light mask
-shades (`shade >= 0.5`) because alpha-only CoreText rasterization cannot apply
-ink luminance dilation itself. Shades below `0.5` no longer receive that extra
-gain. Dark text therefore keeps tighter edges and can have lower mask coverage
-than before, especially for small near-black glyphs. This is a rendering output
-correction rather than a constructor or wire-protocol change; applications that
-prefer the previous heavier dark-text appearance must apply their own text
-coverage adjustment in the scene renderer.
+At this revision, `Lui_text.rasterize` still applied its manual coverage gain
+for light mask shades (`shade >= 0.5`) because alpha-only CoreText
+rasterization could not apply ink luminance dilation itself. Shades below
+`0.5` no longer received that gain. Dark text therefore kept tighter edges
+and could have lower mask coverage, especially for small near-black glyphs.
+See the later macOS display coverage migration for the replacement.
+
+### macOS monochrome glyph masks use CoreText display coverage
+
+`Lui_text.rasterize` now derives monochrome masks from CoreText smoothing
+on an opaque sRGB surface. The masks keep the one-byte atlas layout and
+already include the display transfer function. Hosts that set a custom
+`Lui_scene.gamma_ratios` for sRGB output should use the default gamma ratios
+on macOS to avoid correcting coverage a second time. Keep any explicit
+contrast settings.
+
+```ocaml
+if is_macos then
+  let gamma_ratios = Lui_scene.default_text_params.gamma_ratios in
+  scene.Lui_scene.text <- { scene.Lui_scene.text with gamma_ratios }
+```
+
+Linux and Windows keep their existing mask behavior. Color glyphs keep
+their premultiplied RGBA format.
 
 ### Web popup exits retain inline app icons
 
