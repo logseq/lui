@@ -176,7 +176,13 @@ let test_wrap_intrinsic_height () =
 
 let test_grow_to_minimum () =
   let label = leaf ~style:{ default_style with width = Pt 20.; height = Pt 10. } () in
-  let spacer = leaf ~style:{ default_style with flex_grow = 1.; height = Pt 10. } () in
+  let measure _ ~width ~width_mode:_ ~height:_ ~height_mode:_ =
+    { width; height = (if width < 30. then 20. else 10.) }
+  in
+  let spacer =
+    create ~style:{ default_style with flex_grow = 1.; flex_basis = Pt 0. }
+      ~measure []
+  in
   let trailing =
     leaf ~style:{ default_style with width = Pt 10.; height = Pt 10.;
                   margin = { edges_auto with left = Auto } } ()
@@ -191,6 +197,34 @@ let test_grow_to_minimum () =
   check_rect "row takes minimum width" (r 20. 0. 80. 10.) row;
   check_rect "spacer fills remaining content width" (r 30. 0. 30. 10.) spacer;
   check_rect "auto margin receives no residual space" (r 60. 0. 10. 10.) trailing
+
+let test_bounded_flex_constraints () =
+  let child ?(grow = 0.) ?(min_width = Unset) ?(max_width = Unset) basis =
+    leaf ~style:{ default_style with flex_basis = Pt basis; flex_grow = grow;
+                  min_width; max_width; height = Pt 10. } ()
+  in
+  let verify ?(min_width = Unset) ?(justify_content = Justify_flex_start)
+      ~row_width children =
+    let row =
+      box ~style:{ default_style with flex_direction = Row; min_width;
+                   max_width = Pt 120.; justify_content }
+        (List.map fst children)
+    in
+    let root = box ~style:{ default_style with align_items = Align_center } [row] in
+    run root ~w:140.;
+    check_rect "bounded row" (r ((140. -. row_width) /. 2.) 0. row_width 10.) row;
+    let x = ref 0. in
+    List.iter (fun (item, width) ->
+      check_rect "child bound and position" (r !x 0. width 10.) item;
+      x := !x +. width) children
+  in
+  verify ~min_width:(Pt 80.) ~row_width:80.
+    [child ~grow:1. ~min_width:(Pt 30.) 0., 30.;
+     child ~grow:1. ~max_width:(Pt 10.) 0., 10.; child 30., 30.];
+  verify ~min_width:(Pt 80.) ~row_width:100.
+    [child ~grow:1. ~min_width:(Pt 40.) 0., 40.; child 60., 60.];
+  verify ~justify_content:Justify_flex_end ~row_width:75.
+    [child ~max_width:(Pt 25.) 80., 25.; child 50., 50.]
 
 (* -- gap ---------------------------------------------------------------- *)
 
@@ -770,6 +804,7 @@ let () =
         Alcotest.test_case "space_evenly" `Quick test_justify_space_evenly;
         Alcotest.test_case "flex_grow" `Quick test_flex_grow;
         Alcotest.test_case "grow_to_minimum" `Quick test_grow_to_minimum;
+        Alcotest.test_case "bounded_flex_constraints" `Quick test_bounded_flex_constraints;
         Alcotest.test_case "flex_shrink" `Quick test_flex_shrink;
         Alcotest.test_case "min_max" `Quick test_min_max ];
       "wrap",
