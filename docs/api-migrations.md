@@ -124,11 +124,14 @@ control. No host migration is required; pass the existing origin unchanged:
 
 ```ocaml
 let next =
-  Lui_focus.step store ~scope ~cur:(Lui_focus.focused focus) ~dir:1
+  Lui_focus.step ~hidden:host_hidden store ~scope
+    ~cur:(Lui_focus.focused focus) ~dir:1
 ```
 
-Custom focus drivers should remove any workaround that rewrites `cur` or
-moves focus before calling `step` for this case.
+Use the same host visibility predicate for the origin and destinations.
+When visibility is entirely store-driven, omit `~hidden`. Custom focus
+drivers should remove any workaround that rewrites `cur` or moves focus
+before calling `step` for this case.
 
 ### Focus reveal under sticky headers
 
