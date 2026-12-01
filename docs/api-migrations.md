@@ -12,7 +12,13 @@ let selected = Lui_shell_linux.open_dialog ~should_cancel:close_pending ()
 ```
 
 Keep close events queued for the host to handle after the chooser returns
-`None`.
+`None`. If the predicate raises, the dialog is dismissed and the same
+exception propagates to the caller.
+
+Portal dismissal depends on GTK. Upstream GTK 3.24.39 fixed sending
+`Close` to the portal request. With an older GTK build that lacks the fix,
+canceling returns `None`, but the portal's window can remain open while
+the host is still running.
 
 ### Focus released by the macOS accessibility bridge
 

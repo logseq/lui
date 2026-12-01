@@ -298,7 +298,9 @@ val open_dialog : ?dirs:bool -> ?files:bool -> ?multi:bool ->
     when dialogs cannot run. Uses the native chooser, which the portal
     serves where it exists. While the chooser runs, [should_cancel],
     when supplied, runs periodically on the calling thread. Return
-    [true] to dismiss the chooser and return [None]. The callback
+    [true] to dismiss the chooser and return [None]. An exception
+    dismisses the chooser and propagates to the caller. Portal dismissal
+    requires GTK 3.24.39 or a build with its portal Close fix. The callback
     must not open another chooser. *)
 
 val save_dialog : ?default_name:string -> ?should_cancel:(unit -> bool) ->
