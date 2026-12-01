@@ -1921,7 +1921,8 @@ static void lui_win_report_cache_result(lui_h_t *h, int ok)
 {
   char tok[24];
   snprintf(tok, sizeof tok, "%d", h->tok);
-  lui_wv_push(h->core, 4, tok, ok ? "true" : "false");
+  /* Page messages can produce tag 4. Only this native callback uses tag 6. */
+  lui_wv_push(h->core, 6, tok, ok ? "true" : "false");
 }
 
 static lui_hresult lui_win_network_command(lui_h_t *h,
