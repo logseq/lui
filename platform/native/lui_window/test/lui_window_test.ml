@@ -3826,6 +3826,57 @@ let test_assembly_sticky_focus_full_reveal () =
   ignore (Assembly.repaint asm);
   check_hit "Tab exposes the whole row" (List.init 4 (fun _ -> Some 7)) (row_hit ())
 
+let test_assembly_sticky_focus_after_partial_reveal () =
+  let sticky id kind index height inset =
+    [ CreateNode (id, kind); InsertChild (3, id, index);
+      SetProp (id, HeightValue, IntValue height);
+      SetProp (id, Position, StringValue "sticky");
+      SetProp (id, InsetTop, FloatValue inset);
+      SetProp (id, ZIndex, IntValue 2);
+      SetProp (id, BackgroundValue, StringValue "#c11729") ] in
+  let asm = assembly_of
+    ([ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
+       InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+       SetProp (2, HeightValue, IntValue 75);
+       SetProp (3, HeightValue, IntValue 149) ]
+     @ sticky 4 Button 0 14 46.
+     @ sticky 5 Box 1 21 (-5.)
+     @ sticky 6 Box 2 19 24.
+     @ [ CreateNode (7, Box); CreateNode (8, Button); CreateNode (9, Box);
+         InsertChild (3, 7, 3); InsertChild (3, 8, 4); InsertChild (2, 9, 1);
+         SetProp (7, HeightValue, IntValue 36);
+         SetProp (8, HeightValue, IntValue 13);
+         SetProp (9, HeightValue, IntValue 140) ]) in
+  let rects = Assembly.rects asm and ui = Assembly.ui asm in
+  let store = Assembly.store asm in
+  let scroll_to y =
+    ignore (Ui.scroll_to ui store 2 y);
+    ignore (Assembly.repaint asm) in
+  let row_hits () =
+    let row = Rects.get rects 8 in
+    let rec count pixel =
+      if pixel >= 13 then 0
+      else
+        let picked = hit store rects ~x:10. ~y:(row.y +. float pixel +. 0.5) in
+        (if picked = Some 8 then 1 else 0) + count (pixel + 1) in
+    count 0 in
+  let check_hits = Alcotest.(check int) in
+  (* From 94 the covering edges project to 74, then 47. The second
+     exposes less of the row. Doubling that step would skip 30. *)
+  scroll_to 74.;
+  check_hits "first adjustment partly exposes the row" 8 (row_hits ());
+  scroll_to 47.;
+  check_hits "second adjustment exposes less of the row" 3 (row_hits ());
+  scroll_to 30.;
+  check_hits "the next clearance exposes the entire row" 13 (row_hits ());
+  scroll_to 94.;
+  check_hits "the row starts fully hidden" 0 (row_hits ());
+  Ui.set_focused ui store 4;
+  ignore (Assembly.handle asm (key Input.Tab));
+  check_hits "Tab focuses the row" 8 (Ui.focused ui);
+  ignore (Assembly.repaint asm);
+  check_hits "Tab exposes the entire row" 13 (row_hits ())
+
 let test_assembly_sticky_focus_short_scrollport () =
   let asm = assembly_of
     [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
@@ -5908,6 +5959,8 @@ let () =
             test_assembly_focus_under_sticky_header;
           Alcotest.test_case "sticky focus fully revealed after release" `Quick
             test_assembly_sticky_focus_full_reveal;
+          Alcotest.test_case "sticky focus fully revealed after a worse partial reveal" `Quick
+            test_assembly_sticky_focus_after_partial_reveal;
           Alcotest.test_case "sticky focus in a short scrollport" `Quick
             test_assembly_sticky_focus_short_scrollport;
           Alcotest.test_case "sticky focus clip" `Quick test_assembly_sticky_focus_clip;
