@@ -47,7 +47,7 @@ type bitmap = {
   pixels : bytes;
 }
 
-external register_font_files : string array -> unit
+external c_register_font_files : string array -> unit
   = "lui_dwrite_register_font_files"
 
 external c_named : string -> float -> float -> bool -> bool -> font option
@@ -139,11 +139,15 @@ let make_font ~families ~weight ~italic ~size =
 let cache : (string list * float * int * bool, font) Hashtbl.t =
   Hashtbl.create 16
 
-let cache_mutex = Mutex.create ()
+(* Protect both the first DirectWrite lookup and the shared font cache. *)
+let font_mutex = Mutex.create ()
+
+let register_font_files paths =
+  Mutex.protect font_mutex (fun () -> c_register_font_files paths)
 
 let create ?(families = []) ?(weight = 400) ?(italic = false) ~size () =
   let key = (families, size, weight, italic) in
-  Mutex.protect cache_mutex (fun () ->
+  Mutex.protect font_mutex (fun () ->
     match Hashtbl.find_opt cache key with
     | Some f -> f
     | None ->
@@ -153,7 +157,8 @@ let create ?(families = []) ?(weight = 400) ?(italic = false) ~size () =
 
 let system ?(weight = 400) ?(italic = false) ?(monospace = false)
     ~size () =
-  c_system size (dwrite_weight weight) italic monospace
+  Mutex.protect font_mutex (fun () ->
+    c_system size (dwrite_weight weight) italic monospace)
 
 let fallback = c_fallback
 
