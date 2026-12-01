@@ -528,6 +528,14 @@ CAMLprim value lui_dwrite_system(value vsize, value vweight,
   CAMLreturn(vfont);
 }
 
+CAMLprim value lui_dwrite_cascade_id(value vfont)
+{
+  /* The cache key holds the font as well, keeping this COM reference
+     alive. Interface pointers are aligned, so drop the low bit to make
+     room for the OCaml integer tag. */
+  return Val_long((uintnat)Lui_font_val(vfont)->fallback >> 1);
+}
+
 /* cascade : font -> string array -> weight -> italic -> font
    [font] with the named families (the installed ones) tried before the
    system's own fallbacks for glyphs it lacks: the shaping format gets
@@ -1857,6 +1865,8 @@ static value unsupported(void) {
 
 CAMLprim value lui_dwrite_register_font_files(value paths) {
   (void)paths; return unsupported(); }
+CAMLprim value lui_dwrite_cascade_id(value font) {
+  (void)font; return Val_int(0); }
 CAMLprim value lui_dwrite_named(value a, value b, value c, value d) {
   (void)a; (void)b; (void)c; (void)d; return unsupported(); }
 CAMLprim value lui_dwrite_system(value a, value b, value c, value d) {

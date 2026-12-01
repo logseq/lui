@@ -62,6 +62,7 @@ external c_metrics : font -> float * float * float * float
   = "lui_dwrite_metrics"
 external c_is_color : font -> bool = "lui_dwrite_is_color"
 external c_family : font -> string = "lui_dwrite_family"
+external c_cascade_id : font -> int = "lui_dwrite_cascade_id" [@@noalloc]
 external c_shape : font -> string -> float -> bool -> int -> line array
   = "lui_dwrite_shape"
 external c_rasterize : font -> int -> float -> float -> float ->
@@ -977,13 +978,19 @@ let clamp_spans ~max_lines ~width ~rtl ?line_height font spans layout =
   longest_fit (Array.length cuts - 1)
 
 module Cache = struct
+  (* Font equality identifies a glyph face. Layout also depends on the
+     fallback chain, which may differ between handles for the same face. *)
+  type font_key = font * int
+
+  let font_key font = font, c_cascade_id font
+
   (* Keep the full object metrics and quantize kern to thousandths of a point. *)
   type span_sig =
-    (int * int * font option * int option * int * int * inline_object option) list
+    (int * int * font_key option * int option * int * int * inline_object option) list
 
   type key =
     | K_sentinel
-    | K of string * float * bool * float option * font * span_sig * int option
+    | K of string * float * bool * float option * font_key * span_sig * int option
 
   (* Intrusive doubly-linked list behind the table: head.next is the
      hottest entry, head.prev the eviction candidate. *)
@@ -1065,7 +1072,7 @@ module Cache = struct
       v
 
   let layout t ?(rtl = false) ?(width = 0.) ?line_height f s =
-    get t ~key:(K (s, width, rtl, line_height, f, [], None))
+    get t ~key:(K (s, width, rtl, line_height, font_key f, [], None))
       ~text_len:(String.length s)
       (fun () -> layout ~width ~rtl ?line_height f s)
 
@@ -1077,13 +1084,13 @@ module Cache = struct
     List.map
       (fun sp ->
          let a, b = sp.range in
-         (a, b, sp.style.sfont, sp.style.scolor,
+         (a, b, Option.map font_key sp.style.sfont, sp.style.scolor,
           int_of_float (sp.style.skern *. 1024.), sp.style.sunder, sp.style.sobject))
       spans
 
   let layout_spans t ?(rtl = false) ?(width = 0.) ?line_height ?max_lines f spans =
     let s = span_text spans in
-    get t ~key:(K (s, width, rtl, line_height, f, sig_of_spans spans, max_lines))
+    get t ~key:(K (s, width, rtl, line_height, font_key f, sig_of_spans spans, max_lines))
       ~text_len:(String.length s)
       (fun () ->
         let layout = layout_spans ~width ~rtl ?line_height f spans in
