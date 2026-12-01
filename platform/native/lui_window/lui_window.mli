@@ -530,8 +530,14 @@ module Ui : sig
   (** Advance scrollbar visibility using the driver's monotonic clock. *)
 
   val scrollbar_visible : t -> int -> bool
-  val next_input_deadline : t -> float
   (** True while a container's overlay scrollbar is active. Hidden at rest. *)
+
+  val tick_toasts : t -> Lui_store.t -> now_ms:float -> action list
+  (** Advance toast lifetimes using the driver's monotonic clock. Apply the
+      returned dismiss actions after the store and input state are current. *)
+
+  val next_input_deadline : t -> float
+  (** Earliest input deadline, or [Float.infinity]. *)
 
   val set_scroll_cap_x : t -> int -> float -> unit
 

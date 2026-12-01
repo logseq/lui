@@ -129,7 +129,6 @@ type drv = {
   app : (Demo_app.model, Demo_app.action) Lui_app.reducer_app;
   a11y : Lui_a11y.t;
   mutable drop_seen : int;
-  mutable toast_since : float option;
   reqs_seen : (string, int) Hashtbl.t;
   checksum : Checksum.t;
   mutable frame : int;
@@ -355,16 +354,7 @@ let poll_driver (s : surf) =
     Lui_shell.set_dock_badge
       (match m.Demo_app.items with
        | [] -> None
-       | l -> Some (string_of_int (List.length l)));
-    (* The toast's [duration] prop is informational on this backend;
-       the driver owns the clock and dismisses after 2.5 s. *)
-    (match m.Demo_app.toast_open, d.toast_since with
-     | true, None -> d.toast_since <- Some (perf_s ())
-     | true, Some t0 when perf_s () -. t0 >= 2.5 ->
-       ignore (Lui_app.send d.app (Demo_app.Close Demo_app.P_toast));
-       d.toast_since <- None
-     | false, _ -> d.toast_since <- None
-     | _ -> ())
+       | l -> Some (string_of_int (List.length l)))
   end
 
 (* One frame-callback for one window: flush queued patches, run
@@ -396,6 +386,8 @@ let tick ?(live_resize = false) (s : surf) ~t0 =
   let store = Lui_host.store s.host in
   ignore (Lui_app.flush d.app);
   apply_actions s (Ui.store_changed s.ui store);
+  if not !headless then
+    apply_actions s (Ui.tick_toasts s.ui store ~now_ms:(perf_s () *. 1000.));
   (* Effects can dispatch back into the app — flush once more so the
      patches they produced land in this same frame instead of waiting
      for the next wake-up. *)
@@ -771,7 +763,7 @@ let open_window ~title ~idx =
     { sdl = !win; gctx_cell; gl_live_cell; vsync; blit_cell; metal;
       display_link = false;
       popups = Lui_blit.Popups.create ();
-      renderer_cell; app; a11y; drop_seen = 0; toast_since = None;
+      renderer_cell; app; a11y; drop_seen = 0;
       reqs_seen = Hashtbl.create 8; checksum = Checksum.create ();
       frame = 0;
       stats = { frames = 0; acc_ms = 0.; min_ms = 1e9; max_ms = 0. };
@@ -1017,9 +1009,6 @@ let () =
          | Frame.Present when Ui.want_frame s.ui s.host -> wait_ms := 0.
          | Frame.Present | Frame.Idle -> ());
         let deadline = Ui.next_input_deadline s.ui in
-        let deadline = match s.driver.toast_since with
-          | None -> deadline
-          | Some at -> Float.min deadline ((at +. 2.5) *. 1000.) in
         wait_ms := Float.min !wait_ms (deadline -. perf_s () *. 1000.));
     incr iter_no;
     if not !headless && continue () then begin

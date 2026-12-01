@@ -3296,6 +3296,40 @@ let test_light_dismiss () =
    | Dispatch (Dismiss 4) :: _ -> ()
    | _ -> Alcotest.fail "expected Dismiss on click outside")
 
+let test_toast_lifecycle () =
+  let store = store_of
+      [ CreateNode (1, Root); CreateNode (2, Button);
+        CreateNode (3, Toast); CreateNode (4, Toast); CreateNode (5, Button);
+        InsertChild (1, 2, 0);
+        InsertChild (1, 3, 1); InsertChild (1, 4, 2); InsertChild (4, 5, 0);
+        SetProp (3, DurationValue, IntValue 0);
+        SetProp (4, DurationValue, IntValue 100);
+        SetProp (5, TextValue, StringValue "Close") ] in
+  let rects = Rects.create () in
+  Layout.refresh store rects ~width:400 ~height:240 ~scale:1.
+    ~measure:Layout.default_measure;
+  let ui = Ui.create () in
+  let handle input = Ui.handle ui store rects input in
+  let check_dismiss label expected actions =
+    Alcotest.(check (list int)) label expected
+      (List.filter_map (function Dispatch (Dismiss id) -> Some id | _ -> None) actions) in
+  let tick at = Ui.tick_toasts ui store ~now_ms:at in
+  check_dismiss "outside press" []
+    (handle (Input.Button_down (5., 5., Input.Left, 1, Input.mods_none)));
+  ignore (handle (Input.Button_up (5., 5., Input.Left, Input.mods_none)));
+  ignore (tick 0.);
+  let card = Rects.get rects 4 in
+  ignore (handle (Input.Move (card.x +. 1., card.y +. 1.)));
+  check_dismiss "hover pauses" [] (tick 120.);
+  Ui.set_focused ~kbd:true ui store 5;
+  ignore (handle (Input.Move (5., 5.)));
+  check_dismiss "focus still pauses after pointer leaves" [] (tick 240.);
+  Ui.set_focused ui store 2;
+  ignore (tick 250.);
+  check_dismiss "duration restarts after blur" [] (tick 349.);
+  check_dismiss "only the timed card expires" [4] (tick 350.);
+  check_dismiss "expiration fires once" [] (tick 500.)
+
 let test_autofocus () =
   let s =
     store_of
@@ -5518,6 +5552,7 @@ let () =
           Alcotest.test_case "retained anchor scroll shift" `Quick test_retained_anchor_scroll_shift;
           Alcotest.test_case "retained popover input" `Quick test_retained_popover_input;
           Alcotest.test_case "light dismiss" `Quick test_light_dismiss;
+          Alcotest.test_case "toast lifecycle" `Quick test_toast_lifecycle;
           Alcotest.test_case "action menu focus" `Quick test_action_menu_focus;
           Alcotest.test_case "nested popover focus return" `Quick test_nested_popover_focus_return;
           Alcotest.test_case "async popover focus return" `Quick test_async_popover_focus_return;

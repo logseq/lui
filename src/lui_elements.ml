@@ -2383,6 +2383,14 @@ let toast ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_ho
   mount_children context node children;
   node
 
+let toast_content ?status ~close ?(max_height = 320) children =
+  let fixed child = column ~shrink:0. [child] in
+  row ~grow:1. ~min_width:0 ~cross:`start ~gap:8
+    (Option.to_list (Option.map fixed status)
+     @ [ column ~grow:1. ~min_width:0 ~style_class:"lui-toast-body"
+           [ scroll ~max_height [column ~min_width:0 children] ]
+       ; fixed close ])
+
 let file_picker ?key ?accessibility_identifier ?accessibility_identifier_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?source ?request ?request_signal ?types ?types_signal ?multiple ?multiple_signal ?disabled ?disabled_signal ?completion ?completion_signal ?on_picked ?on_dismiss ?accept ?accept_signal ?directory ?directory_signal (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.file_picker context in

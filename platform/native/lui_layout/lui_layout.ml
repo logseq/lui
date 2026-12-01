@@ -1841,12 +1841,15 @@ let refine_popups ctx =
           if (not anchored) && popup_has_edges ctx.store sid then ()
           else
           let kind = Lui_store.kind ctx.store sid in
-          (* Toasts keep the shared 22.5rem viewport cap. *)
+          (* Give text a definite wrapping width and leave both viewport
+             gutters available even when the window is narrower than the card. *)
           (match kind with
            | "toast" ->
-             let w = Float.min (360. *. ctx.scale) ctx.vw in
+             let available = Float.max 0. (ctx.vw -. 32. *. ctx.scale) in
+             let w = Float.min (360. *. ctx.scale) available in
+             let width = match pstyle.width with Unset -> Pt w | width -> width in
              Lui_flex.set_style pnode
-               { pstyle with max_width = Pt w };
+               { pstyle with width; max_width = Pt w };
              Lui_flex.compute_layout pnode ~width:Lui_flex.undefined
                ~height:Lui_flex.undefined ()
            | _ -> ());

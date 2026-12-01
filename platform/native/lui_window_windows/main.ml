@@ -465,7 +465,6 @@ let () =
     if n > seen then (Hashtbl.replace reqs_seen name n; true)
     else false
   in
-  let toast_since = ref None in
   let poll_driver () =
     if not headless then begin
       let m = Lui_app.model app in
@@ -489,16 +488,7 @@ let () =
             (Lui_a11y.flatten a11y) in
         log "a11y: %d nodes — %s" (Lui_a11y.node_count a11y)
           (String.concat ", " names)
-      end;
-      (* The toast's [duration] prop is informational on this backend;
-         the driver owns the clock and dismisses after 2.5 s. *)
-      (match m.Demo_app.toast_open, !toast_since with
-       | true, None -> toast_since := Some (perf_s ())
-       | true, Some t0 when perf_s () -. t0 > 2.5 ->
-         ignore (Lui_app.send app (Demo_app.Close Demo_app.P_toast));
-         toast_since := None
-       | false, _ -> toast_since := None
-       | _ -> ())
+      end
     end
   in
   let continue () =
@@ -520,6 +510,8 @@ let () =
     (* Store-driven effects: Appear lifecycle events, scroll-target
        completions, visible-range reports, modal focus save/restore. *)
     apply_actions (Ui.store_changed ui store);
+    if not headless then
+      apply_actions (Ui.tick_toasts ui store ~now_ms:(perf_s () *. 1000.));
     (* Shell event pump: tray-menu selections and notification
        activations dispatch on this thread via the shell's hidden
        window. *)
