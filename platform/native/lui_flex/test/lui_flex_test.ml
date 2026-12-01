@@ -154,6 +154,26 @@ let test_wrap_gap () =
   check_rect "line0" (r 0. 0. 60. 10.) c0;
   check_rect "line1" (r 0. 15. 60. 10.) c1
 
+let test_wrap_intrinsic_height () =
+  let item () =
+    box ~style:{ default_style with width = Pt 60. }
+      [leaf ~style:{ default_style with flex_grow = 1.; height = Pt 10. } ()]
+  in
+  let first, second = item (), item () in
+  let strip =
+    box ~style:{ default_style with flex_direction = Row; flex_wrap = Wrap;
+                 align_items = Align_center; width = Pt 100.; row_gap = Pt 5. }
+      [first; second]
+  in
+  let root =
+    box ~style:{ default_style with flex_direction = Row; align_items = Align_center }
+      [strip]
+  in
+  run root ~h:40.;
+  Alcotest.(check (float eps)) "strip remains content-sized" 25. (layout strip).h;
+  check_rect "first intrinsic line" (r 0. 0. 60. 10.) first;
+  check_rect "second intrinsic line" (r 0. 15. 60. 10.) second
+
 (* -- gap ---------------------------------------------------------------- *)
 
 let test_column_gap () =
@@ -735,7 +755,8 @@ let () =
         Alcotest.test_case "min_max" `Quick test_min_max ];
       "wrap",
       [ Alcotest.test_case "wrap" `Quick test_wrap;
-        Alcotest.test_case "wrap_gap" `Quick test_wrap_gap ];
+        Alcotest.test_case "wrap_gap" `Quick test_wrap_gap;
+        Alcotest.test_case "wrap_intrinsic_height" `Quick test_wrap_intrinsic_height ];
       "gap",
       [ Alcotest.test_case "column_gap" `Quick test_column_gap;
         Alcotest.test_case "row_gap" `Quick test_row_gap ];

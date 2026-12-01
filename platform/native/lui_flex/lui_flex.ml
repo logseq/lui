@@ -2261,6 +2261,10 @@ and layout_node_impl
           remaining_free_space := zero;
         let original_remaining_free_space = !remaining_free_space in
         let delta_free_space = ref zero in
+        (* An at-most offer caps the main size without making it
+           definite. Growing into that cap during final placement
+           would invalidate the content size measured by the parent. *)
+        let distribute_grow = measure_mode_main_dim = Measure_exactly in
 
         if not can_skip_flex then begin
           (* Two passes over the flex items: the first finds the items
@@ -2306,8 +2310,7 @@ and layout_node_impl
                 end
               end
             end
-            else if (perform_layout || measure_mode_main_dim = Measure_exactly)
-                    && !remaining_free_space > zero then begin
+            else if distribute_grow && !remaining_free_space > zero then begin
               let flex_grow_factor = get_flex_grow !current_relative_child in
               (* Is this child able to grow? *)
               if flex_grow_factor <> zero then begin
@@ -2399,8 +2402,7 @@ and layout_node_impl
                   bound_axis !current_relative_child main_axis child_size
               end
             end
-            else if (perform_layout || measure_mode_main_dim = Measure_exactly)
-                    && !remaining_free_space > zero then begin
+            else if distribute_grow && !remaining_free_space > zero then begin
               let flex_grow_factor = get_flex_grow !current_relative_child in
               if flex_grow_factor <> zero then
                 updated_main_size :=
