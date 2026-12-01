@@ -174,6 +174,24 @@ let test_wrap_intrinsic_height () =
   check_rect "first intrinsic line" (r 0. 0. 60. 10.) first;
   check_rect "second intrinsic line" (r 0. 15. 60. 10.) second
 
+let test_grow_to_minimum () =
+  let label = leaf ~style:{ default_style with width = Pt 20.; height = Pt 10. } () in
+  let spacer = leaf ~style:{ default_style with flex_grow = 1.; height = Pt 10. } () in
+  let trailing =
+    leaf ~style:{ default_style with width = Pt 10.; height = Pt 10.;
+                  margin = { edges_auto with left = Auto } } ()
+  in
+  let row =
+    box ~style:{ default_style with flex_direction = Row; min_width = Pt 80.;
+                 max_width = Pt 100.; padding = edges_xy ~h:(Pt 10.) ~v:Unset }
+      [label; spacer; trailing]
+  in
+  let root = box ~style:{ default_style with align_items = Align_center } [row] in
+  run root ~w:120.;
+  check_rect "row takes minimum width" (r 20. 0. 80. 10.) row;
+  check_rect "spacer fills remaining content width" (r 30. 0. 30. 10.) spacer;
+  check_rect "auto margin receives no residual space" (r 60. 0. 10. 10.) trailing
+
 (* -- gap ---------------------------------------------------------------- *)
 
 let test_column_gap () =
@@ -751,6 +769,7 @@ let () =
         Alcotest.test_case "space_between" `Quick test_justify_space_between;
         Alcotest.test_case "space_evenly" `Quick test_justify_space_evenly;
         Alcotest.test_case "flex_grow" `Quick test_flex_grow;
+        Alcotest.test_case "grow_to_minimum" `Quick test_grow_to_minimum;
         Alcotest.test_case "flex_shrink" `Quick test_flex_shrink;
         Alcotest.test_case "min_max" `Quick test_min_max ];
       "wrap",

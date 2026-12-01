@@ -1169,12 +1169,6 @@ let style_dimension_for_axis (n : node) (axis : flex_direction) : float =
   | Column | Column_reverse -> n.style.height
   | Row | Row_reverse -> n.style.width
 
-let style_min_dimension_for_axis (n : node) (axis : flex_direction) : float =
-  match axis with
-  | Column | Column_reverse -> n.style.min_height
-  | Row | Row_reverse -> n.style.min_width
-
-
 let dim_with_margin_of (n : node) (axis : flex_direction) : float =
   layout_measured_dimension_for_axis n axis +. margin_axis_of n axis
 
@@ -1999,6 +1993,9 @@ and layout_node_impl
       let available_inner_main_dim =
         if is_main_axis_row then available_inner_width else available_inner_height
       in
+      let min_inner_main_dim =
+        bound_axis node main_axis zero -. padding_and_border_axis_main
+      in
       let available_inner_cross_dim =
         if is_main_axis_row then available_inner_height else available_inner_width
       in
@@ -2254,6 +2251,12 @@ and layout_node_impl
            (* Indefinite main dim, negative consumption: the node will
               clamp to zero content size. *)
            remaining_free_space := -. !size_consumed_on_current_line);
+        (* An at-most offer caps the main size. Only an explicit
+           minimum guarantees positive free space under that offer. *)
+        if measure_mode_main_dim = Measure_at_most
+           && !remaining_free_space > zero then
+          remaining_free_space :=
+            fmaxf zero (min_inner_main_dim -. !size_consumed_on_current_line);
         (* A scroll container's children overflow along its main axis —
            they grow to fill spare space but never shrink to fit, so a
            negative remainder resolves like a content-sized line. *)
@@ -2261,10 +2264,7 @@ and layout_node_impl
           remaining_free_space := zero;
         let original_remaining_free_space = !remaining_free_space in
         let delta_free_space = ref zero in
-        (* An at-most offer caps the main size without making it
-           definite. Growing into that cap during final placement
-           would invalidate the content size measured by the parent. *)
-        let distribute_grow = measure_mode_main_dim = Measure_exactly in
+        let distribute_grow = measure_mode_main_dim <> Measure_undefined in
 
         if not can_skip_flex then begin
           (* Two passes over the flex items: the first finds the items
@@ -2540,21 +2540,6 @@ and layout_node_impl
            All children have their main-axis dimensions now; their cross
            dimensions are set except for stretched items, resolved
            below. *)
-
-        (* Under "at most" rules, the remaining space is capped by the
-           container's min size on the main axis. *)
-        if measure_mode_main_dim = Measure_at_most
-           && !remaining_free_space > zero
-        then begin
-          let min_dim = style_min_dimension_for_axis node main_axis in
-          if is_defined min_dim && min_dim >= zero then
-            remaining_free_space :=
-              fmaxf zero
-                (min_dim
-                 -. (available_inner_main_dim -. !remaining_free_space))
-          else
-            remaining_free_space := zero
-        end;
 
         (* Auto margins on the main axis absorb the remaining free space
            before any justification applies: each auto margin gets an
