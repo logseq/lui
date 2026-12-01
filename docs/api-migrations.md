@@ -120,8 +120,15 @@ width by stretching the row on its cross axis.
 When the currently focused native control remains mounted but becomes
 disabled, `Lui_focus.step` continues forward or backward from that
 control's document position instead of jumping to the first or last
-control. No host migration is required; custom focus drivers should remove
-any workaround that rewrites focus before calling `step` for this case.
+control. No host migration is required; pass the existing origin unchanged:
+
+```ocaml
+let next =
+  Lui_focus.step store ~scope ~cur:(Lui_focus.focused focus) ~dir:1
+```
+
+Custom focus drivers should remove any workaround that rewrites `cur` or
+moves focus before calling `step` for this case.
 
 ### Focus reveal under sticky headers
 
