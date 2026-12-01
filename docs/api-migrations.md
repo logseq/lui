@@ -20,6 +20,24 @@ Portal dismissal depends on GTK. Upstream GTK 3.24.39 fixed sending
 canceling returns `None`, but the portal's window can remain open while
 the host is still running.
 
+### Private fonts for Windows text
+
+Windows hosts can load bundled TrueType and OpenType files on Windows 10
+or later. Call `Lui_text_dwrite.register_font_files` once during startup,
+before resolving or shaping text, with absolute paths to the font files:
+
+```ocaml
+Lui_text_dwrite.register_font_files
+  [| Filename.concat resources "Inter-Regular.ttf"
+   ; Filename.concat resources "Inter-Bold.ttf" |];
+let font = Lui_text_dwrite.create ~families:["Inter"] ~weight:700 ~size:16. () in
+Lui_text_dwrite.shape font "Bundled text"
+```
+
+Named families resolve against the private collection first. Existing calls
+keep their system font behavior when no private collection is configured,
+and system fallback still covers glyphs outside the bundled fonts.
+
 ### Focus released by the macOS accessibility bridge
 
 When a host releases an existing LUI focus in a key window with
