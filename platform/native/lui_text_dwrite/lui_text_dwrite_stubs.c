@@ -1583,18 +1583,27 @@ static void lui_mode(IDWriteFontFace *face, float size_dip, float scale,
   }
 }
 
-/* The grayscale glyph run analysis of a run drawn at (x, y), and the
-   bounds of its pixels. */
+static DWRITE_TEXTURE_TYPE lui_texture_type(int lcd)
+{
+  return lcd || lui_factory2 == NULL
+    ? DWRITE_TEXTURE_CLEARTYPE_3x1 : DWRITE_TEXTURE_ALIASED_1x1;
+}
+
+/* A glyph run analysis of a run drawn at (x, y), and its pixel bounds. */
 static IDWriteGlyphRunAnalysis *lui_analyze(
   const DWRITE_GLYPH_RUN *run, float x, float y,
-  DWRITE_RENDERING_MODE1 mode, DWRITE_GRID_FIT_MODE grid, RECT *rect)
+  DWRITE_RENDERING_MODE1 mode, DWRITE_GRID_FIT_MODE grid, int lcd,
+  RECT *rect)
 {
   IDWriteGlyphRunAnalysis *a = NULL;
   HRESULT hr = E_FAIL;
+  DWRITE_TEXT_ANTIALIAS_MODE aa = lcd
+    ? DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE
+    : DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE;
   if (lui_factory3 != NULL) {
     hr = IDWriteFactory3_CreateGlyphRunAnalysis(
       lui_factory3, run, NULL, mode, DWRITE_MEASURING_MODE_NATURAL,
-      grid, DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE, x, y, &a);
+      grid, aa, x, y, &a);
   } else if (lui_factory2 != NULL) {
     DWRITE_RENDERING_MODE m =
       mode == DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC_DOWNSAMPLED
@@ -1602,15 +1611,14 @@ static IDWriteGlyphRunAnalysis *lui_analyze(
         : (DWRITE_RENDERING_MODE)mode;
     hr = IDWriteFactory2_CreateGlyphRunAnalysis(
       lui_factory2, run, NULL, m, DWRITE_MEASURING_MODE_NATURAL,
-      grid, DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE, x, y, &a);
+      grid, aa, x, y, &a);
   } else {
     hr = IDWriteFactory_CreateGlyphRunAnalysis(
       lui_factory, run, 1.0f, NULL, (DWRITE_RENDERING_MODE)mode,
       DWRITE_MEASURING_MODE_NATURAL, x, y, &a);
   }
   if (FAILED(hr) || a == NULL) return NULL;
-  DWRITE_TEXTURE_TYPE tex = DWRITE_TEXTURE_ALIASED_1x1;
-  if (lui_factory2 == NULL) tex = DWRITE_TEXTURE_CLEARTYPE_3x1;
+  DWRITE_TEXTURE_TYPE tex = lui_texture_type(lcd);
   if (FAILED(IDWriteGlyphRunAnalysis_GetAlphaTextureBounds(
         a, tex, rect)) || rect->right <= rect->left ||
       rect->bottom <= rect->top) {
@@ -1622,40 +1630,27 @@ static IDWriteGlyphRunAnalysis *lui_analyze(
 
 /* The coverage of an analyzed run's pixels in r, or NULL. */
 static unsigned char *lui_alpha(IDWriteGlyphRunAnalysis *a,
-                                const RECT *r)
+                                const RECT *r, int lcd)
 {
   int w = (int)(r->right - r->left);
   int ht = (int)(r->bottom - r->top);
-  if (lui_factory2 != NULL) {
-    unsigned char *out = malloc((size_t)w * ht);
-    if (out == NULL) return NULL;
-    if (FAILED(IDWriteGlyphRunAnalysis_CreateAlphaTexture(
-          a, DWRITE_TEXTURE_ALIASED_1x1, r, out,
-          (UINT32)(w * ht)))) {
-      free(out);
-      return NULL;
-    }
-    return out;
-  }
-  /* The old factory makes ClearType only; average it. */
-  int n = 3 * w * ht;
+  DWRITE_TEXTURE_TYPE tex = lui_texture_type(lcd);
+  int n = w * ht * (tex == DWRITE_TEXTURE_CLEARTYPE_3x1 ? 3 : 1);
   unsigned char *buf = malloc((size_t)n);
-  unsigned char *out = malloc((size_t)w * ht);
-  if (buf == NULL || out == NULL) {
-    free(buf); free(out);
-    return NULL;
-  }
+  if (buf == NULL) return NULL;
   if (FAILED(IDWriteGlyphRunAnalysis_CreateAlphaTexture(
-        a, DWRITE_TEXTURE_CLEARTYPE_3x1, r, buf, (UINT32)n))) {
-    free(buf); free(out);
+        a, tex, r, buf, (UINT32)n))) {
+    free(buf);
     return NULL;
   }
+
+  if (lcd || tex == DWRITE_TEXTURE_ALIASED_1x1) return buf;
+  /* On older DirectWrite, compact the ClearType buffer to grayscale. */
   for (int i = 0; i < w * ht; i++) {
-    out[i] = (unsigned char)((buf[3 * i] + buf[3 * i + 1] +
+    buf[i] = (unsigned char)((buf[3 * i] + buf[3 * i + 1] +
                               buf[3 * i + 2] + 1) / 3);
   }
-  free(buf);
-  return out;
+  return buf;
 }
 
 /* A glyph of a color font, drawn layer by layer into premultiplied
@@ -1697,9 +1692,9 @@ static value lui_color_glyph(const DWRITE_GLYPH_RUN *run, float dx,
     IDWriteGlyphRunAnalysis *a = lui_analyze(
       &copy.glyphRun, copy.baselineOriginX, copy.baselineOriginY,
       DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC,
-      DWRITE_GRID_FIT_MODE_DEFAULT, &r);
+      DWRITE_GRID_FIT_MODE_DEFAULT, 0, &r);
     if (a == NULL) continue;
-    unsigned char *alpha = lui_alpha(a, &r);
+    unsigned char *alpha = lui_alpha(a, &r, 0);
     IDWriteGlyphRunAnalysis_Release(a);
     if (alpha == NULL) continue;
     if (nls == cap) {
@@ -1782,23 +1777,36 @@ static value lui_color_glyph(const DWRITE_GLYPH_RUN *run, float dx,
   CAMLreturn(vres);
 }
 
-/* rasterize : font -> glyph id -> scale -> dx -> shade -> bitmap option
-   A bitmap is (left, top, w, h, color, bytes): the pixel box relative to
-   the glyph's origin, and coverage (1 byte per pixel) or premultiplied
-   BGRA (4 bytes per pixel) rows, top first. */
-CAMLprim value lui_dwrite_rasterize(value vfont, value vid, value vscale,
-                                    value vdx, value vshade)
+/* 0: grayscale, 1: RGB display, 2: BGR display. */
+CAMLprim value lui_dwrite_system_subpixel_order(value unit)
 {
-  CAMLparam5(vfont, vid, vscale, vdx, vshade);
+  (void)unit;
+  BOOL smoothing = FALSE;
+  UINT type, orientation;
+  if (!SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &smoothing, 0) ||
+      !smoothing ||
+      !SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &type, 0) ||
+      type != FE_FONTSMOOTHINGCLEARTYPE ||
+      !SystemParametersInfoW(SPI_GETFONTSMOOTHINGORIENTATION, 0, &orientation, 0))
+    return Val_int(0);
+  if (orientation == FE_FONTSMOOTHINGORIENTATIONRGB) return Val_int(1);
+  if (orientation == FE_FONTSMOOTHINGORIENTATIONBGR) return Val_int(2);
+  return Val_int(0);
+}
+
+/* The atlas receives mask bytes, RGBA color, or RGB display coverage
+   in four-byte slots, with rows ordered from top to bottom. */
+CAMLprim value lui_dwrite_rasterize(value vfont, value vid, value vscale,
+                                    value vdx, value vorder)
+{
+  CAMLparam5(vfont, vid, vscale, vdx, vorder);
   CAMLlocal3(vres, vbytes, vtup);
   struct lui_font *h = Lui_font_val(vfont);
   UINT16 id = (UINT16)Int_val(vid);
   if (id == LUI_INLINE_GLYPH) CAMLreturn(Val_none);
   double s = Double_val(vscale);
   double dx = Double_val(vdx);
-  /* [shade] would thicken masks by fill luminance on stacks that do
-     that; this one draws glyphs as they are. */
-  (void)vshade;
+  int order = Int_val(vorder);
   lui_ensure();
 
   FLOAT zero = 0.f;
@@ -1819,10 +1827,12 @@ CAMLprim value lui_dwrite_rasterize(value vfont, value vid, value vscale,
   DWRITE_RENDERING_MODE1 mode;
   DWRITE_GRID_FIT_MODE grid;
   lui_mode(h->face, (float)h->size, (float)s, &mode, &grid);
+  /* Color glyphs and their monochrome fallback use the existing path. */
+  int lcd = order != 0 && !h->color && mode != DWRITE_RENDERING_MODE1_ALIASED;
 
   RECT r;
   IDWriteGlyphRunAnalysis *a =
-    lui_analyze(&run, (float)dx, 0.f, mode, grid, &r);
+    lui_analyze(&run, (float)dx, 0.f, mode, grid, lcd, &r);
   if (a == NULL) CAMLreturn(Val_int(0));
 
   int w = (int)(r.right - r.left);
@@ -1831,12 +1841,26 @@ CAMLprim value lui_dwrite_rasterize(value vfont, value vid, value vscale,
     IDWriteGlyphRunAnalysis_Release(a);
     CAMLreturn(Val_int(0));
   }
-  unsigned char *alpha = lui_alpha(a, &r);
+  unsigned char *alpha = lui_alpha(a, &r, lcd);
   IDWriteGlyphRunAnalysis_Release(a);
   if (alpha == NULL) CAMLreturn(Val_int(0));
 
-  vbytes = caml_alloc_string((mlsize_t)(w * ht));
-  memcpy(Bytes_val(vbytes), alpha, (size_t)(w * ht));
+  vbytes = caml_alloc_string((mlsize_t)(w * ht * (lcd ? 4 : 1)));
+  unsigned char *pixels = Bytes_val(vbytes);
+  if (lcd) {
+    int red = order == 1 ? 0 : 2;
+    int blue = 2 - red;
+    for (int i = 0; i < w * ht; i++) {
+      const unsigned char *src = alpha + 3 * i;
+      unsigned char *dst = pixels + 4 * i;
+      dst[0] = src[red];
+      dst[1] = src[1];
+      dst[2] = src[blue];
+      dst[3] = (unsigned char)((src[0] + src[1] + src[2] + 1) / 3);
+    }
+  } else {
+    memcpy(pixels, alpha, (size_t)(w * ht));
+  }
   free(alpha);
 
   vtup = caml_alloc(6, 0);
@@ -1844,7 +1868,7 @@ CAMLprim value lui_dwrite_rasterize(value vfont, value vid, value vscale,
   Store_field(vtup, 1, Val_int((int)r.top));
   Store_field(vtup, 2, Val_int(w));
   Store_field(vtup, 3, Val_int(ht));
-  Store_field(vtup, 4, Val_bool(0));
+  Store_field(vtup, 4, Val_bool(lcd));
   Store_field(vtup, 5, vbytes);
   vres = caml_alloc(1, 0);
   Store_field(vres, 0, vtup);
@@ -1885,6 +1909,8 @@ CAMLprim value lui_dwrite_family(value a) {
 CAMLprim value lui_dwrite_shape(value a, value b, value c, value d,
                                 value e) {
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
+CAMLprim value lui_dwrite_system_subpixel_order(value unit) {
+  (void)unit; return Val_int(0); }
 CAMLprim value lui_dwrite_rasterize(value a, value b, value c, value d,
                                     value e) {
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }

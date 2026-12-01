@@ -65,7 +65,9 @@ external c_family : font -> string = "lui_dwrite_family"
 external c_cascade_id : font -> int = "lui_dwrite_cascade_id" [@@noalloc]
 external c_shape : font -> string -> float -> bool -> int -> line array
   = "lui_dwrite_shape"
-external c_rasterize : font -> int -> float -> float -> float ->
+external c_system_subpixel_order : unit -> int
+  = "lui_dwrite_system_subpixel_order" [@@noalloc]
+external c_rasterize : font -> int -> float -> float -> int ->
   bitmap option
   = "lui_dwrite_rasterize"
 
@@ -216,10 +218,25 @@ let measure ?(width = 0.) ?(rtl = false) f s =
 (0., 0.)
 (shape ~width ~rtl f s)
 
-let rasterize ?(scale = 1.) ?(dx = 0.) ?(shade = 1.) f id =
+type subpixel_order = RGB | BGR
+
+let system_subpixel_order () =
+  match c_system_subpixel_order () with
+  | 1 -> Some RGB
+  | 2 -> Some BGR
+  | _ -> None
+
+let rasterize_with_order order scale dx f id =
   if scale <= 0. || dx < 0. || dx >= 1. then
     invalid_arg "Lui_text_dwrite.rasterize";
-  c_rasterize f id scale dx shade
+  c_rasterize f id scale dx order
+
+let rasterize ?(scale = 1.) ?(dx = 0.) ?shade:_ f id =
+  rasterize_with_order 0 scale dx f id
+
+let rasterize_subpixel ~order ?(scale = 1.) ?(dx = 0.) f id =
+  let order = match order with RGB -> 1 | BGR -> 2 in
+  rasterize_with_order order scale dx f id
 
 let subpixel_positions ?(scale = 1.) f =
   (* The platform puts glyph pens at fewer fractional positions the

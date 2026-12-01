@@ -1,5 +1,15 @@
 # LUI API migration guide
 
+### ClearType coverage in DirectWrite hosts
+
+Windows hosts that paint text onto an opaque display surface can call
+`Lui_text_dwrite.system_subpixel_order ()` at window initialization and
+use `Lui_text_dwrite.rasterize_subpixel ~order ~scale ~dx font glyph`
+when it returns `Some order`. Set `gsubpixel` for four-byte bitmaps from
+monochrome fonts. RGB coverage is stored in atlas channel order even on
+BGR displays. Keep calling `rasterize ~scale ~dx font glyph` for
+transparent exports and when ClearType is disabled.
+
 ### Native flex growth under size limits
 
 With only a maximum main-axis size, a native row or column sizes to its
