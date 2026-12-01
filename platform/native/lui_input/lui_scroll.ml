@@ -218,10 +218,13 @@ let scroll_to ?(axis = Y) env store st id off =
 let scroll_by ?(axis = Y) env store st id d =
   set_offset env store st axis id (offset st axis id +. d)
 
-(* Nearest scrollable ancestor-or-self of [id]. *)
-let scroll_ancestor store id =
+(* Nearest scrollable ancestor-or-self of [id]. For whole-control focus
+   reveal, a zero-range nested scrollport still clips but cannot scroll. *)
+let scroll_ancestor ~require_range store st id =
   let rec go cur =
-    if scrollable store cur then Some cur
+    if scrollable store cur
+       && (not require_range || cap st X cur > 0. || cap st Y cur > 0.)
+    then Some cur
     else
       match Lui_store.parent store cur with
       | Some p -> go p
@@ -235,7 +238,7 @@ let scroll_show ?within ?(presented_rect = fun _ -> None)
     ?(presented_frame = fun _ -> None)
     ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None)
     ?(reveal_below_sticky = fun ~scrollport:_ ~x:_ ~y _ -> y) env store st id =
-  match scroll_ancestor store id with
+  match scroll_ancestor ~require_range:(Option.is_none within) store st id with
   | None -> (st, [])
   | Some a ->
     let ar = env.content_rect a and node = env.content_rect id in
