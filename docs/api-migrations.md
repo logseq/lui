@@ -248,6 +248,20 @@ notifications. After dismissing an editor, use
 `Lui_ax.clear_focused bridge` if focus returns to AppKit. Hosts that
 already forward these transitions keep the same calls.
 
+### Ordinary spaces near CJK text in the Linux Pango backend
+
+Ordinary spaces (U+0020) next to Han, Hangul, Hiragana, Katakana, or
+Bopomofo text use the requested font when it has a space glyph. This
+applies to the base font and to fonts set on spans. Previously, Pango
+could use the space advance of a neighboring fallback font and shift
+the following glyphs.
+
+No API change is required. Text such as `"A 中文 日本語 B"` can now
+wrap at a different width. Hosts that persist measured widths or caret
+positions should recompute them with the updated backend. Other space
+characters, including the ideographic space (U+3000), keep their
+existing behavior.
+
 ### Static text states in the Linux accessibility bridge
 
 AT-SPI static text and headings expose the Text interface without the

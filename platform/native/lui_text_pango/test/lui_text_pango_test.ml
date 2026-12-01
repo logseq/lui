@@ -196,6 +196,31 @@ let test_cjk () =
     Alcotest.(check bool) "fallback font used" true
       (List.exists (fun r -> r.font <> f) runs))
 
+let test_cjk_space () =
+  let base = create ~families:[ "DejaVu Sans Mono" ] ~size:20. () in
+  let han = "中" in
+  need "no CJK font installed" (has_coverage base han) (fun () ->
+    let text = han ^ " " ^ han in
+    let space_advance lines =
+      let glyph =
+        Array.find_opt (fun g -> g.cluster = String.length han)
+          (all_glyphs lines)
+      in
+      match glyph with
+      | Some g -> g.advance
+      | None -> Alcotest.fail "shaped line is missing the space"
+    in
+    let own_space font = fst (measure font " ") in
+    checkf ~msg:"plain space uses the primary face" ~eps
+      (own_space base) (space_advance (shape base text));
+    let styled = create ~families:[ "DejaVu Sans" ] ~size:24. () in
+    let spans =
+      [ { text; style = { default_style with sfont = Some styled };
+          range = (String.length han, String.length han + 1) } ]
+    in
+    checkf ~msg:"styled space uses the span face" ~eps
+      (own_space styled) (space_advance (shape_spans base spans)))
+
 let test_mixed_runs () =
   (* Latin + Hebrew: the run list splits by script direction. *)
   let lines = shape sys "abc\xD7\x90\xD7\x91\xD7\x92def" in
@@ -946,6 +971,7 @@ let () =
           test_case "measure" `Quick test_measure_matches;
           test_case "newlines" `Quick test_newlines;
           test_case "cjk fallback" `Quick test_cjk;
+          test_case "cjk space" `Quick test_cjk_space;
           test_case "mixed directions" `Quick test_mixed_runs;
           test_case "rtl" `Quick test_rtl_paragraph;
           test_case "empty" `Quick test_empty;
