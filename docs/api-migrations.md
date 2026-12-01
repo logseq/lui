@@ -1,5 +1,19 @@
 # LUI API migration guide
 
+### Accessible names for dialogs
+
+A `Dialog` now accepts `AccessibilityLabel`. Use it when the dialog content
+provides a visible heading and the container needs its own accessible name.
+The label does not add a title to the layout. For example, set the label on
+an existing dialog node:
+
+```ocaml
+Lui_ui.string_property context dialog Lui_protocol.AccessibilityLabel title
+```
+
+Existing dialogs can keep using `TextValue` for built-in title chrome.
+Emit the new property only when the host supports it.
+
 ### Checkbox decoration in the experimental native renderer
 
 The 16-point indicator uses circular corners and a centered check icon.

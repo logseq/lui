@@ -1462,7 +1462,8 @@ let property_supported kind property =
         ]
     | Dialog ->
       List.mem property
-        [DescriptionValue; BackgroundValue; ForegroundValue; BorderColorValue; BorderWidth; CornerRadius; Gap]
+        [ AccessibilityLabel; DescriptionValue; BackgroundValue; ForegroundValue
+        ; BorderColorValue; BorderWidth; CornerRadius; Gap ]
       || common_property_supported kind property
     | FilePreview ->
       property = PathValue || property = PointerEnabled

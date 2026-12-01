@@ -423,7 +423,7 @@ let kind_extra_properties kind =
   | Row -> [ OrientationValue; FocusWithinEnabled; ShrinkValue ]
   | Column -> [ FocusWithinEnabled; ShrinkValue ]
   | ListItem -> [ DisplayValue ]
-  | Dialog -> [ DescriptionValue; BackgroundValue; ForegroundValue; BorderColorValue; BorderWidth; CornerRadius; Gap; Transition ]
+  | Dialog -> [ AccessibilityLabel; DescriptionValue; BackgroundValue; ForegroundValue; BorderColorValue; BorderWidth; CornerRadius; Gap; Transition ]
   | Drawer -> [ Transition ]
   | Sheet -> [ Transition ]
   | Box -> [ Inert; FocusWithinEnabled; ShrinkValue ]

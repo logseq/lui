@@ -2809,6 +2809,7 @@
       "display"
     ],
     "dialog": [
+      "accessibility-label",
       "description",
       "background",
       "foreground",
