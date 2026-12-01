@@ -32,7 +32,12 @@ Focus changes update the retained records. If focus moves to an unpublished
 item, the next sync publishes its focus state with the rest of its subtree.
 AppKit posts `AXFocusedUIElementChanged` after linking an already focused
 element on its first publication, including when attaching a pre-focused
-tree. AT-SPI emits its focus event after registering a newly published
+tree. When a native dropdown or context menu becomes visible, the bridge
+posts `AXMenuOpened` on the linked menu before announcing item focus.
+It posts `AXMenuClosed` while the removed menu can still be queried.
+The same visibility sync shown above drives both notifications.
+
+AT-SPI emits its focus event after registering a newly published
 focused object in the cache. For a target introduced by a pending store
 patch, set focus and then publish the patch:
 

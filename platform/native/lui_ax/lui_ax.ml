@@ -79,6 +79,8 @@ let notif_selected_rows = "AXSelectedRowsChanged"
 let notif_expanded = "AXExpandedChanged"
 let notif_text_selection = "AXSelectedTextChanged"
 let notif_layout = "AXLayoutChanged"
+let notif_menu_opened = "AXMenuOpened"
+let notif_menu_closed = "AXMenuClosed"
 
 (* ---------- role mapping ---------- *)
 
@@ -481,6 +483,10 @@ let rows_of t (n : Lui_a11y.node_a11y) : rows_desc =
     Array.of_list selected,
     List.length rows )
 
+let popup_menu (node : Lui_a11y.node_a11y) =
+  node.role = Lui_a11y.Menu
+  && (node.kind = "dropdown-menu" || node.kind = "context-menu")
+
 let push_changed t changed =
   let layout = ref false in
   let snapshot =
@@ -495,7 +501,8 @@ let push_changed t changed =
   List.iter
     (fun (id, old, cur) ->
       match old, cur with
-      | Some _, None ->
+      | Some n, None ->
+        if popup_menu n then c_post t.id id notif_menu_closed;
         c_post t.id id notif_destroyed;
         c_remove t.id id;
         Hashtbl.remove t.pushed id;
@@ -533,6 +540,12 @@ let push_changed t changed =
   (* Update the answer to AppKit focus queries before notifying observers. *)
   c_set_focus t.id
     (Option.value (Lui_a11y.focused t.a11y) ~default:(-1));
+  (* VoiceOver needs the linked menu before following focus into its items. *)
+  List.iter
+    (function
+      | id, None, Some n when popup_menu n -> c_post t.id id notif_menu_opened
+      | _ -> ())
+    snapshot;
   (* per-element notifications *)
   List.iter
     (fun (id, old, cur) ->
