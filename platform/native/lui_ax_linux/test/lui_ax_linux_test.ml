@@ -130,10 +130,13 @@ let test_states_text_and_expansion () =
       CreateNode (2, TextField);
       CreateNode (3, Textarea);
       CreateNode (4, Row);
+      CreateNode (5, Text);
+      CreateNode (6, Text);
       SetProp (1, TextValue, StringValue "x");
       SetExtensionProp (2, "read-only", BoolValue true);
       SetProp (3, TextValue, StringValue "a\nb");
-      SetProp (4, Expanded, BoolValue false) ];
+      SetProp (4, Expanded, BoolValue false);
+      SetExtensionProp (6, "role", StringValue "heading") ];
   let a = Lui_a11y.of_store t in
   let s id = st None (find_exn a id) in
   check bool "editable" true (List.mem 7 (s 1));
@@ -141,6 +144,8 @@ let test_states_text_and_expansion () =
   check bool "read-only not editable" false (List.mem 7 (s 2));
   check bool "read only" true (List.mem 43 (s 2));
   check bool "multi line" true (List.mem 17 (s 3));
+  check bool "static text is not editable" false (List.mem 7 (s 5));
+  check bool "headings are not editable" false (List.mem 7 (s 6));
   check bool "expandable" true (List.mem 9 (s 4));
   check bool "collapsed" true (List.mem 5 (s 4))
 

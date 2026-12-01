@@ -233,6 +233,10 @@ let text_role = function
   | Search_field -> true
   | _ -> false
 
+let text_input_role = function
+  | Lui_a11y.Text_field | Text_area | Search_field -> true
+  | _ -> false
+
 let multiline_role = function
   | Lui_a11y.Text_area -> true
   | _ -> false
@@ -283,7 +287,7 @@ let stateset_of parent_role (n : Lui_a11y.node_a11y) =
   add s.required state_required;
   add s.read_only state_read_only;
   add
-    (text_role n.role && (not s.read_only) && not s.disabled)
+    (text_input_role n.role && (not s.read_only) && not s.disabled)
     state_editable;
   add (multiline_role n.role) state_multi_line;
   add
