@@ -43,7 +43,7 @@ let window_events_keep_logical_and_pixel_sizes_distinct () = with_windows (fun f
     (snapshot.kind = Host.Event.Window (Pixel_size_changed, 200, 160));
   Alcotest.(check bool) "key fields decoded" true
     (match (Host.Event.value event).kind with
-     | Key_down key -> key.scancode = 14 && key.keycode = 61 && key.keymod = Host.Kmod.lgui && not key.repeat
+     | Key_down key -> key.scancode = 14 && key.keycode = 61 && key.modified_keycode <> 0 && key.keymod = Host.Kmod.lgui && not key.repeat
      | _ -> false))
 
 let cross_domain_work_wakes_ui () = with_windows (fun _ _ ->

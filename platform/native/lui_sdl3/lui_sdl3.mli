@@ -193,7 +193,7 @@ module Event :
       | Focus_gained
       | Focus_lost
       | Other_window of int
-    type key = { scancode : int; keycode : int; keymod : int; repeat : bool; }
+    type key = { scancode : int; keycode : int; modified_keycode : int; keymod : int; repeat : bool; }
     type motion = { x : float; y : float; xrel : float; yrel : float; }
     type button = { x : float; y : float; button : int; clicks : int; }
     type kind =
