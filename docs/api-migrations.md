@@ -11,7 +11,7 @@ both fields. Synthetic host events must now pass `~keycode` to
 
 ```ocaml
 match key.Lui_sdl3.Event.keycode with
-| code when code = Char.code '+' -> zoom_in ()
+| code when code = Char.code '+' || code = Char.code '=' -> zoom_in ()
 | code when code = Char.code '-' -> zoom_out ()
 | _ -> ()
 ```
