@@ -4,12 +4,23 @@
 
 Windows hosts that explicitly retry a failed network resource can call
 `Lui_webview.bypass_http_cache view` and start the retry after its callback
-reports success. The cache setting applies only to that WebView2 controller
-and lasts until it is destroyed. Other backends report `false` immediately.
+reports success. The cache setting applies to the controller's top-level page
+and lasts until the controller is destroyed. It does not configure
+out-of-process frames. Other backends report `false` immediately.
 
 ```ocaml
 Lui_webview.bypass_http_cache view (fun bypassed ->
   if bypassed then Lui_webview.eval view "document.querySelector('video').load()")
+```
+
+Hosts with a custom loop must continue to pump and drain WebView2 on its
+owning thread. The native completion is dispatched by `pump`, and the
+callback runs while draining the view.
+
+```ocaml
+let webview_tick view handle_event =
+  Lui_webview.pump ();
+  List.iter handle_event (Lui_webview.drain view)
 ```
 
 ### Accessible names for dialogs
