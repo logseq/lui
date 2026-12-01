@@ -948,6 +948,10 @@ module Assembly : sig
       engine) then {!populate} — always in this order, on every
       platform. Returns the frame bytes and populate's actions. *)
 
+  val take_fitting_visibility_changes : t -> int list
+  (** Drain candidate IDs whose fitting visibility changed since the last
+      call. Call after {!repaint} and pass the IDs to the accessibility sync. *)
+
   val caret_rect : t -> rect
   (** Focused field's caret rect, device px — the IME candidate-window
       anchor; feed it back as {!Input.Caret} once per frame while

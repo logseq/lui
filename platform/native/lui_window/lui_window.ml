@@ -3206,6 +3206,8 @@ end
     management and frame presentation; everything else lives here so
     macOS, Linux and Windows paint and hit-test identically. *)
 module Assembly = struct
+  module Node_ids = Set.Make (Int)
+
   (* The platform text engine reduced to the three callbacks the
      shared wiring needs: glyph measure for layout/caret math,
      glyph-run emission for the paint hook, and layout-accurate point
@@ -3237,6 +3239,7 @@ module Assembly = struct
             drift back into scroll offsets — the VisibleRange
             dispatches those corrections produce come back for the
             driver to apply *)
+    take_fitting_visibility_changes : unit -> int list;
     caret_rect : unit -> rect;
         (** Focused field's caret rect, device px — candidate-window
             anchor while composing. *)
@@ -3253,6 +3256,7 @@ module Assembly = struct
   let scale_cell t = t.scale_cell
   let engine_rect t = t.engine_rect
   let populate t = t.populate ()
+  let take_fitting_visibility_changes t = t.take_fitting_visibility_changes ()
   let caret_rect t = t.caret_rect ()
   let store t = Lui_host.store t.host
   let ime_surrounding t = Ui.ime_surrounding t.ui (store t)
@@ -3536,8 +3540,19 @@ module Assembly = struct
        re-walk the whole tree on every frame (a 100k-row list has ~3
        scrollables). *)
     let scrollables = ref (-1, []) in
+    let fit_child_hidden = Lui_host.fit_child_hidden host in
+    let hidden_candidates = ref Node_ids.empty in
+    let reported_hidden_candidates = ref Node_ids.empty in
+    let take_fitting_visibility_changes () =
+      let previous = !reported_hidden_candidates in
+      let current = !hidden_candidates in
+      reported_hidden_candidates := current;
+      Node_ids.elements (Node_ids.union (Node_ids.diff previous current)
+        (Node_ids.diff current previous))
+    in
     let populate () =
       Hashtbl.reset rects;
+      let hidden = ref Node_ids.empty in
       (* Use the same scroll and position resolution as paint. *)
       let scn = Lui_host.scene host in
       let viewport =
@@ -3545,6 +3560,7 @@ module Assembly = struct
           (float scn.Lui_scene.height)
       in
       let rec visit id ~parent_r =
+        if fit_child_hidden id then hidden := Node_ids.add id !hidden;
         let resolved =
           Lui_paint.resolve_rect ~scale:!scale_cell ~viewport store id
             (Lui_store.kind store id)
@@ -3603,6 +3619,7 @@ module Assembly = struct
       List.iter
         (visit ~parent_r:viewport)
         (Lui_store.root_ids store);
+      hidden_candidates := !hidden;
       (* Rects were just rebuilt — visible-range memos key on the
          epoch. *)
       Ui.notify_layout ui;
@@ -3716,7 +3733,8 @@ module Assembly = struct
                  (Lui_host.layout_virtual_item host p ~index:i)
              | None -> r)
            | None -> r);
-    { host; ui; rects; scale_cell; engine_rect; populate; caret_rect; ime_range_rect;
+    { host; ui; rects; scale_cell; engine_rect; populate; take_fitting_visibility_changes;
+      caret_rect; ime_range_rect;
       ime_marked_caret_rect;
       spatial_hit = spatial_for_hit }
 end

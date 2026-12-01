@@ -493,7 +493,7 @@ let () =
   (* Accessibility: mirror the Lui_a11y semantic tree over the a11y
      bus. Everything is transport-guarded: offline, events queue and
      flush reports zero sent — the app is unaffected. *)
-  let a11y = Lui_a11y.of_store store in
+  let a11y = Lui_a11y.of_store ~hidden:(Lui_host.fit_child_hidden host) store in
   let initial_focus = Ui.focused ui in
   if initial_focus <> 0 then ignore (Lui_a11y.set_focused a11y initial_focus);
   let ax = Lui_ax_linux.create ~toolkit_name:"lui" () in
@@ -642,12 +642,6 @@ let () =
        notification activations and opened URLs dispatch to their
        handlers on this thread. No-op offline. *)
     ignore (Lui_shell_linux.pump ());
-    (* Accessibility: fold the frame's dirty store ids into the
-       semantic tree and answer pending AT calls; offline both sides
-       are plain no-ops. *)
-    Lui_ax_linux.sync ax;
-    ignore (Lui_ax_linux.dispatch ax);
-    ignore (Lui_ax_linux.flush ax);
     (* Report the caret once per frame: while a composition is open
        the state machine emits Ime_rect on movement so the candidate
        window tracks the caret; idle, the rect is only remembered. *)
@@ -673,6 +667,12 @@ let () =
       if !frame mod 60 = 0 then
         stats_report st (Renderer_ladder.active ladder_t).renderer.Lui_host.name
     end;
+    (* The fitting selection is current after repaint, including resizes
+       that did not produce any store patches. *)
+    Lui_ax_linux.sync
+      ~visibility_changed:(Assembly.take_fitting_visibility_changes asm) ax;
+    ignore (Lui_ax_linux.dispatch ax);
+    ignore (Lui_ax_linux.flush ax);
     if not headless && continue () then begin
       ignore (Lui_app.flush app);
       let now = perf_s () *. 1000. in
