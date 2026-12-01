@@ -6,19 +6,82 @@ on:
     # this branch's pushes until it lands on main.
     branches: [main, feat/ml-backend]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Full runs requested by hand get their own group so pushes cannot cancel them.
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref }}
   # feat/ml-backend: cancel stale push runs too — upstream lands commits
   # every few minutes, so a serialized queue just jams behind the oldest.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/feat/ml-backend' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/ml-backend') }}
 
 jobs:
+  macos-coverage:
+    name: Select macOS PR coverage
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      experimental-native: ${{ steps.paths.outputs.experimental-native }}
+      apple: ${{ steps.paths.outputs.apple }}
+      portable: ${{ steps.paths.outputs.portable }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Classify changed paths
+        id: paths
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          experimental_native=true
+          apple=true
+          portable=true
+          paths=$(mktemp)
+          trap 'rm -f "$paths"' EXIT
+          # The PR range starts at the merge base. Count both sides of renames.
+          if git diff --no-ext-diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" > "$paths" && [[ -s "$paths" ]]; then
+            experimental_native=false
+            apple=false
+            portable=false
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                # Build definitions, shared code, tooling and unknown paths
+                # require every macOS job, even alongside platform-only edits.
+                */dune|*/dune.inc|*/dune-project|*/dune-workspace|*.opam|*.opam.locked|*.opam.template)
+                  experimental_native=true; apple=true; portable=true; break ;;
+                platform/apple/*)
+                  apple=true ;;
+                platform/native/*)
+                  # The macOS Dune build exercises some Linux/Windows stubs too.
+                  experimental_native=true ;;
+                platform/services/*)
+                  experimental_native=true; portable=true ;;
+                platform/android/*|platform/web/*|docs/*.md)
+                  ;;
+                *)
+                  experimental_native=true; apple=true; portable=true; break ;;
+              esac
+            done < "$paths"
+          else
+            echo "::notice::No reliable PR diff; running all macOS jobs."
+          fi
+          printf 'experimental-native=%s\napple=%s\nportable=%s\n' \
+            "$experimental_native" "$apple" "$portable" >> "$GITHUB_OUTPUT"
+          printf '### macOS PR coverage\n\n| Job | Run |\n| --- | --- |\n| Experimental native | %s |\n| Apple | %s |\n| Portable services | %s |\n' \
+            "$experimental_native" "$apple" "$portable" >> "$GITHUB_STEP_SUMMARY"
+
+  # Only an explicit false skips a job. Pushes, manual runs and missing
+  # classifier outputs run the original macOS coverage.
   experimental-native-tests:
     name: Experimental native backend (macOS)
+    needs: macos-coverage
+    if: ${{ !cancelled() && needs.macos-coverage.outputs.experimental-native != 'false' }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -186,6 +249,8 @@ jobs:
 
   apple-tests:
     # Package.swift requires swift-tools-version 6.2 (Xcode 26).
+    needs: macos-coverage
+    if: ${{ !cancelled() && needs.macos-coverage.outputs.apple != 'false' }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -288,7 +353,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -303,3 +368,17 @@ jobs:
       - name: Test experimental Win32 native host
         if: runner.os == 'Windows'
         run: opam exec -- dune runtest platform/native/lui_window_windows/ -j 1
+
+  portable-services-macos:
+    # Keep the existing check name visible even when the macOS job is skipped.
+    name: portable-services (macos-latest)
+    needs: macos-coverage
+    if: ${{ !cancelled() && needs.macos-coverage.outputs.portable != 'false' }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-lui-ocaml
+      - name: Build portable host services
+        run: opam exec -- dune build platform/services/
+      - name: Test portable host services
+        run: opam exec -- dune runtest platform/services/ -j 1

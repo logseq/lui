@@ -144,8 +144,7 @@ static LuiWv *lui_wv_wv(value v)
 
 /* The container view is flipped so an (x, y, w, h) rect in top-left
    logical points becomes (x, contentH - y - h, w, h) in the unflipped
-   contentView; the WKWebView fills the container. masksToBounds clips
-   the page during frame moves. */
+   contentView. Its bounds clip the full WKWebView during frame moves. */
 @interface LuiWvClip : NSView
 @end
 @implementation LuiWvClip
@@ -244,6 +243,7 @@ static void lui_wv_mac_create(LuiWv *w, value vhost, double x, double y,
   if (content == nil) lui_wv_die("host window has no contentView");
   w->host = (void *)CFBridgingRetain(host);
   clip = [[LuiWvClip alloc] initWithFrame:NSMakeRect(0, 0, ww, hh)];
+  clip.autoresizesSubviews = NO;
   clip.wantsLayer = YES;
   clip.layer.masksToBounds = YES;
   del = [[LuiWvDelegate alloc] init];
@@ -258,7 +258,6 @@ static void lui_wv_mac_create(LuiWv *w, value vhost, double x, double y,
   [cfg.userContentController addScriptMessageHandler:del name:@"lui_wv"];
   web = [[WKWebView alloc] initWithFrame:clip.bounds configuration:cfg];
   web.navigationDelegate = del;
-  web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   [clip addSubview:web];
   [content addSubview:clip];
   w->web = (void *)CFBridgingRetain(web);
@@ -407,10 +406,13 @@ static void lui_wv_mac_set_transparent(LuiWv *w, int on)
     [v setValue:@(!on) forKey:@"_drawsBackground"];
 }
 
-static void lui_wv_mac_set_frame(LuiWv *w, double x, double y,
-                                 double ww, double hh)
+static void lui_wv_mac_set_frames(LuiWv *w, NSRect frame, NSRect clip)
 {
-  WV_CLIP(w).frame = lui_wv_mac_rect(w, x, y, ww, hh);
+  NSRect outer = lui_wv_mac_rect(w, clip.origin.x, clip.origin.y,
+                                clip.size.width, clip.size.height);
+  NSRect inner = NSOffsetRect(frame, -clip.origin.x, -clip.origin.y);
+  if (!NSEqualRects(WV_CLIP(w).frame, outer)) WV_CLIP(w).frame = outer;
+  if (!NSEqualRects(WV_WEB(w).frame, inner)) WV_WEB(w).frame = inner;
 }
 
 static value lui_wv_mac_frame(LuiWv *w)
@@ -2771,28 +2773,27 @@ CAMLprim value lui_wv_set_transparent(value v, value on)
   CAMLreturn(Val_unit);
 }
 
-CAMLprim value lui_wv_set_frame(value v, value x, value y, value w_,
-                                value h_)
+CAMLprim value lui_wv_set_frames(value v, value frame, value clip)
 {
-  CAMLparam5(v, x, y, w_, h_);
+  CAMLparam3(v, frame, clip);
   LuiWv *w = lui_wv_wv(v);
 #if defined(__APPLE__)
-  lui_wv_mac_set_frame(w, Double_val(x), Double_val(y), Double_val(w_),
-                       Double_val(h_));
+  lui_wv_mac_set_frames(w,
+    NSMakeRect(Double_field(frame, 0), Double_field(frame, 1),
+               Double_field(frame, 2), Double_field(frame, 3)),
+    NSMakeRect(Double_field(clip, 0), Double_field(clip, 1),
+               Double_field(clip, 2), Double_field(clip, 3)));
 #elif defined(__linux__)
-  if (G.ok) lui_gtk_set_frame(w, Double_val(x), Double_val(y),
-                              Double_val(w_), Double_val(h_));
+  if (G.ok) {
+    value placement = w->wpe != NULL ? frame : clip;
+    lui_gtk_set_frame(w, Double_field(placement, 0), Double_field(placement, 1),
+                      Double_field(placement, 2), Double_field(placement, 3));
+  }
 #elif defined(_WIN32)
-  lui_win_set_frame(w, Double_val(x), Double_val(y), Double_val(w_),
-                    Double_val(h_));
+  lui_win_set_frame(w, Double_field(clip, 0), Double_field(clip, 1),
+                    Double_field(clip, 2), Double_field(clip, 3));
 #endif
   CAMLreturn(Val_unit);
-}
-
-CAMLprim value lui_wv_set_frame_bc(value *argv, int argc)
-{
-  (void)argc;
-  return lui_wv_set_frame(argv[0], argv[1], argv[2], argv[3], argv[4]);
 }
 
 CAMLprim value lui_wv_frame(value v)

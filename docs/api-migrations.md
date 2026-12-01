@@ -1,5 +1,22 @@
 # LUI API migration guide
 
+### Clipping native webviews without changing the WKWebView viewport
+
+Hosts that previously passed a visible intersection to
+`Lui_webview.layout_webview` can now pass both rectangles:
+
+```ocaml
+Lui_webview.layout_webview_clipped view ~frame:full_frame ~clip:visible_frame
+```
+
+Pass a nonempty intersection in top-left logical points and use
+`Lui_webview.set_visible view false` when the intersection is empty.
+On macOS the clip bounds the native container while the WKWebView retains its
+full viewport and content offset. On X11 and Windows the intersection remains
+the overlay placement. Wayland hosts still clip the composited frame
+themselves. Existing `layout_webview` and `set_frame` calls continue to place the
+whole view in the supplied rectangle.
+
 ### Named actions in the Linux accessibility bridge
 
 Use `Lui_ax_linux.set_custom_actions` to publish a snapshot keyed by

@@ -66,8 +66,7 @@ external c_set_user_agent : nativeint -> string -> unit
 external c_user_agent : nativeint -> string = "lui_wv_user_agent"
 external c_set_transparent : nativeint -> bool -> unit
   = "lui_wv_set_transparent"
-external c_set_frame : nativeint -> float -> float -> float -> float -> unit
-  = "lui_wv_set_frame_bc" "lui_wv_set_frame"
+external c_set_frames : nativeint -> rect -> rect -> unit = "lui_wv_set_frames"
 external c_frame : nativeint -> float * float * float * float
   = "lui_wv_frame"
 external c_set_visible : nativeint -> bool -> unit = "lui_wv_set_visible"
@@ -175,8 +174,10 @@ let set_focus t focused = check t; c_set_focus t.native focused
 let text_input_area t = if live t then c_text_input_area t.native else None
 let dispatch_sdl_event t event = live t && c_dispatch_sdl_event t.native event
 
-let layout_webview t r =
-  if live t then c_set_frame t.native r.x r.y r.w r.h
+let layout_webview_clipped t ~frame ~clip =
+  if live t then c_set_frames t.native frame clip
+
+let layout_webview t r = layout_webview_clipped t ~frame:r ~clip:r
 
 let set_frame = layout_webview
 
