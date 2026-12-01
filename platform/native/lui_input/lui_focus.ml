@@ -76,7 +76,6 @@ let step ?hidden store ~scope ~cur ~dir =
            Lui_store.mem store cur
            && not (Lui_query.node_enabled store cur)
            && Lui_query.focus_candidate store cur
-           && sequential cur
            && chain_visible ?hidden store cur
            && not (Lui_store.inert_in_chain store cur)
            &&

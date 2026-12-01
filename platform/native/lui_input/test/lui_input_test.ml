@@ -71,7 +71,8 @@ let test_focus_step_from_disabled_position () =
   let store = store_of
     [ CreateNode (1, Root); CreateNode (2, Button); CreateNode (3, Button);
       CreateNode (4, Button); InsertChild (1, 2, 0); InsertChild (1, 3, 1);
-      InsertChild (1, 4, 2); SetProp (3, Enabled, BoolValue false) ] in
+      InsertChild (1, 4, 2); SetProp (3, Enabled, BoolValue false);
+      SetProp (3, DataAttrs, StringValue (data_attrs_encode [ "tabindex", "-1" ])) ] in
   Alcotest.(check int) "forward keeps the disabled position" 4
     (Lui_focus.step store ~scope:None ~cur:3 ~dir:1);
   Alcotest.(check int) "backward keeps the disabled position" 2
