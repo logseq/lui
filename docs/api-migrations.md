@@ -33,7 +33,16 @@ item, the next sync publishes its focus state with the rest of its subtree.
 AppKit posts `AXFocusedUIElementChanged` after linking an already focused
 element on its first publication, including when attaching a pre-focused
 tree. AT-SPI emits its focus event after registering a newly published
-focused object in the cache.
+focused object in the cache. For a target introduced by a pending store
+patch, set focus and then publish the patch:
+
+```ocaml
+Lui_ax_linux.set_focus bridge target_id;
+Lui_ax_linux.sync bridge
+```
+
+When attaching a pre-focused tree, AT-SPI includes its focus state in the
+initial cache snapshot without emitting a separate focus event.
 
 Hosts that omit these optional inputs continue to derive accessibility
 visibility from store props.
