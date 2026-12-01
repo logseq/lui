@@ -385,16 +385,17 @@ let clipboard_change_count () =
 (* ------------------------------------------------------------ dialogs *)
 
 external c_can_present : unit -> bool = "lui_shx_can_present"
-external c_open_panel : bool -> bool -> bool -> string array ->
+external c_open_panel : bool -> bool -> bool -> string array -> (unit -> bool) option ->
   string array option = "lui_shx_open_panel"
-external c_save_panel : string -> string option = "lui_shx_save_panel"
+external c_save_panel : string -> (unit -> bool) option -> string option =
+  "lui_shx_save_panel"
 
 let can_present_dialogs () =
   probe ();
   c_can_present ()
 
 let open_dialog ?(dirs = false) ?(files = true) ?(multi = false)
-    ?(filters = []) () =
+    ?(filters = []) ?should_cancel () =
   let filters =
     filters
     |> List.map (fun f ->
@@ -404,11 +405,12 @@ let open_dialog ?(dirs = false) ?(files = true) ?(multi = false)
            else f)
     |> List.filter (fun f -> f <> "")
   in
-  match c_open_panel files dirs multi (Array.of_list filters) with
+  match c_open_panel files dirs multi (Array.of_list filters) should_cancel with
   | Some paths -> Some (Array.to_list paths)
   | None -> None
 
-let save_dialog ?(default_name = "") () = c_save_panel default_name
+let save_dialog ?(default_name = "") ?should_cancel () =
+  c_save_panel default_name should_cancel
 
 (* ----------------------------------------------------------- open-url *)
 

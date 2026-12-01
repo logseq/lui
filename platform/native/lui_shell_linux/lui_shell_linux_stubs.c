@@ -17,11 +17,10 @@
    indicator library bound. Anything a capability does not cover
    degrades to false/NULL/-1 instead of failing.
 
-   Events never call back into OCaml from C: the transport queues
-   (kind, iarg, sarg) triples and lui_shx_pump drains them; the OCaml
-   side translates and dispatches. GTK callbacks and the D-Bus object
-   vtable all run inside pump (or a nested dialog loop) on the calling
-   thread, so queuing is always safe. */
+   Shell events queue (kind, iarg, sarg) triples and lui_shx_pump drains
+   them; the OCaml side translates and dispatches. GTK callbacks and the
+   D-Bus object vtable run on the calling thread. The file dialog can also
+   invoke the caller's cancellation predicate from its nested GTK loop. */
 
 #if defined(__linux__)
 
@@ -205,6 +204,9 @@ static void (*p_g_free)(void *) = 0;
 static int (*p_g_utf8_validate)(const char *, intptr_t, const char **) = 0;
 static void (*p_g_slist_free)(GSList *) = 0;
 static int (*p_g_main_context_iteration)(void *, int) = 0;
+static unsigned int (*p_g_timeout_add)(unsigned int, int (*)(void *),
+                                       void *) = 0;
+static int (*p_g_source_remove)(unsigned int) = 0;
 static void (*p_g_object_unref)(void *) = 0;
 static void *(*p_g_object_ref_sink)(void *) = 0;
 static unsigned long (*p_g_signal_connect_data)(void *, const char *,
@@ -266,6 +268,7 @@ static void *(*p_gtk_file_chooser_native_new)(const char *, void *,
                                               int, const char *,
                                               const char *) = 0;
 static int (*p_gtk_native_dialog_run)(void *) = 0;
+static void (*p_gtk_native_dialog_hide)(void *) = 0;
 static void (*p_gtk_native_dialog_destroy)(void *) = 0;
 static void (*p_gtk_file_chooser_set_select_multiple)(void *, int) = 0;
 static void (*p_gtk_file_chooser_set_current_name)(void *,
@@ -713,6 +716,8 @@ static int probe_glib(void)
   ok &= sym(h, "g_slist_free", (void **) &p_g_slist_free);
   ok &= sym(h, "g_main_context_iteration",
             (void **) &p_g_main_context_iteration);
+  ok &= sym(h, "g_timeout_add", (void **) &p_g_timeout_add);
+  ok &= sym(h, "g_source_remove", (void **) &p_g_source_remove);
   ok &= sym(h, "g_error_free", (void **) &p_g_error_free);
   if (!ok) return 0;
   h = dlopen("libgobject-2.0.so.0", RTLD_NOW | RTLD_GLOBAL);
@@ -792,6 +797,8 @@ static int probe_gtk(void)
             (void **) &p_gtk_file_chooser_native_new);
   ok &= sym(h, "gtk_native_dialog_run",
             (void **) &p_gtk_native_dialog_run);
+  ok &= sym(h, "gtk_native_dialog_hide",
+            (void **) &p_gtk_native_dialog_hide);
   ok &= sym(h, "gtk_native_dialog_destroy",
             (void **) &p_gtk_native_dialog_destroy);
   ok &= sym(h, "gtk_file_chooser_set_select_multiple",
@@ -1470,7 +1477,26 @@ static int file_chooser_mapped(GSignalInvocationHint *hint, unsigned int count,
   return 1;
 }
 
-static int run_file_dialog(void *dialog)
+struct dialog_cancel {
+  void *dialog;
+  value *predicate;
+  value *exception;
+};
+
+static int check_dialog_cancel(void *data)
+{
+  struct dialog_cancel *cancel = data;
+  value result = caml_callback_exn(Field(*cancel->predicate, 0), Val_unit);
+  if (Is_exception_result(result)) {
+    *cancel->exception = Extract_exception(result);
+    p_gtk_native_dialog_hide(cancel->dialog);
+  } else if (Bool_val(result)) {
+    p_gtk_native_dialog_hide(cancel->dialog);
+  }
+  return 1;
+}
+
+static int run_file_dialog(void *dialog, value *predicate, value *error)
 {
   DBusConnection *bridge_bus = 0;
   unsigned int map_signal = 0;
@@ -1492,7 +1518,11 @@ static int run_file_dialog(void *dialog)
       hook = p_g_signal_add_emission_hook(map_signal, 0, file_chooser_mapped,
                                           &bridge_bus, 0);
   }
+  struct dialog_cancel cancel = { dialog, predicate, error };
+  unsigned int timer = Is_block(*predicate)
+    ? p_g_timeout_add(16, check_dialog_cancel, &cancel) : 0;
   int response = p_gtk_native_dialog_run(dialog);
+  if (timer) p_g_source_remove(timer);
   if (hook) p_g_signal_remove_emission_hook(map_signal, hook);
   if (bridge_bus) {
     p_dbus_connection_remove_filter(bridge_bus, chooser_bus_address, 0);
@@ -1509,10 +1539,10 @@ CAMLprim value lui_shx_can_present(value unit)
 }
 
 CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
-                                  value vmulti, value vfilters)
+                                  value vmulti, value vfilters, value vcancel)
 {
-  CAMLparam4(vfiles, vdirs, vmulti, vfilters);
-  CAMLlocal4(vopt, varr, vs, vtmp);
+  CAMLparam5(vfiles, vdirs, vmulti, vfilters, vcancel);
+  CAMLlocal5(vopt, varr, vs, vtmp, verror);
   void *dlg = 0;
   int response = -1;
   vopt = Val_int(0);
@@ -1539,7 +1569,7 @@ CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
         }
         p_gtk_file_chooser_add_filter(dlg, filter);
       }
-      response = run_file_dialog(dlg);
+      response = run_file_dialog(dlg, &vcancel, &verror);
       if (response == -3 || response == -5) {
         GSList *list = p_gtk_file_chooser_get_filenames(dlg);
         GSList *node;
@@ -1558,15 +1588,16 @@ CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
       }
       p_gtk_native_dialog_destroy(dlg);
       p_g_object_unref(dlg);
+      if (verror != Val_unit) caml_raise(verror);
     }
   }
   CAMLreturn(vopt);
 }
 
-CAMLprim value lui_shx_save_panel(value vname)
+CAMLprim value lui_shx_save_panel(value vname, value vcancel)
 {
-  CAMLparam1(vname);
-  CAMLlocal2(vopt, vs);
+  CAMLparam2(vname, vcancel);
+  CAMLlocal3(vopt, vs, verror);
   void *dlg = 0;
   int response = -1;
   vopt = Val_int(0);
@@ -1578,7 +1609,7 @@ CAMLprim value lui_shx_save_panel(value vname)
         p_gtk_file_chooser_set_current_name(dlg,
                                             String_val(vname));
       p_gtk_file_chooser_set_do_overwrite_confirmation(dlg, 1);
-      response = run_file_dialog(dlg);
+      response = run_file_dialog(dlg, &vcancel, &verror);
       if (response == -3 || response == -5) {
         char *path = p_gtk_file_chooser_get_filename(dlg);
         if (path != 0) {
@@ -1590,6 +1621,7 @@ CAMLprim value lui_shx_save_panel(value vname)
       }
       p_gtk_native_dialog_destroy(dlg);
       p_g_object_unref(dlg);
+      if (verror != Val_unit) caml_raise(verror);
     }
   }
   CAMLreturn(vopt);
@@ -1753,10 +1785,10 @@ CAMLprim value lui_shx_clip_count(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_can_present(value a) {
   (void)a; return unsupported(); }
-CAMLprim value lui_shx_open_panel(value a, value b, value c, value d) {
-  (void)a; (void)b; (void)c; (void)d; return unsupported(); }
-CAMLprim value lui_shx_save_panel(value a) {
-  (void)a; return unsupported(); }
+CAMLprim value lui_shx_open_panel(value a, value b, value c, value d, value e) {
+  (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
+CAMLprim value lui_shx_save_panel(value a, value b) {
+  (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_shx_open_url(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_openurl_bus(value a, value b) {

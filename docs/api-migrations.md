@@ -1,5 +1,19 @@
 # LUI API migration guide
 
+### Canceling a Linux file chooser when the host closes
+
+`Lui_shell_linux.open_dialog` and `save_dialog` accept an optional
+`~should_cancel` predicate. Existing calls can continue to omit it. Hosts
+with their own event loop can pump window-system events from the predicate
+and return `true` when shutdown has been requested. For example:
+
+```ocaml
+let selected = Lui_shell_linux.open_dialog ~should_cancel:close_pending ()
+```
+
+Keep close events queued for the host to handle after the chooser returns
+`None`.
+
 ### Static text states in the Linux accessibility bridge
 
 AT-SPI static text and headings expose the Text interface without the
