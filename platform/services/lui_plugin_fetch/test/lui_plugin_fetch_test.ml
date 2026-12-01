@@ -263,6 +263,25 @@ let test_bad_args () =
   | Error _ -> ()
   | Ok _ -> Alcotest.fail "missing url must be an error"
 
+let check_cold_start_availability () =
+  let waiting = Atomic.make 0 in
+  let start = Atomic.make false in
+  let workers =
+    Array.init 4 (fun _ ->
+        Domain.spawn (fun () ->
+            Atomic.incr waiting;
+            while not (Atomic.get start) do Domain.cpu_relax () done;
+            F.available ()))
+  in
+  while Atomic.get waiting < Array.length workers do Domain.cpu_relax () done;
+  Atomic.set start true;
+  let results = Array.map Domain.join workers in
+  let available = F.available () in
+  Array.iter
+    (check bool "cold-start callers agree with transport availability" available)
+    results;
+  available
+
 let () =
   P.reset ();
   (match P.use [ F.plugin ] with
@@ -271,7 +290,9 @@ let () =
   let policy =
     [ ("policy", [ Alcotest.test_case "url allowlist" `Quick test_url_policy ]) ]
   in
-  let available = F.available () in
+  let available =
+    if Sys.win32 then F.available () else check_cold_start_availability ()
+  in
   if Sys.win32 && not available then Alcotest.fail "WinHTTP transport is unavailable";
   if available then
     Alcotest.run "lui_plugin_fetch"
