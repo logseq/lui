@@ -52,10 +52,11 @@ val a11y : t -> Lui_a11y.t
 val view : t -> native_view
 val bridge_id : t -> int
 
-val sync : t -> int list
-(** [sync t] drains the store's dirty set through {!Lui_a11y.sync},
+val sync : ?visibility_changed:int list -> t -> int list
+(** [sync t] updates the accessibility tree from the store's dirty set,
     pushes the changed nodes, and posts the selected notifications.
-    Returns the changed ids. *)
+    Pass [visibility_changed] for any nodes whose host-hidden predicate
+    changed without a store patch. Returns the changed ids. *)
 
 val refresh_frames : t -> unit
 (** Re-pushes every element's frame — call after scroll/resize, which

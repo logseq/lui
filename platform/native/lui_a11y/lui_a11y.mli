@@ -108,8 +108,11 @@ val build : Lui_store.t -> node_a11y list
     hidden via [visible]=false or [display]="none" are excluded together
     with their subtrees. *)
 
-val of_store : Lui_store.t -> t
-(** Retained a11y forest bound to a store for incremental [update]. *)
+val of_store : ?hidden:(int -> bool) -> Lui_store.t -> t
+(** Retained a11y forest bound to a store for incremental [update].
+    The optional [hidden] predicate excludes a node and its descendants
+    using host presentation state. Include nodes whose predicate result
+    changed in the next [update]. *)
 
 val store : t -> Lui_store.t
 val roots : t -> node_a11y list

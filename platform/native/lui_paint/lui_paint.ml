@@ -1929,6 +1929,14 @@ let image_ops ctx store id r alpha radii =
    image lookup: [image_of] is the host's decode channel, not an
    "is there an icon" test, so a hook that answers images eagerly
    must not mint a glyph for every unlabeled control. *)
+let icon_only_menu_trigger store id =
+  Lui_store.kind store id = "menu-trigger"
+  && Option.value ~default:"" (pstr store id "text") = ""
+
+(* A menu trigger's dropdown is a separate surface, not trigger content. *)
+let has_control_icon_slot store id =
+  Lui_store.child_ids store id = [] || icon_only_menu_trigger store id
+
 let control_icon_ops ctx store id r alpha =
   match pstr store id "icon" with
   | None -> []
@@ -1936,9 +1944,8 @@ let control_icon_ops ctx store id r alpha =
   match ctx.hooks.image_of id with
   | None -> []
   | Some img -> (
-    match Lui_store.child_ids store id with
-    | _ :: _ when Lui_store.kind store id <> "menu-item" -> []
-    | _ ->
+    if not (has_control_icon_slot store id || Lui_store.kind store id = "menu-item") then []
+    else
       let s = ctx.scale in
       let icon_size = if Lui_store.kind store id = "menu-item" then 16. else 18. in
       let size = Float.min (icon_size *. s) (Float.min r.w r.h) in
@@ -2061,9 +2068,9 @@ let labeled_content_ops ctx store id r alpha ~fg ~placeholder_ok =
     ( (match pstr store id "icon" with
        | Some _ -> ctx.hooks.image_of id
        | None -> None),
-      Lui_store.child_ids store id )
+      has_control_icon_slot store id )
   with
-  | Some img0, [] -> (
+  | Some img0, true -> (
     let has_label =
       (match pstr store id "text" with
        | Some t -> t <> ""
@@ -2320,8 +2327,8 @@ let default_chrome ctx store id st kind r rs alpha =
     let variant = Option.value ~default:"default" (pstr store id "variant") in
     let icon_only =
       pstr store id "icon" <> None
-      && pstr store id "text" = None
-      && Lui_store.child_ids store id = []
+      && (pstr store id "text" = None || icon_only_menu_trigger store id)
+      && has_control_icon_slot store id
     in
     let borderless =
       variant = "ghost" || variant = "text"

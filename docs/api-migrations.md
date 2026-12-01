@@ -1,5 +1,34 @@
 # LUI API migration guide
 
+### Host-owned menu visibility in native accessibility
+
+Native layout gives icon-only menu triggers a 32 × 32 logical-pixel size.
+The trigger paints its icon and keeps the same size when its dropdown opens.
+Views can continue to supply the icon and accessible label with
+`menu_trigger ~icon ~label` without passing layout properties to the trigger.
+
+Tab and Shift–Tab skip the contents of closed trigger-owned menus.
+Opening a menu still moves focus to its first item, and Escape returns
+focus to its trigger. Custom focus drivers can pass a host visibility
+predicate through `Lui_focus.step ~hidden`.
+
+Custom AppKit hosts can pass a host-hidden predicate to
+`Lui_a11y.of_store`. It excludes the node and its subtree from the
+semantic tree. After presentation changes, pass affected node IDs to
+`Lui_ax.sync ~visibility_changed`. For a menu transition, include the
+previous and current menu panels and their enclosing menu panels so
+submenus keep their open ancestors exposed:
+
+```ocaml
+let hidden id = Lui_overlay.menu_hidden store ~open_menu:(Ui.open_menu ui) id in
+let tree = Lui_a11y.of_store ~hidden store in
+(* Attach the tree to the AppKit bridge. On each menu transition: *)
+let changed = Lui_ax.sync ~visibility_changed:affected_panels bridge
+```
+
+Hosts that omit these optional inputs continue to derive accessibility
+visibility from store props.
+
 ### Sticky positioning in native window hosts
 
 Sticky nodes keep their normal flow slot. The host resolves inset

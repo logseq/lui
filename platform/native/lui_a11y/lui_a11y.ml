@@ -89,6 +89,7 @@ type node_a11y = {
 
 type t = {
   store : Lui_store.t;
+  hidden : int -> bool;
   nodes : (int, node_a11y) Hashtbl.t;
   mutable roots : int list;
   mutable focused : int option;
@@ -269,8 +270,9 @@ let compute_password store id kind =
 
 (* ---------- visibility ---------- *)
 
-let self_hidden store id =
-  Lui_store.bool_prop store id "inert" ||
+let self_hidden t id =
+  let store = t.store in
+  t.hidden id || Lui_store.bool_prop store id "inert" ||
   (match prop store id "visible" with
    | Some (BoolValue false) | Some (StringValue "false") -> true
    | _ -> false)
@@ -280,11 +282,11 @@ let self_hidden store id =
   | _ -> false
 
 (* A node is excluded when it or any ancestor is hidden. *)
-let rec hidden_in_chain store id =
-  self_hidden store id
+let rec hidden_in_chain t id =
+  self_hidden t id
   ||
-  match Lui_store.parent store id with
-  | Some p -> hidden_in_chain store p
+  match Lui_store.parent t.store id with
+  | Some p -> hidden_in_chain t p
   | None -> false
 
 (* ---------- names accumulated from descendants ---------- *)
@@ -309,10 +311,11 @@ let value_role = function
 
 (* Preorder walk over the subtree collecting "text" props; hidden
    subtrees are skipped. *)
-let accumulate_text store id =
+let accumulate_text t id =
+  let store = t.store in
   let buf = Buffer.create 64 in
   let rec walk cid =
-    if not (self_hidden store cid) then begin
+    if not (self_hidden t cid) then begin
       (match prop store cid "text" with
        | Some (StringValue s) when s <> "" &&
            not (compute_password store cid (Lui_store.kind store cid)) ->
@@ -441,7 +444,7 @@ let compute_node_a11y t id =
   match Lui_store.find_opt t.store id with
   | None -> None
   | Some n ->
-    if hidden_in_chain t.store id then None
+    if hidden_in_chain t id then None
     else begin
       let kind = Lui_store.node_kind n in
       let role = compute_role t.store id kind in
@@ -461,11 +464,11 @@ let compute_node_a11y t id =
         match first_string t.store id props with
         | Some _ as s -> s
         | None ->
-          if composite_role role then accumulate_text t.store id else None
+          if composite_role role then accumulate_text t id else None
       in
       let children =
         List.filter
-          (fun c -> Lui_store.mem t.store c && not (self_hidden t.store c))
+          (fun c -> Lui_store.mem t.store c && not (self_hidden t c))
           (Lui_store.node_children n)
       in
       Some
@@ -502,7 +505,7 @@ let replace_record t id record =
 let rebuild_roots t =
   t.roots <-
     List.filter
-      (fun id -> not (hidden_in_chain t.store id))
+      (fun id -> not (hidden_in_chain t id))
       (Lui_store.root_ids t.store)
 
 let populate t =
@@ -515,8 +518,8 @@ let populate t =
     (Lui_store.preorder t.store);
   rebuild_roots t
 
-let of_store store =
-  let t = { store; nodes = Hashtbl.create 64; roots = []; focused = None } in
+let of_store ?(hidden = fun _ -> false) store =
+  let t = { store; hidden; nodes = Hashtbl.create 64; roots = []; focused = None } in
   populate t;
   t
 
@@ -579,7 +582,7 @@ let update t dirty =
     (fun id ->
       add id;
       let was_visible = Hashtbl.mem t.nodes id in
-      let is_visible = Lui_store.mem t.store id && not (hidden_in_chain t.store id) in
+      let is_visible = Lui_store.mem t.store id && not (hidden_in_chain t id) in
       if was_visible <> is_visible then begin
         if was_visible then add_a11y_subtree id;
         if is_visible then add_store_subtree id

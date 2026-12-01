@@ -565,6 +565,13 @@ let style_of ?(scale = 1.) ?(viewport = (0., 0.)) store id : Lui_flex.style =
         | Some "lg" | Some "large" -> (Unset, Pt (44. *. scale))
         | Some _ -> (Unset, Pt (40. *. scale))
         | None -> (Unset, Unset))
+    | "menu-trigger"
+      when (match pstr store id "icon" with Some name -> name <> "" | None -> false)
+           && Option.value ~default:"" (pstr store id "text") = "" ->
+      (* The dropdown is out of flow, leaving the icon as the trigger's
+         only content. Keep its chrome the same size as it opens. *)
+      let size = Pt (32. *. scale) in
+      (size, size)
     | "icon" -> (
       (* A bare icon's [size] picks its glyph box like the web's
          ti-size utilities (sm→14², lg→20², default 16²). *)

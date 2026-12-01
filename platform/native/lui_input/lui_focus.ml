@@ -35,21 +35,21 @@ let set st ~id ~kbd =
   else { st with focused = id; kbd_visible = kbd }
 
 (* Hidden ancestors exclude controls from initial focus and Tab order. *)
-let rec chain_visible store id =
+let rec chain_visible ?(hidden = fun _ -> false) store id =
   if Lui_store.prop store id "visible" = Some (BoolValue false)
      || Lui_store.string_prop store id "display" = Some "none"
-     || not (Lui_store.anchor_available store id) then false
+     || not (Lui_store.anchor_available store id) || hidden id then false
   else
     match Lui_store.parent store id with
-    | Some parent -> chain_visible store parent
+    | Some parent -> chain_visible ~hidden store parent
     | None -> true
 
-let focusables store ~scope =
+let focusables ?hidden store ~scope =
   List.filter
     (fun id ->
        Lui_query.node_enabled store id
        && Lui_query.focus_candidate store id
-       && chain_visible store id
+       && chain_visible ?hidden store id
        && not (Lui_store.inert_in_chain store id)
        &&
        match scope with
@@ -58,13 +58,13 @@ let focusables store ~scope =
     (Lui_store.preorder store)
 
 (* Next focusable in tab order; wraps. 0 when no focusable exists. *)
-let step store ~scope ~cur ~dir =
+let step ?hidden store ~scope ~cur ~dir =
   let sequential id =
     match Lui_query.data_attr store id "tabindex" with
     | None -> true
     | Some value -> int_of_string value >= 0
   in
-  match List.filter sequential (focusables store ~scope) with
+  match List.filter sequential (focusables ?hidden store ~scope) with
   | [] -> 0
   | ids ->
     let n = List.length ids in

@@ -2180,6 +2180,7 @@ module Ui = struct
             let dir = if mods.Input.shift then -1 else 1 in
             let next =
               Lui_focus.step store
+                ~hidden:(Lui_overlay.hidden store t.overlay)
                 ~scope:(Lui_overlay.modal_scope store t.overlay)
                 ~cur:(Lui_focus.focused t.focus) ~dir
             in
