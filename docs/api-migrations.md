@@ -7,6 +7,25 @@ Applications can continue to supply the same checked state and themed
 indicator borders. For example, `checkbox ~checked:true []` draws the
 icon in the theme's primary foreground without using the host text font.
 
+### ClearType coverage in DirectWrite hosts
+
+Windows hosts that paint text onto an opaque display surface can call
+`Lui_text_dwrite.window_subpixel_order hwnd` at window initialization and
+on display changes. Include the resulting coverage mode in glyph cache keys
+and invalidate retained draw commands if it changes.
+
+```ocaml
+let rasterize order ~scale ~dx font glyph =
+  match order with
+  | Some order -> Lui_text_dwrite.rasterize_subpixel ~order ~scale ~dx font glyph
+  | None -> Lui_text_dwrite.rasterize ~scale ~dx font glyph
+```
+
+For the returned bitmap, set `gsubpixel` for a four-byte bitmap from a
+monochrome font and `gcolored` only for a four-byte bitmap from a color
+font. Both use the color atlas. RGB coverage is stored in atlas channel
+order even on BGR displays. Pass `None` for transparent exports.
+
 ### Native flex growth under size limits
 
 With only a maximum main-axis size, a native row or column sizes to its

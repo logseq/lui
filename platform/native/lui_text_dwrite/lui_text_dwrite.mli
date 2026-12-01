@@ -116,8 +116,9 @@ type bitmap = {
   top : int;    (** pixel offset of the box's top edge from the baseline *)
   w : int;
   h : int;
-  color : bool;     (** premultiplied BGRA when set, coverage mask else *)
-  pixels : bytes;   (** top-first rows: [w*h] mask bytes or [w*h*4] BGRA *)
+  color : bool;     (** four bytes per pixel when set, coverage mask otherwise *)
+  pixels : bytes;   (** top-first rows: mask bytes, premultiplied RGBA color,
+                        or RGBA subpixel coverage *)
 }
 (** A rasterized glyph, ready for the atlas:
     [Atlas.put a ~x ~y ~w:b.w ~h:b.h ~src:b.pixels
@@ -136,6 +137,21 @@ val rasterize : ?scale:float -> ?dx:float -> ?shade:float -> font ->
     [shade] is the ink's relative luminance (0 black .. 1 white,
     default 1): platforms that thicken glyphs by fill luminance use it.
     [None] when the glyph has no ink or is too large. *)
+
+type subpixel_order = RGB | BGR
+
+val window_subpixel_order : nativeint -> subpixel_order option
+(** ClearType channel order for the monitor hosting the supplied HWND.
+    [None] when the HWND is null, ClearType is disabled, or the monitor
+    has flat or unavailable pixel geometry. *)
+
+val rasterize_subpixel : order:subpixel_order -> ?scale:float -> ?dx:float ->
+  font -> int -> bitmap option
+(** Like [rasterize], with independent red, green and blue coverage for
+    monochrome glyphs and their average in the fourth byte. Such bitmaps
+    have [color = true], use the color atlas with [gsubpixel], and must
+    be composited onto an opaque destination. Color fonts use [rasterize]
+    behavior. Use [rasterize] for transparent output. *)
 
 val subpixel_positions : ?scale:float -> font -> int
 (** [subpixel_positions ?scale f] is how many positions within a device

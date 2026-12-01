@@ -251,6 +251,30 @@ let test_rasterize_subpixel () =
       (Bytes.to_string a.pixels = Bytes.to_string b.pixels)
   | _ -> Alcotest.fail "expected bitmaps"
 
+let test_subpixel_channel_order () =
+  let f = create ~families:[ "Segoe UI" ] ~size:20. () in
+  let id = glyph_id_of f 'H' in
+  match rasterize_subpixel ~order:RGB f id, rasterize_subpixel ~order:BGR f id with
+  | Some rgb, Some bgr ->
+    Alcotest.(check (pair (pair int int) (pair int int)))
+      "bounds" ((rgb.left, rgb.top), (rgb.w, rgb.h))
+      ((bgr.left, bgr.top), (bgr.w, bgr.h));
+    Alcotest.(check bool) "RGBA" true
+      (rgb.color && bgr.color && Bytes.length rgb.pixels = 4 * rgb.w * rgb.h);
+    let has_colored_edge = ref false in
+    let swapped = Bytes.copy rgb.pixels in
+    for i = 0 to rgb.w * rgb.h - 1 do
+      let offset = 4 * i in
+      let red = Bytes.get rgb.pixels offset
+      and blue = Bytes.get rgb.pixels (offset + 2) in
+      if red <> blue then has_colored_edge := true;
+      Bytes.set swapped offset blue;
+      Bytes.set swapped (offset + 2) red
+    done;
+    Alcotest.(check bool) "unequal red and blue" true !has_colored_edge;
+    Alcotest.(check bool) "only red and blue swap" true (swapped = bgr.pixels)
+  | _ -> Alcotest.fail "expected RGB and BGR coverage"
+
 let test_rasterize_scale () =
   let f = create ~families:[ "Segoe UI" ] ~size:20. () in
   let id = glyph_id_of f 'A' in
@@ -761,6 +785,7 @@ let () =
           test_case "mask" `Quick test_rasterize_mask;
           test_case "determinism" `Quick test_rasterize_determinism;
           test_case "subpixel" `Quick test_rasterize_subpixel;
+          test_case "subpixel channel order" `Quick test_subpixel_channel_order;
           test_case "scale" `Quick test_rasterize_scale;
           test_case "invalid" `Quick test_rasterize_invalid;
           test_case "positions" `Quick test_subpixel_positions;
