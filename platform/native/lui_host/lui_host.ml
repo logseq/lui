@@ -361,7 +361,7 @@ let presented_frame_at_scroll h ~scrollport ~x ~y id =
       frame_with_layout h (layout_with_rects l (p.at_scroll ~scrollport ~x ~y)) id
   | _ -> None
 
-let add_sticky_moves h moved =
+let sticky_ids h =
   let store = h.store in
   let revision = Lui_store.layout_rev store in
   if h.sticky_revision <> revision then begin
@@ -373,13 +373,16 @@ let add_sticky_moves h moved =
       if Lui_store.mem store id && Scroll_placement.sticky store id
       then Some rect else None) h.sticky_previous
   end;
+  h.sticky_ids
+
+let add_sticky_moves h moved =
   List.iter (fun id ->
     let rect = presented_rect h id in
     if Hashtbl.find_opt h.sticky_previous id <> Some rect then begin
       Hashtbl.replace h.sticky_previous id rect;
-      Lui_store.iter_preorder ~root:id store (fun child ->
+      Lui_store.iter_preorder ~root:id h.store (fun child ->
         Hashtbl.replace moved child ())
-    end) h.sticky_ids
+    end) (sticky_ids h)
 let wants_repaint h = h.dirty || Hashtbl.length h.transitions > 0
   || Lui_retained.animating h.retained
 
@@ -421,6 +424,72 @@ let layout_mounted_range h id =
 
 let layout_mounted_children h id =
   match h.layout with Some l -> l.lchildren id | None -> None
+
+let reveal_below_sticky h ~scrollport ~x ~y id =
+  match h.layout, h.scroll_placement with
+  | Some l, Some p when h.hooks.layout == Lui_paint.default_hooks.layout ->
+      let store = h.store in
+      let rec path id =
+        id :: (match Lui_store.parent store id with
+               | Some parent -> path parent | None -> []) in
+      let target_path = path id in
+      let sticky =
+        List.filter (fun sticky ->
+          not (List.mem sticky target_path)
+          && Option.is_some (Scroll_placement.inset store sticky "inset-top")
+          && List.mem scrollport (path sticky)) (sticky_ids h) in
+      if sticky = [] then y else
+      let relevant = Hashtbl.create 16 in
+      List.iter (fun id -> Hashtbl.replace relevant id ()) target_path;
+      List.iter (fun id ->
+        List.iter (fun ancestor -> Hashtbl.replace relevant ancestor ()) (path id))
+        sticky;
+      let viewport = viewport h in
+      let probe y =
+        let layout = layout_with_rects l (p.at_scroll ~scrollport ~x ~y) in
+        let target = ref None and cover = ref None and fully_covered = ref false in
+        let style node =
+          let state = Lui_paint.effective_state h.hooks store node in
+          state, Lui_paint.resolve_style store node state in
+        let opacity alpha node state style =
+          alpha *. style.Lui_paint.rs_opacity *. Lui_paint.disabled_alpha store node state in
+        Lui_paint.walk ~scale:h.scale ~viewport store ~layout
+          ~mounted:(layout_mounted_children h)
+          ~hidden:(fun id -> h.hidden id || not (Hashtbl.mem relevant id))
+          ~enter:(fun alpha (frame : Lui_paint.frame) ->
+            let node = frame.f_id in
+            let state, style = style node in
+            let alpha =
+              if frame.f_contents then alpha
+              else opacity alpha node state style in
+            let visible = rect_intersect frame.f_clipped viewport in
+            if node = id then target := Some (frame.f_rect, visible)
+            else if alpha = 1. && not frame.f_contents && List.mem node sticky
+                    && Lui_paint.opaque_background h.hooks style then
+              Option.iter (fun ((box : rect), (area : rect)) ->
+                let bottom = visible.y +. visible.h in
+                if not (rect_empty area) && visible.x <= area.x
+                   && visible.x +. visible.w >= area.x +. area.w
+                   && visible.y < area.y +. area.h && bottom > area.y then begin
+                  if visible.y <= area.y && bottom >= area.y +. area.h then
+                    fully_covered := true;
+                  let offset = y -. (bottom -. box.y) in
+                  cover := Some (min offset (Option.value ~default:y !cover))
+                end) !target;
+            { Lui_paint.b_emit = false; b_down = true; b_ctx = alpha })
+          ~ghost_enter:(fun alpha node contents ->
+            if contents then alpha
+            else let state, style = style node in opacity alpha node state style)
+          ~leave:(fun _ _ -> ()) 1.;
+        !target, !cover, !fully_covered in
+      (match probe y with
+       | _, Some offset, true ->
+           let offset = max 0. offset in
+           (match probe offset with
+           | Some (_, visible), None, _ when not (rect_empty visible) -> offset
+           | _ -> y)
+       | _ -> y)
+  | _ -> y
 
 let layout_virtual_extent h id =
   match h.layout with Some l -> l.lextent id | None -> None

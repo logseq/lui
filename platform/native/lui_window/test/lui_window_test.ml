@@ -3733,6 +3733,38 @@ let test_assembly_sticky_scroll () =
   Alcotest.(check (option int)) "next section wins below the released header" (Some 7)
     (hit store rects ~x:10. ~y:10.)
 
+let test_assembly_focus_under_sticky_header () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll);
+      CreateNode (3, Box); CreateNode (4, Column); CreateNode (5, Button);
+      CreateNode (6, Button); CreateNode (7, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+      InsertChild (2, 4, 1); InsertChild (2, 7, 2);
+      InsertChild (4, 5, 0); InsertChild (4, 6, 1);
+      SetProp (2, HeightValue, IntValue 100);
+      SetProp (3, HeightValue, IntValue 30);
+      SetProp (4, HeightValue, IntValue 130);
+      SetProp (5, HeightValue, IntValue 20);
+      SetProp (5, Position, StringValue "sticky");
+      SetProp (5, InsetTop, FloatValue (-4.));
+      SetProp (5, ZIndex, IntValue 2);
+      SetProp (5, BackgroundValue, StringValue "#c11729");
+      SetProp (6, HeightValue, IntValue 20);
+      SetProp (7, HeightValue, IntValue 140) ] in
+  let rects = Assembly.rects asm and ui = Assembly.ui asm in
+  let store = Assembly.store asm in
+  ignore (Ui.scroll_to ui store 2 66.);
+  ignore (Assembly.repaint asm);
+  Alcotest.(check (option int)) "header covers the visible part of the row"
+    (Some 5) (hit store rects ~x:10. ~y:2.);
+  Ui.set_focused ui store 5;
+  ignore (Assembly.handle asm (key Input.Tab));
+  Alcotest.(check int) "Tab focuses the row" 6 (Ui.focused ui);
+  ignore (Assembly.repaint asm);
+  let row = Rects.get rects 6 in
+  Alcotest.(check (option int)) "focused row can be hit below the header"
+    (Some 6) (hit store rects ~x:10. ~y:(row.y +. row.h /. 2.))
+
 let test_assembly_sticky_focus_clip () =
   let asm = assembly_of
     [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Split);
@@ -5771,6 +5803,8 @@ let () =
           Alcotest.test_case "scroll caps" `Quick
             test_assembly_scroll_caps;
           Alcotest.test_case "sticky scroll" `Quick test_assembly_sticky_scroll;
+          Alcotest.test_case "focus under sticky header" `Quick
+            test_assembly_focus_under_sticky_header;
           Alcotest.test_case "sticky focus clip" `Quick test_assembly_sticky_focus_clip;
           Alcotest.test_case "sticky caret reveal" `Quick test_assembly_sticky_caret_reveal;
           Alcotest.test_case "inset scroll caps" `Quick test_assembly_inset_scroll_caps;

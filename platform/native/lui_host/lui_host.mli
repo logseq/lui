@@ -214,6 +214,11 @@ val presented_frame_at_scroll :
     using the last synced layout and the same clip rules as
     {!presented_frame}. Available with the default layout hook. *)
 
+val reveal_below_sticky : t -> scrollport:int -> x:float -> y:float -> int -> float
+(** Adjust a proposed vertical focus-reveal offset in device pixels if a
+    later-painted, opaque top-sticky box in the scrollport fully covers the
+    target's visible frame. Available with the default layout hook. *)
+
 val set_vport : t -> (int -> (float * float) option) -> unit
 (** Install the virtual-list viewport feed: [f id] reports the node's
     content-space visible range (start, extent, device px) — the scroll

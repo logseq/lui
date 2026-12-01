@@ -350,10 +350,13 @@ module Ui : sig
   val set_presented_rect :
     t -> frame:(int -> Lui_paint.frame option) ->
     ?frame_at_scroll:(scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option) ->
+    ?reveal_below_sticky:(scrollport:int -> x:float -> y:float -> int -> float) ->
     (int -> Lui_scene.rect option) -> unit
   (** Supply translated layout boxes and clipped paint frames for focus
       and caret reveal. [frame_at_scroll] projects a frame at candidate
-      offsets without scrolling. Keep [set_content_rect] on the unscrolled layout. *)
+      offsets without scrolling. [reveal_below_sticky] may adjust the vertical
+      offset for a fully covered focus target and defaults to returning [y].
+      Keep [set_content_rect] on the unscrolled layout. *)
 
   (** Layout-engine forwards for virtual-list math: the pieces
       scroll-target resolution, visible-range reports and

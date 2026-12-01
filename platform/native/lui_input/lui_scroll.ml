@@ -233,7 +233,8 @@ let scroll_ancestor store id =
    reveal on both axes (a clipped column scrolls horizontally too). *)
 let scroll_show ?within ?(presented_rect = fun _ -> None)
     ?(presented_frame = fun _ -> None)
-    ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None) env store st id =
+    ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None)
+    ?(reveal_below_sticky = fun ~scrollport:_ ~x:_ ~y _ -> y) env store st id =
   match scroll_ancestor store id with
   | None -> (st, [])
   | Some a ->
@@ -301,12 +302,17 @@ let scroll_show ?within ?(presented_rect = fun _ -> None)
                       let at = first_visible off stop in
                       if Option.exists fits (project at) then at else flow)
         | None -> flow in
-      let st, a1 =
-        set_offset env store st Y a (choose Y off_y top nr.h ar.h)
-      in
-      let st, a2 =
-        set_offset env store st X a (choose X off_x left nr.w ar.w)
-      in
+      let x = choose X off_x left nr.w ar.w in
+      let y = choose Y off_y top nr.h ar.h in
+      let y =
+        match within with
+        | None ->
+            let current = reveal_below_sticky ~scrollport:a ~x:off_x ~y:off_y id in
+            if current < off_y then min y current
+            else reveal_below_sticky ~scrollport:a ~x ~y id
+        | Some _ -> y in
+      let st, a1 = set_offset env store st Y a y in
+      let st, a2 = set_offset env store st X a x in
       (st, a1 @ a2)
     end
 
