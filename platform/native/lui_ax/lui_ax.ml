@@ -64,7 +64,7 @@ external c_set_rows : int -> int -> rows_desc -> unit = "lui_ax_set_rows"
 external c_set_frame : int -> int -> rect -> unit = "lui_ax_set_frame"
 external c_set_hit_order : int -> int array -> unit = "lui_ax_set_hit_order"
 external c_remove : int -> int -> unit = "lui_ax_remove"
-external c_finish : int -> int array -> bool -> unit = "lui_ax_finish"
+external c_set_roots : int -> int array -> bool = "lui_ax_set_roots"
 external c_post : int -> int -> string -> unit = "lui_ax_post"
 external c_set_focus : int -> int -> unit = "lui_ax_set_focus"
 external c_drain : int -> (int * int * string * int * int) array = "lui_ax_drain"
@@ -537,6 +537,7 @@ let push_changed t changed =
           c_set_rows t.id n.Lui_a11y.id (rows_of t n)
       | None -> ())
     snapshot;
+  let roots_changed = c_set_roots t.id (Array.of_list (Lui_a11y.root_ids t.a11y)) in
   (* Update the answer to AppKit focus queries before notifying observers. *)
   c_set_focus t.id
     (Option.value (Lui_a11y.focused t.a11y) ~default:(-1));
@@ -564,9 +565,7 @@ let push_changed t changed =
           (notifications_of ~old ~cur)
       | None -> ())
     snapshot;
-  c_finish t.id
-    (Array.of_list (Lui_a11y.root_ids t.a11y))
-    !layout
+  if roots_changed || !layout then c_post t.id (-1) notif_layout
 
 let attach ?(pressable = fun _ -> false) ~frame_of a11y view =
   let id = c_attach view in
