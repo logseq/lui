@@ -184,6 +184,8 @@ val repaint : t -> Bytes.t
     returns the frame's premultiplied-BGRA bytes. *)
 
 val layout_rect : t -> int -> Lui_scene.rect option
+(** The node's flow rect from the last engine sync. Returns [None] when
+    the host has no engine or the layout engine skipped the node. *)
 
 val set_scroll_offsets : t -> epoch:(unit -> int) ->
   x:(int -> float) -> y:(int -> float) -> unit
@@ -195,9 +197,6 @@ val presented_rect : t -> int -> Lui_scene.rect option
 (** Content-space layout translated by the live ancestor scroll offsets
     and sticky constraints. Clipping and popup presentation are applied
     by the paint walk. Use {!layout_rect} when computing scroll extents. *)
-(** [layout_rect h id] is the node's rect from the last engine sync —
-    the hit-testing surface for the window driver. [None] when the host
-    has no engine or the mirror skipped the id. *)
 
 val set_vport : t -> (int -> (float * float) option) -> unit
 (** Install the virtual-list viewport feed: [f id] reports the node's
