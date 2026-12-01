@@ -2283,55 +2283,28 @@ and layout_node_impl
             let child_flex_basis =
               (!current_relative_child).layout.computed_flex_basis
             in
-            if !remaining_free_space < zero then begin
-              let flex_shrink_scaled_factor =
-                -. get_flex_shrink !current_relative_child
-                *. child_flex_basis
-              in
-              (* Is this child able to shrink? *)
-              if flex_shrink_scaled_factor <> zero then begin
-                let base_main_size =
-                  child_flex_basis
-                  (* Scale first, then divide, keeping the math faithful
-                     to fixed-point encodings. *)
-                  +. flex_shrink_scaled_factor
-                     *. !remaining_free_space
-                     /. !total_flex_shrink_scaled_factors
-                in
-                let bound_main_size =
-                  bound_axis !current_relative_child main_axis base_main_size
-                in
-                if base_main_size <> bound_main_size then begin
-                  frozen_sizes := (!current_relative_child, bound_main_size) :: !frozen_sizes;
-                  delta_free_space :=
-                    !delta_free_space -. (bound_main_size -. child_flex_basis);
-                  delta_flex_shrink_scaled_factors :=
-                    !delta_flex_shrink_scaled_factors -. flex_shrink_scaled_factor
-                end
+            let shrink = -. get_flex_shrink !current_relative_child *. child_flex_basis in
+            let grow = get_flex_grow !current_relative_child in
+            let proposed =
+              if !remaining_free_space < zero && shrink <> zero then
+                Some (child_flex_basis +. shrink *. !remaining_free_space
+                      /. !total_flex_shrink_scaled_factors)
+              else if distribute_grow && !remaining_free_space > zero && grow <> zero then
+                Some (child_flex_basis +. grow *. !remaining_free_space
+                      /. !total_flex_grow_factors)
+              else None
+            in
+            (match proposed with
+            | Some size ->
+              let bound = bound_axis !current_relative_child main_axis size in
+              if size <> bound then begin
+                frozen_sizes := (!current_relative_child, bound) :: !frozen_sizes;
+                delta_free_space := !delta_free_space -. (bound -. child_flex_basis);
+                delta_flex_shrink_scaled_factors :=
+                  !delta_flex_shrink_scaled_factors -. shrink;
+                delta_flex_grow_factors := !delta_flex_grow_factors -. grow
               end
-            end
-            else if distribute_grow && !remaining_free_space > zero then begin
-              let flex_grow_factor = get_flex_grow !current_relative_child in
-              (* Is this child able to grow? *)
-              if flex_grow_factor <> zero then begin
-                let base_main_size =
-                  child_flex_basis
-                  +. flex_grow_factor
-                     *. !remaining_free_space
-                     /. !total_flex_grow_factors
-                in
-                let bound_main_size =
-                  bound_axis !current_relative_child main_axis base_main_size
-                in
-                if base_main_size <> bound_main_size then begin
-                  frozen_sizes := (!current_relative_child, bound_main_size) :: !frozen_sizes;
-                  delta_free_space :=
-                    !delta_free_space -. (bound_main_size -. child_flex_basis);
-                  delta_flex_grow_factors :=
-                    !delta_flex_grow_factors -. flex_grow_factor
-                end
-              end
-            end;
+            | None -> ());
             current_relative_child := (!current_relative_child).next_child
           done;
           total_flex_shrink_scaled_factors :=
@@ -2340,7 +2313,12 @@ and layout_node_impl
           total_flex_grow_factors :=
             !total_flex_grow_factors +. !delta_flex_grow_factors;
           remaining_free_space :=
-            !remaining_free_space +. !delta_free_space;
+            if measure_mode_main_dim = Measure_at_most && !delta_free_space <> zero then
+              let used = !size_consumed_on_current_line -. !delta_free_space in
+              if used > available_inner_main_dim && node.style.overflow <> Scroll then
+                available_inner_main_dim -. used
+              else fmaxf zero (min_inner_main_dim -. used)
+            else !remaining_free_space +. !delta_free_space;
 
           (* Second pass: resolve the sizes of the flexible items. *)
           frozen_sizes := List.rev !frozen_sizes;
@@ -2392,13 +2370,10 @@ and layout_node_impl
             then
               current_relative_child := (!current_relative_child).next_child
             else begin
-            (* Freezing an item can exhaust the budget. Continue only
-               in the direction selected for this line in the first pass. *)
             let updated_main_size =
               match frozen_main_size with
               | Some size -> size
-              | None when original_remaining_free_space < zero
-                          && !remaining_free_space < zero ->
+              | None when !remaining_free_space < zero ->
                 let shrink = -. get_flex_shrink !current_relative_child *. child_flex_basis in
                 if shrink = zero then child_flex_basis
                 else
@@ -2408,8 +2383,7 @@ and layout_node_impl
                          /. !total_flex_shrink_scaled_factors
                   in
                   bound_axis !current_relative_child main_axis child_size
-              | None when distribute_grow && original_remaining_free_space > zero
-                          && !remaining_free_space > zero
+              | None when distribute_grow && !remaining_free_space > zero
                           && !total_flex_grow_factors > zero ->
                 let grow = get_flex_grow !current_relative_child in
                 if grow = zero then child_flex_basis
@@ -2571,7 +2545,7 @@ and layout_node_impl
         (* Auto margins on the main axis absorb the remaining free space
            before any justification applies: each auto margin gets an
            equal share of it. *)
-        let leading_main_dim, between_main_dim =
+        let leading_main_dim, between_main_dim, trailing_main_dim =
           let auto_count = ref 0 in
           (if !any_auto_anywhere then
              for i = !start_of_line_index to !end_of_line_index - 1 do
@@ -2603,26 +2577,28 @@ and layout_node_impl
           end;
           match justify_content with
           | Justify_center ->
-            (divideScalarByInt !remaining_free_space 2, zero)
-          | Justify_flex_end -> (!remaining_free_space, zero)
+            (divideScalarByInt !remaining_free_space 2, zero, zero)
+          | Justify_flex_end -> (!remaining_free_space, zero, zero)
           | Justify_space_between ->
             (zero,
-             if !items_on_line > 1 then
+             (if !items_on_line > 1 then
                divideScalarByInt (fmaxf !remaining_free_space zero)
                  (!items_on_line - 1)
-             else zero)
+             else zero),
+             zero)
           | Justify_space_around ->
             let between =
-              divideScalarByInt !remaining_free_space !items_on_line
+              divideScalarByInt (fmaxf !remaining_free_space zero) !items_on_line
             in
-            (divideScalarByInt between 2, between)
+            let edge = divideScalarByInt between 2 in
+            (edge, between, edge)
           | Justify_space_evenly ->
             let between =
               divideScalarByInt (fmaxf !remaining_free_space zero)
                 (!items_on_line + 1)
             in
-            (between, between)
-          | Justify_flex_start -> (zero, zero)
+            (between, between, between)
+          | Justify_flex_start -> (zero, zero, zero)
         in
         let main_dim =
           ref (leading_padding_and_border_main +. leading_main_dim)
@@ -2646,7 +2622,7 @@ and layout_node_impl
           else if (!child).style.position_type = Relative then begin
             (* Gaps only appear between consecutive items. *)
             (if !relative_index > 0 then
-               main_dim := !main_dim +. gap_main);
+               main_dim := !main_dim +. gap_main +. between_main_dim);
             relative_index := !relative_index + 1;
             (if perform_layout then
                (* Auto margins were seeded as zero before resolution, so
@@ -2664,7 +2640,6 @@ and layout_node_impl
                  accumulate the basis instead. *)
               main_dim :=
                 !main_dim
-                +. between_main_dim
                 +. margin_axis_of !child main_axis
                 +. (!child).layout.computed_flex_basis;
               (* A wrapping container's line cross is the line's largest
@@ -2680,8 +2655,7 @@ and layout_node_impl
               (* The main dimension is the sum of the items' dimensions
                  plus the spacing. *)
               main_dim :=
-                !main_dim +. between_main_dim
-                +. dim_with_margin_of !child main_axis;
+                !main_dim +. dim_with_margin_of !child main_axis;
               (* The cross dimension is the max of the items' cross
                  dimensions. *)
               cross_dim :=
@@ -2696,7 +2670,7 @@ and layout_node_impl
                +. get_leading_border !child main_axis
                +. leading_main_dim)
         done;
-        main_dim := !main_dim +. trailing_padding_and_border_main;
+        main_dim := !main_dim +. trailing_main_dim +. trailing_padding_and_border_main;
         let container_cross_axis = ref available_inner_cross_dim in
         if measure_mode_cross_dim = Measure_undefined
            || measure_mode_cross_dim = Measure_at_most

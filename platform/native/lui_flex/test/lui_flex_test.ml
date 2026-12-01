@@ -204,6 +204,7 @@ let test_bounded_flex_constraints () =
                   min_width; max_width; height = Pt 10. } ()
   in
   let verify ?(min_width = Unset) ?(justify_content = Justify_flex_start)
+      ?(x = 0.) ?(between = 0.)
       ~row_width children =
     let row =
       box ~style:{ default_style with flex_direction = Row; min_width;
@@ -213,10 +214,10 @@ let test_bounded_flex_constraints () =
     let root = box ~style:{ default_style with align_items = Align_center } [row] in
     run root ~w:140.;
     check_rect "bounded row" (r ((140. -. row_width) /. 2.) 0. row_width 10.) row;
-    let x = ref 0. in
+    let x = ref x in
     List.iter (fun (item, width) ->
       check_rect "child bound and position" (r !x 0. width 10.) item;
-      x := !x +. width) children
+      x := !x +. width +. between) children
   in
   verify ~min_width:(Pt 80.) ~row_width:80.
     [child ~grow:1. ~min_width:(Pt 30.) 0., 30.;
@@ -224,7 +225,25 @@ let test_bounded_flex_constraints () =
   verify ~min_width:(Pt 80.) ~row_width:100.
     [child ~grow:1. ~min_width:(Pt 40.) 0., 40.; child 60., 60.];
   verify ~justify_content:Justify_flex_end ~row_width:75.
-    [child ~max_width:(Pt 25.) 80., 25.; child 50., 50.]
+    [child ~max_width:(Pt 25.) 80., 25.; child 50., 50.];
+  verify ~min_width:(Pt 80.) ~justify_content:Justify_space_around
+    ~x:10. ~between:20. ~row_width:80.
+    [child ~grow:1. ~max_width:(Pt 20.) 0., 20.; child 20., 20.];
+  verify ~min_width:(Pt 80.) ~justify_content:Justify_space_around ~row_width:120.
+    [child ~grow:1. ~min_width:(Pt 90.) 0., 90.;
+     child ~min_width:(Pt 40.) 40., 40.];
+  let grower = child ~grow:1. ~max_width:(Pt 50.) 0. in
+  let sibling = child 20. in
+  let row =
+    box ~style:{ default_style with flex_direction = Row; min_width = Pt 80.;
+                 max_width = Pt 120. } [grower; sibling]
+  in
+  let root = box ~style:{ default_style with align_items = Align_center } [row] in
+  run root ~w:140.;
+  check_rect "before relayout grower reaches its maximum" (r 0. 0. 50. 10.) grower;
+  set_style sibling { default_style with flex_basis = Pt 40.; height = Pt 10. };
+  run root ~w:140.;
+  check_rect "retained grower uses the current remainder" (r 0. 0. 40. 10.) grower
 
 (* -- gap ---------------------------------------------------------------- *)
 
