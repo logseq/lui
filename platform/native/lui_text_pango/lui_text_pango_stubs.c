@@ -698,7 +698,10 @@ static value lui_emit_lines(PangoLayout *layout, int base,
 static int lui_is_cjk(const char *p)
 {
   if ((unsigned char)*p < 0x80) return 0;
-  switch (g_unichar_get_script(g_utf8_get_char(p))) {
+  gunichar ch = g_utf8_get_char(p);
+  /* The Japanese prolonged sound mark has Unicode Script=Common. */
+  if (ch == 0x30fc) return 1;
+  switch (g_unichar_get_script(ch)) {
     case G_UNICODE_SCRIPT_BOPOMOFO:
     case G_UNICODE_SCRIPT_HAN:
     case G_UNICODE_SCRIPT_HANGUL:

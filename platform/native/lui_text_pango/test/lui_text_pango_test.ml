@@ -201,10 +201,9 @@ let test_cjk_space () =
   let han = "中" in
   need "no CJK font installed" (has_coverage base han) (fun () ->
     let text = han ^ " " ^ han in
-    let space_advance lines =
+    let space_advance index lines =
       let glyph =
-        Array.find_opt (fun g -> g.cluster = String.length han)
-          (all_glyphs lines)
+        Array.find_opt (fun g -> g.cluster = index) (all_glyphs lines)
       in
       match glyph with
       | Some g -> g.advance
@@ -212,14 +211,20 @@ let test_cjk_space () =
     in
     let own_space font = fst (measure font " ") in
     checkf ~msg:"plain space uses the primary face" ~eps
-      (own_space base) (space_advance (shape base text));
+      (own_space base) (space_advance (String.length han) (shape base text));
     let styled = create ~families:[ "DejaVu Sans" ] ~size:24. () in
     let spans =
       [ { text; style = { default_style with sfont = Some styled };
           range = (String.length han, String.length han + 1) } ]
     in
     checkf ~msg:"styled space uses the span face" ~eps
-      (own_space styled) (space_advance (shape_spans base spans)))
+      (own_space styled)
+      (space_advance (String.length han) (shape_spans base spans));
+    let japanese = "コーヒー" in
+    need "no Japanese font installed" (has_coverage base japanese) (fun () ->
+      checkf ~msg:"space after a Japanese prolonged sound mark" ~eps
+        (own_space base)
+        (space_advance (String.length japanese) (shape base (japanese ^ " ABC")))))
 
 let test_mixed_runs () =
   (* Latin + Hebrew: the run list splits by script direction. *)

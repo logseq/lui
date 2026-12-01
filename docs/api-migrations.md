@@ -252,9 +252,10 @@ already forward these transitions keep the same calls.
 
 Ordinary spaces (U+0020) next to Han, Hangul, Hiragana, Katakana, or
 Bopomofo text use the requested font when it has a space glyph. This
-applies to the base font and to fonts set on spans. Previously, Pango
-could use the space advance of a neighboring fallback font and shift
-the following glyphs.
+also covers the Japanese prolonged sound mark (U+30FC), and applies
+to the base font and to fonts set on spans. Previously, Pango could
+use the space advance of a neighboring fallback font and shift the
+following glyphs.
 
 No API change is required. Text such as `"A 中文 日本語 B"` can now
 wrap at a different width. Hosts that persist measured widths or caret
