@@ -10,6 +10,7 @@ through the window assembly. Custom hosts can supply live scroll state:
 ```ocaml
 Lui_host.set_scroll_offsets host ~epoch:(fun () -> Ui.scroll_epoch ui)
   ~x:(Ui.scroll_offset_x ui) ~y:(Ui.scroll_offset ui);
+Ui.set_presented_rect ui (Lui_host.presented_rect host);
 let pointer_rect id = Lui_host.presented_rect host id
 ```
 
@@ -17,11 +18,23 @@ Read `Lui_host.layout_rect` for unscrolled content extents. Hosts with a
 custom paint layout hook should feed `presented_rect` into that hook,
 and use the same rectangles for pointer and accessibility geometry.
 Set `z-index` on a sticky header that should cover neighboring rows.
+To phase in sticky placement, pass `~sticky:(fun store id -> ...)` with
+a stable eligibility predicate for the supported nodes. Omit it to
+enable all sticky nodes. Virtual lists still decide which rows to mount
+using flow geometry, so put a sticky header outside their recycled rows.
+
+Use `Lui_host.viewport host` for the window's device-pixel bounds, with
+origin `(0, 0)`. For example, clip a presented frame with
+`Lui_scene.rect_intersect (Lui_host.viewport host) bounds`.
+When scroll offsets change, continue to call `Lui_host.note_moved host id`
+for each moved scroll container so retained paint also updates ordinary
+descendants. Window assembly forwards these hints from `Ui.paint_hints`.
 
 Custom AppKit hosts can call `Lui_ax.set_hit_order bridge visible_ids`
 with the visible element IDs in back-to-front paint order after refreshing
 frames. This affects point hits while retaining semantic traversal order.
-Passing an empty list restores the default semantic hit order.
+Hosts that never supply an order keep semantic point hits. Passing an
+empty list leaves point hits to AppKit.
 
 ### Canceling a Linux file chooser when the host closes
 

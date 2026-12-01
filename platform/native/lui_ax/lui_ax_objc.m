@@ -55,7 +55,7 @@ enum {
 @property(nonatomic, weak) NSView *view;
 @property(nonatomic) NSMutableDictionary<NSNumber *, LuiAxElement *> *elements;
 @property(nonatomic) NSArray<LuiAxElement *> *topLevel;
-@property(nonatomic) NSDictionary<NSNumber *, NSNumber *> *hitRanks;
+@property(nonatomic) NSArray<NSNumber *> *hitOrder;
 @property(nonatomic) NSInteger focusedId; /* -1 when nothing focused */
 @end
 @implementation LuiAxBridge
@@ -751,10 +751,10 @@ CAMLprim value lui_ax_set_hit_order(value vb, value vids)
   @autoreleasepool {
     LuiAxBridge *b = lui_bridge_at((int)Int_val(vb));
     if (b != nil) {
-      NSMutableDictionary *ranks = [NSMutableDictionary dictionary];
+      NSMutableArray *order = [NSMutableArray arrayWithCapacity:Wosize_val(vids)];
       for (mlsize_t i = 0; i < Wosize_val(vids); i++)
-        ranks[@(Int_val(Field(vids, i)))] = @(i + 1);
-      b.hitRanks = ranks;
+        [order addObject:@(Int_val(Field(vids, i)))];
+      b.hitOrder = order;
     }
   }
   CAMLreturn(Val_unit);
@@ -880,22 +880,14 @@ NSArray *LuiAxTopElements(id view)
   return b != nil && b.topLevel != nil ? b.topLevel : @[];
 }
 
-/* Deepest element containing the point wins; when several siblings
-   cover it, the later one (painted on top) is kept. */
-static LuiAxElement *lui_hit_in(NSArray *kids, NSPoint p, NSDictionary *ranks)
+/* Default for hosts without a paint-order list. */
+static LuiAxElement *lui_hit_in(NSArray *kids, NSPoint p)
 {
   LuiAxElement *hit = nil;
-  NSInteger best = 0;
   for (LuiAxElement *el in kids) {
     if ([el isKindOfClass:[LuiAxElement class]] &&
         NSPointInRect(p, el.accessibilityFrame)) {
-      LuiAxElement *candidate =
-        lui_hit_in(el.accessibilityChildren ?: @[], p, ranks) ?: el;
-      NSInteger rank = [ranks[@(candidate.luiNodeId)] integerValue];
-      if (rank >= best) {
-        hit = candidate;
-        best = rank;
-      }
+      hit = lui_hit_in(el.accessibilityChildren ?: @[], p) ?: el;
     }
   }
   return hit;
@@ -905,8 +897,15 @@ id LuiAxHitTest(id view, NSPoint p)
 {
   LuiAxBridge *b = lui_bridge_for_view(view);
   if (b != nil) {
-    id hit = lui_hit_in(b.topLevel ?: @[], p, b.hitRanks);
-    if (hit != nil) return hit;
+    if (b.hitOrder != nil) {
+      for (NSNumber *node in b.hitOrder.reverseObjectEnumerator) {
+        LuiAxElement *el = b.elements[node];
+        if (el != nil && NSPointInRect(p, el.accessibilityFrame)) return el;
+      }
+    } else {
+      id hit = lui_hit_in(b.topLevel ?: @[], p);
+      if (hit != nil) return hit;
+    }
   }
   return view;
 }
