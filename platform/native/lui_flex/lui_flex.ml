@@ -1059,7 +1059,9 @@ let rec owner_independent (n : node) =
   match n.owner_independent with
   | Some independent -> independent
   | None ->
-    let independent = not (spec_uses_owner n.spec)
+    (* A fitting subtree can choose a different intrinsic size under a
+       different offer even when all lengths are absolute. *)
+    let independent = n.fit_axis = None && not (spec_uses_owner n.spec)
       && Array.for_all owner_independent n.children in
     n.owner_independent <- Some independent;
     independent

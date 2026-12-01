@@ -828,10 +828,22 @@ let test_fitting_after_hidden_edit () =
   run ~w:60. root;
   Alcotest.(check bool) "now fits" false (fit_child_hidden preferred)
 
+let test_vertical_fitting_after_taller_offer () =
+  let preferred = leaf ~style:{default_style with height = Pt 80.} () in
+  let fallback = leaf ~style:{default_style with height = Pt 20.} () in
+  let fitting = box [preferred; fallback] in
+  set_fit_axis fitting (Some Vertical);
+  let root = box [fitting] in
+  run ~h:60. root;
+  Alcotest.(check bool) "too tall" true (fit_child_hidden preferred);
+  run ~h:100. root;
+  Alcotest.(check bool) "now fits" false (fit_child_hidden preferred)
+
 let () =
   Alcotest.run "lui_flex"
     [ "fitting",
-      [ Alcotest.test_case "hidden edit" `Quick test_fitting_after_hidden_edit ];
+      [ Alcotest.test_case "hidden edit" `Quick test_fitting_after_hidden_edit;
+        Alcotest.test_case "taller offer" `Quick test_vertical_fitting_after_taller_offer ];
       "axis",
       [ Alcotest.test_case "row" `Quick test_row;
         Alcotest.test_case "column" `Quick test_column;
