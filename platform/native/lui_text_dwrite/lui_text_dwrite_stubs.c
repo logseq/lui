@@ -1475,8 +1475,7 @@ CAMLprim value lui_dwrite_shape_spans(value vfont, value vstr,
     }
     if (Field(sp, 2) != Val_int(0)) {
       struct lui_font *hf = Lui_font_val(Field(Field(sp, 2), 0));
-      if (hf->collection != h->collection)
-        IDWriteTextLayout_SetFontCollection(layout, hf->collection, rng);
+      IDWriteTextLayout_SetFontCollection(layout, hf->collection, rng);
       if (hf->family != NULL)
         IDWriteTextLayout_SetFontFamilyName(layout, hf->family, rng);
       IDWriteTextLayout_SetFontWeight(
