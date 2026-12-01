@@ -576,6 +576,23 @@ let test_focus_tracking () =
   check (list int) "clear" [ 3 ] (Lui_a11y.clear_focused a);
   check (option int) "none" None (Lui_a11y.focused a)
 
+let test_menu_focus_before_visibility_sync () =
+  let store = Lui_store.create () in
+  apply store
+    [ CreateNode (1, MenuTrigger); CreateNode (2, DropdownMenu);
+      CreateNode (3, MenuItem); InsertChild (1, 2, 0); InsertChild (2, 3, 0) ];
+  let shown = ref false in
+  let tree = Lui_a11y.of_store ~hidden:(fun id -> id = 2 && not !shown) store in
+  shown := true;
+  ignore (Lui_a11y.set_focused tree 3);
+  check (list int) "opening publishes the trigger, panel and focused item together"
+    [ 1; 2; 3 ] (Lui_a11y.update tree [2]);
+  check bool "menu item receives the pending focus" true (find_exn tree 3).state.focused;
+  shown := false;
+  ignore (Lui_a11y.set_focused tree 1);
+  check (list int) "closing removes the panel and its item together"
+    [ 1; 2; 3 ] (Lui_a11y.update tree [2])
+
 let () =
   run "lui_a11y"
     [ ( "roles",
@@ -606,4 +623,6 @@ let () =
           test_case "incremental insertion allocation" `Quick test_incremental_insert_allocation;
           test_case "shared ancestry allocation" `Quick test_shared_ancestry_allocation;
           test_case "inherited visibility" `Quick test_incremental_visibility;
-          test_case "focus" `Quick test_focus_tracking ] ) ]
+          test_case "focus" `Quick test_focus_tracking;
+          test_case "menu focus before visibility sync" `Quick
+            test_menu_focus_before_visibility_sync ] ) ]

@@ -610,15 +610,22 @@ let focused_node t =
   | Some id -> find t id
   | None -> None
 
-let recompute_change t id =
-  if replace_record t id (compute_node_a11y t id) then [ id ] else []
+let update_focus_flag t id =
+  (* Publish structure only during [update], when the bridge can also
+     link newly exposed nodes to their parents and remove whole subtrees. *)
+  let focused = t.focused = Some id in
+  match find t id with
+  | Some node when node.state.focused <> focused ->
+    Hashtbl.replace t.nodes id { node with state = { node.state with focused } };
+    [ id ]
+  | _ -> []
 
 let set_focused t id =
   let prev = t.focused in
   t.focused <- Some id;
   let changed =
-    (match prev with Some p -> recompute_change t p | None -> [])
-    @ recompute_change t id
+    (match prev with Some p -> update_focus_flag t p | None -> [])
+    @ update_focus_flag t id
   in
   List.sort_uniq compare changed
 
@@ -627,4 +634,4 @@ let clear_focused t =
   | None -> []
   | Some p ->
     t.focused <- None;
-    recompute_change t p
+    update_focus_flag t p

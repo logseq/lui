@@ -142,6 +142,7 @@ val focused : t -> int option
 val focused_node : t -> node_a11y option
 val set_focused : t -> int -> int list
 (** [set_focused t id] marks [id] focused, clearing any previous focus.
-    Returns the ids whose records changed (old and new focus targets). *)
+    Returns the existing records whose focus state changed. An unpublished
+    target receives focus when its record is added by [update]. *)
 
 val clear_focused : t -> int list

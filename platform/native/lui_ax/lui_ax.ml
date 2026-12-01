@@ -270,6 +270,8 @@ type notify_target = On_element | On_parent | On_view
 let notifications_of ~old ~cur =
   match old, cur with
   | Some _, None -> [ (notif_destroyed, On_element) ]
+  | None, Some (n : Lui_a11y.node_a11y) when n.state.focused ->
+    [ (notif_focused, On_element) ]
   | None, _ -> []
   | Some o, Some n ->
     let l = ref [] in

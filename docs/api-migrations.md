@@ -3,14 +3,16 @@
 ### Host-owned menu visibility in native accessibility
 
 Native layout gives icon-only menu triggers a 32 × 32 logical-pixel size.
-The trigger paints its icon and keeps the same size when its dropdown opens.
+The trigger keeps the same size when its dropdown opens. It paints the
+glyph when the host supplies a decoded image through its `image_of` hook.
 Views can continue to supply the icon and accessible label with
 `menu_trigger ~icon ~label` without passing layout properties to the trigger.
 
 Tab and Shift–Tab skip the contents of closed trigger-owned menus.
 Opening a menu still moves focus to its first item, and Escape returns
 focus to its trigger. Custom focus drivers can pass a host visibility
-predicate through `Lui_focus.step ~hidden`.
+predicate through `Lui_focus.step ~hidden`, `Lui_focus.focusables ~hidden`,
+or `Lui_focus.chain_visible ~hidden`.
 
 Custom AppKit hosts can pass a host-hidden predicate to
 `Lui_a11y.of_store`. It excludes the node and its subtree from the
@@ -25,6 +27,9 @@ let tree = Lui_a11y.of_store ~hidden store in
 (* Attach the tree to the AppKit bridge. On each menu transition: *)
 let changed = Lui_ax.sync ~visibility_changed:affected_panels bridge
 ```
+
+Focus changes update the retained records. If focus moves to an unpublished
+item, the next sync publishes its focus state with the rest of its subtree.
 
 Hosts that omit these optional inputs continue to derive accessibility
 visibility from store props.
