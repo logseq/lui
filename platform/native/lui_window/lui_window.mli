@@ -245,10 +245,12 @@ module Ui : sig
   val hovered : t -> int
   val pressed : t -> int
   val focused : t -> int
+
   val keyboard_input : t -> bool
   (** Whether the latest input that can change focus modality came from
       the keyboard. A host can use this for focus transferred by an
       element's activation handler. *)
+
   val caret : t -> int
 
   (** Editable selection anchor (byte offset into {!shadow}); the
