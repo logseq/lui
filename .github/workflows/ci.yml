@@ -368,6 +368,14 @@ jobs:
         run: opam exec -- dune build platform/services/
       - name: Test portable host services
         run: opam exec -- dune runtest platform/services/ -j 1
+      - uses: actions/setup-python@v6
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.13'
+      - name: Test WinHTTP Fetch against a loopback server
+        if: runner.os == 'Windows'
+        working-directory: platform/services/lui_plugin_fetch/test
+        run: opam exec -- dune exec ./lui_plugin_fetch_test.exe
       - name: Build experimental Win32 native host
         if: runner.os == 'Windows'
         run: opam exec -- dune build platform/native/lui_window_windows/

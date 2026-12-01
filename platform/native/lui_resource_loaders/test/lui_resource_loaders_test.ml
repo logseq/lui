@@ -163,23 +163,28 @@ let with_server f () =
   | None -> Printf.printf "python3 not found, skipping\n%!"
   | Some python ->
       let port = free_port () in
-      let devnull = Unix.openfile "/dev/null" [ Unix.O_RDWR ] 0 in
+      let stdin, stop = Unix.pipe ~cloexec:true () in
+      let devnull = Unix.openfile Filename.null [ Unix.O_RDWR; Unix.O_CLOEXEC ] 0 in
       let pid =
-        Unix.create_process python
-          [| python; "fetch_test_server.py"; string_of_int port |]
-          devnull devnull devnull
+        Fun.protect ~finally:(fun () -> Unix.close stdin; Unix.close devnull)
+          (fun () ->
+            match Unix.create_process python
+              [| python; "fetch_test_server.py"; string_of_int port |]
+              stdin devnull Unix.stderr with
+            | pid -> pid
+            | exception exn -> Unix.close stop; raise exn)
       in
-      Unix.close devnull;
-      let deadline = Unix.gettimeofday () +. 5.0 in
-      while (not (server_ready port)) && Unix.gettimeofday () < deadline do
-        Unix.sleepf 0.05
-      done;
-      if not (server_ready port) then fail "server did not start";
       Fun.protect
         ~finally:(fun () ->
-          Unix.kill pid Sys.sigterm;
+          Unix.close stop;
           ignore (Unix.waitpid [] pid))
-        (fun () -> f (Printf.sprintf "http://127.0.0.1:%d" port))
+        (fun () ->
+          let deadline = Unix.gettimeofday () +. 5.0 in
+          while (not (server_ready port)) && Unix.gettimeofday () < deadline do
+            Unix.sleepf 0.05
+          done;
+          if not (server_ready port) then fail "server did not start";
+          f (Printf.sprintf "http://127.0.0.1:%d" port))
 
 let test_fetch base =
   let exec, pump = R.executor_queued () in

@@ -1,13 +1,19 @@
-(* Fetch service: JSON-in/JSON-out HTTP over the platform libcurl.
+(* Fetch service: JSON-in/JSON-out HTTP over the platform transport.
    The C stub returns (ok, status, error, raw_headers, body); header
    parsing and the JSON contract live here. *)
 
 external c_available : unit -> bool = "lui_fetch_available"
 
 external c_perform :
-  string -> string -> string array -> string -> int -> int -> int ->
+  string -> string -> string array -> string -> int -> int -> int64 ->
   bool * int * string * string * string
   = "lui_fetch_perform_bc" "lui_fetch_perform"
+
+external resolve_redirect : string -> string -> string option
+  = "lui_fetch_resolve_redirect"
+
+external same_origin : string -> string -> bool = "lui_fetch_same_origin"
+external ticks_ms : unit -> int64 = "lui_fetch_ticks_ms"
 
 type request = {
   url : string;
@@ -49,34 +55,33 @@ let url_scheme url =
   | None -> ""
   | Some i -> String.lowercase_ascii (String.sub url 0 i)
 
-let url_host url =
+let url_authority url =
   match String.index_opt url ':' with
-  | None -> ""
-  | Some i ->
-    let rest = String.sub url (i + 1) (String.length url - i - 1) in
-    if String.length rest < 2 || rest.[0] <> '/' || rest.[1] <> '/' then ""
-    else
-      let auth = String.sub rest 2 (String.length rest - 2) in
-      let hostport =
-        match String.index_opt auth '/' with
-        | Some j -> String.sub auth 0 j
-        | None -> auth
-      in
-      (* strip userinfo *)
-      let hostport =
-        match String.rindex_opt hostport '@' with
-        | Some at -> String.sub hostport (at + 1) (String.length hostport - at - 1)
-        | None -> hostport
-      in
-      (* strip port; keep [v6] brackets *)
-      if hostport <> "" && hostport.[0] = '[' then
-        match String.index_opt hostport ']' with
-        | Some j -> String.sub hostport 0 (j + 1)
-        | None -> hostport
-      else
-        match String.index_opt hostport ':' with
-        | Some k -> String.sub hostport 0 k
-        | None -> hostport
+  | Some i when i + 2 < String.length url && url.[i + 1] = '/' && url.[i + 2] = '/' ->
+    let start = i + 3 in
+    let stop = ref start in
+    while !stop < String.length url && not (String.contains "/?#" url.[!stop]) do
+      incr stop
+    done;
+    String.sub url start (!stop - start)
+  | _ -> ""
+
+let url_host url =
+  let hostport = url_authority url in
+  (* Strip userinfo and port while keeping IPv6 brackets. *)
+  let hostport =
+    match String.rindex_opt hostport '@' with
+    | Some at -> String.sub hostport (at + 1) (String.length hostport - at - 1)
+    | None -> hostport
+  in
+  if hostport <> "" && hostport.[0] = '[' then
+    match String.index_opt hostport ']' with
+    | Some j -> String.sub hostport 0 (j + 1)
+    | None -> hostport
+  else
+    match String.index_opt hostport ':' with
+    | Some k -> String.sub hostport 0 k
+    | None -> hostport
 
 let is_loopback host =
   let h = String.lowercase_ascii host in
@@ -153,7 +158,7 @@ let parse_headers raw =
   in
   go [] [] (String.split_on_char '\n' raw)
 
-let perform (r : request) =
+let request_once (r : request) timeout =
   if not (url_allowed ~allow_private:r.allow_private r.url) then
     Error ("refusing to fetch " ^ r.url)
   else
@@ -163,10 +168,50 @@ let perform (r : request) =
     let ok, status, err, raw_headers, body =
       c_perform r.url r.meth hdrs r.body
         (if r.follow_redirects then 1 else 0)
-        r.max_redirects r.timeout_ms
+        r.max_redirects timeout
     in
     if not ok then Error (if err = "" then "request failed" else err)
     else Ok { status; headers = parse_headers raw_headers; body }
+
+let rec perform_windows (r : request) remaining deadline =
+  match request_once r deadline with
+  | Ok response when r.follow_redirects ->
+    let location =
+      List.find_map
+        (fun (name, value) ->
+          if String.equal (String.lowercase_ascii name) "location" && value <> ""
+          then Some value else None)
+        response.headers
+    in
+    (match response.status, location with
+    | (301 | 302 | 303 | 307 | 308), Some location ->
+      if remaining <= 0 then Error "too many redirects"
+      else
+        (match resolve_redirect r.url location with
+        | Some url when url_allowed ~allow_private:r.allow_private url
+                        && (url_scheme r.url <> "https" || url_scheme url = "https") ->
+          let keep_credentials = same_origin r.url url in
+          let switch_to_get =
+            (response.status = 303 && r.meth <> "HEAD")
+            || ((response.status = 301 || response.status = 302) && r.meth = "POST")
+          in
+          let headers = List.filter (fun (name, _) ->
+              match String.lowercase_ascii name with
+              | "authorization" | "proxy-authorization" | "cookie" | "host" -> keep_credentials
+              | "content-length" | "content-type" | "transfer-encoding" -> not switch_to_get
+              | _ -> true) r.headers in
+          let meth, body = if switch_to_get then "GET", "" else r.meth, r.body in
+          perform_windows { r with url; meth; body; headers } (remaining - 1) deadline
+        | _ -> Error "invalid or disallowed redirect URL")
+    | _ -> Ok response)
+  | result -> result
+
+let perform (r : request) =
+  let timeout = Int64.of_int (max 0 r.timeout_ms) in
+  if Sys.win32 then
+    let deadline = if timeout = 0L then 0L else Int64.add (ticks_ms ()) timeout in
+    perform_windows r r.max_redirects deadline
+  else request_once r timeout
 
 (* ---- base64 ---- *)
 
