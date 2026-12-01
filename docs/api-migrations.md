@@ -1,5 +1,29 @@
 # LUI API migration guide
 
+### Bypassing WebView2's HTTP cache
+
+Windows hosts that explicitly retry a failed network resource can call
+`Lui_webview.bypass_http_cache view` and start the retry after its callback
+reports success. The cache setting applies to the controller's top-level page
+and lasts until the controller is destroyed. It does not configure
+out-of-process frames. Other backends report `false` immediately.
+
+```ocaml
+Lui_webview.bypass_http_cache view (fun bypassed ->
+  if bypassed then Lui_webview.eval view "document.querySelector('video').load()")
+```
+
+Hosts must dispatch Win32 messages and drain WebView2 on its owning thread.
+If the host already runs a Win32 message loop, it only needs to add the
+`drain` call. Otherwise use `pump` to dispatch messages before draining.
+The callback runs while draining the view.
+
+```ocaml
+let webview_tick view handle_event =
+  Lui_webview.pump ();
+  List.iter handle_event (Lui_webview.drain view)
+```
+
 ### Accessible names for dialogs
 
 A `Dialog` now accepts `AccessibilityLabel`. Use it when the dialog content

@@ -32,12 +32,13 @@ type event =
 
 (* Event tags pushed by the stubs: 0 navigate, 1 commit, 2 finish,
    3 load error (url, msg), 4 async-eval result (token, json),
-   5 script message. *)
+   5 script message, 6 native cache result (token, success). *)
 type t = {
   native : nativeint;
   mutable destroyed : bool;
   mutable on_event : event -> unit;
   pending : (int, string -> unit) Hashtbl.t;
+  pending_cache : (int, string -> unit) Hashtbl.t;
   mutable tok : int;
   mutable ua : string;
 }
@@ -59,6 +60,8 @@ external c_is_loading : nativeint -> bool = "lui_wv_is_loading"
 external c_eval : nativeint -> string -> unit = "lui_wv_eval"
 external c_call_async : nativeint -> int -> string -> unit
   = "lui_wv_call_async"
+external c_bypass_http_cache : nativeint -> int -> unit
+  = "lui_wv_bypass_http_cache"
 external c_set_zoom : nativeint -> float -> unit = "lui_wv_set_zoom"
 external c_zoom : nativeint -> float = "lui_wv_zoom"
 external c_set_user_agent : nativeint -> string -> unit
@@ -104,6 +107,7 @@ let create ?(composited = false) host frame o =
       destroyed = false;
       on_event = ignore;
       pending = Hashtbl.create 8;
+      pending_cache = Hashtbl.create 1;
       tok = 0;
       ua = o.user_agent }
   in
@@ -142,15 +146,25 @@ let url t = if live t then c_url t.native else ""
 let is_loading t = live t && c_is_loading t.native
 let eval t js = check t; c_eval t.native js
 
-let call_async t js cb =
+let request_async t pending request cb =
   check t;
   t.tok <- t.tok + 1;
   let tok = t.tok in
-  Hashtbl.replace t.pending tok cb;
-  (try c_call_async t.native tok js
+  Hashtbl.replace pending tok cb;
+  (try request t.native tok
    with e ->
-     Hashtbl.remove t.pending tok;
+     Hashtbl.remove pending tok;
      raise e)
+
+let call_async t js cb =
+  request_async t t.pending (fun native tok -> c_call_async native tok js) cb
+
+let bypass_http_cache t cb =
+  check t;
+  if Sys.win32 then
+    request_async t t.pending_cache c_bypass_http_cache
+      (fun result -> cb (result = "true"))
+  else cb false
 
 let set_zoom t z = check t; c_set_zoom t.native z
 let zoom t = if live t then c_zoom t.native else 1.0
@@ -196,8 +210,16 @@ let capture_page t =
 
 let set_on_event t f = t.on_event <- f
 
-(* Decodes one queued triple; tag 4 resolves a pending call_async and
-   produces no event. *)
+let resolve_async pending token result =
+  match int_of_string_opt token with
+  | Some tok ->
+    (match Hashtbl.find_opt pending tok with
+     | Some cb ->
+       Hashtbl.remove pending tok;
+       (try cb result with _ -> ())
+     | None -> ())
+  | None -> ()
+
 let decode t (tag, a, b) =
   match tag with
   | 0 -> Some (Did_navigate a)
@@ -205,16 +227,12 @@ let decode t (tag, a, b) =
   | 2 -> Some (Did_finish a)
   | 3 -> Some (Load_error (a, b))
   | 4 ->
-    (match int_of_string_opt a with
-     | Some tok ->
-       (match Hashtbl.find_opt t.pending tok with
-        | Some cb ->
-          Hashtbl.remove t.pending tok;
-          (try cb b with _ -> ())
-        | None -> ())
-     | None -> ());
+    resolve_async t.pending a b;
     None
   | 5 -> Some (Script_message a)
+  | 6 ->
+    resolve_async t.pending_cache a b;
+    None
   | _ -> None
 
 let drain t =
