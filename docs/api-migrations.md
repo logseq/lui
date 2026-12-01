@@ -1,5 +1,22 @@
 # LUI API migration guide
 
+### Experimental SDL key events carry layout-aware keycodes
+
+`Lui_sdl3.Event.key` now includes `keycode` in addition to the positional
+`scancode`. Use `keycode` for shortcuts whose meaning depends on the key label
+produced by the active keyboard layout (for example plus/minus zoom keys), and
+continue using `scancode` for physical-position shortcuts. Real SDL events fill
+both fields. Synthetic host events must now pass `~keycode` to
+`push_key_event`; pass `0` when the test only exercises scancode behavior.
+
+```ocaml
+match key.Lui_sdl3.Event.keycode with
+| code when code = Char.code '+' -> zoom_in ()
+| code when code = Char.code '-' -> zoom_out ()
+| _ -> ()
+```
+
+
 ### Experimental native textareas can use an external editor model
 
 Register a mounted textarea with `Lui_window.Ui.register_textarea ui store

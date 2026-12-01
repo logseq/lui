@@ -262,7 +262,7 @@ module Event = struct
     | Resized | Pixel_size_changed | Display_scale_changed | Display_changed
     | Close_requested | Moved | Hidden | Minimized | Shown | Restored
     | Exposed | Focus_gained | Focus_lost | Other_window of int
-  type key = {scancode : int; keymod : int; repeat : bool}
+  type key = {scancode : int; keycode : int; keymod : int; repeat : bool}
   type motion = {x : float; y : float; xrel : float; yrel : float}
   type button = {x : float; y : float; button : int; clicks : int}
   type kind =
@@ -331,6 +331,7 @@ module Event = struct
       else if typ = S.event_key_down || typ = S.event_key_up then
         let key_event = S.Event.(get raw key) in
         let payload = {scancode=T.KeyboardEvent.(get key_event scancode);
+                       keycode=T.KeyboardEvent.(get key_event key);
                        keymod=T.KeyboardEvent.(get key_event mod_); repeat=T.KeyboardEvent.(get key_event repeat)} in
         T.KeyboardEvent.(get key_event window_id), (if typ = S.event_key_down then Key_down payload else Key_up payload)
       else if typ = S.event_text_input then
@@ -385,12 +386,13 @@ let wait_event_timeout event timeout =
 let pump_events () =
   S.Event.pumps ();
   check_work_error ()
-let push_key_event window ~down ~scancode ~keymod ~repeat =
+let push_key_event window ~down ~scancode ~keycode ~keymod ~repeat =
   let event = S.Event.create () in
   let key_event = S.Event.(get event key) in
   T.KeyboardEvent.set key_event T.KeyboardEvent.typ (if down then S.event_key_down else S.event_key_up);
   T.KeyboardEvent.set key_event T.KeyboardEvent.window_id (get_window_id window);
   T.KeyboardEvent.set key_event T.KeyboardEvent.scancode scancode;
+  T.KeyboardEvent.set key_event T.KeyboardEvent.key keycode;
   T.KeyboardEvent.set key_event T.KeyboardEvent.mod_ keymod;
   T.KeyboardEvent.set key_event T.KeyboardEvent.down down;
   T.KeyboardEvent.set key_event T.KeyboardEvent.repeat repeat;

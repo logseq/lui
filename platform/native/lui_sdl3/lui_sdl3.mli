@@ -185,7 +185,7 @@ module Event :
       | Focus_gained
       | Focus_lost
       | Other_window of int
-    type key = { scancode : int; keymod : int; repeat : bool; }
+    type key = { scancode : int; keycode : int; keymod : int; repeat : bool; }
     type motion = { x : float; y : float; xrel : float; yrel : float; }
     type button = { x : float; y : float; button : int; clicks : int; }
     type kind =
@@ -221,6 +221,6 @@ val wait_event_timeout : Event.t option -> int -> bool
 val pump_events : unit -> unit
 val push_key_event :
   Sdl3.T.window ->
-  down:bool -> scancode:int -> keymod:int -> repeat:bool -> unit
+  down:bool -> scancode:int -> keycode:int -> keymod:int -> repeat:bool -> unit
 val push_quit_event : unit -> unit
 val push_expose_event : Sdl3.T.window -> unit
