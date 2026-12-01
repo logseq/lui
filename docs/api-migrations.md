@@ -15,6 +15,14 @@ view_that_fits ~orientation:`horizontal [wide_toolbar; compact_toolbar]
 ```
 
 Use an `overlay` for simultaneously visible children.
+Vertical fitting uses the height offered by the surrounding layout.
+In the SDL content frame, the window height is a floor and content can
+grow beyond it. Supply a local height or maximum height to switch
+vertical candidates within a bounded area.
+
+`Lui_window.Ui.set_focused` skips nodes whose visibility chain is hidden,
+including inactive candidates and popovers whose anchors are unavailable.
+Request focus once the target and its ancestors are visible.
 
 Custom layout engines implementing `Lui_host.LAYOUT_ENGINE` provide
 `fit_child_hidden t id`. Return whether the node is a direct, unselected
@@ -24,6 +32,8 @@ fitting containers. A custom window host can pass
 `Lui_window.Ui.set_presented_rect` and use the same predicate when creating
 its accessibility tree. When selection changes, pass the affected
 candidate IDs to the platform bridge's `sync ~visibility_changed`.
+Hosts using `Lui_window.Assembly` can obtain these IDs by calling
+`Assembly.take_fitting_visibility_changes` after repaint.
 
 ### Accessible names for dialogs
 
