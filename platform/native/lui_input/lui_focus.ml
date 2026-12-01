@@ -68,12 +68,46 @@ let step ?hidden store ~scope ~cur ~dir =
   | [] -> 0
   | ids ->
     let n = List.length ids in
-    let idx =
-      match Lui_query.index_of cur ids with
-      | Some i -> i
-      | None -> if dir > 0 then -1 else n
-    in
-    List.nth ids (((idx + dir) mod n + n) mod n)
+    (match Lui_query.index_of cur ids with
+     | Some i -> List.nth ids (((i + dir) mod n + n) mod n)
+     | None ->
+       let positional =
+         let origin_in_traversal_tree =
+           Lui_store.mem store cur
+           && not (Lui_query.node_enabled store cur)
+           && Lui_query.focus_candidate store cur
+           && chain_visible ?hidden store cur
+           && not (Lui_store.inert_in_chain store cur)
+           &&
+           match scope with
+           | None -> true
+           | Some ov -> Lui_query.in_scope store ~scope:ov cur
+         in
+         if origin_in_traversal_tree then begin
+           let order = Lui_store.preorder store in
+           let positions = Hashtbl.create (List.length order) in
+           List.iteri (fun index id -> Hashtbl.replace positions id index) order;
+           match Hashtbl.find_opt positions cur with
+           | None -> None
+           | Some cur_pos ->
+             List.fold_left
+               (fun best id ->
+                  let pos = Hashtbl.find positions id in
+                  let after = pos > cur_pos and before = pos < cur_pos in
+                  if (dir > 0 && after) || (dir <= 0 && before) then
+                    match best with
+                    | Some (best_pos, _)
+                        when (dir > 0 && pos >= best_pos)
+                          || (dir <= 0 && pos <= best_pos) -> best
+                    | _ -> Some (pos, id)
+                  else best)
+               None ids
+             |> Option.map snd
+         end else None
+       in
+       (match positional with
+        | Some id -> id
+        | None -> if dir > 0 then List.hd ids else List.nth ids (n - 1)))
 
 (* Store-sync half A: the focused node disappeared — ask the driver
    to drop focus ([`Focus (0, false)] intent). *)
