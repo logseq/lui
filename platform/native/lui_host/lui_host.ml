@@ -196,6 +196,10 @@ module Scroll_placement = struct
      or change the space a node takes in flex layout. *)
   let sticky store id = Lui_store.string_prop store id "position" = Some "sticky"
 
+  let is_scrollport store id =
+    Lui_paint.scrollable (Lui_store.kind store id) store id
+    || Lui_store.string_prop store id "overflow" = Some "hidden"
+
   let inset store id name =
     match Lui_store.float_prop store id name with
     | Some _ as value -> value
@@ -252,8 +256,7 @@ module Scroll_placement = struct
                   dy = above.dy -. scroll_y parent;
                   containing = (if boxed then Some parent else above.containing);
                   scrollport =
-                    (if boxed && (Lui_paint.scrollable (Lui_store.kind store parent) store parent
-                         || Lui_store.string_prop store parent "overflow" = Some "hidden")
+                    (if boxed && is_scrollport store parent
                      then Some parent else above.scrollport) } in
           let result =
             match base id with
@@ -361,7 +364,7 @@ let presented_frame_at_scroll h ~scrollport ~x ~y id =
       frame_with_layout h (layout_with_rects l (p.at_scroll ~scrollport ~x ~y)) id
   | _ -> None
 
-let add_sticky_moves h moved =
+let sticky_ids h =
   let store = h.store in
   let revision = Lui_store.layout_rev store in
   if h.sticky_revision <> revision then begin
@@ -373,13 +376,16 @@ let add_sticky_moves h moved =
       if Lui_store.mem store id && Scroll_placement.sticky store id
       then Some rect else None) h.sticky_previous
   end;
+  h.sticky_ids
+
+let add_sticky_moves h moved =
   List.iter (fun id ->
     let rect = presented_rect h id in
     if Hashtbl.find_opt h.sticky_previous id <> Some rect then begin
       Hashtbl.replace h.sticky_previous id rect;
-      Lui_store.iter_preorder ~root:id store (fun child ->
+      Lui_store.iter_preorder ~root:id h.store (fun child ->
         Hashtbl.replace moved child ())
-    end) h.sticky_ids
+    end) (sticky_ids h)
 let wants_repaint h = h.dirty || Hashtbl.length h.transitions > 0
   || Lui_retained.animating h.retained
 
@@ -421,6 +427,130 @@ let layout_mounted_range h id =
 
 let layout_mounted_children h id =
   match h.layout with Some l -> l.lchildren id | None -> None
+
+let reveal_below_sticky h ~scrollport ~x ~y id =
+  match h.layout, h.scroll_placement with
+  | Some l, Some p when h.hooks.layout == Lui_paint.default_hooks.layout ->
+      let store = h.store in
+      let rec path id =
+        id :: (match Lui_store.parent store id with
+               | Some parent -> path parent | None -> []) in
+      let target_path = path id in
+      let sticky = Hashtbl.create 8 in
+      List.iter (fun node ->
+        if not (List.mem node target_path)
+           && Option.is_some (Scroll_placement.inset store node "inset-top") then
+          let parents = List.tl (path node) in
+          let nearest = List.find_opt (fun parent ->
+            not (Lui_paint.unboxed store parent)
+            && Scroll_placement.is_scrollport store parent) parents in
+          if nearest = Some scrollport then Hashtbl.replace sticky node parents)
+        (sticky_ids h);
+      if Hashtbl.length sticky = 0 then y else
+      let relevant = Hashtbl.create 16 in
+      List.iter (fun id -> Hashtbl.replace relevant id ()) target_path;
+      Hashtbl.iter (fun id parents ->
+        List.iter (fun ancestor -> Hashtbl.replace relevant ancestor ()) (id :: parents))
+        sticky;
+      let rec follows_scroll = function
+        | node :: _ when node = scrollport -> true
+        | node :: parents ->
+            Option.is_some (l.lrect node)
+            && not (Lui_paint.popup_kind (Lui_store.kind store node))
+            && Lui_store.float_prop store node "y" = None
+            && (match Lui_store.string_prop store node "position" with
+                | None | Some ("static" | "relative") -> true
+                | _ -> false)
+            && follows_scroll parents
+        | [] -> false in
+      let moving_target = follows_scroll target_path in
+      let viewport = viewport h in
+      let probe y =
+        let layout = layout_with_rects l (p.at_scroll ~scrollport ~x ~y) in
+        let target = ref None and cover = ref [] in
+        let covers_whole = ref [] in
+        let style node =
+          let state = Lui_paint.effective_state h.hooks store node in
+          state, Lui_paint.resolve_style store node state in
+        let opacity alpha node state style =
+          alpha *. style.Lui_paint.rs_opacity *. Lui_paint.disabled_alpha store node state in
+        Lui_paint.walk ~scale:h.scale ~viewport store ~layout
+          ~mounted:(layout_mounted_children h)
+          ~hidden:(fun id -> h.hidden id || not (Hashtbl.mem relevant id))
+          ~enter:(fun alpha (frame : Lui_paint.frame) ->
+            let node = frame.f_id in
+            let state, style = style node in
+            let alpha =
+              if frame.f_contents then alpha
+              else opacity alpha node state style in
+            let visible = rect_intersect frame.f_clipped viewport in
+            if node = id then target := Some (frame.f_rect, visible)
+            else if alpha = 1. && not frame.f_contents && Hashtbl.mem sticky node
+                    && Lui_paint.opaque_background h.hooks style then
+              Option.iter (fun ((box : rect), (area : rect)) ->
+                let bottom = visible.y +. visible.h in
+                if not (rect_empty area) && visible.x <= area.x
+                   && visible.x +. visible.w >= area.x +. area.w
+                   && visible.y < area.y +. area.h && bottom > area.y then begin
+                  cover := (visible.y, bottom) :: !cover;
+                  if moving_target && area = box
+                     && visible.y <= box.y && bottom >= box.y +. box.h
+                     && Option.is_some (l.lrect node)
+                     && not (Lui_paint.popup_kind (Lui_store.kind store node))
+                     && Lui_store.float_prop store node "y" = None
+                     && follows_scroll (Hashtbl.find sticky node) then
+                    covers_whole := node :: !covers_whole
+                end) !target;
+            { Lui_paint.b_emit = false; b_down = true; b_ctx = alpha })
+          ~ghost_enter:(fun alpha node contents ->
+            if contents then alpha
+            else let state, style = style node in opacity alpha node state style)
+          ~leave:(fun _ _ -> ()) 1.;
+        match !target with
+        | Some ((box : rect), area) when not (rect_empty area) ->
+            let bottom = area.y +. area.h in
+            let last, uncovered =
+              List.fold_left (fun (y, uncovered) (top, bottom) ->
+                max y bottom, uncovered +. max 0. (top -. y))
+                (area.y, 0.) (List.sort compare !cover) in
+            let uncovered = uncovered +. max 0. (bottom -. last) in
+            let next = if !cover = [] then y else max 0. (y -. (last -. box.y)) in
+            Some (uncovered, area = box && !cover = [], next, !covers_whole)
+        | _ -> None in
+      (match probe y with
+      | None -> y
+      | Some (revealed, _, _, _) when revealed > 0. -> y
+      | Some (_, _, next, cover) ->
+        (* Use the projected clearance unless a single header covers
+           the whole flowing row across a longer interval. The header
+           can move with the row or stay pinned. At whole-pixel steps
+           its edges relative to the row therefore remain monotone. *)
+        let rec search offset next cover best pixels step floor =
+          if offset -. next < 0.001 then best else
+          let expanded = max floor (offset -. step *. 2.) in
+          let next, result =
+            if cover = [] || expanded >= next
+               || offset -. expanded <> Float.floor (offset -. expanded) then
+              next, probe next
+            else match probe expanded with
+              | Some (_, _, _, later) as covered
+                when List.exists (fun node -> List.mem node later) cover ->
+                  expanded, covered
+              | _ -> next, probe next in
+          match result with
+          | None ->
+              (* The clearance can exit the clip if the whole row does
+                 not fit. Bracket its edge to recover a partial reveal. *)
+              search offset ((next +. offset) /. 2.) [] best pixels 0. next
+          | Some (_, true, _, _) -> next
+          | Some (uncovered, _, after, later) ->
+              let best, pixels =
+                if uncovered > pixels then next, uncovered else best, pixels in
+              if after >= next then best
+              else
+                search next (max floor after) later best pixels (offset -. next) floor in
+        search y next cover y 0. 0. 0.)
+  | _ -> y
 
 let layout_virtual_extent h id =
   match h.layout with Some l -> l.lextent id | None -> None

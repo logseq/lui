@@ -218,10 +218,14 @@ let scroll_to ?(axis = Y) env store st id off =
 let scroll_by ?(axis = Y) env store st id d =
   set_offset env store st axis id (offset st axis id +. d)
 
-(* Nearest scrollable ancestor-or-self of [id]. *)
-let scroll_ancestor store id =
+(* Nearest scrollable ancestor-or-self of [id]. For whole-control focus
+   reveal, a zero-range nested scrollport still clips but cannot scroll. *)
+let scroll_ancestor ~require_range store st id =
   let rec go cur =
-    if scrollable store cur then Some cur
+    if scrollable store cur
+       && (not require_range || cap st X cur > 0. || cap st Y cur > 0.)
+    then Some cur
+    else if require_range && Lui_query.presented_overlay store cur then None
     else
       match Lui_store.parent store cur with
       | Some p -> go p
@@ -233,8 +237,9 @@ let scroll_ancestor store id =
    reveal on both axes (a clipped column scrolls horizontally too). *)
 let scroll_show ?within ?(presented_rect = fun _ -> None)
     ?(presented_frame = fun _ -> None)
-    ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None) env store st id =
-  match scroll_ancestor store id with
+    ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None)
+    ?(reveal_below_sticky = fun ~scrollport:_ ~x:_ ~y _ -> y) env store st id =
+  match scroll_ancestor ~require_range:(Option.is_none within) store st id with
   | None -> (st, [])
   | Some a ->
     let ar = env.content_rect a and node = env.content_rect id in
@@ -301,12 +306,17 @@ let scroll_show ?within ?(presented_rect = fun _ -> None)
                       let at = first_visible off stop in
                       if Option.exists fits (project at) then at else flow)
         | None -> flow in
-      let st, a1 =
-        set_offset env store st Y a (choose Y off_y top nr.h ar.h)
-      in
-      let st, a2 =
-        set_offset env store st X a (choose X off_x left nr.w ar.w)
-      in
+      let x = choose X off_x left nr.w ar.w in
+      let y = choose Y off_y top nr.h ar.h in
+      let y =
+        match within with
+        | None ->
+            let current = reveal_below_sticky ~scrollport:a ~x:off_x ~y:off_y id in
+            if current < off_y then min y current
+            else reveal_below_sticky ~scrollport:a ~x ~y id
+        | Some _ -> y in
+      let st, a1 = set_offset env store st Y a y in
+      let st, a2 = set_offset env store st X a x in
       (st, a1 @ a2)
     end
 

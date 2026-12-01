@@ -861,6 +861,11 @@ let paint_of hooks s =
         | Some c -> Some (Solid, c, c, (0., 0., 0., 0.))
         | None -> None)))
 
+let opaque_background hooks style =
+  match Option.bind style.rs_background (paint_of hooks) with
+  | Some (_, c1, c2, _) -> c1.a = 255 && c2.a = 255
+  | None -> false
+
 (* One fill op; callers assemble the record fields they need.
    [continuous] draws the radii as squircle corners. *)
 let fill ?(continuous = false) frect fradii ~paint ~c1 ~c2 ~grad ~border ~bcolor ~dashed ~alpha =

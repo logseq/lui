@@ -584,6 +584,7 @@ module Ui = struct
     mutable presented_frame : int -> Lui_paint.frame option;
     mutable frame_at_scroll :
       scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option;
+    mutable reveal_below_sticky : scrollport:int -> x:float -> y:float -> int -> float;
     (* Layout engine forwards for virtual-list math, consumed by the
        scroll machine through {!senv}. *)
     mutable vlist_hook : Lui_scroll.vlist option;
@@ -663,6 +664,7 @@ module Ui = struct
       presented_rect = (fun _ -> None);
       presented_frame = (fun _ -> None);
       frame_at_scroll = (fun ~scrollport:_ ~x:_ ~y:_ _ -> None);
+      reveal_below_sticky = (fun ~scrollport:_ ~x:_ ~y _ -> y);
       vlist_hook = None;
       pointer = Lui_pointer.initial;
       focus = Lui_focus.initial;
@@ -701,10 +703,12 @@ module Ui = struct
   let notify_layout t = t.rects_epoch <- t.rects_epoch + 1
   let set_content_rect t f = t.content_rect <- f
   let set_presented_rect t ~frame
-      ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None) f =
+      ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None)
+      ?(reveal_below_sticky = fun ~scrollport:_ ~x:_ ~y _ -> y) f =
     t.presented_rect <- f;
     t.presented_frame <- frame;
-    t.frame_at_scroll <- frame_at_scroll
+    t.frame_at_scroll <- frame_at_scroll;
+    t.reveal_below_sticky <- reveal_below_sticky
   let set_vlist_hook t h = t.vlist_hook <- h
 
   (* ---- state accessors -------------------------------------------- *)
@@ -1147,6 +1151,7 @@ module Ui = struct
   let scroll_show_state ?within t store id =
     Lui_scroll.scroll_show ?within ~presented_rect:t.presented_rect
       ~presented_frame:t.presented_frame ~frame_at_scroll:t.frame_at_scroll
+      ~reveal_below_sticky:t.reveal_below_sticky
       (senv t) store t.scroll id
 
   (* The public [Input] vocabulary predates the machines' own event
@@ -3435,6 +3440,7 @@ module Assembly = struct
       ~x:(Ui.scroll_offset_x ui) ~y:(Ui.scroll_offset ui);
     Ui.set_presented_rect ui ~frame:(Lui_host.presented_frame host)
       ~frame_at_scroll:(Lui_host.presented_frame_at_scroll host)
+      ~reveal_below_sticky:(Lui_host.reveal_below_sticky host)
       (Lui_host.presented_rect host);
     Lui_host.set_anchor_shift host (Ui.anchor_shift ui store);
     (* Trigger-owned menu panels stay hidden until opened; the

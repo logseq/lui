@@ -1,5 +1,33 @@
 # LUI API migration guide
 
+### Focus reveal under sticky headers
+
+Native window assembly scrolls a fully covered focus target below an
+opaque top-sticky header that paints over it in the same scrollport.
+Custom native hosts using the default engine layout hook can opt in:
+
+```ocaml
+Ui.set_presented_rect ui
+  ~frame:(Lui_host.presented_frame host)
+  ~reveal_below_sticky:(Lui_host.reveal_below_sticky host)
+  (Lui_host.presented_rect host)
+```
+
+The optional callback returns the proposed vertical offset unchanged by
+default. The same callback can be passed to `Lui_scroll.scroll_show` by
+custom focus drivers. Caret reveal continues to use the paint clip chain.
+Whole-control reveal skips nested scrollports with zero range on both
+axes when finding a scrollable ancestor. Those scrollports still clip,
+and focus inside a presented overlay cannot scroll its background.
+If stacked sticky headers fully hide a focused control, reveal looks for
+a placement that fits the entire control. If only part can fit, reveal
+can leave the visible portion available for interaction.
+
+`Lui_paint.opaque_background hooks style` reports whether an explicit,
+resolved background has fully opaque color stops. Resolve the style with
+`Lui_paint.resolve_style` first and account for node and ancestor opacity
+separately.
+
 ### Host-owned menu visibility in native accessibility
 
 Native layout gives icon-only menu triggers a 32 × 32 logical-pixel size.
