@@ -36,6 +36,8 @@ tree. When a native dropdown or context menu becomes visible, the bridge
 posts `AXMenuOpened` on the linked menu before announcing item focus.
 It posts `AXMenuClosed` while the removed menu can still be queried.
 The same visibility sync shown above drives both notifications.
+`Lui_ax.attach` also posts `AXMenuOpened` for dropdown and context menus
+that are already visible in the initial tree.
 
 AT-SPI emits its focus event after registering a newly published
 focused object in the cache. For a target introduced by a pending store
