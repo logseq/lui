@@ -37,13 +37,18 @@ let window_events_keep_logical_and_pixel_sizes_distinct () = with_windows (fun f
     (snapshot.kind = Host.Event.Window (Pixel_size_changed, 200, 160));
   Alcotest.(check (pair int int)) "logical size stays unchanged" (100, 80) (Host.get_window_size first);
   Alcotest.(check bool) "timestamp retains all bits" true (snapshot.timestamp_ns > 0xffffffffL);
-  Host.push_key_event first ~down:true ~scancode:14 ~keycode:61 ~keymod:Host.Kmod.lgui ~repeat:false;
+  Host.push_key_event first ~down:true ~scancode:30 ~keycode:49 ~keymod:Host.Kmod.shift ~repeat:false;
   Alcotest.(check bool) "key dequeued" true (Host.wait_event_timeout (Some event) 100);
   Alcotest.(check bool) "previous snapshot remains owned" true
     (snapshot.kind = Host.Event.Window (Pixel_size_changed, 200, 160));
   Alcotest.(check bool) "key fields decoded" true
     (match (Host.Event.value event).kind with
-     | Key_down key -> key.scancode = 14 && key.keycode = 61 && key.modified_keycode <> 0 && key.keymod = Host.Kmod.lgui && not key.repeat
+     | Key_down key ->
+         let translate keymod = Sdl3.Categories.Keyboard.Scancode.get_key_from 30 keymod false in
+         key.scancode = 30 && key.keycode = 49
+         && key.modified_keycode = translate Host.Kmod.shift
+         && key.modified_keycode <> translate 0
+         && key.keymod = Host.Kmod.shift && not key.repeat
      | _ -> false))
 
 let cross_domain_work_wakes_ui () = with_windows (fun _ _ ->

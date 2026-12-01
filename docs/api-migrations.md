@@ -697,7 +697,9 @@ so the first cache snapshot includes that focus.
 
 `Lui_sdl3.Event.key` now includes `keycode` and `modified_keycode` in addition
 to the positional `scancode`. Use `keycode` for shortcuts whose meaning depends
-on the unmodified key label in the active keyboard layout. Use
+on the unmodified key label in the active keyboard layout. SDL normalizes that
+event keycode for some layouts: by default Latin layouts are preferred for
+non-Latin letters, and French number rows prefer digits. Use
 `modified_keycode` for character-like shortcuts where Shift or another modifier
 changes the produced key label (for example plus/minus zoom keys). Continue
 using `scancode` for physical-position shortcuts. Real SDL events fill all
