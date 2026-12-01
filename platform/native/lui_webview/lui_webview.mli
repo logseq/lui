@@ -140,6 +140,11 @@ val load_url : t -> string -> unit
 val load_html : t -> ?base_url:string -> string -> unit
 val load_file : t -> string -> unit
 val reload : t -> unit
+val bypass_http_cache : t -> (bool -> unit) -> unit
+(** Ask WebView2 to bypass its HTTP cache for subsequent requests in this
+    view. The callback receives [true] through {!drain} after the change
+    takes effect, or [false] on failure. Other backends call back with
+    [false] immediately. The change lasts until the view is destroyed. *)
 val stop : t -> unit
 val go_back : t -> unit
 val go_forward : t -> unit
