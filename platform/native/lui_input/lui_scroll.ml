@@ -231,17 +231,18 @@ let scroll_ancestor store id =
 
 (* Reveal [id] inside its nearest scrollable ancestor — minimal
    reveal on both axes (a clipped column scrolls horizontally too). *)
-let scroll_show ?within env store st id =
+let scroll_show ?within ?(presented_rect = fun _ -> None)
+    ?(presented_frame = fun _ -> None)
+    ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None) env store st id =
   match scroll_ancestor store id with
   | None -> (st, [])
   | Some a ->
     let ar = env.content_rect a and node = env.content_rect id in
-    let nr =
+    let area (node : rect) =
       match within with
       | None -> node
-      | Some (r : Lui_scene.rect) ->
-          { r with x = node.x +. r.x; y = node.y +. r.y }
-    in
+      | Some (r : rect) -> { r with x = node.x +. r.x; y = node.y +. r.y } in
+    let nr = area node in
     if rect_empty ar || rect_empty nr then (st, [])
     else begin
       let reveal lo hi off view =
@@ -249,17 +250,62 @@ let scroll_show ?within env store st id =
         else if hi > off +. view then hi -. view
         else off
       in
-      let top = nr.Lui_scene.y -. ar.Lui_scene.y in
-      let left = nr.Lui_scene.x -. ar.Lui_scene.x in
+      let top = nr.y -. ar.y and left = nr.x -. ar.x in
+      let off_y = offset st Y a and off_x = offset st X a in
+      let geometry =
+        match presented_frame id, presented_rect a, presented_rect id with
+        | Some frame, Some (port : rect), Some (target : rect) ->
+            Some (frame, target.x -. port.x, target.y -. port.y)
+        | _ -> None in
+      let choose axis off lo size view =
+        let limit = cap st axis a in
+        let flow = max 0. (min limit (reveal lo (lo +. size) off view)) in
+        let interval (r : rect) =
+          match axis with X -> r.x, r.x +. r.w | Y -> r.y, r.y +. r.h in
+        let losses frame =
+          let node = frame.Lui_paint.f_rect in
+          let lo, hi = interval (area node) in
+          let box_lo, box_hi = interval node in
+          let clip_lo, clip_hi =
+            interval (Option.value ~default:node frame.f_clip) in
+          max box_lo clip_lo -. lo, hi -. min box_hi clip_hi in
+        let fits (before, after) = before <= 0. && after <= 0. in
+        let project at =
+          let x, y = match axis with X -> at, off_y | Y -> off_x, at in
+          Option.map losses (frame_at_scroll ~scrollport:a ~x ~y id) in
+        match geometry with
+        | Some (frame, x, y) ->
+            let projected = match axis with X -> x | Y -> y in
+            if abs_float (projected -. (lo -. off)) <= 1e-6 then flow
+            else (match within with
+              | None -> if rect_empty frame.Lui_paint.f_clipped then flow else off
+              | Some _ ->
+                  let before, after = losses frame in
+                  if fits (before, after) then off
+                  else if flow <> off && Option.exists fits (project flow) then flow
+                  else
+                    (* A sticky inset can keep the caret clipped throughout
+                       the normal reveal. Find where the clipped edge enters
+                       as the containing block releases it. *)
+                    let stop, edge = if before > 0. then 0., fst else limit, snd in
+                    let enters at =
+                      Option.exists (fun loss -> edge loss <= 0.) (project at) in
+                    let rec first_visible outside inside =
+                      if abs_float (inside -. outside) <= 0.001 then inside
+                      else
+                        let mid = (inside +. outside) *. 0.5 in
+                        if enters mid then first_visible outside mid
+                        else first_visible mid inside in
+                    if abs_float (stop -. off) <= 0.001 || not (enters stop) then flow
+                    else
+                      let at = first_visible off stop in
+                      if Option.exists fits (project at) then at else flow)
+        | None -> flow in
       let st, a1 =
-        set_offset env store st Y a
-          (reveal top (top +. nr.Lui_scene.h)
-             (offset st Y a) ar.Lui_scene.h)
+        set_offset env store st Y a (choose Y off_y top nr.h ar.h)
       in
       let st, a2 =
-        set_offset env store st X a
-          (reveal left (left +. nr.Lui_scene.w)
-             (offset st X a) ar.Lui_scene.w)
+        set_offset env store st X a (choose X off_x left nr.w ar.w)
       in
       (st, a1 @ a2)
     end

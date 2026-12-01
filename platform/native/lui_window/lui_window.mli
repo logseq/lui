@@ -347,6 +347,14 @@ module Ui : sig
 
   val set_content_rect : t -> (int -> Lui_scene.rect) -> unit
 
+  val set_presented_rect :
+    t -> frame:(int -> Lui_paint.frame option) ->
+    ?frame_at_scroll:(scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option) ->
+    (int -> Lui_scene.rect option) -> unit
+  (** Supply translated layout boxes and clipped paint frames for focus
+      and caret reveal. [frame_at_scroll] projects a frame at candidate
+      offsets without scrolling. Keep [set_content_rect] on the unscrolled layout. *)
+
   (** Layout-engine forwards for virtual-list math: the pieces
       scroll-target resolution, visible-range reports and
       reveal-on-focus need on logical items that may not be mounted.

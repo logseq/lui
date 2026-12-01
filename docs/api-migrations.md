@@ -1,5 +1,65 @@
 # LUI API migration guide
 
+### Sticky positioning in native window hosts
+
+Sticky nodes keep their normal flow slot. The host resolves inset
+constraints against the nearest scrollport and limits the offset to the
+containing block. Existing `Lui_window` hosts get the translated geometry
+through the window assembly. Custom hosts can supply live scroll state:
+
+```ocaml
+Lui_host.set_scroll_offsets host ~epoch:(fun () -> Ui.scroll_epoch ui)
+  ~x:(Ui.scroll_offset_x ui) ~y:(Ui.scroll_offset ui);
+Ui.set_presented_rect ui ~frame:(Lui_host.presented_frame host)
+  ~frame_at_scroll:(Lui_host.presented_frame_at_scroll host)
+  (Lui_host.presented_rect host);
+let pointer_rect id = Lui_host.presented_rect host id
+```
+
+Read `Lui_host.layout_rect` for unscrolled content extents. Hosts with a
+custom paint layout hook should feed `presented_rect` into that hook,
+and use the same rectangles for pointer and accessibility geometry.
+Set `z-index` on a sticky header that should cover neighboring rows.
+To phase in sticky placement, pass `~sticky:(fun store id -> ...)` with
+a stable eligibility predicate for the supported nodes. Omit it to
+enable all sticky nodes. Virtual lists still decide which rows to mount
+using flow geometry, so put a sticky header outside their recycled rows.
+Focus reveal preserves the scroll position of a pinned control with any
+visible area. Caret reveal checks each axis independently against the
+paint clip. With frame projection, it can move past a sticky inset to
+reveal a caret that still clips at its normal flow reveal offset.
+
+Direct `Lui_scroll.scroll_show` callers can pass `~presented_rect` and
+`~presented_frame` together to enable sticky-aware visibility checks.
+If either geometry callback is omitted, reveal uses the flow rects.
+Pass `~frame_at_scroll:(Lui_host.presented_frame_at_scroll host)` to
+preview offsets with the default layout hook. Hosts with a custom paint
+layout hook can supply a preview that uses their own paint geometry.
+
+Both host frame queries include the viewport in `f_clip`. Promoted
+popups start a new clip chain at the viewport. In a `Lui_paint.walk`,
+the root and promoted popups start with `f_clip = None` instead.
+Use `Lui_scene.rect_empty frame.f_clipped` to test visibility. A
+presented frame can have an empty intersection on one axis and a
+positive span on the other.
+`Lui_paint.frame_of` accepts `?intersect` for computing the node's
+clipped bounds and its children's inherited clip. Existing callers can
+omit it to keep using `Lui_scene.rect_intersect`. The host frame queries
+supply an intersection that preserves both axes independently.
+Use `Lui_host.viewport host` for the window's device-pixel bounds, with
+origin `(0, 0)`.
+When scroll offsets change, continue to call `Lui_host.note_moved host id`
+for each moved scroll container so retained paint also updates ordinary
+descendants. Window assembly forwards these hints from `Ui.paint_hints`.
+
+Custom AppKit hosts can call `Lui_ax.set_hit_order bridge visible_ids`
+after refreshing frames. Supply the complete list of point-hit candidates
+with nonempty clipped frames, in back-to-front paint order. Omitted
+elements remain in semantic traversal and are excluded from point hits.
+Logseq builds this list from the same clipped paint walk it uses to publish
+AppKit frames. Hosts that never supply an order keep semantic point hits.
+Passing an empty list leaves point hits to AppKit.
+
 ### Canceling a Linux file chooser when the host closes
 
 `Lui_shell_linux.open_dialog` and `save_dialog` accept an optional

@@ -3620,9 +3620,9 @@ let assembly_renderer =
       (fun (s : Lui_scene.t) ->
          Bytes.create (s.Lui_scene.width * s.Lui_scene.height * 4)) }
 
-let assembly_of store =
+let assembly_of ?(layout = (module Fake_layout : Lui_host.LAYOUT_ENGINE)) store =
   let asm =
-    Assembly.create ~layout:(module Fake_layout)
+    Assembly.create ~layout
       ~scale_cell:(ref 1.) ~text:assembly_text
       ~renderer:assembly_renderer ~width:200 ~height:200 ()
   in
@@ -3676,6 +3676,188 @@ let test_assembly_scroll_caps () =
      scroll now hits item 4 where it slid in *)
   Alcotest.(check (option int)) "scrolled hit" (Some 4)
     (hit (Assembly.store asm) (Assembly.rects asm) ~x:10. ~y:90.)
+
+let test_assembly_sticky_scroll () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll);
+      CreateNode (3, Box); CreateNode (4, Column); CreateNode (5, Button);
+      CreateNode (6, Button); CreateNode (7, Button);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+      InsertChild (2, 4, 1); InsertChild (2, 7, 2);
+      InsertChild (4, 5, 0); InsertChild (4, 6, 1);
+      SetProp (2, HeightValue, IntValue 100);
+      SetProp (3, HeightValue, IntValue 30);
+      SetProp (4, HeightValue, IntValue 130);
+      SetProp (5, HeightValue, IntValue 20);
+      SetProp (5, Position, StringValue "sticky");
+      SetProp (5, InsetTop, FloatValue (-4.));
+      SetProp (5, ZIndex, IntValue 2);
+      SetProp (5, BackgroundValue, StringValue "#c11729");
+      SetProp (6, HeightValue, IntValue 110);
+      SetProp (7, HeightValue, IntValue 140) ] in
+  let rects = Assembly.rects asm and store = Assembly.store asm in
+  let header_y () = (Rects.get rects 5).y in
+  let scroll delta =
+    ignore (Assembly.handle asm (Input.Wheel (0., delta)));
+    ignore (Assembly.repaint asm) in
+  let check_y = Alcotest.(check (float 0.001)) in
+  check_y "header begins in flow" 30. (header_y ());
+  ignore (Assembly.handle asm (Input.Move (10., 10.)));
+  scroll (-1.);
+  check_y "header sticks at the inset" (-4.) (header_y ());
+  check_y "row keeps its flow slot" 6. (Rects.get rects 6).y;
+  let scene = Lui_host.scene (Assembly.host asm) in
+  Alcotest.(check bool) "retained header paint uses the pinned position" true
+    (List.exists (function
+      | Fill f -> f.fcolor = Lui_scene.color 193 23 41 255 && f.frect.y = -4.
+      | _ -> false) scene.ops);
+  Alcotest.(check (option int)) "header wins the overlap" (Some 5)
+    (hit store rects ~x:10. ~y:10.);
+  ignore (Assembly.handle asm (key Input.Tab));
+  let ui = Assembly.ui asm in
+  Alcotest.(check int) "Tab focuses the pinned header" 5 (Ui.focused ui);
+  check_y "focus does not scroll to the header's flow slot" 44.
+    (Ui.scroll_offset ui 2);
+  let move_scrollport generation ops =
+    Lui_store.apply_batch store { generation; ops };
+    ignore (Assembly.repaint asm) in
+  move_scrollport 2
+    [ SetProp (2, Position, StringValue "relative");
+      SetProp (2, InsetTop, FloatValue 12.) ];
+  check_y "header follows the shifted scrollport edge" 8. (header_y ());
+  Alcotest.(check (option int)) "shifted clip keeps the pinned header hittable"
+    (Some 5) (hit store rects ~x:10. ~y:21.);
+  move_scrollport 3 [ RemoveProp (2, Position); RemoveProp (2, InsetTop) ];
+  scroll (-2.5);
+  check_y "header releases at the end of its group" (-14.) (header_y ());
+  Alcotest.(check (option int)) "next section wins below the released header" (Some 7)
+    (hit store rects ~x:10. ~y:10.)
+
+let test_assembly_sticky_focus_clip () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Split);
+      CreateNode (4, Column); CreateNode (5, Column); CreateNode (6, Box);
+      CreateNode (7, Button); CreateNode (8, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 8, 1);
+      InsertChild (3, 4, 0); InsertChild (4, 5, 0);
+      InsertChild (5, 6, 0); InsertChild (5, 7, 1);
+      SetProp (2, HeightValue, IntValue 100);
+      SetProp (3, HeightValue, IntValue 50);
+      SetProp (4, HeightValue, IntValue 50);
+      SetProp (5, HeightValue, IntValue 130);
+      SetProp (6, HeightValue, IntValue 30);
+      SetProp (7, HeightValue, IntValue 20);
+      SetProp (7, Position, StringValue "sticky");
+      SetProp (7, InsetTop, FloatValue (-4.));
+      SetProp (8, HeightValue, IntValue 250) ] in
+  let store = Assembly.store asm and ui = Assembly.ui asm in
+  let rects = Assembly.rects asm in
+  let check_y = Alcotest.(check (float 0.001)) in
+  ignore (Assembly.handle asm (Input.Move (10., 10.)));
+  ignore (Assembly.handle asm (Input.Wheel (0., -1.5)));
+  ignore (Assembly.repaint asm);
+  check_y "header is pinned to the outer scrollport" (-4.) (Rects.get rects 7).y;
+  Alcotest.(check bool) "pane clips the pinned header" true
+    (hit store rects ~x:10. ~y:10. <> Some 7);
+  ignore (Assembly.handle asm (key Input.Tab));
+  Alcotest.(check int) "Tab focuses the header" 7 (Ui.focused ui);
+  check_y "focus reveals the clipped header" 30. (Ui.scroll_offset ui 2);
+  ignore (Assembly.repaint asm);
+  Alcotest.(check (option int)) "revealed header can be hit" (Some 7)
+    (hit store rects ~x:10. ~y:10.)
+
+let test_assembly_sticky_caret_reveal () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
+      CreateNode (4, Box); CreateNode (5, Textarea); CreateNode (6, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+      InsertChild (3, 4, 0); InsertChild (3, 5, 1); InsertChild (3, 6, 2);
+      SetProp (2, HeightValue, IntValue 100);
+      SetProp (3, HeightValue, IntValue 320);
+      SetProp (4, HeightValue, IntValue 30);
+      SetProp (5, HeightValue, IntValue 40);
+      SetProp (5, Position, StringValue "sticky");
+      SetProp (5, InsetTop, FloatValue (-4.));
+      SetProp (6, HeightValue, IntValue 250) ] in
+  let store = Assembly.store asm and ui = Assembly.ui asm in
+  let cancel =
+    Ui.register_textarea ui store ~node:5
+      { snapshot = (fun () -> { text = "a"; selection = { anchor = 0; head = 0 } });
+        propose = ignore; focus_changed = ignore; key_down = (fun _ _ ~repeat:_ -> false) }
+  in
+  Ui.set_caret_ops ui (fun _ _ _ ~lw:_ ~lh:_ ->
+    { c_before = Fun.id; c_after = Fun.id; c_up = Fun.id; c_down = Fun.id;
+      c_rect = (fun _ -> 5., 0., 16.) });
+  Ui.set_focused ui store 5;
+  ignore (Ui.scroll_to ui store 2 66.);
+  ignore (Assembly.repaint asm);
+  let check_y = Alcotest.(check (float 0.001)) in
+  let rects = Assembly.rects asm in
+  check_y "the first caret line starts above the clip" (-4.) (Rects.get rects 5).y;
+  ignore (Ui.reveal_textarea_caret ui store);
+  ignore (Assembly.repaint asm);
+  check_y "the first caret line is fully visible" 0. (Rects.get rects 5).y;
+  cancel ();
+  let verify_caret ~x ~y ~offset_x ~section_x ~label =
+    let module Caret_layout = struct
+      include Fake_layout
+      let sync ?scale ?measure ?text_flow ?image_measure ?hidden ?ctx_anchor
+          ?vport ?anchor_shift ~width ~height t store =
+        Fake_layout.sync ?scale ?measure ?text_flow ?image_measure ?hidden
+          ?ctx_anchor ?vport ?anchor_shift ~width ~height t store;
+        let place id x w = Hashtbl.replace t id { (Hashtbl.find t id) with x; w } in
+        place 2 0. 100.;
+        place 3 section_x 240.;
+        place 4 section_x 240.;
+        place 5 section_x 240.
+    end in
+    let asm = assembly_of ~layout:(module Caret_layout)
+      [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
+        CreateNode (4, Box); CreateNode (5, Textarea); CreateNode (6, Box);
+        InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+        InsertChild (3, 4, 0); InsertChild (3, 5, 1); InsertChild (2, 6, 1);
+        SetProp (2, HeightValue, IntValue 100);
+        SetProp (3, HeightValue, IntValue 320);
+        SetProp (3, Overflow, StringValue "clip");
+        SetProp (4, HeightValue, IntValue 30);
+        SetProp (5, HeightValue, IntValue 120);
+        SetProp (5, Position, StringValue "sticky");
+        SetProp (5, InsetTop, FloatValue 0.);
+        SetProp (6, HeightValue, IntValue 250) ] in
+    let store = Assembly.store asm and ui = Assembly.ui asm in
+    let cancel =
+      Ui.register_textarea ui store ~node:5
+        { snapshot = (fun () -> { text = "a"; selection = { anchor = 0; head = 0 } });
+          propose = ignore; focus_changed = ignore; key_down = (fun _ _ ~repeat:_ -> false) } in
+    Ui.set_caret_ops ui (fun _ _ _ ~lw:_ ~lh:_ ->
+      { c_before = Fun.id; c_after = Fun.id; c_up = Fun.id; c_down = Fun.id;
+        c_rect = (fun _ -> x, y, 16.) });
+    Ui.set_focused ui store 5;
+    ignore (Ui.scroll_to ui store 2 66.);
+    ignore (Ui.scroll_to ~axis:X ui store 2 offset_x);
+    ignore (Assembly.repaint asm);
+    let visible () =
+      match Lui_host.presented_frame (Assembly.host asm) 5 with
+      | None -> false
+      | Some { f_rect = r; f_clipped = clip; _ } ->
+          let caret = Lui_scene.rect (r.x +. x) (r.y +. y) 2. 16. in
+          Lui_scene.rect_intersect caret clip = caret in
+    Alcotest.(check bool) (label ^ " initially clipped") false (visible ());
+    ignore (Ui.reveal_textarea_caret ui store);
+    ignore (Assembly.repaint asm);
+    Alcotest.(check bool) (label ^ " caret revealed") true (visible ());
+    let scroll = Ui.scroll_offset ui 2 in
+    cancel ();
+    scroll in
+  let section_end = verify_caret ~x:5. ~y:90. ~offset_x:0. ~section_x:0.
+      ~label:"sticky section end" in
+  Alcotest.(check bool) "section advanced far enough to release the inset"
+    true (section_end > 200.);
+  let horizontal = verify_caret ~x:5. ~y:5. ~offset_x:20. ~section_x:0.
+      ~label:"horizontal-only clip" in
+  check_y "horizontal reveal preserves vertical scroll" 66. horizontal;
+  ignore (verify_caret ~x:5. ~y:90. ~offset_x:0. ~section_x:120.
+    ~label:"sticky section with a horizontally offscreen clip")
 
 let ordinary_menu_ops selected =
   [
@@ -5588,6 +5770,9 @@ let () =
           Alcotest.test_case "native IME marked position" `Quick test_native_ime_marked_position;
           Alcotest.test_case "scroll caps" `Quick
             test_assembly_scroll_caps;
+          Alcotest.test_case "sticky scroll" `Quick test_assembly_sticky_scroll;
+          Alcotest.test_case "sticky focus clip" `Quick test_assembly_sticky_focus_clip;
+          Alcotest.test_case "sticky caret reveal" `Quick test_assembly_sticky_caret_reveal;
           Alcotest.test_case "inset scroll caps" `Quick test_assembly_inset_scroll_caps;
           Alcotest.test_case "nested clip scroll caps" `Quick test_assembly_nested_clip_caps;
           Alcotest.test_case "intrinsic menu scroll" `Quick test_assembly_menu_scroll;
