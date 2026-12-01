@@ -17,7 +17,8 @@ The optional callback returns the proposed vertical offset unchanged by
 default. The same callback can be passed to `Lui_scroll.scroll_show` by
 custom focus drivers. Caret reveal continues to use the paint clip chain.
 Whole-control reveal skips nested scrollports with zero range on both
-axes when finding a scrollable ancestor. Those scrollports still clip.
+axes when finding a scrollable ancestor. Those scrollports still clip,
+and focus inside a presented overlay cannot scroll its background.
 
 `Lui_paint.opaque_background hooks style` reports whether an explicit,
 resolved background has fully opaque color stops. Resolve the style with

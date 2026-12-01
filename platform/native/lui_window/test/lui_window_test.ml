@@ -4876,13 +4876,19 @@ let test_select_keyboard_lifecycle () =
 let test_menu_trigger_keyboard_lifecycle () =
   let store = store_of [
     CreateNode (1, Root);
-    CreateNode (2, MenuTrigger); InsertChild (1, 2, 0);
+    CreateNode (5, Scroll); InsertChild (1, 5, 0);
+    CreateNode (2, MenuTrigger); InsertChild (5, 2, 0);
     SetProp (2, TextValue, StringValue "Options");
     CreateNode (3, DropdownMenu); InsertChild (2, 3, 0);
     CreateNode (4, MenuItem); InsertChild (3, 4, 0);
     SetProp (4, TextValue, StringValue "First");
   ] in
   let ui = Ui.create () and rects = Rects.create () in
+  Ui.set_scroll_cap_x ui 5 100.;
+  Ui.set_content_rect ui (function
+    | 2 -> rect 20. 0. 32. 32.
+    | 3 | 4 -> rect 100. 32. 40. 32.
+    | _ -> rect 0. 0. 80. 100.);
   let handle input =
     ignore (Ui.handle ui store rects input);
     ignore (Ui.store_changed ui store)
@@ -4892,6 +4898,8 @@ let test_menu_trigger_keyboard_lifecycle () =
   handle (key Input.Return);
   Alcotest.(check int) "Enter opens the menu" 3 (Ui.open_menu ui);
   Alcotest.(check int) "Open moves focus to the first item" 4 (Ui.focused ui);
+  Alcotest.(check (float 0.001)) "Menu focus leaves background scroll unchanged"
+    0. (Ui.scroll_offset_x ui 5);
   handle (key Input.Escape);
   Alcotest.(check int) "Escape returns focus to the trigger" 2 (Ui.focused ui);
   handle (key Input.Space);

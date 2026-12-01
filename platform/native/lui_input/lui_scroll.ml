@@ -225,6 +225,7 @@ let scroll_ancestor ~require_range store st id =
     if scrollable store cur
        && (not require_range || cap st X cur > 0. || cap st Y cur > 0.)
     then Some cur
+    else if require_range && Lui_query.presented_overlay store cur then None
     else
       match Lui_store.parent store cur with
       | Some p -> go p
