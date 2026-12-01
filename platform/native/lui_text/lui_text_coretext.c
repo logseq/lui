@@ -997,6 +997,12 @@ static CGColorSpaceRef lui_srgb(void)
   return cs;
 }
 
+static double lui_shade_gray(double shade)
+{
+  if (shade <= 0.0031308) return shade * 12.92;
+  return 1.055 * pow(shade, 1.0 / 2.4) - 0.055;
+}
+
 /* rasterize : font -> glyph id -> scale -> dx -> shade -> bitmap option
    A bitmap is (left, top, w, h, color, bytes): the pixel box relative to
    the glyph's origin, and coverage (1 byte per pixel) or premultiplied
@@ -1037,7 +1043,8 @@ CAMLprim value lui_ct_rasterize(value vfont, value vid, value vscale,
   vbytes = caml_alloc_string((mlsize_t)(w * h * bpp));
 
   CGContextRef ctx;
-  int backdrop = shade < 0.5 ? 255 : 0;
+  double gray = color ? 0.0 : lui_shade_gray(shade);
+  int backdrop = gray < 0.5 ? 255 : 0;
   if (color) {
     /* Premultiplied RGBA: the atlas and every backend sample the bytes
        as R,G,B,A, so the context must write that memory order. */
@@ -1069,7 +1076,6 @@ CAMLprim value lui_ct_rasterize(value vfont, value vid, value vscale,
   CGContextSetShouldSubpixelPositionFonts(ctx, true);
   CGContextSetAllowsFontSubpixelQuantization(ctx, false);
   CGContextSetShouldSubpixelQuantizeFonts(ctx, false);
-  double gray = color ? 0.0 : shade;
   CGContextSetRGBFillColor(ctx, gray, gray, gray, 1.0);
   CGContextScaleCTM(ctx, s, s);
   /* The bitmap's rows go from its top; the context's origin is at its
