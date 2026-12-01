@@ -5,7 +5,7 @@
 external c_available : unit -> bool = "lui_fetch_available"
 
 external c_perform :
-  string -> string -> string array -> string -> int -> int -> int ->
+  string -> string -> string array -> string -> int -> int -> int64 ->
   bool * int * string * string * string
   = "lui_fetch_perform_bc" "lui_fetch_perform"
 
@@ -13,6 +13,7 @@ external resolve_redirect : string -> string -> string option
   = "lui_fetch_resolve_redirect"
 
 external same_origin : string -> string -> bool = "lui_fetch_same_origin"
+external ticks_ms : unit -> int64 = "lui_fetch_ticks_ms"
 
 type request = {
   url : string;
@@ -157,7 +158,7 @@ let parse_headers raw =
   in
   go [] [] (String.split_on_char '\n' raw)
 
-let request_once (r : request) =
+let request_once (r : request) timeout =
   if not (url_allowed ~allow_private:r.allow_private r.url) then
     Error ("refusing to fetch " ^ r.url)
   else
@@ -167,13 +168,13 @@ let request_once (r : request) =
     let ok, status, err, raw_headers, body =
       c_perform r.url r.meth hdrs r.body
         (if r.follow_redirects then 1 else 0)
-        r.max_redirects r.timeout_ms
+        r.max_redirects timeout
     in
     if not ok then Error (if err = "" then "request failed" else err)
     else Ok { status; headers = parse_headers raw_headers; body }
 
-let rec perform_windows (r : request) remaining =
-  match request_once r with
+let rec perform_windows (r : request) remaining deadline =
+  match request_once r deadline with
   | Ok response when r.follow_redirects ->
     let location =
       List.find_map
@@ -200,14 +201,17 @@ let rec perform_windows (r : request) remaining =
               | "content-length" | "content-type" | "transfer-encoding" -> not switch_to_get
               | _ -> true) r.headers in
           let meth, body = if switch_to_get then "GET", "" else r.meth, r.body in
-          perform_windows { r with url; meth; body; headers } (remaining - 1)
+          perform_windows { r with url; meth; body; headers } (remaining - 1) deadline
         | _ -> Error "invalid or disallowed redirect URL")
     | _ -> Ok response)
   | result -> result
 
 let perform (r : request) =
-  if Sys.win32 then perform_windows r r.max_redirects
-  else request_once r
+  let timeout = Int64.of_int (max 0 r.timeout_ms) in
+  if Sys.win32 then
+    let deadline = if timeout = 0L then 0L else Int64.add (ticks_ms ()) timeout in
+    perform_windows r r.max_redirects deadline
+  else request_once r timeout
 
 (* ---- base64 ---- *)
 

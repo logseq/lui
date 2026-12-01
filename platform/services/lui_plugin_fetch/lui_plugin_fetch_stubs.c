@@ -187,7 +187,7 @@ static value perform_impl(value v_url, value v_method, value v_headers,
   p_curl_easy_setopt(c, LUI_CURLOPT_FOLLOWLOCATION,
                      Long_val(v_follow) ? 1L : 0L);
   p_curl_easy_setopt(c, LUI_CURLOPT_MAXREDIRS, Long_val(v_maxredirs));
-  long timeout_ms = Long_val(v_timeout);
+  long timeout_ms = Int64_val(v_timeout);
   if (timeout_ms > 0) {
     p_curl_easy_setopt(c, LUI_CURLOPT_TIMEOUT_MS, timeout_ms);
     p_curl_easy_setopt(c, LUI_CURLOPT_CONNECTTIMEOUT_MS, timeout_ms);
@@ -280,7 +280,7 @@ CAMLprim value lui_fetch_perform_bc(value *argv, int argn)
   X(WinHttpOpen) X(WinHttpCrackUrl) X(WinHttpSetTimeouts) \
   X(WinHttpConnect) X(WinHttpOpenRequest) X(WinHttpSetOption) \
   X(WinHttpSendRequest) X(WinHttpReceiveResponse) X(WinHttpQueryHeaders) \
-  X(WinHttpQueryDataAvailable) X(WinHttpReadData) X(WinHttpCloseHandle)
+  X(WinHttpSetStatusCallback) X(WinHttpReadData) X(WinHttpCloseHandle)
 #define DECLARE(name) static __typeof__(name) *p_##name;
 HTTP_FUNCTIONS(DECLARE)
 DECLARE(UrlCombineW)
@@ -320,6 +320,12 @@ CAMLprim value lui_fetch_available(value unit)
 {
   (void)unit;
   return Val_bool(winhttp_available());
+}
+
+CAMLprim value lui_fetch_ticks_ms(value unit)
+{
+  (void)unit;
+  return caml_copy_int64(GetTickCount64());
 }
 
 static WCHAR *wide_string(value str)
@@ -439,7 +445,72 @@ struct win_response {
   size_t length;
 };
 
-static DWORD read_response(HINTERNET request, struct win_response *response)
+struct win_request {
+  LONG references;
+  HANDLE completed;
+  char *body;
+  WCHAR *headers;
+  DWORD error;
+  DWORD received;
+  char buffer[16384];
+};
+
+static void release_request(struct win_request *state)
+{
+  if (InterlockedDecrement(&state->references) == 0) {
+    if (state->completed) CloseHandle(state->completed);
+    free(state->body);
+    free(state->headers);
+    free(state);
+  }
+}
+
+static void CALLBACK request_status(HINTERNET handle, DWORD_PTR context,
+    DWORD status, LPVOID information, DWORD size)
+{
+  (void)handle;
+  struct win_request *state = (struct win_request *)context;
+  if (!state) return;
+  switch (status) {
+    case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
+      release_request(state);
+      return;
+    case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+      state->error = ((WINHTTP_ASYNC_RESULT *)information)->dwError;
+      break;
+    case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+      state->received = size;
+      break;
+    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+    case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+      break;
+    default:
+      return;
+  }
+  SetEvent(state->completed);
+}
+
+static DWORD wait_for_request(BOOL started, struct win_request *state, ULONGLONG deadline)
+{
+  if (!started) return GetLastError();
+  for (;;) {
+    DWORD delay = INFINITE;
+    if (deadline) {
+      ULONGLONG now = GetTickCount64();
+      if (now >= deadline) return ERROR_WINHTTP_TIMEOUT;
+      ULONGLONG remaining = deadline - now;
+      delay = remaining >= INFINITE ? INFINITE - 1 : (DWORD)remaining;
+    }
+    DWORD result = WaitForSingleObject(state->completed, delay);
+    if (result == WAIT_TIMEOUT) continue;
+    if (result != WAIT_OBJECT_0) return GetLastError();
+    if (deadline && GetTickCount64() >= deadline) return ERROR_WINHTTP_TIMEOUT;
+    return state->error;
+  }
+}
+
+static DWORD read_response(HINTERNET request, struct win_request *state,
+                           ULONGLONG deadline, struct win_response *response)
 {
   DWORD size = sizeof(response->status);
   if (!p_WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
@@ -459,11 +530,13 @@ static DWORD read_response(HINTERNET request, struct win_response *response)
 
   size_t capacity = 0;
   for (;;) {
-    DWORD available = 0, received = 0;
-    if (!p_WinHttpQueryDataAvailable(request, &available)) return GetLastError();
-    if (!available) return ERROR_SUCCESS;
-    if (available > LUI_FETCH_MAX_BODY - response->length) return ERROR_FILE_TOO_LARGE;
-    size_t needed = response->length + available;
+    error = wait_for_request(p_WinHttpReadData(request, state->buffer,
+          sizeof(state->buffer), NULL), state, deadline);
+    if (error) return error;
+    DWORD received = state->received;
+    if (!received) return ERROR_SUCCESS;
+    if (received > LUI_FETCH_MAX_BODY - response->length) return ERROR_FILE_TOO_LARGE;
+    size_t needed = response->length + received;
     if (needed > capacity) {
       capacity = capacity ? capacity * 2 : 8192;
       if (capacity < needed) capacity = needed;
@@ -472,24 +545,27 @@ static DWORD read_response(HINTERNET request, struct win_response *response)
       if (!larger) return ERROR_OUTOFMEMORY;
       response->body = larger;
     }
-    if (!p_WinHttpReadData(request, response->body + response->length, available, &received))
-      return GetLastError();
-    if (!received) return ERROR_SUCCESS;
+    memcpy(response->body + response->length, state->buffer, received);
     response->length += received;
   }
 }
 
-static DWORD winhttp_request(WCHAR *url, const WCHAR *method, const WCHAR *headers,
-                             char *body, DWORD length, int timeout,
+static DWORD winhttp_request(WCHAR *url, const WCHAR *method, WCHAR **headers,
+                             char **body, DWORD length, ULONGLONG deadline,
                              struct win_response *response)
 {
+  if (deadline && GetTickCount64() >= deadline) return ERROR_WINHTTP_TIMEOUT;
   URL_COMPONENTS parts = {0};
   if (!crack_http_url(url, &parts)) return GetLastError();
   WCHAR *host = malloc(((size_t)parts.dwHostNameLength + 1) * sizeof(*host));
   WCHAR *path = malloc(((size_t)parts.dwUrlPathLength + parts.dwExtraInfoLength + 2) * sizeof(*path));
   HINTERNET session = NULL, connection = NULL, request = NULL;
+  struct win_request *state = calloc(1, sizeof(*state));
   DWORD error = ERROR_OUTOFMEMORY;
-  if (!host || !path) goto done;
+  if (state) state->references = 1;
+  if (!host || !path || !state) goto done;
+  state->completed = CreateEventW(NULL, FALSE, FALSE, NULL);
+  if (!state->completed) goto winhttp_error;
   wmemcpy(host, parts.lpszHostName, parts.dwHostNameLength);
   host[parts.dwHostNameLength] = L'\0';
   DWORD path_length = parts.dwUrlPathLength;
@@ -502,8 +578,8 @@ static DWORD winhttp_request(WCHAR *url, const WCHAR *method, const WCHAR *heade
   if (fragment) *fragment = L'\0';
 
   session = p_WinHttpOpen(L"lui-plugin-fetch/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-  if (!session || (timeout > 0 && !p_WinHttpSetTimeouts(session, timeout, timeout, timeout, timeout)))
+                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+  if (!session || !p_WinHttpSetTimeouts(session, 0, 0, 0, 0))
     goto winhttp_error;
   connection = p_WinHttpConnect(session, host, parts.nPort, 0);
   if (!connection) goto winhttp_error;
@@ -513,12 +589,31 @@ static DWORD winhttp_request(WCHAR *url, const WCHAR *method, const WCHAR *heade
   if (!request) goto winhttp_error;
   DWORD disabled = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES;
   DWORD autologon = WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH;
+  DWORD_PTR context = (DWORD_PTR)state;
+  DWORD notifications = WINHTTP_CALLBACK_FLAG_SENDREQUEST_COMPLETE |
+      WINHTTP_CALLBACK_FLAG_HEADERS_AVAILABLE | WINHTTP_CALLBACK_FLAG_READ_COMPLETE |
+      WINHTTP_CALLBACK_FLAG_REQUEST_ERROR | WINHTTP_CALLBACK_FLAG_HANDLES;
   if (!p_WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled)) ||
       !p_WinHttpSetOption(request, WINHTTP_OPTION_AUTOLOGON_POLICY, &autologon, sizeof(autologon)) ||
-      !p_WinHttpSendRequest(request, headers, headers ? (DWORD)-1 : 0, body, length, length, 0) ||
-      !p_WinHttpReceiveResponse(request, NULL))
+      !p_WinHttpSetOption(request, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)) ||
+      p_WinHttpSetStatusCallback(request, request_status, notifications, 0) == WINHTTP_INVALID_STATUS_CALLBACK)
     goto winhttp_error;
-  error = read_response(request, response);
+  /* The closing callback owns the buffers until WinHTTP
+     finishes cancellation or completes the request normally. */
+  InterlockedIncrement(&state->references);
+  state->body = *body;
+  state->headers = *headers;
+  *body = NULL;
+  *headers = NULL;
+  if (deadline && GetTickCount64() >= deadline) {
+    error = ERROR_WINHTTP_TIMEOUT;
+    goto done;
+  }
+  error = wait_for_request(p_WinHttpSendRequest(request, state->headers, state->headers ? (DWORD)-1 : 0,
+        state->body, length, length, context), state, deadline);
+  if (!error)
+    error = wait_for_request(p_WinHttpReceiveResponse(request, NULL), state, deadline);
+  if (!error) error = read_response(request, state, deadline, response);
   goto done;
 
 winhttp_error:
@@ -527,6 +622,7 @@ done:
   if (request) p_WinHttpCloseHandle(request);
   if (connection) p_WinHttpCloseHandle(connection);
   if (session) p_WinHttpCloseHandle(session);
+  if (state) release_request(state);
   free(path);
   free(host);
   return error;
@@ -546,13 +642,13 @@ CAMLprim value lui_fetch_perform(value url_v, value method_v, value headers_v,
   size_t length = caml_string_length(body_v);
   char *body = length && length <= MAXDWORD ? malloc(length) : NULL;
   if (body) memcpy(body, String_val(body_v), length);
-  intnat timeout = Long_val(timeout_v);
+  ULONGLONG deadline = (ULONGLONG)Int64_val(timeout_v);
   struct win_response response = {0};
   DWORD error = ERROR_INVALID_PARAMETER;
   if (url && method && (headers || Wosize_val(headers_v) == 0)
-      && (body || length == 0) && timeout >= 0 && timeout <= INT_MAX && winhttp_available()) {
+      && (body || length == 0) && winhttp_available()) {
     caml_enter_blocking_section();
-    error = winhttp_request(url, method, headers, body, (DWORD)length, (int)timeout, &response);
+    error = winhttp_request(url, method, &headers, &body, (DWORD)length, deadline, &response);
     caml_leave_blocking_section();
   }
   free(body);
@@ -563,6 +659,8 @@ CAMLprim value lui_fetch_perform(value url_v, value method_v, value headers_v,
   char message[128] = "";
   if (error == ERROR_FILE_TOO_LARGE)
     strcpy(message, "lui_plugin_fetch: response exceeds 32 MiB cap");
+  else if (error == ERROR_WINHTTP_TIMEOUT)
+    strcpy(message, "lui_plugin_fetch: request timed out");
   else if (error)
     snprintf(message, sizeof(message), "lui_plugin_fetch: Windows HTTP error %lu", (unsigned long)error);
   error_v = caml_copy_string(message);
@@ -620,6 +718,12 @@ CAMLprim value lui_fetch_perform_bc(value *argv, int argn)
 #endif
 
 #if !defined(_WIN32)
+CAMLprim value lui_fetch_ticks_ms(value unit)
+{
+  (void)unit;
+  return caml_copy_int64(0);
+}
+
 CAMLprim value lui_fetch_same_origin(value left_v, value right_v)
 {
   (void)left_v; (void)right_v;

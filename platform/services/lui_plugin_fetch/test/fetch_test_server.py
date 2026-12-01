@@ -11,6 +11,7 @@ Endpoints:
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -42,7 +43,24 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _route(self):
-        if self.path == "/redirect":
+        if self.path in ("/slow_redirect", "/slow_redirect_hop"):
+            time.sleep(0.35)
+            self.send_response(302)
+            self.send_header("Location", "/slow_redirect_hop" if self.path == "/slow_redirect" else "/slow_body")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif self.path == "/slow_body":
+            self.send_response(200)
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            try:
+                for byte in b"body":
+                    self.wfile.write(bytes([byte]))
+                    self.wfile.flush()
+                    time.sleep(0.35)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        elif self.path == "/redirect":
             self.send_response(302)
             self.send_header("Location", "/get")
             self.send_header("Content-Length", "0")

@@ -160,6 +160,19 @@ let test_no_redirect base =
   in
   check int "302 kept" 302 status
 
+let test_request_deadline base =
+  List.iter (fun (path, timeout, expect_timeout) ->
+      let status, error, _, body = must_call
+        (Printf.sprintf {|{"url":"%s%s","timeout_ms":%d}|} base path timeout) in
+      if expect_timeout then (
+        check int "deadline returns a transport failure" 0 status;
+        check bool "deadline error reported" true (error <> "")
+      ) else (
+        check int "disabled deadline permits completion" 200 status;
+        check string "complete response body" "body" body
+      ))
+    ["/slow_redirect", 900, true; "/slow_body", 800, true; "/slow_redirect", 0, false]
+
 let test_status_passthrough base =
   let status, error, _, _ =
     must_call (Printf.sprintf {|{"url":"%s/status/404"}|} base)
@@ -213,6 +226,8 @@ let () =
               Alcotest.test_case "redirect" `Quick (with_server test_redirect);
               Alcotest.test_case "no redirect" `Quick
                 (with_server test_no_redirect);
+              Alcotest.test_case "overall request deadline" `Quick
+                (with_server test_request_deadline);
               Alcotest.test_case "status passthrough" `Quick
                 (with_server test_status_passthrough);
               Alcotest.test_case "transport error" `Quick test_transport_error;
