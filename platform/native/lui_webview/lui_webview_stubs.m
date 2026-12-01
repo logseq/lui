@@ -618,6 +618,7 @@ typedef struct {
   int (*XMapWindow)(void *, unsigned long);
   int (*XUnmapWindow)(void *, unsigned long);
   int (*XFlush)(void *);
+  int (*XSync)(void *, int);
   bool (*wpe_loader_init)(const char *);
   bool (*wpe_fdo_initialize_shm)(void);
   void *(*wpe_view_backend_exportable_fdo_create)(
@@ -981,6 +982,7 @@ static int lui_gtk_init(void)
     BIND(G.x11, XMapWindow);
     BIND(G.x11, XUnmapWindow);
     BIND(G.x11, XFlush);
+    BIND(G.x11, XSync);
     if (!G.gtk_init_check(NULL, NULL)) {
       snprintf(G.err, sizeof G.err, "gtk_init_check failed (no display?)");
       return -1;
@@ -1311,7 +1313,13 @@ static void lui_gtk_destroy(LuiWv *w)
     G.g_signal_handler_disconnect(w->web, w->wpe->load_signal);
     G.g_signal_handler_disconnect(w->web, w->wpe->failure_signal);
     G.g_object_unref(w->web);
-  } else if (w->win != NULL) G.gtk_widget_destroy(w->win);
+  } else if (w->win != NULL) {
+    G.gtk_widget_destroy(w->win);
+    /* Finish destroying the reparented X11 child before the caller can
+       destroy its host window on a separate X connection. */
+    if (w->dpy != NULL && w->host_xid != 0 && w->xid != 0)
+      G.XSync(w->dpy, 0);
+  }
   w->win = w->web = NULL;
 }
 

@@ -271,6 +271,18 @@ the overlay placement. Wayland hosts still clip the composited frame
 themselves. Existing `layout_webview` and `set_frame` calls continue to place the
 whole view in the supplied rectangle.
 
+### Destroying X11 webviews during host shutdown
+
+Destroy each attached webview before destroying the X11 host window.
+`Lui_webview.destroy` now waits for GTK's separate X11 connection to
+finish destroying the child window. Use explicit teardown to ensure the
+host window remains alive until the child is gone.
+
+```ocaml
+List.iter Lui_webview.destroy views;
+Lui_sdl3.destroy_window window
+```
+
 ### Named actions in the Linux accessibility bridge
 
 Use `Lui_ax_linux.set_custom_actions` to publish a snapshot keyed by
