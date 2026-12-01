@@ -1,5 +1,43 @@
 # LUI API migration guide
 
+### Fitting candidates in the experimental SDL renderer
+
+`ViewThatFits` now lays out the first candidate whose natural size fits
+along its orientation, with the last candidate as the fallback. The other
+candidates stay mounted and are skipped for geometry, painting, pointer
+events, accessibility, and keyboard traversal. If a candidate is hidden
+while it contains keyboard focus, the native window tries the first
+focusable item in the newly selected branch. For example, to supply two
+versions of a toolbar:
+
+```ocaml
+view_that_fits ~orientation:`horizontal [wide_toolbar; compact_toolbar]
+```
+
+Use an `overlay` for simultaneously visible children.
+Vertical fitting uses the height offered by the surrounding layout.
+In the SDL content frame, the window height is a floor and content can
+grow beyond it. Supply a local height or maximum height to switch
+vertical candidates within a bounded area.
+
+`Lui_window.Ui.set_focused` skips nodes whose visibility chain is hidden,
+including inactive candidates and popovers whose anchors are unavailable.
+Request focus once the target and its ancestors are visible.
+To retain the visible keyboard focus cue when activation replaces a
+control, pass `~kbd:(Lui_window.Ui.keyboard_input ui)` when focusing its
+replacement.
+
+Custom layout engines implementing `Lui_host.LAYOUT_ENGINE` provide
+`fit_child_hidden t id`. Return whether the node is a direct, unselected
+candidate from the latest layout, or return `false` if the engine has no
+fitting containers. A custom window host can pass
+`~fit_child_hidden:(Lui_host.fit_child_hidden host)` to
+`Lui_window.Ui.set_presented_rect` and use the same predicate when creating
+its accessibility tree. When selection changes, pass the affected
+candidate IDs to the platform bridge's `sync ~visibility_changed`.
+Hosts using `Lui_window.Assembly` can obtain these IDs by calling
+`Assembly.take_fitting_visibility_changes` after repaint.
+
 ### Bypassing WebView2's HTTP cache
 
 Windows hosts that explicitly retry a failed network resource can call

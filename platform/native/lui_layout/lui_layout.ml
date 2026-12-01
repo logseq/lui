@@ -412,9 +412,14 @@ let popup_kind = function
    the box, later children overlay it (mirrors the web grid 1/1
    treatment). *)
 let zstack_kind = function
-  | "overlay" | "stack" | "resizable"
-  | "view-that-fits" -> true
+  | "overlay" | "stack" | "resizable" -> true
   | _ -> false
+
+let set_fit_axis store id kind node =
+  if kind = "view-that-fits" then
+    let axis = if pstr store id "orientation" = Some "vertical"
+      then Lui_flex.Vertical else Lui_flex.Horizontal in
+    Lui_flex.set_fit_axis node (Some axis)
 
 let scroll_kind = function
   | "scroll" | "list" | "virtual-list" -> true
@@ -441,7 +446,10 @@ let popup_has_edges store id =
    containers lay children out along the main axis. An explicit
    [orientation] prop wins over the kind default. *)
 let direction_of ~store ~id kind : Lui_flex.flex_direction =
-  match pstr store id "orientation" with
+  (* Fitting orientation controls measurement. The selected child fills
+     the cell's width through cross-axis stretch. *)
+  if kind = "view-that-fits" then Column
+  else match pstr store id "orientation" with
   | Some "horizontal" -> Row
   | Some "vertical" -> Column
   | _ -> (
@@ -1314,6 +1322,7 @@ let rec build ctx ~owner_id ~pkind ~pid ~index id : (Lui_flex.node * int) list =
     let style = popup_min_style ctx id cids kids style in
     let m = measure_for ctx id ~kids in
     let node = Lui_flex.create ~style ?measure:m kids in
+    set_fit_axis ctx.store id kind node;
     Hashtbl.replace ctx.nodes id node;
     Hashtbl.replace ctx.applied id style;
     Hashtbl.replace ctx.owner id owner_id;
@@ -2218,6 +2227,10 @@ let update_rect (t : t) id r =
    | _ | exception Not_found -> Hashtbl.replace t.rect_changed id ());
   Hashtbl.replace t.rects id r'
 
+(* A private sentinel lets the geometry refresh cache hidden descendants
+   without allocating an option for every visible node. *)
+let hidden_rect : Lui_flex.rect = { x = 0.; y = 0.; w = 0.; h = 0. }
+
 let absolute_reader (t : t) =
   let resolved = Hashtbl.create (Hashtbl.length t.nodes) in
   let frame = Lui_flex.layout (Option.get t.root) in
@@ -2225,19 +2238,32 @@ let absolute_reader (t : t) =
     match Hashtbl.find resolved id with
     | rect -> rect
     | exception Not_found ->
-      let local = Lui_flex.layout (Hashtbl.find t.nodes id) in
-      let owner = Hashtbl.find t.owner id in
-      let parent = if owner=frame_id then frame else read owner in
-      (* Keep ancestor positions unsnapped: only the exported leaf edges
-         round to device pixels, so fractional offsets cannot accumulate. *)
-      let rect = {local with Lui_flex.x=parent.x +. local.x; y=parent.y +. local.y} in
+      let node = Hashtbl.find t.nodes id in
+      let rect =
+        if Lui_flex.fit_child_hidden node then hidden_rect
+        else
+          let owner = Hashtbl.find t.owner id in
+          let parent = if owner=frame_id then frame else read owner in
+          if parent == hidden_rect then hidden_rect
+          else
+            (* Keep ancestor positions unsnapped until the rect is exported. *)
+            let local = Lui_flex.layout node in
+            {local with Lui_flex.x=parent.x +. local.x; y=parent.y +. local.y}
+      in
       Hashtbl.add resolved id rect;
       rect in
   read
 
+let collect_rect t id rect =
+  if rect != hidden_rect then update_rect t id rect
+  else if Hashtbl.mem t.rects id then begin
+    Hashtbl.remove t.rects id;
+    Hashtbl.replace t.rect_changed id ()
+  end
+
 let collect (t : t) =
   let read = absolute_reader t in
-  Hashtbl.iter (fun id _ -> update_rect t id (read id)) t.nodes
+  Hashtbl.iter (fun id _ -> collect_rect t id (read id)) t.nodes
 
 let collect_text_flows ctx =
   let live = Hashtbl.create (Hashtbl.length ctx.eng.flow_owners) in
@@ -2548,14 +2574,20 @@ let collect_vlist t (v : vlist) =
        Hashtbl.remove t.rects id)
     v.mounted_ids;
   let ids = ref [] in
-  Hashtbl.iter
+  let rec candidate_hidden f =
+    Lui_flex.fit_child_hidden f
+    || match Lui_flex.parent f with
+       | Some parent -> candidate_hidden parent
+       | None -> false
+  in
+  if Hashtbl.mem t.rects v.vid then Hashtbl.iter
     (fun i (row : vrow) ->
        let ry = v.origin_main +. v.bor0 +. v.pad0 +. bit_sum v.bit i in
        let rr = Lui_flex.absolute_layout row.rf in
        List.iter
          (fun id ->
             match Hashtbl.find_opt v.nodes id with
-            | Some f ->
+            | Some f when not (candidate_hidden f) ->
               let r = Lui_flex.absolute_layout f in
               (* Row rects share the engine's snapped scene_rect —
                  paint, hit-test and retained pieces all read the same
@@ -2575,7 +2607,7 @@ let collect_vlist t (v : vlist) =
               Hashtbl.remove prev id;
               Hashtbl.replace t.rects id r';
               ids := id :: !ids
-            | None -> ())
+            | Some _ | None -> ())
          row.rids)
     v.rows;
   (* Rows that slid out of the window lost their rect. *)
@@ -2916,6 +2948,7 @@ let restyle_gen_at ctx o g index =
        Hashtbl.replace ctx.applied g style;
        Hashtbl.replace ctx.owner g o;
        let kind = Lui_store.kind ctx.store g in
+       set_fit_axis ctx.store g kind f;
        unregister ctx g;
        register ctx g kind f style)
   | None -> ()
@@ -3153,7 +3186,7 @@ let apply_journal_op ctx (op : patch_op) =
    moves its siblings, so the refresh root is the owner — the flex
    parent — not the changed node). [frame_id] dirties everything. *)
 let rec refresh_sub ctx read sid =
-  if Hashtbl.mem ctx.nodes sid then update_rect ctx.eng sid (read sid);
+  if Hashtbl.mem ctx.nodes sid then collect_rect ctx.eng sid (read sid);
   List.iter
     (fun e -> List.iter (fun g -> refresh_sub ctx read g) e.gens)
     (pkids_of ctx sid)
@@ -3517,6 +3550,21 @@ let layout_hook (t : t) id =
   | None -> Lui_paint.placement_of_rect (Lui_scene.rect 0. 0. 0. 0.)
 
 let rect (t : t) id = Hashtbl.find_opt t.rects id
+
+let fit_child_hidden (t : t) id =
+  let rec virtual_node ancestor =
+    match Hashtbl.find_opt t.sparent ancestor with
+    | None -> None
+    | Some parent ->
+      match Hashtbl.find_opt t.vlists parent with
+      | Some v -> Hashtbl.find_opt v.nodes id
+      | None -> virtual_node parent
+  in
+  let node = match Hashtbl.find_opt t.nodes id with
+    | Some _ as node -> node
+    | None -> virtual_node id
+  in
+  Option.fold ~none:false ~some:Lui_flex.fit_child_hidden node
 
 let run ?(scale = 1.) ?hidden ?ctx_anchor store ~measure ~width ~height =
   let t = create () in

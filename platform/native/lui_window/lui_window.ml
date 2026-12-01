@@ -582,6 +582,7 @@ module Ui = struct
     mutable content_rect : int -> rect;
     mutable presented_rect : int -> rect option;
     mutable presented_frame : int -> Lui_paint.frame option;
+    mutable fit_child_hidden : int -> bool;
     mutable frame_at_scroll :
       scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option;
     mutable reveal_below_sticky : scrollport:int -> x:float -> y:float -> int -> float;
@@ -663,6 +664,7 @@ module Ui = struct
       content_rect = (fun _ -> rect 0. 0. 0. 0.);
       presented_rect = (fun _ -> None);
       presented_frame = (fun _ -> None);
+      fit_child_hidden = (fun _ -> false);
       frame_at_scroll = (fun ~scrollport:_ ~x:_ ~y:_ _ -> None);
       reveal_below_sticky = (fun ~scrollport:_ ~x:_ ~y _ -> y);
       vlist_hook = None;
@@ -704,11 +706,13 @@ module Ui = struct
   let set_content_rect t f = t.content_rect <- f
   let set_presented_rect t ~frame
       ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None)
-      ?(reveal_below_sticky = fun ~scrollport:_ ~x:_ ~y _ -> y) f =
+      ?(reveal_below_sticky = fun ~scrollport:_ ~x:_ ~y _ -> y)
+      ?(fit_child_hidden = fun _ -> false) f =
     t.presented_rect <- f;
     t.presented_frame <- frame;
     t.frame_at_scroll <- frame_at_scroll;
-    t.reveal_below_sticky <- reveal_below_sticky
+    t.reveal_below_sticky <- reveal_below_sticky;
+    t.fit_child_hidden <- fit_child_hidden
   let set_vlist_hook t h = t.vlist_hook <- h
 
   (* ---- state accessors -------------------------------------------- *)
@@ -716,6 +720,7 @@ module Ui = struct
   let hovered t = Lui_pointer.hovered t.pointer
   let pressed t = Lui_pointer.pressed t.pointer
   let focused t = Lui_focus.focused t.focus
+  let keyboard_input t = t.keyboard_input
   let caret t = Lui_text_input.caret t.session
   let shadow t = Lui_text_input.text t.session
   let ime t = Lui_text_input.ime t.session
@@ -954,6 +959,7 @@ module Ui = struct
   let hidden t store id =
     Lui_overlay.hidden store t.overlay id
     || (anchored_tooltip store id && id <> t.tooltip_open)
+
   let scrollable = Lui_scroll.scrollable
 
   (* Scroll axes: y is the established vertical path; x adds
@@ -1227,11 +1233,13 @@ module Ui = struct
     if moved || (kbd && not kbd_was) then
       note_tooltip_focus t store id ~kbd
 
-  let set_focused ?(kbd = false) t store id = focus_move ~kbd t store id
+  let set_focused ?(kbd = false) t store id =
+    if id = 0 || Lui_focus.chain_visible ~hidden:t.fit_child_hidden store id then
+      focus_move ~kbd t store id
 
   let accepts_accessibility_input t store id =
     Lui_store.mem store id && Lui_query.chain_enabled store id
-    && Lui_focus.chain_visible store id
+    && Lui_focus.chain_visible ~hidden:t.fit_child_hidden store id
     && not (Lui_store.inert_in_chain store id)
     && match Lui_overlay.modal_scope store t.overlay with
        | None -> true
@@ -1397,6 +1405,22 @@ module Ui = struct
            acts := List.rev_append (perform t store m) !acts)
         m_acts
     in
+    let rec visible_focus id target =
+      match Lui_store.parent store id with
+      | None -> target
+      | Some parent ->
+        visible_focus parent (if t.fit_child_hidden id then parent else target)
+    in
+    let next_focus = visible_focus (focused t) (focused t) in
+    if next_focus <> focused t then begin
+      let scope = Lui_overlay.modal_scope store t.overlay in
+      let replacement = Lui_focus.focusables
+        ~hidden:(fun id -> Lui_overlay.hidden store t.overlay id || t.fit_child_hidden id)
+        store ~scope
+        |> List.find_opt (fun id -> Lui_query.in_scope store ~scope:next_focus id)
+        |> Option.value ~default:0 in
+      run [`Focus (replacement, Lui_focus.kbd_visible t.focus)]
+    end;
     let rev = Lui_store.revision store in
     if rev <> t.sync_rev
        || Lui_overlay.open_menu t.overlay <> t.sync_menu
@@ -1535,7 +1559,7 @@ module Ui = struct
          t.dirty <- true
        end);
       (let f', cand =
-         Lui_focus.scan_autofocus store t.focus
+         Lui_focus.scan_autofocus ~hidden:t.fit_child_hidden store t.focus
            ~scope:(Lui_overlay.top t.overlay)
        in
        t.focus <- f';
@@ -1628,6 +1652,7 @@ module Ui = struct
     { r with Lui_scene.x = r.x -. x; y = r.y -. y }
 
   let handle ?spatial ?(on_component_input = fun () -> ()) t store rects input =
+    let hit_path = Lui_query.hit_path ~hidden:t.fit_child_hidden in
     (match input with
      | Input.Key_down (key, _, false) ->
          t.held_text_activation_keys <-
@@ -2185,7 +2210,8 @@ module Ui = struct
             let dir = if mods.Input.shift then -1 else 1 in
             let next =
               Lui_focus.step store
-                ~hidden:(Lui_overlay.hidden store t.overlay)
+                ~hidden:(fun id -> Lui_overlay.hidden store t.overlay id
+                                   || t.fit_child_hidden id)
                 ~scope:(Lui_overlay.modal_scope store t.overlay)
                 ~cur:(Lui_focus.focused t.focus) ~dir
             in
@@ -3181,6 +3207,8 @@ end
     management and frame presentation; everything else lives here so
     macOS, Linux and Windows paint and hit-test identically. *)
 module Assembly = struct
+  module Node_ids = Set.Make (Int)
+
   (* The platform text engine reduced to the three callbacks the
      shared wiring needs: glyph measure for layout/caret math,
      glyph-run emission for the paint hook, and layout-accurate point
@@ -3212,6 +3240,7 @@ module Assembly = struct
             drift back into scroll offsets — the VisibleRange
             dispatches those corrections produce come back for the
             driver to apply *)
+    take_fitting_visibility_changes : unit -> int list;
     caret_rect : unit -> rect;
         (** Focused field's caret rect, device px — candidate-window
             anchor while composing. *)
@@ -3228,6 +3257,7 @@ module Assembly = struct
   let scale_cell t = t.scale_cell
   let engine_rect t = t.engine_rect
   let populate t = t.populate ()
+  let take_fitting_visibility_changes t = t.take_fitting_visibility_changes ()
   let caret_rect t = t.caret_rect ()
   let store t = Lui_host.store t.host
   let ime_surrounding t = Ui.ime_surrounding t.ui (store t)
@@ -3439,6 +3469,7 @@ module Assembly = struct
     Lui_host.set_scroll_offsets host ~epoch:(fun () -> Ui.scroll_epoch ui)
       ~x:(Ui.scroll_offset_x ui) ~y:(Ui.scroll_offset ui);
     Ui.set_presented_rect ui ~frame:(Lui_host.presented_frame host)
+      ~fit_child_hidden:(Lui_host.fit_child_hidden host)
       ~frame_at_scroll:(Lui_host.presented_frame_at_scroll host)
       ~reveal_below_sticky:(Lui_host.reveal_below_sticky host)
       (Lui_host.presented_rect host);
@@ -3510,8 +3541,19 @@ module Assembly = struct
        re-walk the whole tree on every frame (a 100k-row list has ~3
        scrollables). *)
     let scrollables = ref (-1, []) in
+    let fit_child_hidden = Lui_host.fit_child_hidden host in
+    let hidden_candidates = ref Node_ids.empty in
+    let reported_hidden_candidates = ref Node_ids.empty in
+    let take_fitting_visibility_changes () =
+      let previous = !reported_hidden_candidates in
+      let current = !hidden_candidates in
+      reported_hidden_candidates := current;
+      Node_ids.elements (Node_ids.union (Node_ids.diff previous current)
+        (Node_ids.diff current previous))
+    in
     let populate () =
       Hashtbl.reset rects;
+      let hidden = ref Node_ids.empty in
       (* Use the same scroll and position resolution as paint. *)
       let scn = Lui_host.scene host in
       let viewport =
@@ -3519,6 +3561,7 @@ module Assembly = struct
           (float scn.Lui_scene.height)
       in
       let rec visit id ~parent_r =
+        if fit_child_hidden id then hidden := Node_ids.add id !hidden;
         let resolved =
           Lui_paint.resolve_rect ~scale:!scale_cell ~viewport store id
             (Lui_store.kind store id)
@@ -3577,6 +3620,7 @@ module Assembly = struct
       List.iter
         (visit ~parent_r:viewport)
         (Lui_store.root_ids store);
+      hidden_candidates := !hidden;
       (* Rects were just rebuilt — visible-range memos key on the
          epoch. *)
       Ui.notify_layout ui;
@@ -3690,7 +3734,8 @@ module Assembly = struct
                  (Lui_host.layout_virtual_item host p ~index:i)
              | None -> r)
            | None -> r);
-    { host; ui; rects; scale_cell; engine_rect; populate; caret_rect; ime_range_rect;
+    { host; ui; rects; scale_cell; engine_rect; populate; take_fitting_visibility_changes;
+      caret_rect; ime_range_rect;
       ime_marked_caret_rect;
       spatial_hit = spatial_for_hit }
 end

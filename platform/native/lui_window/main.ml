@@ -423,7 +423,8 @@ let tick ?(live_resize = false) (s : surf) ~t0 =
      let repaint_start = perf_s () in
      apply_actions s (snd (Assembly.repaint s.driver.asm));
      let repaint_ms = (perf_s () -. repaint_start) *. 1000. in
-     ignore (Lui_a11y.sync d.a11y);
+     ignore (Lui_a11y.sync
+       ~visibility_changed:(Assembly.take_fitting_visibility_changes d.asm) d.a11y);
      if !(d.gl_live_cell) then begin
        (match !(d.gctx_cell) with
         | Some c -> ignore (Sdl.gl_make_current d.sdl c)
@@ -747,7 +748,7 @@ let open_window ~title ~idx =
   ignore (Assembly.repaint asm);
   (* The a11y forest mirrors the store: synced after every repaint,
      focused along with the Ui focus, dumped on request and at quit. *)
-  let a11y = Lui_a11y.of_store store in
+  let a11y = Lui_a11y.of_store ~hidden:(Lui_host.fit_child_hidden host) store in
   (* Caret rect of the focused field, device px — the candidate-window
      anchor while composing. *)
   let caret_rect () = Assembly.caret_rect asm in

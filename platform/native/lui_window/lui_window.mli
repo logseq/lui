@@ -199,7 +199,7 @@ val event_supported :
     mirror — the walk then visits only subtrees that could contain
     the point. *)
 val hit_path :
-  ?spatial:Lui_spatial.t -> Lui_store.t -> Rects.t -> x:float ->
+  ?spatial:Lui_spatial.t -> ?hidden:(int -> bool) -> Lui_store.t -> Rects.t -> x:float ->
   y:float -> int list
 
 val hit :
@@ -245,6 +245,12 @@ module Ui : sig
   val hovered : t -> int
   val pressed : t -> int
   val focused : t -> int
+
+  val keyboard_input : t -> bool
+  (** Whether the latest input that can change focus modality came from
+      the keyboard. A host can use this for focus transferred by an
+      element's activation handler. *)
+
   val caret : t -> int
 
   (** Editable selection anchor (byte offset into {!shadow}); the
@@ -351,6 +357,7 @@ module Ui : sig
     t -> frame:(int -> Lui_paint.frame option) ->
     ?frame_at_scroll:(scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option) ->
     ?reveal_below_sticky:(scrollport:int -> x:float -> y:float -> int -> float) ->
+    ?fit_child_hidden:(int -> bool) ->
     (int -> Lui_scene.rect option) -> unit
   (** Supply translated layout boxes and clipped paint frames for focus
       and caret reveal. [frame_at_scroll] projects a frame at candidate
@@ -946,6 +953,10 @@ module Assembly : sig
   (** One frame's paint path: [Lui_host.repaint] (which re-syncs the
       engine) then {!populate} — always in this order, on every
       platform. Returns the frame bytes and populate's actions. *)
+
+  val take_fitting_visibility_changes : t -> int list
+  (** Drain candidate IDs whose fitting visibility changed since the last
+      call. Call after {!repaint} and pass the IDs to the accessibility sync. *)
 
   val caret_rect : t -> rect
   (** Focused field's caret rect, device px — the IME candidate-window

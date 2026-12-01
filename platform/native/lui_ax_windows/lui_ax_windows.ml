@@ -894,8 +894,8 @@ let a11y t = t.a11y
 let window t = t.win
 let bridge_id t = t.id
 
-let sync t =
-  let changed = Lui_a11y.sync t.a11y in
+let sync ?visibility_changed t =
+  let changed = Lui_a11y.sync ?visibility_changed t.a11y in
   push_changed t changed;
   changed
 

@@ -49,7 +49,7 @@ val a11y : t -> Lui_a11y.t
 val window : t -> native_window
 val bridge_id : t -> int
 
-val sync : t -> int list
+val sync : ?visibility_changed:int list -> t -> int list
 (** [sync t] drains the store's dirty set through {!Lui_a11y.sync},
     pushes the changed nodes, and raises the selected UIA events.
     Returns the changed ids. *)

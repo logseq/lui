@@ -599,7 +599,8 @@ let update t dirty =
   rebuild_roots t;
   ISet.elements !changed
 
-let sync t = update t (Lui_store.drain_dirty t.store)
+let sync ?(visibility_changed = []) t =
+  update t (List.rev_append visibility_changed (Lui_store.drain_dirty t.store))
 
 (* ---------- focus ---------- *)
 

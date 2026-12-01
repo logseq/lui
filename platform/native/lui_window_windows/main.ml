@@ -261,7 +261,7 @@ let () =
      bridge maps them to screen coordinates with ClientToScreen; the
      window procedure forwards WM_GETOBJECT to the bridge inside
      lui_window_windows_stubs.c, so no subclassing is needed here. *)
-  let a11y = Lui_a11y.of_store store in
+  let a11y = Lui_a11y.of_store ~hidden:(Lui_host.fit_child_hidden host) store in
   let ax =
     Lui_ax_windows.attach
       ~frame_of:(fun id ->
@@ -558,7 +558,8 @@ let () =
     (* The semantic tree tracks the store every iteration — cheap
        when nothing changed, and UIA needs it between paints too
        (focus moves without a repaint). *)
-    ignore (Lui_ax_windows.sync ax);
+    ignore (Lui_ax_windows.sync
+      ~visibility_changed:(Assembly.take_fitting_visibility_changes asm) ax);
     (* No vsync on this path: pace the loop explicitly. An idle
        iteration (no repaint) also sleeps briefly so the poll loop
        does not spin at 100% CPU. *)

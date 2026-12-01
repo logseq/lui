@@ -94,10 +94,10 @@ let refresh_seen previous ids =
 (* Store-sync half B: first not-yet-seen visible autofocus control in
    the active overlay scope. The seen set is refreshed to whatever
    carries autofocus now (it is a mount-lifecycle record). *)
-let scan_autofocus store st ~scope:ov_id =
+let scan_autofocus ?hidden store st ~scope:ov_id =
   let now = ref [] and candidate = ref None in
   Lui_store.iter_preorder store (fun id ->
-    if Lui_store.bool_prop store id "autofocus" && chain_visible store id
+    if Lui_store.bool_prop store id "autofocus" && chain_visible ?hidden store id
        && not (Lui_store.inert_in_chain store id) then begin
       now := id :: !now;
       if !candidate = None && not (IntSet.mem id st.autofocus_seen)

@@ -133,8 +133,9 @@ val update : t -> int list -> int list
     changed — added, modified or removed — sorted ascending; exactly the
     set a platform bridge turns into change notifications. *)
 
-val sync : t -> int list
-(** [sync t] drains the bound store's dirty set and applies [update]. *)
+val sync : ?visibility_changed:int list -> t -> int list
+(** [sync t] drains the bound store's dirty set and applies [update].
+    Supply [visibility_changed] when the external hidden predicate changes. *)
 
 (** {2 Focus tracking} *)
 

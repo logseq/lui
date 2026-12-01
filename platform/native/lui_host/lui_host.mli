@@ -46,6 +46,7 @@ module type LAYOUT_ENGINE = sig
   val layout_hook : t -> int -> Lui_paint.placement
 
   val rect : t -> int -> Lui_scene.rect option
+  val fit_child_hidden : t -> int -> bool
 
   (* Virtual-list surface: engines without virtualization return
      [[]]/[None] everywhere, which reproduces the unwindowed path. *)
@@ -202,6 +203,8 @@ val presented_rect : t -> int -> Lui_scene.rect option
     by the paint walk. Use {!layout_rect} when computing scroll extents. *)
 
 val presented_frame : t -> int -> Lui_paint.frame option
+
+val fit_child_hidden : t -> int -> bool
 (** Resolve the node's paint geometry and clip against its paint
     ancestors and the window viewport, using the last synced layout.
     The clip is bounded by the viewport. Promoted popups start a fresh
