@@ -47,6 +47,9 @@ type bitmap = {
   pixels : bytes;
 }
 
+external register_font_files : string array -> unit
+  = "lui_dwrite_register_font_files"
+
 external c_named : string -> float -> float -> bool -> font option
   = "lui_dwrite_named"
 external c_system : float -> float -> bool -> bool -> font
@@ -132,14 +135,17 @@ let make_font ~families ~weight ~italic ~size =
 let cache : (string list * float * int * bool, font) Hashtbl.t =
   Hashtbl.create 16
 
+let cache_mutex = Mutex.create ()
+
 let create ?(families = []) ?(weight = 400) ?(italic = false) ~size () =
   let key = (families, size, weight, italic) in
-  match Hashtbl.find_opt cache key with
-  | Some f -> f
-  | None ->
-    let f = make_font ~families ~weight ~italic ~size in
-    Hashtbl.add cache key f;
-    f
+  Mutex.protect cache_mutex (fun () ->
+    match Hashtbl.find_opt cache key with
+    | Some f -> f
+    | None ->
+      let f = make_font ~families ~weight ~italic ~size in
+      Hashtbl.add cache key f;
+      f)
 
 let system ?(weight = 400) ?(italic = false) ?(monospace = false)
     ~size () =

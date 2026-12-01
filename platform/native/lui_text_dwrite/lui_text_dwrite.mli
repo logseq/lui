@@ -24,10 +24,17 @@ type metrics = private {
   line_height : float;  (** ascent + descent + leading *)
 }
 
+val register_font_files : string array -> unit
+(** Load absolute font file paths into a private DirectWrite collection on
+    Windows 10 or later. Call once during startup before any font lookup or
+    rendering. Named lookups prefer matching private families and still use
+    system fonts for fallback. Files must remain available while the process
+    uses them. Invalid or unsupported files raise [Failure]. *)
+
 val create : ?families:string list -> ?weight:int -> ?italic:bool ->
   size:float -> unit -> font
 (** [create ~size ()] is a font collection at [size]: the first family of
-    [families] the system has, at that size, with the rest of the list
+    [families] DirectWrite finds, at that size, with the rest of the list
     coming before the system's own fallbacks for glyphs it lacks.
 
     [families] entries are family names (a comma-separated list inside
@@ -51,7 +58,7 @@ val fallback : font -> string -> font option
 val metrics : font -> metrics
 val size : font -> float
 val family : font -> string
-(** Best-effort installed family name ("" when unknown). *)
+(** Best-effort resolved family name ("" when unknown). *)
 
 val is_color : font -> bool
 (** [is_color f] holds when [f] is a color-glyph font (e.g. emoji); its
