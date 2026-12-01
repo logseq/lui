@@ -580,6 +580,10 @@ module Ui = struct
       (Lui_store.t -> int -> string -> lw:float -> lh:float ->
        caret_ops) option;
     mutable content_rect : int -> rect;
+    mutable presented_rect : int -> rect option;
+    mutable presented_frame : int -> Lui_paint.frame option;
+    mutable frame_at_scroll :
+      scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option;
     (* Layout engine forwards for virtual-list math, consumed by the
        scroll machine through {!senv}. *)
     mutable vlist_hook : Lui_scroll.vlist option;
@@ -656,6 +660,9 @@ module Ui = struct
         (fun _store _id s -> (8. *. float (String.length s), 16.));
       hit_text = None; caret_ops = None;
       content_rect = (fun _ -> rect 0. 0. 0. 0.);
+      presented_rect = (fun _ -> None);
+      presented_frame = (fun _ -> None);
+      frame_at_scroll = (fun ~scrollport:_ ~x:_ ~y:_ _ -> None);
       vlist_hook = None;
       pointer = Lui_pointer.initial;
       focus = Lui_focus.initial;
@@ -693,6 +700,11 @@ module Ui = struct
   let set_caret_ops t f = t.caret_ops <- Some f
   let notify_layout t = t.rects_epoch <- t.rects_epoch + 1
   let set_content_rect t f = t.content_rect <- f
+  let set_presented_rect t ~frame
+      ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None) f =
+    t.presented_rect <- f;
+    t.presented_frame <- frame;
+    t.frame_at_scroll <- frame_at_scroll
   let set_vlist_hook t h = t.vlist_hook <- h
 
   (* ---- state accessors -------------------------------------------- *)
@@ -1132,6 +1144,11 @@ module Ui = struct
       rects_epoch = t.rects_epoch;
       vlist = t.vlist_hook }
 
+  let scroll_show_state ?within t store id =
+    Lui_scroll.scroll_show ?within ~presented_rect:t.presented_rect
+      ~presented_frame:t.presented_frame ~frame_at_scroll:t.frame_at_scroll
+      (senv t) store t.scroll id
+
   (* The public [Input] vocabulary predates the machines' own event
      types — identical shapes, so the boundary converts. *)
   let conv_key : Input.key -> Lui_input.key = function
@@ -1246,7 +1263,7 @@ module Ui = struct
       []
     | `Ime_rect r -> [ Ime_rect r ]
     | `Scroll_show id ->
-      let s', m = Lui_scroll.scroll_show (senv t) store t.scroll id in
+      let s', m = scroll_show_state t store id in
       set_scroll t s';
       perform_all t store m
     | `Scroll_by (axis, id, d) ->
@@ -2172,7 +2189,7 @@ module Ui = struct
               focus_move ~kbd:true t store next;
               acts := Focus_changed next :: !acts;
               let s', m =
-                Lui_scroll.scroll_show (senv t) store t.scroll next
+                scroll_show_state t store next
               in
               set_scroll t s';
               run m
@@ -2428,7 +2445,7 @@ module Ui = struct
   let drop_accepts = Lui_query.drop_accepts
 
   let scroll_show t store id =
-    let s', m = Lui_scroll.scroll_show (senv t) store t.scroll id in
+    let s', m = scroll_show_state t store id in
     set_scroll t s';
     perform_all t store m
 
@@ -2443,7 +2460,7 @@ module Ui = struct
         let ops = caret_ops store node (shadow t) ~lw:r.w ~lh:r.h in
         let x, y, h = ops.c_rect (caret t) in
         let within = Lui_scene.rect x y 2. (Float.max 2. h) in
-        let scroll, actions = Lui_scroll.scroll_show ~within (senv t) store t.scroll node in
+        let scroll, actions = scroll_show_state ~within t store node in
         set_scroll t scroll;
         perform_all t store actions
     | _ -> []
@@ -3265,38 +3282,9 @@ module Assembly = struct
         Option.value ~default:Rects.zero (Lui_host.layout_rect h id)
       | None -> Rects.zero
     in
-    (* [shifted_rect] runs once per painted node and the
-       ancestor-offset sum is otherwise O(depth) each — memoize it
-       for as long as both the store shape and the scroll offsets
-       stand still. *)
-    let shift_memo : (int, float * float) Hashtbl.t = Hashtbl.create 64 in
-    let shift_epoch = ref (-1, -1) in
-    let rec scroll_shift_of id =
-      let epoch =
-        (Lui_store.revision (store_of ()), Ui.scroll_epoch ui)
-      in
-      if epoch <> !shift_epoch then begin
-        Hashtbl.reset shift_memo;
-        shift_epoch := epoch
-      end;
-      match Hashtbl.find_opt shift_memo id with
-      | Some v -> v
-      | None ->
-        let v =
-          match Lui_store.parent (store_of ()) id with
-          | Some p ->
-            let sx, sy = scroll_shift_of p in
-            (sx +. Ui.scroll_offset_x ui p, sy +. Ui.scroll_offset ui p)
-          | None -> (0., 0.)
-        in
-        Hashtbl.replace shift_memo id v;
-        v
-    in
     let shifted_rect id =
-      let r = engine_rect id in
-      let sx, sy = scroll_shift_of id in
-      { r with x = r.x -. sx; y = r.y -. sy }
-    in
+      Option.value ~default:Rects.zero
+        (Option.bind !host_cell (fun h -> Lui_host.presented_rect h id)) in
     let content_box id = content_bounds ~store:(store_of ()) ~rect_of:engine_rect id in
     (* Virtual-list viewport feed: the node's content-space visible
        range — its own scroll offset plus how far the frame clip has
@@ -3306,13 +3294,7 @@ module Assembly = struct
     let vport_of id =
       if Lui_store.kind (store_of ()) id <> "virtual-list" then None
       else begin
-        let er = engine_rect id in
-        let sx, sy = scroll_shift_of id in
-        let shifted =
-          { er with
-            Lui_scene.x = er.Lui_scene.x -. sx;
-            y = er.Lui_scene.y -. sy }
-        in
+        let shifted = shifted_rect id in
         let scn =
           match !host_cell with
           | Some h -> Lui_host.scene h
@@ -3338,8 +3320,6 @@ module Assembly = struct
       Lui_paint.
         { Lui_paint.default_hooks with color_of = Theme.color_of;
           hidden = (fun _ -> false);
-          layout =
-            (fun id -> Lui_paint.placement_of_rect (shifted_rect id));
           state_of =
             (fun id ->
                match !host_cell with
@@ -3450,6 +3430,11 @@ module Assembly = struct
     in
     host_cell := Some host;
     let store = Lui_host.store host in
+    Lui_host.set_scroll_offsets host ~epoch:(fun () -> Ui.scroll_epoch ui)
+      ~x:(Ui.scroll_offset_x ui) ~y:(Ui.scroll_offset ui);
+    Ui.set_presented_rect ui ~frame:(Lui_host.presented_frame host)
+      ~frame_at_scroll:(Lui_host.presented_frame_at_scroll host)
+      (Lui_host.presented_rect host);
     Lui_host.set_anchor_shift host (Ui.anchor_shift ui store);
     (* Trigger-owned menu panels stay hidden until opened; the
        predicate reads the interaction state's mutable open-menu slot
@@ -3520,40 +3505,23 @@ module Assembly = struct
     let scrollables = ref (-1, []) in
     let populate () =
       Hashtbl.reset rects;
-      (* One preorder pass carrying the ancestors' accumulated scroll
-         offset and clip: the node's own offset shifts only its
-         children, and a scrollable node's already-stored mirror rect
-         becomes its descendants' clip — the same result the old
-         per-node ancestor walk produced, without re-summing the
-         chain for every node. Placement goes through the same
-         [Lui_paint.resolve_rect] the paint pass uses, so
-         position/inset, fixed and popup coordinates hit-test where
-         they paint; [parent_r] is the parent's resolved box (a
-         display:contents node forwards its own containing block). *)
+      (* Use the same scroll and position resolution as paint. *)
       let scn = Lui_host.scene host in
       let viewport =
         Lui_scene.rect 0. 0. (float scn.Lui_scene.width)
           (float scn.Lui_scene.height)
       in
-      let rec visit id ~sx ~sy ~parent_r =
-        let base = engine_rect id in
-        let shifted =
-          { base with
-            Lui_scene.x = base.Lui_scene.x -. sx;
-            Lui_scene.y = base.Lui_scene.y -. sy }
-        in
+      let rec visit id ~parent_r =
         let resolved =
           Lui_paint.resolve_rect ~scale:!scale_cell ~viewport store id
             (Lui_store.kind store id)
-            (Lui_paint.placement_of_rect shifted) parent_r
+            (Lui_paint.placement_of_rect (shifted_rect id)) parent_r
         in
         (* Clipping is NOT baked in: the shared hit walk recomputes the
            exact stacking/clip context (clip kinds, promoted popups
            escaping ancestor clips), so each node keeps its full
            resolved box. *)
         Hashtbl.replace rects id resolved;
-        let sx' = sx +. Ui.scroll_offset_x ui id
-        and sy' = sy +. Ui.scroll_offset ui id in
         let child_parent =
           if Lui_paint.unboxed store id then parent_r else resolved
         in
@@ -3564,10 +3532,7 @@ module Assembly = struct
           | Some ids -> ids
           | None -> Lui_store.child_ids store id
         in
-        List.iter
-          (fun c ->
-             visit c ~sx:sx' ~sy:sy' ~parent_r:child_parent)
-          cids
+        List.iter (visit ~parent_r:child_parent) cids
       in
       let srev = Lui_store.revision store in
       let sids =
@@ -3603,7 +3568,7 @@ module Assembly = struct
          mirror only after those clamps, using the same current offsets
          as its geometry stamp and the following paint. *)
       List.iter
-        (fun id -> visit id ~sx:0. ~sy:0. ~parent_r:viewport)
+        (visit ~parent_r:viewport)
         (Lui_store.root_ids store);
       (* Rects were just rebuilt — visible-range memos key on the
          epoch. *)

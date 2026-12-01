@@ -62,6 +62,7 @@ external c_set_custom_action : int -> int -> string -> bool = "lui_ax_set_custom
 external c_link : int -> int -> int -> int array -> unit = "lui_ax_link"
 external c_set_rows : int -> int -> rows_desc -> unit = "lui_ax_set_rows"
 external c_set_frame : int -> int -> rect -> unit = "lui_ax_set_frame"
+external c_set_hit_order : int -> int array -> unit = "lui_ax_set_hit_order"
 external c_remove : int -> int -> unit = "lui_ax_remove"
 external c_finish : int -> int array -> bool -> unit = "lui_ax_finish"
 external c_post : int -> int -> string -> unit = "lui_ax_post"
@@ -585,6 +586,8 @@ let refresh_frames t =
       | Some r -> c_set_frame t.id n.Lui_a11y.id r
       | None -> ())
     (Lui_a11y.flatten t.a11y)
+
+let set_hit_order t ids = c_set_hit_order t.id (Array.of_list ids)
 
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)

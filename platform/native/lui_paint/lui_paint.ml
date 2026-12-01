@@ -2725,9 +2725,10 @@ let spatial_env : Lui_spatial.env =
    z-ordered siblings, promoted popups, display:contents pass-through
    and the ancestor clip it sits inside.
 
-   [f_clip] is the clip context applying to the node (None inside the
-   deferred overlay pass — a promoted popup escapes ancestor clips);
-   [f_clipped] its painted area (f_rect ∩ f_clip). Children inherit
+   [f_clip] is the clip context applying to the node. Promoted popups
+   escape ancestor clips. [walk] starts them with None, and [frame_at]
+   starts them with the viewport.
+   [f_clipped] is its painted area (f_rect ∩ f_clip). Children inherit
    [f_clipped] when the node clips, [f_clip] otherwise, and resolve
    their containing block against [f_parent_r]. *)
 type frame = {
@@ -2762,12 +2763,12 @@ let clip_dead ~viewport = function
    with the retained pass so both agree on where a node sits and what
    it clips to. Returns the node's frame and the clip context its
    children inherit. *)
-let frame_of ~scale ~viewport store id kind p parent_r clip =
+let frame_of ?(intersect = rect_intersect) ~scale ~viewport store id kind p parent_r clip =
   let contents = unboxed store id in
   let r = resolve_rect ~scale ~viewport store id kind p parent_r in
   let clipped =
     match clip with
-    | Some cr -> rect_intersect r cr
+    | Some cr -> intersect r cr
     | None -> r
   in
   let clips_own =
@@ -2783,6 +2784,32 @@ let frame_of ~scale ~viewport store id kind p parent_r clip =
       f_clipped = clipped; f_clips = clips_own; f_contents = contents;
       f_parent_r = (if contents then parent_r else r) },
     if clips_own then Some clipped else clip )
+
+(* Resolve one node along its paint ancestry without walking siblings. *)
+let frame_at ~scale ~viewport ~hidden store ~layout id =
+  (* Scroll reveal measures each axis independently, even when there is
+     no visible area. Keep the remaining axis when a clip misses one. *)
+  let intersect r cr =
+    let x = max r.x cr.x and y = max r.y cr.y in
+    let w = max 0. (min (r.x +. r.w) (cr.x +. cr.w) -. x)
+    and h = max 0. (min (r.y +. r.h) (cr.y +. cr.h) -. y) in
+    rect x y w h in
+  let rec step id =
+    if hidden id || not (node_shown store id) then None
+    else
+      let parent =
+        match Lui_store.parent store id with
+        | None -> Some (viewport, Some viewport)
+        | Some pid ->
+            Option.map (fun (f, clip) -> f.f_parent_r, clip) (step pid) in
+      Option.map (fun (parent_r, clip) ->
+        let kind = Lui_store.kind store id in
+        let clip =
+          if popup_kind kind && not (unboxed store id) then Some viewport else clip in
+        frame_of ~intersect ~scale ~viewport store id kind (layout id) parent_r clip)
+        parent in
+  if not (Lui_store.mem store id) then None
+  else Option.map fst (step id)
 
 (* Walk the forest in paint order — z-sorted siblings, popups
    promoted out of their ancestors' clips into a deferred overlay
