@@ -115,6 +115,14 @@ could stretch a growable `spacer` to the cap during final layout. Use
 320 logical pixels. For a responsive fill, have the parent allocate a definite
 width by stretching the row on its cross axis.
 
+### Focus traversal after a control becomes disabled
+
+When the currently focused native control remains mounted but becomes
+disabled, `Lui_focus.step` continues forward or backward from that
+control's document position instead of jumping to the first or last
+control. No host migration is required; custom focus drivers should remove
+any workaround that rewrites focus before calling `step` for this case.
+
 ### Focus reveal under sticky headers
 
 Native window assembly scrolls a fully covered focus target below an
