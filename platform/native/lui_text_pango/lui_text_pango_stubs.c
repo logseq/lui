@@ -695,6 +695,53 @@ static value lui_emit_lines(PangoLayout *layout, int base,
   CAMLreturn(vempty);
 }
 
+static int lui_is_cjk(const char *p)
+{
+  if ((unsigned char)*p < 0x80) return 0;
+  gunichar ch = g_utf8_get_char(p);
+  /* The Japanese prolonged sound mark has Unicode Script=Common. */
+  if (ch == 0x30fc) return 1;
+  switch (g_unichar_get_script(ch)) {
+    case G_UNICODE_SCRIPT_BOPOMOFO:
+    case G_UNICODE_SCRIPT_HAN:
+    case G_UNICODE_SCRIPT_HANGUL:
+    case G_UNICODE_SCRIPT_HIRAGANA:
+    case G_UNICODE_SCRIPT_KATAKANA:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+/* Pango may give an ordinary space to an adjacent CJK fallback run.
+   Keep U+0020 in its styled face, like browser text. Other whitespace
+   and spaces outside CJK runs keep Pango's normal itemization. */
+static PangoAttrList *lui_cjk_space_attrs(PangoAttrList *attrs,
+                                         const char *text, int len,
+                                         guint start, guint end,
+                                         gboolean fallback)
+{
+  const char *p = text + start;
+  const char *stop = text + end;
+  while (p < stop && (p = memchr(p, ' ', (size_t)(stop - p))) != NULL) {
+    const char *first = p;
+    while (first > text && first[-1] == ' ') first--;
+    const char *last = p + 1;
+    while (last < text + len && *last == ' ') last++;
+    const char *before = g_utf8_find_prev_char(text, first);
+    if ((before != NULL && lui_is_cjk(before)) ||
+        (last < text + len && lui_is_cjk(last))) {
+      if (attrs == NULL) attrs = pango_attr_list_new();
+      PangoAttribute *attr = pango_attr_fallback_new(fallback);
+      attr->start_index = (guint)(p - text);
+      attr->end_index = (guint)(MIN(last, stop) - text);
+      pango_attr_list_change(attrs, attr);
+    }
+    p = last;
+  }
+  return attrs;
+}
+
 /* A layout for [text] in the base font's direction at [width] (0 means
    no wrapping): the setup every shaping entry point shares. */
 static PangoLayout *lui_layout_of(struct lui_font *h, const char *text,
@@ -707,6 +754,13 @@ static PangoLayout *lui_layout_of(struct lui_font *h, const char *text,
   pango_layout_set_auto_dir(layout, FALSE);
   pango_layout_set_font_description(layout, h->desc);
   pango_layout_set_text(layout, text, len);
+  if (pango_font_has_char(h->font, ' ')) {
+    PangoAttrList *attrs = lui_cjk_space_attrs(NULL, text, len, 0, len, FALSE);
+    if (attrs != NULL) {
+      pango_layout_set_attributes(layout, attrs);
+      pango_attr_list_unref(attrs);
+    }
+  }
   if (width > 0.) {
     /* Round up to whole Pango units: truncating can make the box a
        thousandth of a point narrower than the text measured within
@@ -774,7 +828,9 @@ CAMLprim value lui_pango_shape_spans(value vfont, value vstr,
 
   /* Per-range attributes: the byte ranges index the segment's UTF-8
      directly, which is what Pango attributes consume. */
-  PangoAttrList *attrs = pango_attr_list_new();
+  PangoAttrList *layout_attrs = pango_layout_get_attributes(layout);
+  PangoAttrList *attrs = layout_attrs != NULL
+    ? pango_attr_list_copy(layout_attrs) : pango_attr_list_new();
   mlsize_t nspans = Wosize_val(vspans);
   for (mlsize_t i = 0; i < nspans; i++) {
     value vspan = Field(vspans, i);
@@ -789,6 +845,8 @@ CAMLprim value lui_pango_shape_spans(value vfont, value vstr,
       at->start_index = a;
       at->end_index = b;
       pango_attr_list_insert(attrs, at);
+      lui_cjk_space_attrs(attrs, text, len, a, b,
+                          !pango_font_has_char(sf->font, ' '));
     }
     value vc = Field(vspan, 3);
     if (vc != Val_int(0)) {

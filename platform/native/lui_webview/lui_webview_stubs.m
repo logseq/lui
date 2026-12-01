@@ -1663,6 +1663,7 @@ typedef struct { void **vt; } lui_obj_t;
 #define LUI_WV_CAPTURE_PREVIEW 30
 #define LUI_WV_RELOAD 31
 #define LUI_WV_ADD_WEB_MESSAGE 34
+#define LUI_WV_CALL_DEVTOOLS_METHOD 36
 #define LUI_WV_GET_CAN_GO_BACK 38
 #define LUI_WV_GET_CAN_GO_FORWARD 39
 #define LUI_WV_GO_BACK 40
@@ -1690,7 +1691,7 @@ typedef struct {
   void *const *vt;
   const GUID *iid;
   LONG refs;
-  LuiWv *w;         /* valid only during create-time callbacks */
+  LuiWv *w;         /* valid until core->dead is set */
   LuiWvCore *core;  /* always valid; event callbacks use this */
   int tok;
   int capture_state;  /* 0 pending, 1 success, -1 failure */
@@ -1741,7 +1742,8 @@ static lui_h_t *lui_h_new(const lui_h_class *cls, LuiWv *w, int tok)
 }
 
 static const lui_h_class lui_h_env, lui_h_ctl, lui_h_nav_start,
-  lui_h_nav_done, lui_h_msg, lui_h_script, lui_h_capture;
+  lui_h_nav_done, lui_h_msg, lui_h_script, lui_h_capture,
+  lui_h_network_enabled, lui_h_cache_disabled;
 
 static wchar_t *lui_u16(const char *utf8)
 {
@@ -1915,6 +1917,52 @@ static lui_hresult LUI_STDCALL lui_on_capture_done(void *self,
   return 0;
 }
 
+static void lui_win_report_cache_result(lui_h_t *h, int ok)
+{
+  char tok[24];
+  snprintf(tok, sizeof tok, "%d", h->tok);
+  /* Page messages can produce tag 4. Only this native callback uses tag 6. */
+  lui_wv_push(h->core, 6, tok, ok ? "true" : "false");
+}
+
+static lui_hresult lui_win_network_command(lui_h_t *h,
+                                            const wchar_t *method,
+                                            const wchar_t *params)
+{
+  return LUI_CALL3(h->w->wv, LUI_WV_CALL_DEVTOOLS_METHOD, lui_hresult,
+                   const wchar_t *, method, const wchar_t *, params,
+                   void *, h);
+}
+
+static lui_hresult LUI_STDCALL lui_on_cache_disabled(void *self,
+                                                   lui_hresult hr,
+                                                   const wchar_t *json)
+{
+  (void)json;
+  lui_win_report_cache_result(self, SUCCEEDED(hr));
+  return S_OK;
+}
+
+static lui_hresult LUI_STDCALL lui_on_network_enabled(void *self,
+                                                    lui_hresult hr,
+                                                    const wchar_t *json)
+{
+  lui_h_t *h = self;
+  (void)json;
+  if (h->core->dead) return S_OK;
+  if (SUCCEEDED(hr)) {
+    lui_h_t *next = lui_h_new(&lui_h_cache_disabled, h->w, h->tok);
+    if (next == NULL) hr = E_OUTOFMEMORY;
+    else {
+      hr = lui_win_network_command(next, L"Network.setCacheDisabled",
+                                  L"{\"cacheDisabled\":true}");
+      lui_h_release(next);
+    }
+  }
+  if (FAILED(hr)) lui_win_report_cache_result(h, 0);
+  return S_OK;
+}
+
 /* WebView2 callback interface IDs, as declared by WebView2.h. */
 #define LUI_HANDLER(name, invoke, d1, d2, d3, a, b, c, d, e, f, g, h) \
   static const lui_h_class name = { \
@@ -1935,6 +1983,10 @@ LUI_HANDLER(lui_h_script, lui_on_script_done, 0x49511172, 0xcc67, 0x4bca,
             0x99, 0x23, 0x13, 0x71, 0x12, 0xf4, 0xc4, 0xcc);
 LUI_HANDLER(lui_h_capture, lui_on_capture_done, 0x697e05e9, 0x3d8f, 0x45fa,
             0x96, 0xf4, 0x8f, 0xfe, 0x1e, 0xde, 0xda, 0xf5);
+LUI_HANDLER(lui_h_network_enabled, lui_on_network_enabled, 0x5c4889f0, 0x5ef6,
+            0x4c5a, 0x95, 0x2c, 0xd8, 0xf1, 0xb9, 0x2d, 0x05, 0x74);
+LUI_HANDLER(lui_h_cache_disabled, lui_on_cache_disabled, 0x5c4889f0, 0x5ef6,
+            0x4c5a, 0x95, 0x2c, 0xd8, 0xf1, 0xb9, 0x2d, 0x05, 0x74);
 #undef LUI_HANDLER
 
 typedef long (LUI_STDCALL *lui_wv2_create_fn)(void *, void *, void *,
@@ -2706,6 +2758,20 @@ CAMLprim value lui_wv_call_async(value v, value tok, value js)
   if (G.ok) lui_gtk_call_async(w, Int_val(tok), String_val(js));
 #elif defined(_WIN32)
   lui_win_call_async(w, Int_val(tok), String_val(js));
+#endif
+  CAMLreturn(Val_unit);
+}
+
+CAMLprim value lui_wv_bypass_http_cache(value v, value tok)
+{
+  CAMLparam2(v, tok);
+#if defined(_WIN32)
+  LuiWv *w = lui_wv_wv(v);
+  lui_h_t *h = lui_h_new(&lui_h_network_enabled, w, Int_val(tok));
+  if (h == NULL) caml_raise_out_of_memory();
+  lui_hresult hr = lui_win_network_command(h, L"Network.enable", L"{}");
+  if (FAILED(hr)) lui_win_report_cache_result(h, 0);
+  lui_h_release(h);
 #endif
   CAMLreturn(Val_unit);
 }

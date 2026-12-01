@@ -38,6 +38,30 @@ candidate IDs to the platform bridge's `sync ~visibility_changed`.
 Hosts using `Lui_window.Assembly` can obtain these IDs by calling
 `Assembly.take_fitting_visibility_changes` after repaint.
 
+### Bypassing WebView2's HTTP cache
+
+Windows hosts that explicitly retry a failed network resource can call
+`Lui_webview.bypass_http_cache view` and start the retry after its callback
+reports success. The cache setting applies to the controller's top-level page
+and lasts until the controller is destroyed. It does not configure
+out-of-process frames. Other backends report `false` immediately.
+
+```ocaml
+Lui_webview.bypass_http_cache view (fun bypassed ->
+  if bypassed then Lui_webview.eval view "document.querySelector('video').load()")
+```
+
+Hosts must dispatch Win32 messages and drain WebView2 on its owning thread.
+If the host already runs a Win32 message loop, it only needs to add the
+`drain` call. Otherwise use `pump` to dispatch messages before draining.
+The callback runs while draining the view.
+
+```ocaml
+let webview_tick view handle_event =
+  Lui_webview.pump ();
+  List.iter handle_event (Lui_webview.drain view)
+```
+
 ### Accessible names for dialogs
 
 A `Dialog` now accepts `AccessibilityLabel`. Use it when the dialog content
@@ -285,6 +309,21 @@ notifications. After dismissing an editor, use
 `Lui_ax.set_focused bridge next_id` if another LUI element takes focus, and
 `Lui_ax.clear_focused bridge` if focus returns to AppKit. Hosts that
 already forward these transitions keep the same calls.
+
+### Ordinary spaces near CJK text in the Linux Pango backend
+
+Ordinary spaces (U+0020) next to Han, Hangul, Hiragana, Katakana, or
+Bopomofo text use the requested font when it has a space glyph. This
+also covers the Japanese prolonged sound mark (U+30FC), and applies
+to the base font and to fonts set on spans. Previously, Pango could
+use the space advance of a neighboring fallback font and shift the
+following glyphs.
+
+No API change is required. Text such as `"A 中文 日本語 B"` can now
+wrap at a different width. Hosts that persist measured widths or caret
+positions should recompute them with the updated backend. Other space
+characters, including the ideographic space (U+3000), keep their
+existing behavior.
 
 ### Static text states in the Linux accessibility bridge
 
