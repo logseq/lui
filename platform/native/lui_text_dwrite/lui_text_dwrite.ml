@@ -65,8 +65,8 @@ external c_family : font -> string = "lui_dwrite_family"
 external c_cascade_id : font -> int = "lui_dwrite_cascade_id" [@@noalloc]
 external c_shape : font -> string -> float -> bool -> int -> line array
   = "lui_dwrite_shape"
-external c_system_subpixel_order : unit -> int
-  = "lui_dwrite_system_subpixel_order" [@@noalloc]
+external c_window_subpixel_order : nativeint -> int
+  = "lui_dwrite_window_subpixel_order"
 external c_rasterize : font -> int -> float -> float -> int ->
   bitmap option
   = "lui_dwrite_rasterize"
@@ -220,8 +220,8 @@ let measure ?(width = 0.) ?(rtl = false) f s =
 
 type subpixel_order = RGB | BGR
 
-let system_subpixel_order () =
-  match c_system_subpixel_order () with
+let window_subpixel_order hwnd =
+  match c_window_subpixel_order hwnd with
   | 1 -> Some RGB
   | 2 -> Some BGR
   | _ -> None

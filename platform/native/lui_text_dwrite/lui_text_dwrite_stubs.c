@@ -1778,19 +1778,31 @@ static value lui_color_glyph(const DWRITE_GLYPH_RUN *run, float dx,
 }
 
 /* 0: grayscale, 1: RGB display, 2: BGR display. */
-CAMLprim value lui_dwrite_system_subpixel_order(value unit)
+CAMLprim value lui_dwrite_window_subpixel_order(value vhwnd)
 {
-  (void)unit;
   BOOL smoothing = FALSE;
-  UINT type, orientation;
+  UINT type;
   if (!SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &smoothing, 0) ||
       !smoothing ||
       !SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &type, 0) ||
-      type != FE_FONTSMOOTHINGCLEARTYPE ||
-      !SystemParametersInfoW(SPI_GETFONTSMOOTHINGORIENTATION, 0, &orientation, 0))
+      type != FE_FONTSMOOTHINGCLEARTYPE)
     return Val_int(0);
-  if (orientation == FE_FONTSMOOTHINGORIENTATIONRGB) return Val_int(1);
-  if (orientation == FE_FONTSMOOTHINGORIENTATIONBGR) return Val_int(2);
+
+  HWND hwnd = (HWND)(intptr_t)Nativeint_val(vhwnd);
+  if (hwnd == NULL) return Val_int(0);
+  HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+  if (monitor == NULL) return Val_int(0);
+  lui_init_factory();
+  IDWriteRenderingParams *params = NULL;
+  HRESULT hr = IDWriteFactory_CreateMonitorRenderingParams(lui_factory,
+                                                            monitor, &params);
+  if (FAILED(hr) || params == NULL) return Val_int(0);
+  FLOAT level = IDWriteRenderingParams_GetClearTypeLevel(params);
+  DWRITE_PIXEL_GEOMETRY geometry = IDWriteRenderingParams_GetPixelGeometry(params);
+  IDWriteRenderingParams_Release(params);
+  if (level <= 0.f) return Val_int(0);
+  if (geometry == DWRITE_PIXEL_GEOMETRY_RGB) return Val_int(1);
+  if (geometry == DWRITE_PIXEL_GEOMETRY_BGR) return Val_int(2);
   return Val_int(0);
 }
 
@@ -1909,8 +1921,8 @@ CAMLprim value lui_dwrite_family(value a) {
 CAMLprim value lui_dwrite_shape(value a, value b, value c, value d,
                                 value e) {
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
-CAMLprim value lui_dwrite_system_subpixel_order(value unit) {
-  (void)unit; return Val_int(0); }
+CAMLprim value lui_dwrite_window_subpixel_order(value vhwnd) {
+  (void)vhwnd; return Val_int(0); }
 CAMLprim value lui_dwrite_rasterize(value a, value b, value c, value d,
                                     value e) {
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }

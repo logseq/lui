@@ -140,9 +140,10 @@ val rasterize : ?scale:float -> ?dx:float -> ?shade:float -> font ->
 
 type subpixel_order = RGB | BGR
 
-val system_subpixel_order : unit -> subpixel_order option
-(** Current Windows ClearType channel order. [None] when ClearType is
-    disabled or its channel order is unavailable. *)
+val window_subpixel_order : nativeint -> subpixel_order option
+(** ClearType channel order for the monitor hosting the supplied HWND.
+    [None] when the HWND is null, ClearType is disabled, or the monitor
+    has flat or unavailable pixel geometry. *)
 
 val rasterize_subpixel : order:subpixel_order -> ?scale:float -> ?dx:float ->
   font -> int -> bitmap option
