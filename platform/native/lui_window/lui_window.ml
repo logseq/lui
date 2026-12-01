@@ -720,6 +720,7 @@ module Ui = struct
   let hovered t = Lui_pointer.hovered t.pointer
   let pressed t = Lui_pointer.pressed t.pointer
   let focused t = Lui_focus.focused t.focus
+  let keyboard_input t = t.keyboard_input
   let caret t = Lui_text_input.caret t.session
   let shadow t = Lui_text_input.text t.session
   let ime t = Lui_text_input.ime t.session

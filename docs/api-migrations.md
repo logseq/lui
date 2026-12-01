@@ -23,6 +23,9 @@ vertical candidates within a bounded area.
 `Lui_window.Ui.set_focused` skips nodes whose visibility chain is hidden,
 including inactive candidates and popovers whose anchors are unavailable.
 Request focus once the target and its ancestors are visible.
+To retain the visible keyboard focus cue when activation replaces a
+control, pass `~kbd:(Lui_window.Ui.keyboard_input ui)` when focusing its
+replacement.
 
 Custom layout engines implementing `Lui_host.LAYOUT_ENGINE` provide
 `fit_child_hidden t id`. Return whether the node is a direct, unselected
