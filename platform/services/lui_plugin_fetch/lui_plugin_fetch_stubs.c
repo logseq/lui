@@ -35,7 +35,6 @@ struct curl_slist {
 #define LUI_CURLOPT_URL            10002
 #define LUI_CURLOPT_ERRORBUFFER    10010
 #define LUI_CURLOPT_WRITEFUNCTION  20011
-#define LUI_CURLOPT_POSTFIELDS     10015
 #define LUI_CURLOPT_USERAGENT      10018
 #define LUI_CURLOPT_HTTPHEADER     10023
 #define LUI_CURLOPT_HEADERDATA     10029
@@ -47,6 +46,7 @@ struct curl_slist {
 #define LUI_CURLOPT_NOSIGNAL       99
 #define LUI_CURLOPT_TIMEOUT_MS     155
 #define LUI_CURLOPT_CONNECTTIMEOUT_MS 156
+#define LUI_CURLOPT_COPYPOSTFIELDS 10165
 
 /* CURLINFO_LONG | 2 */
 #define LUI_CURLINFO_RESPONSE_CODE 0x200002
@@ -192,12 +192,14 @@ static value perform_impl(value v_url, value v_method, value v_headers,
     p_curl_easy_setopt(c, LUI_CURLOPT_TIMEOUT_MS, timeout_ms);
     p_curl_easy_setopt(c, LUI_CURLOPT_CONNECTTIMEOUT_MS, timeout_ms);
   }
+  CURLcode rc = 0;
   mlsize_t blen = caml_string_length(v_body);
   if (blen > 0) {
-    /* POSTFIELDS is NUL-terminated for curl's purposes; the explicit
-       size keeps binary bodies intact. */
-    p_curl_easy_setopt(c, LUI_CURLOPT_POSTFIELDS, String_val(v_body));
-    p_curl_easy_setopt(c, LUI_CURLOPT_POSTFIELDSIZE, (long)blen);
+    /* Set the byte length first so libcurl copies the entire binary body.
+       The OCaml string can move once the runtime lock is released. */
+    rc = p_curl_easy_setopt(c, LUI_CURLOPT_POSTFIELDSIZE, (long)blen);
+    if (rc == 0)
+      rc = p_curl_easy_setopt(c, LUI_CURLOPT_COPYPOSTFIELDS, String_val(v_body));
   }
   mlsize_t nh = Wosize_val(v_headers);
   struct curl_slist *hl = 0;
@@ -205,9 +207,11 @@ static value perform_impl(value v_url, value v_method, value v_headers,
     hl = p_curl_slist_append(hl, String_val(Field(v_headers, i)));
   if (hl) p_curl_easy_setopt(c, LUI_CURLOPT_HTTPHEADER, hl);
 
-  caml_release_runtime_system();
-  CURLcode rc = p_curl_easy_perform(c);
-  caml_acquire_runtime_system();
+  if (rc == 0) {
+    caml_release_runtime_system();
+    rc = p_curl_easy_perform(c);
+    caml_acquire_runtime_system();
+  }
 
   long status = 0;
   p_curl_easy_getinfo(c, LUI_CURLINFO_RESPONSE_CODE, &status);
