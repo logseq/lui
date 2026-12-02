@@ -192,17 +192,18 @@ let sync ?fit_hidden store st ~focused ~kbd ~keyboard =
     in
     let can_return target =
       available_focus store target
-      && in_modal_scope store modal target
       && not
            (List.exists
               (fun (id, _) -> target = id || Lui_query.is_desc store target id)
               closed)
     in
-    let return_target =
+    let find_return_target in_scope =
       List.find_map
-        (fun (_, target) -> if can_return target then Some target else None)
+        (fun (_, target) ->
+          if can_return target && in_scope target then Some target else None)
         closed
     in
+    let return_target = find_return_target (in_modal_scope store modal) in
     let return_focus =
       List.filter (fun (id, _) -> present id) st.return_focus
     in
@@ -215,6 +216,16 @@ let sync ?fit_hidden store st ~focused ~kbd ~keyboard =
       match return_target with
       | Some target when focus_unmoved -> (target, [ `Focus (target, false) ])
       | _ -> (focused, [])
+    in
+    (* When a modal replaces a menu in one update, defer restoring the
+       menu's opener until the new modal closes. *)
+    let return_focus =
+      match modal, return_target with
+      | Some id, None when focus_unmoved && not (List.mem_assoc id return_focus) ->
+        (match find_return_target (fun _ -> true) with
+         | Some target -> (id, target) :: return_focus
+         | None -> return_focus)
+      | _ -> return_focus
     in
     let focused, return_focus, modal_entry =
       match modal with

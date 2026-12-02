@@ -767,6 +767,11 @@ returning `false` for blocked nodes.
 Light overlays above a modal, such as a permanent popover layer or
 toast, leave the modal focus scope in place.
 
+When a native menu closes and opens a modal in the same update, dismissing
+the modal restores the menu opener if it is still available. For example,
+choosing Settings from a toolbar menu returns focus to the toolbar trigger
+after Settings closes. The modal owns focus until dismissal.
+
 `Text.GetStringAtOffset` now uses AT-SPI granularity values. Request
 sentence with 2, line with 3, and paragraph with 4. The bridge uses hard
 line breaks for line and paragraph ranges. The older `GetTextAtOffset`

@@ -258,6 +258,29 @@ let test_portaled_modal_popover () =
   Alcotest.(check bool) "restore the initiating dialog control" true
     (List.mem (`Focus (10, false)) actions)
 
+let test_modal_replaces_menu () =
+  let store = store_of (base_ops @
+    [ CreateNode (11, Popover);
+      SetProp (11, RoleValue, StringValue "menu");
+      CreateNode (12, MenuItem);
+      InsertChild (1, 11, 1);
+      InsertChild (11, 12, 0) ]) in
+  let state, _ =
+    Lui_overlay.sync store Lui_overlay.initial ~focused:4 ~kbd:true ~keyboard:true
+  in
+  Lui_store.apply_batch store { generation = 2; ops = DropNode 11 :: dialog_ops };
+  let state, entry =
+    Lui_overlay.sync store state ~focused:0 ~kbd:true ~keyboard:true
+  in
+  Alcotest.(check bool) "opener cannot take focus while the dialog is open" false
+    (List.exists (function `Focus (4, _) -> true | _ -> false) entry);
+  Lui_store.apply_op store (DropNode 9);
+  let _, exit =
+    Lui_overlay.sync store state ~focused:0 ~kbd:true ~keyboard:true
+  in
+  Alcotest.(check bool) "dismissing the dialog restores the menu opener" true
+    (List.exists (function `Focus (4, _) -> true | _ -> false) exit)
+
 let test_modal_press_swallow_and_dismiss () =
   let store = base_store () in
   (* modal dialog: a press outside its subtree is swallowed *)
@@ -1493,6 +1516,7 @@ let () =
             test_modal_clears_background_focus;
           Alcotest.test_case "portaled modal popover" `Quick
             test_portaled_modal_popover;
+          Alcotest.test_case "modal replaces menu" `Quick test_modal_replaces_menu;
           Alcotest.test_case "press gate" `Quick
             test_modal_press_swallow_and_dismiss;
           Alcotest.test_case "escape" `Quick test_escape_peels ] );
