@@ -52,7 +52,8 @@ sealed class LuiWireValue {
         "padding-right", "padding-bottom", "padding-left", "border-width",
         "corner-radius", "tooltip-delay", "duration", "resize-duration" ->
             if (this is IntValue) IntValue(value.coerceAtLeast(0)) else this
-        "opacity", "label-opacity", "hover-opacity", "pressed-opacity", "disabled-opacity" -> {
+        "opacity", "label-opacity", "hover-opacity", "pressed-opacity", "disabled-opacity",
+        "icon-opacity", "hover-icon-opacity", "pressed-icon-opacity" -> {
             val number = numberValue
             if (number == null) this else if (number.isFinite()) DoubleValue(number.coerceIn(0.0, 1.0))
             else {

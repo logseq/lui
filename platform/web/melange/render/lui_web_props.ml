@@ -1070,6 +1070,7 @@ and apply_secondary_property renderer queue_split node kind dom_node
       set_style indicator "--lui-checked-indicator-border-width" "1px"
   | LabelOpacity, FloatValue value ->
       set_style (Util.child_element dom_node 1) "opacity" (Js.Float.toString value)
+  | (IconOpacity | HoverIconOpacity | PressedIconOpacity), FloatValue _ -> ()
   | DisplayValue, StringValue value -> set_style dom_node "display" value
   | FontFamily, StringValue value -> set_style dom_node "font-family" value
   | FontStyle, StringValue value -> set_style dom_node "font-style" value
@@ -1378,6 +1379,7 @@ let remove_property renderer queue_split node kind dom_node property =
            set_style indicator "--lui-checked-indicator-border-color" "";
            set_style indicator "--lui-checked-indicator-border-width" ""
        | LabelOpacity -> set_style (Util.child_element dom_node 1) "opacity" ""
+       | IconOpacity | HoverIconOpacity | PressedIconOpacity -> ()
        | DisplayValue -> set_style dom_node "display" ""
        | FontFamily -> set_style dom_node "font-family" ""
        | FontStyle -> set_style dom_node "font-style" ""

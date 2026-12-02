@@ -8,8 +8,8 @@ SDL host applies them to the inline glyph. Press takes precedence over
 hover, with the resting value as a fallback. Keyboard focus and an open
 dropdown use full icon opacity. Labels, backgrounds, and dropdown
 contents keep their own alpha. Omitting the properties keeps the
-existing glyph opacity. Web and the mobile renderers keep their own
-appearance rules.
+existing glyph opacity. Web, Apple, and Android accept these properties
+and continue to use their platform appearance rules.
 
 For example, to dim the icon of an SDL trigger at rest, set
 `Lui_ui.float_property ctx trigger IconOpacity 0.4`, then add
