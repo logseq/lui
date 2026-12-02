@@ -11,6 +11,16 @@ call. Continue to use `release` when discarding the renderer.
 Tiles now use 32 framebuffer rows. Size presentation buffers using
 `Lui_raster.Tile_renderer.band_height` and the rectangle passed to `emit`.
 
+## Unreleased: Native menu-item icons use the Web glyph size
+
+The retained Native host now paints a `menu-item` `icon` in an 18px box,
+matching Web, where the icon span carries both `.lui-menu-item-icon` and the
+later `.lui-icon` rule. The label moves 2px right to keep the authored gap
+after the icon, and an intrinsically sized menu row grows by 2px. Selection
+checks stay 16px. No view or wire changes are required. For example,
+`menu_item ~icon:"settings" ~text:"Settings" ~gap:4 ~padding_horizontal:8`
+now starts its label 30px from the row edge, as on Web.
+
 ### Application zoom shortcuts in WebView2
 
 Register a host callback if Ctrl+Plus/Equals, Ctrl+Minus and Ctrl+0 should

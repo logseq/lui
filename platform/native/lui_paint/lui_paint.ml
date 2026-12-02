@@ -1130,6 +1130,10 @@ type text_placement = {
   tp_top : bool;    (* anchor first line at pad-y instead of centering *)
 }
 
+(* Web menu icons carry both .lui-menu-item-icon and the later .lui-icon
+   rule, so their glyph box is 18px. The selection check stays 16px. *)
+let menu_icon_size = 18.
+
 (* Where a kind's own ink sits inside its chrome: labeled controls
    center, fields and rows pad their ink, plain text flows from the
    edge. The text-alignment and padding props win over the table.
@@ -1174,8 +1178,9 @@ let text_placement ~layout_padding store id =
   let leading, trailing =
     if Lui_store.kind store id <> "menu-item" then (0., 0.)
     else
-      let zone = 16. +. Option.value ~default:8. (pnum store id "gap") in
-      let icon = if pstr store id "icon" = None then 0. else zone in
+      let gap = Option.value ~default:8. (pnum store id "gap") in
+      let zone = 16. +. gap in
+      let icon = if pstr store id "icon" = None then 0. else menu_icon_size +. gap in
       if Lui_store.prop store id "selected" = None then (icon, 0.)
       else if pstr store id "selection-placement" = Some "leading" then
         (icon +. zone, 0.)
@@ -2137,7 +2142,7 @@ let control_icon_ops ctx store id r alpha =
     if not (has_control_icon_slot store id || Lui_store.kind store id = "menu-item") then []
     else
       let s = ctx.scale in
-      let icon_size = if Lui_store.kind store id = "menu-item" then 16. else 18. in
+      let icon_size = if Lui_store.kind store id = "menu-item" then menu_icon_size else 18. in
       let size = Float.min (icon_size *. s) (Float.min r.w r.h) in
       if size <= 0. then []
       else
@@ -2147,7 +2152,7 @@ let control_icon_ops ctx store id r alpha =
             (* The icon follows the optional leading check and outer padding. *)
             let tp = text_placement_of store id in
             let gap = Option.value ~default:8. (pnum store id "gap") in
-            rect (r.x +. ((tp.tp_pad_left -. 16. -. gap) *. s))
+            rect (r.x +. ((tp.tp_pad_left -. menu_icon_size -. gap) *. s))
               (r.y +. ((r.h -. size) /. 2.)) size size
           | _ ->
             rect (r.x +. ((r.w -. size) /. 2.))
@@ -2170,7 +2175,7 @@ let menu_selection_ops ctx store id r alpha fg =
     let x =
       if pstr store id "selection-placement" = Some "leading" then
         let icon_zone =
-          if pstr store id "icon" = None then 0. else 16. +. gap
+          if pstr store id "icon" = None then 0. else menu_icon_size +. gap
         in
         r.x +. ((tp.tp_pad_left -. 16. -. gap -. icon_zone) *. s)
       else r.x +. r.w -. ((tp.tp_pad_right -. gap) *. s)
