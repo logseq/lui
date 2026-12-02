@@ -1,12 +1,5 @@
 # LUI API migration guide
 
-### Replay after a seek to the end
-
-`Lui_media.video_seek video (Lui_media.video_duration video)` now displays the
-last frame on macOS. The reported position stays at the duration. Call
-`Lui_media.video_play video` once to replay from the beginning. Callers can
-remove their explicit rewind when handling Play at the end.
-
 ### WebKitGTK overlay clipping on X11
 
 On X11 servers with window shaping, `Lui_webview.layout_webview_clipped`
@@ -20,6 +13,13 @@ Lui_webview.layout_webview_clipped view ~frame:embed_rect ~clip:visible_rect
 
 Hide the view with `Lui_webview.set_visible view false` when the intersection
 is empty. X11 servers without window shaping keep sizing the view to `clip`.
+
+### Replay after a seek to the end
+
+`Lui_media.video_seek video (Lui_media.video_duration video)` now displays the
+last frame on macOS. The reported position stays at the duration. Call
+`Lui_media.video_play video` once to replay from the beginning. Callers can
+remove their explicit rewind when handling Play at the end.
 
 ### Native menu-item icons use the Web glyph size
 
