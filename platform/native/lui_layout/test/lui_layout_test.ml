@@ -792,6 +792,23 @@ let test_paint_prop_skips_layout () =
   Lui_layout.sync ~width:200. ~height:100. t store;
   check int "layout prop resyncs" 2 (Lui_layout.stat_syncs t)
 
+let test_discard_mirror_preserves_rects () =
+  let store = Lui_store.create () and t = Lui_layout.create () in
+  apply store
+    [ CreateNode (1, Root); CreateNode (2, Box);
+      InsertChild (1, 2, 0);
+      SetProp (2, WidthValue, IntValue 60);
+      SetProp (2, HeightValue, IntValue 20) ];
+  Lui_layout.discard_mirror t;
+  Lui_layout.sync ~width:200. ~height:100. t store;
+  Lui_layout.discard_mirror t;
+  check_some_rect "retained rect" 0. 0. 60. 20. (Lui_layout.rect t 2);
+  Lui_layout.sync ~width:200. ~height:100. t store;
+  check int "paint-only sync stays memoized" 1 (Lui_layout.stat_syncs t);
+  apply store [ SetProp (2, WidthValue, IntValue 30) ];
+  Lui_layout.sync ~width:200. ~height:100. t store;
+  check_some_rect "rebuilt rect" 0. 0. 30. 20. (Lui_layout.rect t 2)
+
 (* Grid cells subtract the gap share: columns=2 + gap 10 in a 200-wide
    frame gives two 95-wide cells per row, not one. *)
 let test_grid_gap_fits_columns () =
@@ -1207,6 +1224,24 @@ let test_vlist_window_moves () =
     (Lui_layout.virtual_index_of_key t store 2 "row-30");
   check_some_rect "item500" 0. 10000. 100. 20.
     (Lui_layout.virtual_item_rect t 2 ~index:500)
+
+let test_discard_mirror_preserves_virtual_geometry () =
+  let store = vlist_store ~n:1000 () and t = Lui_layout.create () in
+  Lui_layout.sync ~measure:no_measure4 ~width:100. ~height:800.
+    ~vport:(vport 0. 200.) t store;
+  let mounted = Lui_layout.mounted_children t 2 in
+  Lui_layout.discard_mirror t;
+  check (option (list int)) "mounted window survives" mounted
+    (Lui_layout.mounted_children t 2);
+  check_some_rect "visible row survives" 0. 100. 100. 20. (Lui_layout.rect t 15);
+  check_some_rect "unmounted target survives" 0. 10000. 100. 20.
+    (Lui_layout.virtual_item_rect t 2 ~index:500);
+  Lui_layout.sync ~measure:no_measure4 ~width:100. ~height:800.
+    ~vport:(vport 500. 200.) t store;
+  check (option (pair int int)) "new window" (Some (21, 40))
+    (Lui_layout.mounted_range t 2);
+  check bool "old row is gone" true (Lui_layout.rect t 15 = None);
+  check_some_rect "new row rect" 0. 600. 100. 20. (Lui_layout.rect t 40)
 
 (* Measured extents: a row taller than the estimate refines the model
    once mounted, and the total reflects measured + estimated parts. *)
@@ -2802,6 +2837,7 @@ let () =
          test_case "resize retains measurements" `Quick test_resize_retains_measurements;
          test_case "sync memoized" `Quick test_sync_memoized;
          test_case "paint prop skips layout" `Quick test_paint_prop_skips_layout;
+         test_case "discarded mirror retains rects" `Quick test_discard_mirror_preserves_rects;
          test_case "frame grows" `Quick test_frame_grows_to_content;
          test_case "popup centered" `Quick test_popup_default_centered;
          test_case "root popup" `Quick test_root_popup_centered_in_frame;
@@ -2827,6 +2863,8 @@ let () =
          test_case "ac row" `Quick test_ac_row;
          test_case "vlist window" `Quick test_vlist_window_mounts_slice;
          test_case "vlist window moves" `Quick test_vlist_window_moves;
+         test_case "discarded mirror retains virtual geometry" `Quick
+           test_discard_mirror_preserves_virtual_geometry;
          test_case "vlist measured" `Quick test_vlist_measured_extents;
          test_case "vlist gap" `Quick test_vlist_gap;
          test_case "vlist unwindowed" `Quick test_vlist_unwindowed;
