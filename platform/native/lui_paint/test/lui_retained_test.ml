@@ -205,6 +205,9 @@ let test_single_paint_update () =
 let test_geom_shift_translates () =
   let env = env () in
   build_rows env 20;
+  apply env.store
+    [ SetProp (4, BackgroundValue,
+        StringValue "linear-gradient(180deg, #ff0000, #0000ff)") ];
   frame env ~height:720 ();
   let r0 = Lui_retained.stat_repaints env.rt in
   apply env.store [ SetProp (3, HeightValue, FloatValue 40.) ];
