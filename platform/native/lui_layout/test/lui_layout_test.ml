@@ -1795,6 +1795,28 @@ let test_nested_disposal_purges_geometry () =
   Lui_layout.sync ~width:100. ~height:40. layout store;
   check_some_rect "subsequent root fills frame" 0. 0. 100. 40. (Lui_layout.rect layout 6)
 
+let test_dispose_hidden_text_flow () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  let text_flow id _width =
+    if id = 6 && Lui_store.mem store id then
+      Some { Lui_paint.flow_width = 30.; flow_height = 10.; flow_rects = [] }
+    else None
+  in
+  let sync () = Lui_layout.sync ~text_flow ~width:200. ~height:100. layout store in
+  apply store
+    [ CreateNode (1,Column); CreateNode (2,Column); CreateNode (3,Column);
+      CreateNode (4,Text); InsertChild (1,2,0); InsertChild (2,3,0);
+      InsertChild (3,4,0); SetProp (2,DisplayValue,StringValue "none") ];
+  sync ();
+  apply store
+    [ RemoveChild (3,4); DetachSubtree 4; CreateNode (5,Column);
+      CreateNode (6,Text); InsertChild (3,5,0); InsertChild (5,6,0) ];
+  sync ();
+  apply store [RemoveChild (1,2); DetachSubtree 2];
+  sync ();
+  check (option reject) "disposed text flow has no geometry" None
+    (Lui_layout.rect layout 6)
+
 let test_retained_child_through_disposed_parent () =
   List.iter (fun scale -> List.iter (fun reverse ->
     let store = Lui_store.create () and layout = Lui_layout.create () in
@@ -2847,6 +2869,7 @@ let () =
          test_case "updates before subtree disposal" `Quick test_updates_before_subtree_disposal;
          test_case "transient links before disposal" `Quick test_transient_links_before_disposal;
          test_case "nested disposal purges geometry" `Quick test_nested_disposal_purges_geometry;
+         test_case "dispose hidden text flow" `Quick test_dispose_hidden_text_flow;
          test_case "retained child through disposed parent" `Quick test_retained_child_through_disposed_parent;
          test_case "fractional ancestor offsets" `Quick test_fractional_ancestor_offsets;
          test_case "child restyle allocation" `Quick test_child_restyle_allocation;
