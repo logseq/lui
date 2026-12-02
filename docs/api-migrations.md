@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+### Menu trigger background
+
+The experimental SDL host accepts `BackgroundValue` on `MenuTrigger`.
+For example, a native host mounting the trigger can call
+`Lui_ui.string_property ctx trigger BackgroundValue "transparent"`
+to show the surface behind an icon-only trigger through pointer hover
+and press. Omitting the property keeps the default trigger chrome.
+
 ### Native background gradient endpoints
 
 The experimental SDL renderer resolves gradient backgrounds against the
