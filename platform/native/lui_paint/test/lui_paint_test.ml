@@ -1707,6 +1707,42 @@ let test_menu_item_single_icon () =
     check int "shortcut children preserve the menu icon" 1 (List.length images)
   | _ -> ()
 
+let test_menu_trigger_icon_opacity () =
+  let t = store () in
+  apply t
+    [ Lui_protocol.CreateNode (1, MenuTrigger);
+      SetProp (1, InlineIconName, StringValue "dots");
+      SetProp (1, BackgroundValue, StringValue "transparent");
+      SetProp (1, IconOpacity, FloatValue 0.4);
+      SetProp (1, HoverIconOpacity, FloatValue 0.8);
+      SetProp (1, PressedIconOpacity, FloatValue 1.);
+      CreateNode (2, DropdownMenu);
+      SetProp (2, BackgroundValue, StringValue "#fff");
+      InsertChild (1, 2, 0) ];
+  let image = Lui_scene.new_image ~w:4 ~h:4 (Bytes.make 64 '\255') in
+  let render state ~opened =
+    let h = { (hooks ()) with
+      Lui_paint.state_of = (fun id -> if id = 1 then state else Lui_paint.state_neutral);
+      hidden = (fun id -> id = 2 && not opened);
+      image_of = (fun id -> if id = 1 then Some image else None) } in
+    (paint_with h t ()).ops
+  in
+  let neutral = Lui_paint.state_neutral in
+  List.iter
+    (fun (label, state, opened, expected) ->
+      let ops = render state ~opened in
+      let alphas = List.filter_map (function Image i -> Some i.iopacity | _ -> None) ops in
+      check (list (float 0.001)) label [expected] alphas;
+      if opened then
+        check bool "popup retains an opaque fill" true
+          (List.exists (function Fill f -> f.fopacity = 1. && f.fcolor = color 255 255 255 255
+            | _ -> false) ops))
+    [ ("resting", neutral, false, 0.4);
+      ("hovered", {neutral with hovered = true}, false, 0.8);
+      ("pressed", {neutral with hovered = true; pressed = true}, false, 1.);
+      ("keyboard focus", {neutral with focused = true; focus_visible = true}, false, 1.);
+      ("open popup", neutral, true, 1.) ]
+
 (* The icon prop's glyph is content, not chrome — a state background
    (hover-background, here painted through box_ops) must not cover it.
    Regression: it used to paint inside default_chrome, under the hover
@@ -2194,6 +2230,7 @@ let () =
        [ test_case "hover bg" `Quick test_state_background;
          test_case "hover foreground inheritance" `Quick test_hover_foreground;
          test_case "precedence" `Quick test_state_precedence;
+         test_case "menu trigger icon opacity" `Quick test_menu_trigger_icon_opacity;
          test_case "selected+hover" `Quick test_selected_shadow;
          test_case "disabled opacity" `Quick test_disabled_opacity ]);
       ("compositing",

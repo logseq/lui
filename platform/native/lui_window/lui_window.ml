@@ -2463,7 +2463,16 @@ module Ui = struct
       (mark s.ps_drop_target; mark drop_target);
     if s.ps_drag_src <> drag_src then (mark s.ps_drag_src; mark drag_src);
     if s.ps_hl <> hl_item t then (mark s.ps_hl; mark (hl_item t));
-    if s.ps_menu <> open_menu t then (mark s.ps_menu; mark (open_menu t));
+    if s.ps_menu <> open_menu t then begin
+      (* Trigger glyphs can change opacity when their panel opens or closes. *)
+      let rec mark_triggers id =
+        if kind_name store id = "menu-trigger" then mark id;
+        Option.iter mark_triggers (Lui_store.parent store id)
+      in
+      let mark_menu id = if id <> 0 then (mark id; mark_triggers id) in
+      mark_menu s.ps_menu;
+      mark_menu (open_menu t)
+    end;
     (* Caret/selection/marked/shadow ride the focused node's text
        ops; the ring channel reads focus_visible. *)
     if
