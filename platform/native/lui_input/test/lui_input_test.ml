@@ -216,17 +216,35 @@ let test_portaled_modal_popover () =
     Lui_overlay.sync store Lui_overlay.initial ~focused:10 ~kbd:true ~keyboard:true
   in
   Lui_store.apply_batch store { generation = 2; ops =
-    [ CreateNode (11, Popover);
+    [ CreateNode (13, Popover);
+      SetProp (13, DataAttrs, StringValue (data_attrs_encode
+        [ "data-overlay-layer", "true" ]));
+      CreateNode (11, Popover);
       SetProp (11, DataAttrs, StringValue (data_attrs_encode
         [ "data-overlay-modal", "true" ]));
       CreateNode (12, Button);
-      InsertChild (1, 11, 2);
+      InsertChild (1, 13, 1);
+      InsertChild (13, 11, 0);
       InsertChild (11, 12, 0) ] };
+  let viewport = rect 0. 0. 320. 240. in
+  let painted = ref [] in
+  let placement = Lui_paint.placement_of_rect viewport in
+  Lui_paint.walk ~scale:1. ~viewport store ~layout:(fun _ -> placement)
+    ~enter:(fun () frame ->
+      if frame.Lui_paint.f_id = 9 || frame.f_id = 11 then
+        painted := frame.f_id :: !painted;
+      { Lui_paint.b_ctx = (); b_down = true; b_emit = false })
+    ~ghost_enter:(fun () _ _ -> ()) ~leave:(fun () _ -> ()) ();
+  Alcotest.(check (list int)) "confirmation paints above the dialog"
+    [ 9; 11 ] (List.rev !painted);
   let state, _ =
     Lui_overlay.sync store state ~focused:10 ~kbd:true ~keyboard:true
   in
   Alcotest.(check (option int)) "confirmation owns modal scope"
     (Some 11) (Lui_overlay.modal_scope store state);
+  (match Lui_overlay.press store state [ 12; 11; 13; 1 ] with
+   | _, `Proceed [] -> ()
+   | _ -> Alcotest.fail "press inside the frontmost confirmation must proceed");
   (match Lui_overlay.press store state [ 10; 9; 1 ] with
    | _, `Swallow [] -> ()
    | _ -> Alcotest.fail "outside press must leave the confirmation open");

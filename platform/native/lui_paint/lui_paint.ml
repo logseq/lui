@@ -2849,14 +2849,42 @@ let node_shown store id =
 
 let unboxed store id = pstr store id "display" = Some "contents"
 
+let promotes store id kind = popup_kind kind && not (unboxed store id)
+
+(* The paint queue drains breadth-first by promotion depth. Within a
+   depth, the walk orders siblings by z-index, with preorder as the
+   tie-breaker. Build these keys only for candidate overlay surfaces. *)
+let popup_stack_key store id =
+  let rec ascend depth path id =
+    let depth =
+      if promotes store id (Lui_store.kind store id) then depth + 1 else depth
+    in
+    let path = id :: path in
+    match Lui_store.parent store id with
+    | None -> (depth, path)
+    | Some parent -> ascend depth path parent
+  in
+  ascend 0 [] id
+
+let compare_popup_stack_priority store (depth_a, path_a) (depth_b, path_b) =
+  let rec compare_ancestry a b =
+    match a, b with
+    | x :: xs, y :: ys when x = y -> compare_ancestry xs ys
+    | x :: _, y :: _ -> Int.compare (zindex store x) (zindex store y)
+    | _ -> 0
+  in
+  let order = Int.compare depth_a depth_b in
+  if order <> 0 then order
+  else match path_a, path_b with
+  | root_a :: a, root_b :: b when root_a = root_b -> compare_ancestry a b
+  | _ -> 0
+
 (* The store/paint predicates a spatial index build needs, wired to
    this module's own rules so index bounds always mirror the walk's
    visibility and clip-escape decisions. *)
 let spatial_env : Lui_spatial.env =
   { shown = node_shown;
-    promotes =
-      (fun store id ->
-        popup_kind (Lui_store.kind store id) && not (unboxed store id));
+    promotes = (fun store id -> promotes store id (Lui_store.kind store id));
     ordered = ordered_children }
 
 (* ---------- shared stacking walk ---------- *)
@@ -2946,7 +2974,7 @@ let frame_at ~scale ~viewport ~hidden store ~layout id =
       Option.map (fun (parent_r, clip) ->
         let kind = Lui_store.kind store id in
         let clip =
-          if popup_kind kind && not (unboxed store id) then Some viewport else clip in
+          if promotes store id kind then Some viewport else clip in
         frame_of ~intersect ~scale ~viewport store id kind (layout id) parent_r clip)
         parent in
   if not (Lui_store.mem store id) then None
@@ -2985,7 +3013,7 @@ let walk ?(mounted = fun _ -> None) ?(hidden = fun _ -> false)
   let rec go ctx clip parent_r (n : Lui_store.node) =
     let id = Lui_store.node_id n and kind = Lui_store.node_kind n in
     if not (hidden id) && node_shown store id then
-      if popup_kind kind && not (unboxed store id) then
+      if promotes store id kind then
         (* promoted out of the ancestor clips: painted after the whole
            tree with a fresh clip context *)
         Queue.add (fun () -> body ctx None parent_r id kind) deferred
@@ -2997,7 +3025,7 @@ let walk ?(mounted = fun _ -> None) ?(hidden = fun _ -> false)
   and ghost ctx clip parent_r (n : Lui_store.node) =
     let id = Lui_store.node_id n and kind = Lui_store.node_kind n in
     if not (hidden id) && node_shown store id then
-      if popup_kind kind && not (unboxed store id) then
+      if promotes store id kind then
         Queue.add (fun () -> body ctx None parent_r id kind) deferred
       else begin
         let contents = unboxed store id in
@@ -3031,8 +3059,7 @@ let walk ?(mounted = fun _ -> None) ?(hidden = fun _ -> false)
           if
             Lui_spatial.keep idx ~clip
               ~esc:
-                (popup_kind (Lui_store.node_kind c)
-                 && not (unboxed store cid))
+                (promotes store cid (Lui_store.node_kind c))
               q cid
           then Some cid
           else None)
@@ -3078,8 +3105,7 @@ let walk ?(mounted = fun _ -> None) ?(hidden = fun _ -> false)
             | Some n ->
               Lui_spatial.keep idx ~clip:None
                 ~esc:
-                  (popup_kind (Lui_store.node_kind n)
-                   && not (unboxed store id))
+                  (promotes store id (Lui_store.node_kind n))
                 q id
             | None -> false)
        in
@@ -3089,8 +3115,8 @@ let walk ?(mounted = fun _ -> None) ?(hidden = fun _ -> false)
             | Some n -> n
             | None -> invalid_arg "Lui_paint.walk: root id missing"))
     roots;
-  (* Promoted popups drain after the tree — nested popups enqueue
-     during the drain and preserve preorder among popups. *)
+  (* Nested popups enqueue during the drain, so each promotion depth
+     paints after the preceding depth. *)
   while not (Queue.is_empty deferred) do
     (Queue.pop deferred) ()
   done

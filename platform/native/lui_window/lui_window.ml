@@ -1264,11 +1264,14 @@ module Ui = struct
     if id = 0 || Lui_focus.chain_visible ~hidden:t.fit_child_hidden store id then
       focus_move ~kbd t store id
 
+  let modal_scope t store =
+    Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay
+
   let accepts_accessibility_input t store id =
     Lui_store.mem store id && Lui_query.chain_enabled store id
     && Lui_focus.chain_visible ~hidden:t.fit_child_hidden store id
     && not (Lui_store.inert_in_chain store id)
-    && match Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay with
+    && match modal_scope t store with
        | None -> true
        | Some scope -> Lui_query.in_scope store ~scope id
 

@@ -9,6 +9,12 @@ blocks outside presses and restores focus after dismissal while keeping
 its existing popover layout. Ordinary popovers and permanent overlay
 layer hosts keep their existing behavior.
 
+Native overlay input follows popup paint order, including promotion
+through boxed overlay hosts and sibling z-index. Hosts can use
+`Lui_window.Ui.modal_scope ui store` to apply the same scope when
+publishing accessibility. Use the painted overlay order when arranging
+controls that should receive input.
+
 ### Idle tiled renderer staging
 
 A host that keeps its own copies of presented tiles can call
