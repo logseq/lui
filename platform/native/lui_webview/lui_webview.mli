@@ -182,8 +182,9 @@ val layout_webview : t -> rect -> unit
 
 val layout_webview_clipped : t -> frame:rect -> clip:rect -> unit
 (** Place a view using its full [frame] and a nonempty visible intersection
-    [clip], both in top-left logical points. WKWebView clips the full viewport
-    without resizing it. WebKitGTK/X11 and WebView2 size the view to [clip].
+    [clip], both in top-left logical points. WKWebView and WebKitGTK/X11
+    with window shaping clip the full viewport without resizing it.
+    WebView2 and X11 without window shaping size the view to [clip].
     Composited views use [frame] and the host clips their output.
     Use {!set_visible} for an empty intersection. *)
 

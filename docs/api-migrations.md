@@ -1,5 +1,19 @@
 # LUI API migration guide
 
+### WebKitGTK overlay clipping on X11
+
+On X11 servers with window shaping, `Lui_webview.layout_webview_clipped`
+keeps WebKitGTK at the full viewport size and clips painting and pointer
+targeting to the visible intersection. Pass the full layout rectangle as
+`frame` and the visible intersection as `clip`.
+
+```ocaml
+Lui_webview.layout_webview_clipped view ~frame:embed_rect ~clip:visible_rect
+```
+
+Hide the view with `Lui_webview.set_visible view false` when the intersection
+is empty. X11 servers without window shaping keep sizing the view to `clip`.
+
 ### Native menu-item icons use the Web glyph size
 
 The retained Native host now paints a `menu-item` `icon` in an 18px box,
