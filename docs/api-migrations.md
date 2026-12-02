@@ -1,5 +1,11 @@
 # LUI API migration guide
 
+### Apple glass menu icons match glass button icons
+
+An icon-only `Menu` action in `Lui_element_combine.buttons` now uses the same
+24-point icon frame as an icon-only `Press` action. Existing action
+descriptors and hit areas require no changes.
+
 ### Fitting candidates in the experimental SDL renderer
 
 `ViewThatFits` now lays out the first candidate whose natural size fits
