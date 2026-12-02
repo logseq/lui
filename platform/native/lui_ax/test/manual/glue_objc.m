@@ -128,8 +128,7 @@ CAMLprim value lui_manual_dump(value vview) {
   CAMLreturn(Val_unit);
 }
 
-/* Perform a legacy action on the element for a node id — the way
-   VoiceOver drives the bridge. */
+/* Perform an AppKit action on the element for a node id. */
 static id find_el(id e, int nodeId)
 {
   if ([e respondsToSelector:@selector(luiNodeId)] &&
@@ -158,6 +157,8 @@ CAMLprim value lui_manual_perform(value vview, value vnode,
         [el accessibilityPerformIncrement];
       else if ([action isEqualToString:@"AXDecrement"])
         [el accessibilityPerformDecrement];
+      else if ([action isEqualToString:NSAccessibilityShowMenuAction])
+        [el accessibilityPerformShowMenu];
       break;
     }
   }
