@@ -50,6 +50,7 @@ type t = {
   view : native_view;
   frame_of : int -> rect option;
   pressable : Lui_a11y.node_a11y -> bool;
+  show_menu : Lui_a11y.node_a11y -> bool;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
   mutable text_editor : (int * (text_editor * int list * text_bounds option)) option;
   mutable custom_actions : string Node_map.t;
@@ -237,6 +238,7 @@ let bit_focus = 8
 let bit_set_value = 16
 let bit_scroll = 32
 let bit_disclose = 64
+let bit_show_menu = 128
 
 let actions_of (n : Lui_a11y.node_a11y) =
   let open Lui_a11y in
@@ -440,9 +442,13 @@ let desc_of t (n : Lui_a11y.node_a11y) : ax_desc =
     (if n.role = Menu_item then mark_of n else ""),
     false,
     (let actions = actions_of n in
-     if actions land bit_press = 0 && not n.state.disabled && t.pressable n
-     then actions lor bit_press
-     else actions),
+     if n.state.disabled then actions
+     else
+       let actions =
+         if actions land bit_press = 0 && t.pressable n then actions lor bit_press
+         else actions
+       in
+       if t.show_menu n then actions lor bit_show_menu else actions),
     textual,
     textual && (not n.state.read_only) && not n.state.disabled,
     n.role = Outline_item,
@@ -568,9 +574,10 @@ let push_changed t changed =
     snapshot;
   if roots_changed || !layout then c_post t.id (-1) notif_layout
 
-let attach ?(pressable = fun _ -> false) ~frame_of a11y view =
+let attach ?(pressable = fun _ -> false) ?(show_menu = fun _ -> false)
+    ~frame_of a11y view =
   let id = c_attach view in
-  let t = { id; a11y; view; frame_of; pressable; pushed = Hashtbl.create 64;
+  let t = { id; a11y; view; frame_of; pressable; show_menu; pushed = Hashtbl.create 64;
             text_editor = None; custom_actions = Node_map.empty } in
   let ids =
     List.map (fun (n : Lui_a11y.node_a11y) -> n.Lui_a11y.id)
@@ -661,6 +668,7 @@ type action =
   | Set_text_selection of { source : string; location : int; length : int }
   | Replace_text_selection of string
   | Custom_action
+  | Show_menu
 
 let action_of_code = function
   | 0 -> Press
@@ -671,6 +679,7 @@ let action_of_code = function
   | 6 -> Expand
   | 7 -> Collapse
   | 10 -> Custom_action
+  | 11 -> Show_menu
   | _ -> Set_value ""
 
 let drain_actions t =

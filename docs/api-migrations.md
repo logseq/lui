@@ -1,5 +1,14 @@
 # LUI API migration guide
 
+### macOS contextual menu action
+
+Pass `~show_menu:(fun node -> …)` to `Lui_ax.attach` for enabled elements
+that provide contextual menus. For example, use the predicate to select
+list rows that already have a context menu. Handle `Show_menu` in
+`Lui_ax.drain_actions` by checking that the target is still eligible and
+opening its existing menu. The predicate defaults to false. Update
+exhaustive matches on `Lui_ax.action` to handle `Show_menu`.
+
 ## Unreleased: Modal scope for native popovers
 
 A presented popover can opt into native modal input with
