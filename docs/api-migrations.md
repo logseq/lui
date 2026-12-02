@@ -1,5 +1,12 @@
 # LUI API migration guide
 
+### Replay after a seek to the end
+
+`Lui_media.video_seek video (Lui_media.video_duration video)` now displays the
+last frame on macOS. The reported position stays at the duration. Call
+`Lui_media.video_play video` once to replay from the beginning. Callers can
+remove their explicit rewind when handling Play at the end.
+
 ### macOS video track orientation
 
 `Lui_media.video_natural_size` and `Lui_media.current_frame` now include
