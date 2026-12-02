@@ -65,6 +65,14 @@ typedef struct LuiWvCore {
   lui_wv_ev *head, *tail;
 } LuiWvCore;
 
+#if defined(__linux__)
+/* XRectangle from Xlib's runtime ABI. */
+typedef struct {
+  short x, y;
+  unsigned short width, height;
+} lui_x11_rectangle;
+#endif
+
 typedef struct LuiWv {
   LuiWvCore *core;
 #if defined(__APPLE__)
@@ -82,6 +90,7 @@ typedef struct LuiWv {
   int visible;
   bool can_clip;
   bool clipped;
+  lui_x11_rectangle clip_bounds;
 #elif defined(_WIN32)
   void *ctl, *wv;         /* COM interface pointers */
   void *hwnd;
@@ -526,12 +535,6 @@ struct LuiWpe {
 #endif
 };
 
-/* XRectangle from Xlib's runtime ABI. */
-typedef struct {
-  short x, y;
-  unsigned short width, height;
-} lui_x11_rectangle;
-
 /* Public libwpe input event ABI. */
 typedef struct {
   int type;
@@ -574,6 +577,7 @@ typedef struct {
   void (*gtk_widget_realize)(void *);
   void *(*gtk_widget_get_window)(void *);
   void (*gtk_widget_set_size_request)(void *, int, int);
+  void (*gtk_widget_queue_draw)(void *);
   void (*gtk_widget_destroy)(void *);
   void *(*gdk_x11_get_default_xdisplay)(void);
   unsigned long (*gdk_x11_window_get_xid)(void *);
@@ -986,6 +990,7 @@ static int lui_gtk_init(void)
     BIND(G.gtk, gtk_widget_realize);
     BIND(G.gtk, gtk_widget_get_window);
     BIND(G.gtk, gtk_widget_set_size_request);
+    BIND(G.gtk, gtk_widget_queue_draw);
     BIND(G.gtk, gtk_widget_destroy);
     BIND(G.gdk, gdk_x11_get_default_xdisplay);
     BIND(G.gdk, gdk_x11_window_get_xid);
@@ -1487,12 +1492,21 @@ static void lui_gtk_set_frames(LuiWv *w, value frame, value clip)
         .height = (int)Double_field(clip, 3),
       };
       bool clipped = bounds.x || bounds.y || bounds.width != width || bounds.height != height;
+      lui_x11_rectangle previous = w->clip_bounds;
+      bool reveals_content = w->clipped &&
+        (bounds.x < previous.x || bounds.y < previous.y ||
+         bounds.x + bounds.width > previous.x + previous.width ||
+         bounds.y + bounds.height > previous.y + previous.height);
       if (clipped)
         G.XShapeCombineRectangles(w->dpy, w->xid, ShapeBounding, 0, 0,
                                   &bounds, 1, ShapeSet, Unsorted);
       else if (w->clipped)
         G.XShapeCombineMask(w->dpy, w->xid, ShapeBounding, 0, 0, 0, ShapeSet);
+      /* Static content such as paused video needs a draw when the shape expands. */
+      if (reveals_content)
+        G.gtk_widget_queue_draw(w->web);
       w->clipped = clipped;
+      w->clip_bounds = bounds;
     }
     G.XFlush(w->dpy);
   }
