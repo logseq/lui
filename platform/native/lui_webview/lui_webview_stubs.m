@@ -80,6 +80,8 @@ typedef struct LuiWv {
   unsigned long host_xid;
   void *dpy;
   int visible;
+  bool can_clip;
+  bool clipped;
 #elif defined(_WIN32)
   void *ctl, *wv;         /* COM interface pointers */
   void *hwnd;
@@ -524,6 +526,12 @@ struct LuiWpe {
 #endif
 };
 
+/* XRectangle from Xlib's runtime ABI. */
+typedef struct {
+  short x, y;
+  unsigned short width, height;
+} lui_x11_rectangle;
+
 /* Public libwpe input event ABI. */
 typedef struct {
   int type;
@@ -552,7 +560,7 @@ typedef struct {
   int tried, ok, wayland, wpe_api2;
   char err[160];
   void *glib, *gobject, *gtk, *gdk, *webkit, *jsc, *x11, *cairo;
-  void *wpe, *fdo, *wlserver;
+  void *wpe, *fdo, *wlserver, *xext;
   int (*gtk_init_check)(int *, char ***);
   void *(*gtk_window_new)(int);
   void (*gtk_window_set_decorated)(void *, int);
@@ -621,6 +629,11 @@ typedef struct {
   int (*XUnmapWindow)(void *, unsigned long);
   int (*XFlush)(void *);
   int (*XSync)(void *, int);
+  int (*XShapeQueryExtension)(void *, int *, int *);
+  void (*XShapeCombineRectangles)(void *, unsigned long, int, int, int,
+                                  lui_x11_rectangle *, int, int, int);
+  void (*XShapeCombineMask)(void *, unsigned long, int, int, int,
+                            unsigned long, int);
   bool (*wpe_loader_init)(const char *);
   bool (*wpe_fdo_initialize_shm)(void);
   void *(*wpe_view_backend_exportable_fdo_create)(
@@ -985,6 +998,12 @@ static int lui_gtk_init(void)
     BIND(G.x11, XUnmapWindow);
     BIND(G.x11, XFlush);
     BIND(G.x11, XSync);
+    G.xext = dlopen("libXext.so.6", RTLD_NOW | RTLD_LOCAL);
+    if (G.xext) {
+      G.XShapeQueryExtension = dlsym(G.xext, "XShapeQueryExtension");
+      G.XShapeCombineRectangles = dlsym(G.xext, "XShapeCombineRectangles");
+      G.XShapeCombineMask = dlsym(G.xext, "XShapeCombineMask");
+    }
     if (!G.gtk_init_check(NULL, NULL)) {
       snprintf(G.err, sizeof G.err, "gtk_init_check failed (no display?)");
       return -1;
@@ -1285,6 +1304,9 @@ static void lui_gtk_create(LuiWv *w, value vhost,
     void *gw = G.gtk_widget_get_window(w->win);
     w->xid = G.gdk_x11_window_get_xid(gw);
     if (w->dpy != NULL && w->host_xid != 0 && w->xid != 0) {
+      int event_base, error_base;
+      w->can_clip = G.XShapeQueryExtension && G.XShapeCombineRectangles &&
+        G.XShapeCombineMask && G.XShapeQueryExtension(w->dpy, &event_base, &error_base);
       G.XReparentWindow(w->dpy, w->xid, w->host_xid, (int)x, (int)y);
       G.XMoveResizeWindow(w->dpy, w->xid, (int)x, (int)y,
                           (unsigned)ww, (unsigned)hh);
@@ -1440,18 +1462,38 @@ static void lui_gtk_set_transparent(LuiWv *w, int on)
   G.webkit_web_view_set_background_color(w->web, rgba);
 }
 
-static void lui_gtk_set_frame(LuiWv *w, double x, double y,
-                              double ww, double hh)
+static void lui_gtk_set_frames(LuiWv *w, value frame, value clip)
 {
   if (w->wpe != NULL) {
-    lui_wpe_set_frame(w->wpe, x, y, ww, hh);
+    lui_wpe_set_frame(w->wpe, Double_field(frame, 0), Double_field(frame, 1),
+                      Double_field(frame, 2), Double_field(frame, 3));
     return;
   }
-  G.gtk_widget_set_size_request(w->web, (int)ww, (int)hh);
-  G.gtk_window_resize(w->win, (int)ww, (int)hh);
+  value placement = w->can_clip ? frame : clip;
+  int x = (int)Double_field(placement, 0), y = (int)Double_field(placement, 1);
+  int width = (int)Double_field(placement, 2), height = (int)Double_field(placement, 3);
+  G.gtk_widget_set_size_request(w->web, width, height);
+  G.gtk_window_resize(w->win, width, height);
   if (w->dpy != NULL && w->xid != 0) {
-    G.XMoveResizeWindow(w->dpy, w->xid, (int)x, (int)y,
-                        (unsigned)ww, (unsigned)hh);
+    G.XMoveResizeWindow(w->dpy, w->xid, x, y, (unsigned)width, (unsigned)height);
+    if (w->can_clip) {
+      /* Shape the X window directly: GTK still treats the reparented
+         widget as a toplevel, and its widget shape does not reach this XID. */
+      enum { ShapeBounding = 0, ShapeSet = 0, Unsorted = 0 };
+      lui_x11_rectangle bounds = {
+        .x = (int)Double_field(clip, 0) - x,
+        .y = (int)Double_field(clip, 1) - y,
+        .width = (int)Double_field(clip, 2),
+        .height = (int)Double_field(clip, 3),
+      };
+      bool clipped = bounds.x || bounds.y || bounds.width != width || bounds.height != height;
+      if (clipped)
+        G.XShapeCombineRectangles(w->dpy, w->xid, ShapeBounding, 0, 0,
+                                  &bounds, 1, ShapeSet, Unsorted);
+      else if (w->clipped)
+        G.XShapeCombineMask(w->dpy, w->xid, ShapeBounding, 0, 0, 0, ShapeSet);
+      w->clipped = clipped;
+    }
     G.XFlush(w->dpy);
   }
 }
@@ -2949,11 +2991,7 @@ CAMLprim value lui_wv_set_frames(value v, value frame, value clip)
     NSMakeRect(Double_field(clip, 0), Double_field(clip, 1),
                Double_field(clip, 2), Double_field(clip, 3)));
 #elif defined(__linux__)
-  if (G.ok) {
-    value placement = w->wpe != NULL ? frame : clip;
-    lui_gtk_set_frame(w, Double_field(placement, 0), Double_field(placement, 1),
-                      Double_field(placement, 2), Double_field(placement, 3));
-  }
+  if (G.ok) lui_gtk_set_frames(w, frame, clip);
 #elif defined(_WIN32)
   lui_win_set_frame(w, Double_field(clip, 0), Double_field(clip, 1),
                     Double_field(clip, 2), Double_field(clip, 3));
