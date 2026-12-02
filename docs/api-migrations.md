@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+### macOS video track orientation
+
+`Lui_media.video_natural_size` and `Lui_media.current_frame` now include
+quarter-turn and mirror transforms from the video track on macOS. Size
+player surfaces from the returned frame dimensions and remove any separate
+rotation for these transforms. For example, a 480 × 270 track with a
+90° display rotation now returns a 270 × 480 frame.
+
 ### macOS contextual menu action
 
 Pass `~show_menu:(fun node -> …)` to `Lui_ax.attach` for enabled elements
