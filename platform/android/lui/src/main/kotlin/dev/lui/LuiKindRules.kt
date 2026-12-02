@@ -1010,7 +1010,8 @@ internal object LuiKindRules {
             "margin", "margin-horizontal", "margin-vertical", "margin-top",
             "margin-right", "margin-bottom", "margin-left" -> value.intValue != null
             "grow" -> value.numberValue?.let { it.isFinite() && it >= 0 } == true
-            "opacity", "hover-opacity", "pressed-opacity", "disabled-opacity" ->
+            "opacity", "hover-opacity", "pressed-opacity", "disabled-opacity",
+            "icon-opacity", "hover-icon-opacity", "pressed-icon-opacity" ->
                 value.numberValue?.let { it >= 0 && it <= 1 } == true
             "icon" -> value.stringValue?.let { isIconName(it) } == true
             "variant" -> value.stringValue in buttonVariants
