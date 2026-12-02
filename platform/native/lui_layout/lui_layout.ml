@@ -3556,20 +3556,19 @@ let layout_hook (t : t) id =
 let rect (t : t) id = Hashtbl.find_opt t.rects id
 
 let fit_child_hidden (t : t) id =
-  match Hashtbl.find_opt t.nodes id with
-  | Some node -> Lui_flex.fit_child_hidden node
-  | None when Hashtbl.length t.vlists = 0 -> false
-  | None ->
-    let rec virtual_node ancestor =
-      match Hashtbl.find_opt t.sparent ancestor with
-      | None -> false
-      | Some parent ->
-        match Hashtbl.find_opt t.vlists parent with
-        | Some v ->
-          Option.exists Lui_flex.fit_child_hidden (Hashtbl.find_opt v.nodes id)
-        | None -> virtual_node parent
-    in
-    virtual_node id
+  let rec virtual_node ancestor =
+    match Hashtbl.find_opt t.sparent ancestor with
+    | None -> None
+    | Some parent ->
+      match Hashtbl.find_opt t.vlists parent with
+      | Some v -> Hashtbl.find_opt v.nodes id
+      | None -> virtual_node parent
+  in
+  let node = match Hashtbl.find_opt t.nodes id with
+    | Some _ as node -> node
+    | None -> virtual_node id
+  in
+  Option.fold ~none:false ~some:Lui_flex.fit_child_hidden node
 
 let run ?(scale = 1.) ?hidden ?ctx_anchor store ~measure ~width ~height =
   let t = create () in

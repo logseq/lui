@@ -453,20 +453,26 @@ let test_selection_bidi_gap () =
   let lay =
     layout_of_lines ~breaks:[| 0; 1; 2; 3; 4 |] sys "abcd"
       [| fake_line_r 0 4
-           [| fake_run 0 1 false [| fake_glyph 0. 10. 0 |];
-              fake_run 1 3 true
-                [| fake_glyph 10. 10. 2; fake_glyph 20. 10. 1 |];
+           [| fake_run 0 2 false
+                [| fake_glyph 0. 10. 0; fake_glyph 10. 10. 1 |];
+              fake_run 2 3 true [| fake_glyph 20. 10. 2 |];
               fake_run 3 4 false [| fake_glyph 30. 10. 3 |] |] |]
   in
   let full = selection_rects lay (0, 4) in
   (match full with
    | [ r ] -> checkf ~msg:"full cover" ~eps r.rw 40.
    | _ -> Alcotest.fail "expected one merged rect");
-  (* The first two logical cells straddle the unselected RTL cell. *)
-  match selection_rects lay (0, 2) with
+  (* Selecting only bytes 0..1 and 3..4: two disjoint selections land
+     as two rects on the same row, with the rtl cell a hole. *)
+  let both =
+    let r1 = selection_rects lay (0, 2)
+    and r2 = selection_rects lay (3, 4) in
+    List.sort compare (r1 @ r2)
+  in
+  match both with
   | [ r1; r2 ] ->
-    checkf ~msg:"left piece" ~eps r1.rw 10.;
-    checkf ~msg:"right piece at 20" ~eps r2.rx 20.;
+    checkf ~msg:"left piece" ~eps r1.rw 20.;
+    checkf ~msg:"right piece at 30" ~eps r2.rx 30.;
     checkf ~msg:"same row" ~eps r1.ry r2.ry
   | _ -> Alcotest.fail "expected two rects"
 

@@ -22,7 +22,6 @@ type t
 (** An attached bridge: one [Lui_a11y] tree on one view. *)
 
 val attach : ?pressable:(Lui_a11y.node_a11y -> bool) ->
-  ?show_menu:(Lui_a11y.node_a11y -> bool) ->
   frame_of:(int -> rect option) -> Lui_a11y.t ->
   native_view -> t
 (** [attach ~frame_of a11y view] creates the element mirror and posts an
@@ -31,12 +30,12 @@ val attach : ?pressable:(Lui_a11y.node_a11y -> bool) ->
     to screen coordinates. When the view is not flipped ([isFlipped]
     false), flip layout rects into its space with {!y_flip}.
 
-    [pressable node] and [show_menu node] can opt an enabled element
-    into AXPress and AXShowMenu, respectively. The predicates are evaluated
-    when the node's accessibility descriptor is published. They should
-    depend on the node snapshot and metadata that is stable for its mounted
-    lifetime. Handle [Press] and [Show_menu] in [drain_actions] and check
-    that the target is still eligible before acting. *)
+    [pressable node] can opt an enabled element into AXPress without
+    changing its role or pointer and keyboard behavior. The predicate is
+    evaluated when the node's accessibility descriptor is published.
+    A host predicate should depend on the node snapshot and metadata that
+    is stable for its mounted lifetime. Handle the resulting [Press] in
+    [drain_actions] and check the target is still eligible before acting. *)
 
 val detach : t -> unit
 (** Destroys every element (posting AXUIElementDestroyed) and frees the
@@ -105,15 +104,14 @@ type action =
   | Set_text_selection of { source : string; location : int; length : int }
   | Replace_text_selection of string
   | Custom_action
-  | Show_menu
 
 val drain_actions : t -> (int * action) list
 (** Actions VoiceOver performed on the elements since the last call —
     press, increment/decrement on ranged controls, focus, text set on
     fields, text selection on the custom editor, expand/collapse on outline
-    rows, and contextual menu requests. Text selection offsets are UTF-16
-    units into the reported editor text; replacement applies to the host
-    selection current when the action is drained. Poll each event-loop turn. *)
+    rows. Text selection offsets are UTF-16 units into the reported editor
+    text; selected-text replacement applies to the host selection current when
+    the action is drained. Poll each event-loop turn. *)
 
 (** {2 Role mapping} *)
 
@@ -126,8 +124,8 @@ val ax_role_of : Lui_a11y.node_a11y -> string * string
     become secure text fields). *)
 
 val actions_of : Lui_a11y.node_a11y -> int
-(** Role- and state-derived action mask before the host predicates:
-    1 press, 2 increment,
+(** Role- and state-derived action mask before any host-provided
+    [~pressable] predicate: 1 press, 2 increment,
     4 decrement, 8 focus, 16 set-value, 32 scroll-to-visible,
     64 disclose. *)
 

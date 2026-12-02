@@ -1264,14 +1264,11 @@ module Ui = struct
     if id = 0 || Lui_focus.chain_visible ~hidden:t.fit_child_hidden store id then
       focus_move ~kbd t store id
 
-  let modal_scope t store =
-    Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay
-
   let accepts_accessibility_input t store id =
     Lui_store.mem store id && Lui_query.chain_enabled store id
     && Lui_focus.chain_visible ~hidden:t.fit_child_hidden store id
     && not (Lui_store.inert_in_chain store id)
-    && match modal_scope t store with
+    && match Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay with
        | None -> true
        | Some scope -> Lui_query.in_scope store ~scope id
 
@@ -1878,7 +1875,6 @@ module Ui = struct
              in
              let moved = focus <> Lui_focus.focused t.focus in
              let selection = t.selection in
-             let previous_highlight = hl_item t in
              focus_move t store focus;
              (if moved then emit_all [ Focus_changed focus ]);
              (* Selection: click sets the caret, shift-click
@@ -1922,9 +1918,7 @@ module Ui = struct
                 pressed list-item becomes the highlight *)
              t.gesture <-
                Lui_gesture.note_list_context store t.gesture ~path;
-             if Lui_selection.text selection <> Lui_selection.text t.selection
-                || previous_highlight <> hl_item t
-             then t.dirty <- true;
+             t.dirty <- true;
              run m)
         | Input.Right ->
           let dx, dy = x *. t.scale, y *. t.scale in
@@ -2038,7 +2032,8 @@ module Ui = struct
                   :: !acts
               | None -> ())
            end);
-          t.pointer <- Lui_pointer.clear_press t.pointer
+          t.pointer <- Lui_pointer.clear_press t.pointer;
+          t.dirty <- true
         | _ -> ())
      | Input.Text_input _ when suppress_space || suppress_return ->
        on_component_input ()
@@ -2552,15 +2547,9 @@ module Ui = struct
       Lui_host.invalidate_paint host;
       t.tooltip_layout_dirty <- false
     end;
-    (* A press and release can arrive before the next frame. Compare
-       the final state with what was painted to coalesce that click. *)
-    t.dirty || t.paint_snap.ps_pressed <> pressed t || Lui_host.wants_repaint host
+    t.dirty || Lui_host.wants_repaint host
 
-  let frame_done t =
-    t.dirty <- false;
-    let pressed = pressed t in
-    if t.paint_snap.ps_pressed <> pressed then
-      t.paint_snap <- { t.paint_snap with ps_pressed = pressed }
+  let frame_done t = t.dirty <- false
 end
 
 module Theme = struct

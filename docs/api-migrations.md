@@ -1,46 +1,5 @@
 # LUI API migration guide
 
-### macOS contextual menu action
-
-Pass `~show_menu:(fun node -> …)` to `Lui_ax.attach` for enabled elements
-that provide contextual menus. For example, use the predicate to select
-list rows that already have a context menu. Handle `Show_menu` in
-`Lui_ax.drain_actions` by checking that the target is still eligible and
-opening its existing menu. The predicate defaults to false. Update
-exhaustive matches on `Lui_ax.action` to handle `Show_menu`.
-
-## Unreleased: Modal scope for native popovers
-
-A presented popover can opt into native modal input with
-`~data_attrs:[ "data-overlay-modal", "true" ]`. Use this for a custom
-confirmation that opens above another dialog. It owns Tab and Escape,
-blocks outside presses and restores focus after dismissal while keeping
-its existing popover layout. Ordinary popovers and permanent overlay
-layer hosts keep their existing behavior.
-
-Native overlay input follows popup paint order, including promotion
-through boxed overlay hosts and sibling z-index. Hosts can use
-`Lui_window.Ui.modal_scope ui store` to apply the same scope when
-publishing accessibility. Use the painted overlay order when arranging
-controls that should receive input.
-
-### Element fullscreen for macOS webviews
-
-`Lui_webview.create` accepts `~element_fullscreen:true` to allow content
-such as a video to enter WebKit-managed fullscreen on macOS 12.3 and later.
-Existing calls retain their behavior. The option has no effect on other
-backends or older macOS releases.
-
-```ocaml
-let video_view =
-  Lui_webview.create ~element_fullscreen:true host frame
-    (Lui_webview.opts (Lui_webview.Url video_url))
-```
-
-Continue passing the inline placement to `Lui_webview.layout_webview_clipped`
-while fullscreen is active. WebKit owns the presentation frame until the
-content returns to the inline view.
-
 ### WebKitGTK overlay clipping on X11
 
 On X11 servers with window shaping, `Lui_webview.layout_webview_clipped`
@@ -55,18 +14,7 @@ Lui_webview.layout_webview_clipped view ~frame:embed_rect ~clip:visible_rect
 Hide the view with `Lui_webview.set_visible view false` when the intersection
 is empty. X11 servers without window shaping keep sizing the view to `clip`.
 
-### Idle tiled renderer staging
-
-A host that keeps its own copies of presented tiles can call
-`Lui_raster.Tile_renderer.trim renderer` after input and rendering settle.
-The renderer releases background workers and their scratch images while
-preserving damage history. Resume with the same renderer and `render`
-call. Continue to use `release` when discarding the renderer.
-
-Tiles now use 32 framebuffer rows. Size presentation buffers using
-`Lui_raster.Tile_renderer.band_height` and the rectangle passed to `emit`.
-
-## Unreleased: Native menu-item icons use the Web glyph size
+### Native menu-item icons use the Web glyph size
 
 The retained Native host now paints a `menu-item` `icon` in an 18px box,
 matching Web, where the icon span carries both `.lui-menu-item-icon` and the
@@ -80,21 +28,11 @@ menu_item ~icon:`settings ~text:"Settings" ~gap:4 ~padding_horizontal:8 []
 
 now starts its label 30px from the row edge, as on Web.
 
-### Application zoom shortcuts in WebView2
+### Apple glass menu icons match glass button icons
 
-Register a host callback if Ctrl+Plus/Equals, Ctrl+Minus and Ctrl+0 should
-change application zoom while a Windows WebView2 has focus:
-
-```ocaml
-let registered = Lui_webview.set_on_zoom_shortcut view (Some apply_zoom)
-```
-
-`apply_zoom` receives one of the `In`, `Out`, or `Reset` variants when the host
-drains the view. WebView2 reserves these keys for the host while registered
-and retains keyboard focus. Other keys continue through the normal input
-path. Registration is opt-in. Pass `None` to restore default behavior.
-Check the registration result if the feature is required. Other backends
-return `false` and their input routing is unaffected.
+An icon-only `Menu` action in `Lui_element_combine.buttons` now uses the same
+24-point icon frame as an icon-only `Press` action. Existing action
+descriptors and hit areas require no changes.
 
 ### Fitting candidates in the experimental SDL renderer
 

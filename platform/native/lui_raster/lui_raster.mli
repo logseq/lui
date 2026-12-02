@@ -66,10 +66,6 @@ module Tile_renderer : sig
   val band_height : int
   val create : unit -> t
   val invalidate : t -> unit
-  (* Release background workers and their staging images after rendering
-     goes idle. Keep the caller's scratch image and the last scene's damage
-     history. A later render starts workers as needed. *)
-  val trim : t -> unit
   val release : t -> unit
   (* Number of resident producer domains, including parked producers. *)
   val background_domains : t -> int

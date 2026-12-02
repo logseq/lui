@@ -30,17 +30,13 @@ type event =
   | Load_error of string * string
   | Script_message of string
 
-type zoom_shortcut = [ `In | `Out | `Reset ]
-
 (* Event tags pushed by the stubs: 0 navigate, 1 commit, 2 finish,
    3 load error (url, msg), 4 async-eval result (token, json),
-   5 script message, 6 native cache result (token, success),
-   7 native zoom shortcut. *)
+   5 script message, 6 native cache result (token, success). *)
 type t = {
   native : nativeint;
   mutable destroyed : bool;
   mutable on_event : event -> unit;
-  mutable on_zoom_shortcut : (zoom_shortcut -> unit) option;
   pending : (int, string -> unit) Hashtbl.t;
   pending_cache : (int, string -> unit) Hashtbl.t;
   mutable tok : int;
@@ -50,7 +46,7 @@ type t = {
 external c_backend_name : unit -> string = "lui_wv_backend_name"
 external c_host_of_sdl : nativeint -> nativeint = "lui_wv_host_of_sdl"
 external c_host_main : unit -> nativeint = "lui_wv_host_main"
-external c_create : nativeint -> float -> float -> float -> float -> bool -> nativeint
+external c_create : nativeint -> float -> float -> float -> float -> nativeint
   = "lui_wv_create_bc" "lui_wv_create"
 external c_destroy : nativeint -> unit = "lui_wv_destroy"
 external c_load_url : nativeint -> string -> unit = "lui_wv_load_url"
@@ -81,8 +77,6 @@ external c_is_composited : nativeint -> bool = "lui_wv_is_composited"
 external c_take_rgba_frame : nativeint -> (int * int * bytes) option
   = "lui_wv_take_rgba_frame"
 external c_set_focus : nativeint -> bool -> unit = "lui_wv_set_focus"
-external c_enable_zoom_shortcuts : nativeint -> bool -> bool
-  = "lui_wv_enable_zoom_shortcuts"
 external c_text_input_area : nativeint -> ((int * int * int * int) * bool) option
   = "lui_wv_text_input_area"
 external c_dispatch_sdl_event : nativeint -> nativeint -> bool
@@ -104,17 +98,14 @@ let check t = if t.destroyed then invalid_arg "lui_webview: destroyed"
 
 let live t = (not t.destroyed) && not (Nativeint.equal t.native 0n)
 
-let create ?(composited = false) ?(element_fullscreen = false) host frame o =
+let create ?(composited = false) host frame o =
   if not composited && backend_name () = "wpe-webkit" then
     failwith "Wayland webviews require a compositing host";
-  let native =
-    c_create (host :> nativeint) frame.x frame.y frame.w frame.h element_fullscreen
-  in
+  let native = c_create (host :> nativeint) frame.x frame.y frame.w frame.h in
   let t =
     { native;
       destroyed = false;
       on_event = ignore;
-      on_zoom_shortcut = None;
       pending = Hashtbl.create 8;
       pending_cache = Hashtbl.create 1;
       tok = 0;
@@ -219,12 +210,6 @@ let capture_page t =
 
 let set_on_event t f = t.on_event <- f
 
-let set_on_zoom_shortcut t handler =
-  check t;
-  let enabled = c_enable_zoom_shortcuts t.native (Option.is_some handler) in
-  if enabled then t.on_zoom_shortcut <- handler;
-  enabled
-
 let resolve_async pending token result =
   match int_of_string_opt token with
   | Some tok ->
@@ -247,13 +232,6 @@ let decode t (tag, a, b) =
   | 5 -> Some (Script_message a)
   | 6 ->
     resolve_async t.pending_cache a b;
-    None
-  | 7 ->
-    (match t.on_zoom_shortcut, a with
-     | Some handle, "in" -> handle `In
-     | Some handle, "out" -> handle `Out
-     | Some handle, "reset" -> handle `Reset
-     | _ -> ());
     None
   | _ -> None
 

@@ -92,15 +92,11 @@ type event =
 
 (** {1 Construction} *)
 
-val create :
-  ?composited:bool -> ?element_fullscreen:bool -> host_window -> rect -> opts -> t
+val create : ?composited:bool -> host_window -> rect -> opts -> t
 (** [create host frame o] attaches a web view covering [frame] inside
     [host]. [opts.source] starts loading immediately. Raises [Failure]
     when the platform backend is unavailable. Pass [~composited:true] to
-    opt into Wayland views whose frames and input the host must manage.
-    Pass [~element_fullscreen:true] to allow elements to enter WebKit-managed
-    fullscreen on macOS 12.3 and later. The default is [false]. The option
-    has no effect on other backends or older macOS versions. *)
+    opt into Wayland views whose frames and input the host must manage. *)
 
 val is_composited : t -> bool
 (** Whether the host paints the view and forwards its input. *)
@@ -111,17 +107,6 @@ val take_rgba_frame : t -> (int * int * bytes) option
 
 val set_focus : t -> bool -> unit
 (** Notify a composited view that the host transferred keyboard focus. *)
-
-type zoom_shortcut = [ `In | `Out | `Reset ]
-
-val set_on_zoom_shortcut : t -> (zoom_shortcut -> unit) option -> bool
-(** On WebView2, [set_on_zoom_shortcut t (Some f)] reserves Ctrl+Plus/Equals,
-    Ctrl+Minus and Ctrl+0 for the host while the webview owns keyboard focus.
-    Printable keys follow the active layout. Keypad zero resets zoom with
-    Num Lock on. Ctrl+Insert goes to the page, including keypad Insert.
-    [f] runs on {!drain} for the initial key press. [None] restores normal
-    WebView2 handling. Returns [false] if unsupported or registration fails.
-    Other backends continue to use their usual input routing. *)
 
 val text_input_area : t -> ((int * int * int * int) * bool) option
 (** [Some ((x, y, width, height), secure)] if a focused Wayland view requests text

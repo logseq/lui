@@ -177,7 +177,7 @@ let create ~hooks ?layout ?(measure = no_measure) ~renderer ~width ~height ~scal
           lchanges = (fun () -> L.take_rect_changes engine) }
   in
   let mask_atlas = Atlas.create ~bpp:1 ~w:512 ~h:512 in
-  let color_atlas = Atlas.create ~bpp:4 ~w:128 ~h:128 in
+  let color_atlas = Atlas.create ~bpp:4 ~w:512 ~h:512 in
   { store;
     scene = Lui_scene.create ~mask_atlas ~color_atlas;
     hooks; layout; measure; renderer; width; height; scale;
@@ -295,21 +295,15 @@ module Scroll_placement = struct
           result in
     let lookup id =
       let store = store () in
-      let revision = Lui_store.layout_rev store
-      and layout = layout_epoch () and scroll = scroll_epoch () in
-      let last_revision, last_layout, last_scroll = !stamps in
-      if revision <> last_revision || layout <> last_layout || scroll <> last_scroll then begin
+      let stamp = Lui_store.layout_rev store, layout_epoch (), scroll_epoch () in
+      if stamp <> !stamps then begin
         Hashtbl.reset cache;
-        stamps := revision, layout, scroll
+        stamps := stamp
       end;
       placement cache scroll_x scroll_y store id in
     let rect_of lookup id =
-      match base id with
-      | None -> None
-      | Some box as original ->
-          let p = lookup id in
-          let placed = translate box p.dx p.dy in
-          if placed == box then original else Some placed in
+      let p = lookup id in
+      Option.map (fun box -> translate box p.dx p.dy) (base id) in
     let at_scroll ~scrollport ~x ~y =
       let override value offset id = if id = scrollport then value else offset id in
       let lookup =

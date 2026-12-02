@@ -33,8 +33,7 @@ enum {
   LUI_AX_COLLAPSE,       /* close a collapsible row */
   LUI_AX_SET_TEXT_SELECTION,
   LUI_AX_REPLACE_TEXT_SELECTION,
-  LUI_AX_CUSTOM_ACTION,
-  LUI_AX_SHOW_MENU
+  LUI_AX_CUSTOM_ACTION
 };
 
 /* Bits of LuiAxElement.luiActions — keep in sync with lui_ax.ml. */
@@ -45,8 +44,7 @@ enum {
   LUI_AX_BIT_FOCUS     = 8,
   LUI_AX_BIT_SET_VALUE = 16,
   LUI_AX_BIT_SCROLL    = 32,
-  LUI_AX_BIT_DISCLOSE  = 64,
-  LUI_AX_BIT_SHOW_MENU = 128
+  LUI_AX_BIT_DISCLOSE  = 64
 };
 
 /* ------------------------------------------------------------- bridge */
@@ -157,15 +155,6 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
   return YES;
 }
 
-- (BOOL)accessibilityPerformShowMenu
-{
-  LuiAxBridge *bridge = self.luiBridge;
-  if (bridge.elements[@(self.luiNodeId)] != self ||
-      ![self luiHas:LUI_AX_BIT_SHOW_MENU]) return NO;
-  lui_enqueue(self, LUI_AX_SHOW_MENU, nil);
-  return YES;
-}
-
 - (NSArray<NSAccessibilityCustomAction *> *)accessibilityCustomActions
 {
   if (self.luiCustomActionName.length == 0) return nil;
@@ -212,8 +201,6 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
     [names addObject:NSAccessibilityDecrementAction];
   if ([self luiHas:LUI_AX_BIT_SCROLL])
     [names addObject:@"AXScrollToVisible"];
-  if ([self luiHas:LUI_AX_BIT_SHOW_MENU])
-    [names addObject:NSAccessibilityShowMenuAction];
   return names;
 }
 
@@ -237,16 +224,12 @@ static BOOL lui_scalar_boundary(NSString *text, NSUInteger location)
   else if ([name isEqualToString:@"AXScrollToVisible"] &&
            [self luiHas:LUI_AX_BIT_SCROLL])
     lui_enqueue(self, LUI_AX_SCROLL_TO_VISIBLE, nil);
-  else if ([name isEqualToString:NSAccessibilityShowMenuAction])
-    [self accessibilityPerformShowMenu];
 }
 
 - (BOOL)isAccessibilitySelectorAllowed:(SEL)selector
 {
   if (selector == @selector(accessibilityPerformPress))
     return [self luiHas:LUI_AX_BIT_PRESS];
-  if (selector == @selector(accessibilityPerformShowMenu))
-    return [self luiHas:LUI_AX_BIT_SHOW_MENU];
   if (selector == @selector(accessibilityPerformIncrement))
     return [self luiHas:LUI_AX_BIT_INCREMENT];
   if (selector == @selector(accessibilityPerformDecrement))

@@ -35,12 +35,7 @@ let overlay_class store id =
     match Lui_store.prop store id "selected" with
     | Some _ -> `none
     | None -> `modal)
-  | "popover" ->
-    let attrs = Lui_query.data_attrs store id in
-    if List.assoc_opt "data-overlay-modal" attrs = Some "true"
-       && List.assoc_opt "data-overlay-layer" attrs <> Some "true"
-    then `modal else `light
-  | "dropdown-menu" | "context-menu" -> `light
+  | "popover" | "dropdown-menu" | "context-menu" -> `light
   | _ -> `none
 
 (* Host-owned menu tracking: menu panels declared under a
@@ -77,8 +72,8 @@ let overlay_dismissible store id =
   Lui_query.event_supported store id (Dismiss id)
   && Lui_query.data_attr store id "data-overlay-layer" <> Some "true"
 
-(* Scan eligible overlays in preorder and retain the last one in
-   paint order; returns (id, modal, dismiss-admitted). *)
+(* Topmost overlay = last overlay-kind node in paint (preorder)
+   order; returns (id, modal, dismiss-admitted). *)
 let top_scan ?(modal_only = false) ?(scope = 0) ?(fit_hidden = fun _ -> false) store ~open_menu =
   let top = ref None in
   Lui_store.iter_preorder store (fun id ->
@@ -90,14 +85,8 @@ let top_scan ?(modal_only = false) ?(scope = 0) ?(fit_hidden = fun _ -> false) s
     | _ when Lui_store.inert_in_chain store id
              || not (Lui_focus.chain_visible ~hidden:fit_hidden store id)
              || not (Lui_query.in_scope store ~scope id) -> ()
-    | cls ->
-        let key = Lui_paint.popup_stack_key store id in
-        match !top with
-        | Some (_, previous)
-          when Lui_paint.compare_popup_stack_priority store key previous < 0 -> ()
-        | _ ->
-            top := Some ((id, cls = `modal, overlay_dismissible store id), key));
-  Option.map fst !top
+    | cls -> top := Some (id, cls = `modal, overlay_dismissible store id));
+  !top
 
 let inside store ov path =
   List.exists (fun i -> i = ov || Lui_query.is_desc store i ov) path

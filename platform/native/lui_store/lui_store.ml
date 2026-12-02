@@ -593,123 +593,97 @@ let describe_op = function
   | MoveChild (parent, child, index) ->
     Printf.sprintf "MoveChild parent=%d child=%d index=%d" parent child index
 
-(* Validate against the live tree plus this batch's structural changes.
-   We only need to enumerate children when dropping a subtree. Parent
-   overrides filter out children that moved away, and added_children
-   supplies attachments that the live child list does not yet contain. *)
-type shadow_node =
-  | Dropped
-  | Present of { parent_id : int option; inherits_children : bool }
-
+(* Lightweight structural shadow used to validate a batch before any
+   live node is mutated. Property ops on missing ids stay silent (the
+   web store's rule); structural ops on missing/detached/wrong-parent
+   nodes and cycle-forming inserts fail the whole batch so the host
+   can resync. *)
 type shadow = {
-  source : t;
-  overrides : (int, shadow_node) Hashtbl.t;
-  added_children : (int, (int, unit) Hashtbl.t) Hashtbl.t;
+  of_parent : (int, int option) Hashtbl.t;
+  of_children : (int, (int, unit) Hashtbl.t) Hashtbl.t;
 }
 
-let shadow_of source =
-  { source; overrides = Hashtbl.create 4; added_children = Hashtbl.create 4 }
+let empty_kids () = Hashtbl.create 4
 
-let shadow_exists sh id =
-  match Hashtbl.find sh.overrides id with
-  | Dropped -> false
-  | Present _ -> true
-  | exception Not_found -> Hashtbl.mem sh.source.nodes id
+let shadow_of t =
+  let of_parent = Hashtbl.create (Hashtbl.length t.nodes) in
+  let of_children = Hashtbl.create (Hashtbl.length t.nodes) in
+  Hashtbl.iter
+    (fun id n ->
+      Hashtbl.replace of_parent id n.parent;
+      let kids = empty_kids () in
+      List.iter (fun cid -> Hashtbl.replace kids cid ())
+        (map_children (fun c -> c.id) n);
+      Hashtbl.replace of_children id kids)
+    t.nodes;
+  { of_parent; of_children }
 
-let shadow_parent sh id =
-  match Hashtbl.find sh.overrides id with
-  | Dropped -> None
-  | Present node -> node.parent_id
-  | exception Not_found ->
-    (match Hashtbl.find sh.source.nodes id with
-     | node -> node.parent
-     | exception Not_found -> None)
+let shadow_exists sh id = Hashtbl.mem sh.of_parent id
 
-let shadow_inherits_children sh id =
-  match Hashtbl.find sh.overrides id with
-  | Dropped -> false
-  | Present node -> node.inherits_children
-  | exception Not_found -> true
+let shadow_kids sh id =
+  match Hashtbl.find_opt sh.of_children id with
+  | Some h -> h
+  | None ->
+    let h = empty_kids () in
+    Hashtbl.replace sh.of_children id h;
+    h
 
-let shadow_has_child sh parent child =
-  match shadow_parent sh child with
-  | Some id -> id = parent
-  | None -> false
+let shadow_has_child sh parent child = Hashtbl.mem (shadow_kids sh parent) child
 
 let rec shadow_is_ancestor sh ancestor id =
-  match shadow_parent sh id with
-  | Some p -> p = ancestor || shadow_is_ancestor sh ancestor p
-  | None -> false
-
-let forget_added_child sh parent child =
-  match Hashtbl.find sh.added_children parent with
-  | children -> Hashtbl.remove children child
-  | exception Not_found -> ()
+  match Hashtbl.find_opt sh.of_parent id with
+  | Some (Some p) when p = ancestor -> true
+  | Some (Some p) -> shadow_is_ancestor sh ancestor p
+  | _ -> false
 
 let rec drop_shadow sh id =
-  let inherits_children = shadow_inherits_children sh id in
-  Option.iter (fun parent -> forget_added_child sh parent id) (shadow_parent sh id);
-  Hashtbl.replace sh.overrides id Dropped;
-  let added = Hashtbl.find_opt sh.added_children id in
-  Hashtbl.remove sh.added_children id;
-  if inherits_children then begin
-    let rec drop_children = function
-      | None -> ()
-      | Some child ->
-        if shadow_has_child sh id child.id then drop_shadow sh child.id;
-        drop_children child.next_sib
-    in
-    drop_children (Hashtbl.find sh.source.nodes id).first_child
-  end;
-  match added with
-  | None -> ()
-  | Some children ->
-    Hashtbl.iter (fun child () ->
-      if shadow_has_child sh id child then drop_shadow sh child) children
-
-let reparent_shadow sh child parent_id =
-  let old_parent = shadow_parent sh child in
-  if old_parent <> parent_id then begin
-    Option.iter (fun parent -> forget_added_child sh parent child) old_parent;
-    (match parent_id with
-     | None -> ()
-     | Some parent ->
-       let children =
-         match Hashtbl.find sh.added_children parent with
-         | children -> children
-         | exception Not_found ->
-           let children = Hashtbl.create 4 in
-           Hashtbl.add sh.added_children parent children;
-           children
-       in
-       Hashtbl.replace children child ());
-    let inherits_children = shadow_inherits_children sh child in
-    Hashtbl.replace sh.overrides child (Present { parent_id; inherits_children })
+  if shadow_exists sh id then begin
+    (match Hashtbl.find sh.of_parent id with
+     | Some pid -> Hashtbl.remove (shadow_kids sh pid) id
+     | None -> ());
+    let kids = shadow_kids sh id in
+    let child_ids = Hashtbl.fold (fun cid _ acc -> cid :: acc) kids [] in
+    List.iter (drop_shadow sh) child_ids;
+    Hashtbl.remove sh.of_parent id;
+    Hashtbl.remove sh.of_children id
   end
+
+let unlink_shadow sh child =
+  match Hashtbl.find_opt sh.of_parent child with
+  | Some (Some pid) ->
+    Hashtbl.remove (shadow_kids sh pid) child;
+    Hashtbl.replace sh.of_parent child None
+  | _ -> ()
+
+let insert_shadow sh parent child =
+  unlink_shadow sh child;
+  Hashtbl.replace (shadow_kids sh parent) child ();
+  Hashtbl.replace sh.of_parent child (Some parent)
 
 let fail_op index op msg =
   invalid_arg
     (Printf.sprintf "patch op %d (%s): %s" index (describe_op op) msg)
 
 let validate_batch t (batch : patch_batch) =
-  let shadow = lazy (shadow_of t) in
+  let sh = shadow_of t in
   List.iteri
     (fun op_index op ->
       match op with
       | CreateNode (id, _) | CreateExtension (id, _, _) ->
-        let sh = Lazy.force shadow in
         if shadow_exists sh id then drop_shadow sh id;
-        Hashtbl.replace sh.overrides id (Present { parent_id = None; inherits_children = false })
+        Hashtbl.replace sh.of_parent id None;
+        Hashtbl.replace sh.of_children id (empty_kids ())
       | DropNode id | DetachSubtree id ->
-        let sh = Lazy.force shadow in
         if not (shadow_exists sh id) then fail_op op_index op "unknown node";
         drop_shadow sh id
-      | SetProp _ | RemoveProp _ | SetExtensionProp _ | RemoveExtensionProp _ ->
+      | SetProp (id, _, _)
+      | RemoveProp (id, _)
+      | SetExtensionProp (id, _, _)
+      | RemoveExtensionProp (id, _) ->
         (* Missing-node property writes are moot; dropping them keeps
            one stale write from aborting the rest of the batch. *)
-        ()
-      | InsertChild (parent, child, _) | MoveChild (parent, child, _) ->
-        let sh = Lazy.force shadow in
+        ignore id
+      | InsertChild (parent, child, at) | MoveChild (parent, child, at) ->
         if not (shadow_exists sh child) then
           fail_op op_index op "unknown child";
         (* Missing parent is a no-op, matching apply_op: CreateNode
@@ -717,17 +691,17 @@ let validate_batch t (batch : patch_batch) =
         if shadow_exists sh parent then begin
           if parent = child || shadow_is_ancestor sh child parent then
             fail_op op_index op "child insertion would create a cycle";
-          reparent_shadow sh child (Some parent)
+          ignore at;
+          insert_shadow sh parent child
         end
       | RemoveChild (parent, child) ->
-        let sh = Lazy.force shadow in
         if not (shadow_exists sh parent) then
           fail_op op_index op "unknown parent";
         if not (shadow_exists sh child) then
           fail_op op_index op "unknown child";
         if not (shadow_has_child sh parent child) then
           fail_op op_index op "child is not attached to parent";
-        reparent_shadow sh child None)
+        unlink_shadow sh child)
     batch.ops
 
 let apply_batch t (batch : patch_batch) =

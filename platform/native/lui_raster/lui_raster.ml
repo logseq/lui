@@ -1969,7 +1969,7 @@ end
 (* Window pixels are streamed in fixed-height bands. The presenter owns
    retained pixels; this renderer keeps only one reusable staging band. *)
 module Tile_renderer = struct
-  let band_height = 32
+  let band_height = 64
   type slot = { image : Image.t; worker : renderer }
   (* Keep producers with the renderer: terminating a domain forces a
      minor collection, even when the frame itself allocates very little. *)
@@ -2029,18 +2029,9 @@ module Tile_renderer = struct
   let create () = { slots = [||]; producers = [||]; damage = Damage.create () }
   let background_domains t = Array.length t.producers
   let invalidate t = Damage.invalidate t.damage
-  let release_producers t =
-    Array.iter release_producer t.producers;
-    t.producers <- [||]
-
-  let trim t =
-    if Array.length t.slots > 1 then begin
-      t.slots <- [| t.slots.(0) |];
-      release_producers t
-    end
-
   let release t =
-    release_producers t;
+    Array.iter release_producer t.producers;
+    t.producers <- [||];
     Array.iter (fun slot -> Image.resize slot.image ~w:0 ~h:0) t.slots;
     t.slots <- [||];
     invalidate t
