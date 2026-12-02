@@ -328,9 +328,17 @@ static double player_position(LuiMediaPlayer *p)
                              @(kCVPixelFormatType_32BGRA)
                        }];
   self.out.alwaysCopiesSampleData = NO;
-  if (t > 0)
-    self.reader.timeRange = CMTimeRangeMake(
-        CMTimeMakeWithSeconds(t, 600), kCMTimePositiveInfinity);
+  if (t > 0) {
+    CMTime start = CMTimeMakeWithSeconds(t, 600);
+    CMTimeRange trackRange = self.track.timeRange;
+    CMTime end = CMTimeRangeGetEnd(trackRange);
+    // The reader's start must be inside the track to return the final frame.
+    if (CMTIME_IS_NUMERIC(end) && CMTimeCompare(start, end) >= 0) {
+      CMTime lastTick = CMTimeSubtract(end, CMTimeMake(1, end.timescale));
+      start = CMTimeMaximum(trackRange.start, lastTick);
+    }
+    self.reader.timeRange = CMTimeRangeMake(start, kCMTimePositiveInfinity);
+  }
   if (![self.reader canAddOutput:self.out]) {
     if (err)
       *err = [NSError errorWithDomain:@"lui_media" code:1
