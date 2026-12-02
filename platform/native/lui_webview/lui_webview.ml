@@ -50,7 +50,7 @@ type t = {
 external c_backend_name : unit -> string = "lui_wv_backend_name"
 external c_host_of_sdl : nativeint -> nativeint = "lui_wv_host_of_sdl"
 external c_host_main : unit -> nativeint = "lui_wv_host_main"
-external c_create : nativeint -> float -> float -> float -> float -> nativeint
+external c_create : nativeint -> float -> float -> float -> float -> bool -> nativeint
   = "lui_wv_create_bc" "lui_wv_create"
 external c_destroy : nativeint -> unit = "lui_wv_destroy"
 external c_load_url : nativeint -> string -> unit = "lui_wv_load_url"
@@ -104,10 +104,12 @@ let check t = if t.destroyed then invalid_arg "lui_webview: destroyed"
 
 let live t = (not t.destroyed) && not (Nativeint.equal t.native 0n)
 
-let create ?(composited = false) host frame o =
+let create ?(composited = false) ?(element_fullscreen = false) host frame o =
   if not composited && backend_name () = "wpe-webkit" then
     failwith "Wayland webviews require a compositing host";
-  let native = c_create (host :> nativeint) frame.x frame.y frame.w frame.h in
+  let native =
+    c_create (host :> nativeint) frame.x frame.y frame.w frame.h element_fullscreen
+  in
   let t =
     { native;
       destroyed = false;

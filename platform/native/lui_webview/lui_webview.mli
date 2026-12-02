@@ -92,11 +92,15 @@ type event =
 
 (** {1 Construction} *)
 
-val create : ?composited:bool -> host_window -> rect -> opts -> t
+val create :
+  ?composited:bool -> ?element_fullscreen:bool -> host_window -> rect -> opts -> t
 (** [create host frame o] attaches a web view covering [frame] inside
     [host]. [opts.source] starts loading immediately. Raises [Failure]
     when the platform backend is unavailable. Pass [~composited:true] to
-    opt into Wayland views whose frames and input the host must manage. *)
+    opt into Wayland views whose frames and input the host must manage.
+    Pass [~element_fullscreen:true] to allow elements to enter WebKit-managed
+    fullscreen on macOS 12.3 and later. The default is [false]. The option
+    has no effect on other backends or older macOS versions. *)
 
 val is_composited : t -> bool
 (** Whether the host paints the view and forwards its input. *)
