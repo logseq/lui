@@ -166,6 +166,18 @@
       "events": [
         "FocusWithinChanged"
       ]
+    },
+    "on_selection_change": {
+      "payload": "selection",
+      "events": [
+        "SelectionChanged"
+      ]
+    },
+    "on_edit": {
+      "payload": "edit",
+      "events": [
+        "TextEdit"
+      ]
     }
   },
   "eventCallbackOverrides": {
@@ -208,6 +220,14 @@
         "at_start",
         "at_end"
       ]
+    },
+    "selection": {
+      "event": "SelectionChanged",
+      "fields": ["anchor", "head"]
+    },
+    "edit": {
+      "event": "TextEdit",
+      "fields": ["from_", "to_", "insert"]
     }
   },
   "eventPayloadVariants": {
@@ -2373,6 +2393,16 @@
       "lg": "VirtualRetentionReleases",
       "wire": "virtual-retention-releases",
       "swift": "virtualRetentionReleases"
+    },
+    {
+      "lg": "SelectionEnabled",
+      "wire": "selection-enabled",
+      "swift": "selectionEnabled"
+    },
+    {
+      "lg": "EditEnabled",
+      "wire": "edit-enabled",
+      "swift": "editEnabled"
     }
   ],
   "events": [
@@ -2575,6 +2605,16 @@
     {
       "lg": "VirtualRetention",
       "fields": [":int", ":int", ":string"],
+      "afterExtension": true
+    },
+    {
+      "lg": "SelectionChanged",
+      "fields": [":int", ":int", ":int"],
+      "afterExtension": true
+    },
+    {
+      "lg": "TextEdit",
+      "fields": [":int", ":int", ":int", ":string"],
       "afterExtension": true
     }
   ],

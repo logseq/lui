@@ -320,13 +320,73 @@ let test_text_session () =
        acts);
   ignore store
 
+let test_read_only_accepts_edits () =
+  let store =
+    store_of
+      [ CreateNode (1, TextField);
+        SetProp (1, TextValue, StringValue "ref");
+        SetProp (1, ReadOnly, BoolValue true) ]
+  in
+  Alcotest.(check bool) "editable for focus" true
+    (Lui_text_input.editable store 1);
+  Alcotest.(check bool) "rejects edits" false
+    (Lui_text_input.accepts_edits store 1);
+  let st = Lui_text_input.attach Lui_text_input.initial ~node:1 ~text:"ref" in
+  let st, acts = Lui_text_input.feed_ime store st (`Commit "x") in
+  Alcotest.(check string) "commit ignored" "ref" (Lui_text_input.text st);
+  Alcotest.(check bool) "no TextChanged" true
+    (not
+       (List.exists
+          (function `Dispatch (TextChanged _) -> true | _ -> false)
+          acts));
+  let rects = rects_of [ 1, rect 0. 0. 100. 20. ] in
+  let st, _ =
+    Lui_text_input.key hooks store rects st ~k:Lui_input.Backspace
+      ~mods:none ~prim:false
+  in
+  Alcotest.(check string) "backspace ignored" "ref" (Lui_text_input.text st);
+  let st, _ =
+    Lui_text_input.key hooks store rects st ~k:Lui_input.Arrow_left
+      ~mods:none ~prim:false
+  in
+  Alcotest.(check int) "navigation kept" 2 (Lui_text_input.caret st)
+
 let test_unchanged_committed_replacement () =
+  let store = base_store () in
   let initial = Lui_text_input.attach Lui_text_input.initial ~node:4 ~text:"hello" in
-  let selected, _ = Lui_text_input.select_all initial in
+  let selected, _ = Lui_text_input.select_all store initial in
   let next, actions =
-    Lui_text_input.replace_committed selected { Lui_ime.start = 0; stop = 5 } "hello" in
+    Lui_text_input.replace_committed store selected { Lui_ime.start = 0; stop = 5 } "hello" in
   Alcotest.(check int) "selection collapses" 5 (Lui_text_input.sel_lo next);
-  Alcotest.(check bool) "repaint without TextChanged" true (actions = [`Repaint])
+  Alcotest.(check bool) "repaint without TextChanged" true
+    (List.mem `Repaint actions
+     && not (List.exists (function `Dispatch (TextChanged _) -> true | _ -> false) actions))
+
+let test_text_selection_event () =
+  let store = store_of [ CreateNode (1, Textarea); SetProp (1, TextValue, StringValue "hello"); SetProp (1, SelectionEnabled, BoolValue true) ] in
+  let rects = rects_of [ 1, rect 0. 0. 100. 40. ] in
+  let st = Lui_text_input.attach Lui_text_input.initial ~node:1 ~text:"hello" in
+  let st, acts =
+    Lui_text_input.key hooks store rects st ~k:Lui_input.Arrow_left
+      ~mods:{ none with shift = true } ~prim:false
+  in
+  Alcotest.(check int) "caret" 4 (Lui_text_input.caret st);
+  Alcotest.(check int) "anchor" 5 (Lui_text_input.anchor st);
+  match acts with
+  | [ `Repaint; `Dispatch (SelectionChanged (1, 5, 4)) ] -> ()
+  | _ -> Alcotest.fail "expected selection dispatch"
+
+
+let test_text_edit_event () =
+  let store = store_of [ CreateNode (1, Textarea); SetProp (1, TextValue, StringValue "hello"); SetProp (1, EditEnabled, BoolValue true) ] in
+  let st = Lui_text_input.attach Lui_text_input.initial ~node:1 ~text:"hello" in
+  let _, acts = Lui_text_input.insert store st "!" in
+  match acts with
+  | [ `Dispatch (TextEdit (1, 5, 5, "!"));
+      `Dispatch (TextChanged (1, "hello!"));
+      `Mirror_text (1, "hello!");
+      `Repaint ] -> ()
+  | _ -> Alcotest.fail "expected precise edit before text change"
 
 let test_text_navigation () =
   List.iter (fun kind ->
@@ -353,7 +413,8 @@ let test_text_navigation () =
     Lui_store.apply_op store (RemoveProp (1,NavigateEnabled));
     let next,actions = run st none Lui_input.Arrow_up in
     Alcotest.(check bool) "unregistered arrows move the caret" true
-      (Lui_text_input.caret next <> Lui_text_input.caret st && actions = [`Repaint]);
+      (Lui_text_input.caret next <> Lui_text_input.caret st
+       && List.mem `Repaint actions);
     Alcotest.(check bool) "unregistered navigation is rejected" false
       (Lui_query.event_supported store 1 (NavigateNext 1));
     Lui_store.apply_op store (SetProp (1,NavigateEnabled,BoolValue true));
@@ -422,16 +483,27 @@ let test_scroll_anchor_alignment () =
        "bottom aligns",50.,160.,20.,"bottom",80.]) [1.;2.]
 
 let test_text_undo () =
+  let store =
+    store_of (base_ops @ [ SetProp (4, SelectionEnabled, BoolValue true); SetProp (4, EditEnabled, BoolValue true) ])
+  in
   let st =
     Lui_text_input.attach Lui_text_input.initial ~node:4 ~text:"ab"
   in
-  let st, _ = Lui_text_input.splice st "c" in
-  let st, _ = Lui_text_input.undo st ~shift:false in
+  let st, _ = Lui_text_input.splice ~store st "c" in
+  let st, undo_actions = Lui_text_input.undo store st ~shift:false in
   Alcotest.(check string) "undo restores" "ab"
     (Lui_text_input.text st);
-  let st, _ = Lui_text_input.undo st ~shift:true in
+  Alcotest.(check bool) "undo reports precise edit" true
+    (List.mem (`Dispatch (TextEdit (4, 2, 3, ""))) undo_actions);
+  Alcotest.(check bool) "undo reports selection" true
+    (List.mem (`Dispatch (SelectionChanged (4, 2, 2))) undo_actions);
+  let st, redo_actions = Lui_text_input.undo store st ~shift:true in
   Alcotest.(check string) "redo replays" "abc"
-    (Lui_text_input.text st)
+    (Lui_text_input.text st);
+  Alcotest.(check bool) "redo reports precise edit" true
+    (List.mem (`Dispatch (TextEdit (4, 2, 2, "c"))) redo_actions);
+  Alcotest.(check bool) "redo reports selection" true
+    (List.mem (`Dispatch (SelectionChanged (4, 3, 3))) redo_actions)
 
 let test_text_padding_hit () =
   List.iter
@@ -601,7 +673,7 @@ let test_revision_correction () =
   Alcotest.(check bool) "repaint" true
     (List.exists (function `Repaint -> true | _ -> false) acts);
   (* no pending undo across a correction *)
-  let st, _ = Lui_text_input.undo st ~shift:false in
+  let st, _ = Lui_text_input.undo store st ~shift:false in
   Alcotest.(check string) "undo does not resurrect" "replaced"
     (Lui_text_input.text st)
 
@@ -1383,6 +1455,7 @@ let () =
         [ Alcotest.test_case "navigation" `Quick test_text_navigation;
           Alcotest.test_case "textarea enter navigation key" `Quick test_textarea_enter_navigation_key;
           Alcotest.test_case "splice" `Quick test_text_session;
+          Alcotest.test_case "read-only" `Quick test_read_only_accepts_edits;
           Alcotest.test_case "unchanged committed replacement" `Quick test_unchanged_committed_replacement;
           Alcotest.test_case "undo" `Quick test_text_undo;
           Alcotest.test_case "caret ops" `Quick test_text_caret_ops;
@@ -1397,7 +1470,9 @@ let () =
           Alcotest.test_case "reset" `Quick test_revision_reset;
           Alcotest.test_case "model vs composition" `Quick
             test_revision_cancels_composition;
-          Alcotest.test_case "session ids" `Quick test_session_ids ] );
+          Alcotest.test_case "session ids" `Quick test_session_ids;
+          Alcotest.test_case "selection event" `Quick test_text_selection_event;
+          Alcotest.test_case "edit event" `Quick test_text_edit_event ] );
       ( "selection",
         [ Alcotest.test_case "static" `Quick test_static_selection ] );
       ( "scroll",

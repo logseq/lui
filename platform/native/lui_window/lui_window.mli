@@ -30,6 +30,17 @@ val default_config : config
     [--drop-file PATH], [--windows N]. *)
 val parse_args : string list -> (config, string) result
 
+val fold_wait_ms :
+  ui_deadline_ms:float ->
+  clock_delay_ms:float option ->
+  host_wants_frame:bool ->
+  now_ms:float ->
+  float
+(** Milliseconds the host should block for the next event: the soonest of
+    the UI deadline, the application-clock delay from {!Lui_clock.next_delay},
+    and zero when a frame is due. [clock_delay_ms] of [None] means the clock
+    has nothing pending. *)
+
 (** Backend-neutral input events. [main.ml] translates SDL events into
     these; [Ui.handle] maps them to LUI protocol events. Coordinates
     are in logical (window) pixels. *)
@@ -377,6 +388,12 @@ module Ui : sig
     vh_view : int -> (float * float) option;
   }
 
+  val set_text_selection : t -> Lui_store.t -> anchor:int -> caret:int -> unit
+  (** Project an application-owned selection into the focused editable
+      text session. Offsets are UTF-8 byte offsets into {!shadow} and are
+      clamped to grapheme boundaries. This does not dispatch
+      [SelectionChanged] back to the application. *)
+
   val set_vlist_hook : t -> vlist_hook option -> unit
 
   (** Tell the Ui that layout rects were recomputed (the driver's
@@ -435,20 +452,17 @@ module Ui : sig
   val set_selection :
     t -> Lui_store.t -> int -> anchor:int -> caret:int -> action list
 
-  type textarea_selection = { anchor : int; head : int }
-  type textarea_edit = { from_ : int; to_ : int; insert : string }
-
   type textarea_snapshot = {
     text : string;
-    selection : textarea_selection;
+    selection : Lui_event_payloads.selection;
   }
 
   type textarea_edit_source = [ `Typing | `Paste | `Composition ]
 
   type textarea_proposal = {
     previous_text : string;
-    edit : textarea_edit option;
-    selection : textarea_selection;
+    edit : Lui_event_payloads.edit option;
+    selection : Lui_event_payloads.selection;
     source : textarea_edit_source;
   }
   (** Selection is directed and refers to the text after applying [edit].
@@ -548,7 +562,10 @@ module Ui : sig
   (** Advance scrollbar visibility using the driver's monotonic clock. *)
 
   val scrollbar_visible : t -> int -> bool
-  (** True while a container's overlay scrollbar is active. Hidden at rest. *)
+  val next_input_deadline : t -> float
+  (** Soonest of the scrollbar-hide, menu-typeahead and toast-duration
+      deadlines, or [infinity] when none are pending. Hosts fold this
+      into their event-wait timeout. *)
 
   val tick_toasts :
     ?pointer_in_window:bool -> t -> Lui_store.t -> now_ms:float -> action list
@@ -556,9 +573,6 @@ module Ui : sig
       returned dismiss actions after the store and input state are current.
       Pass [pointer_in_window:false] when the window loses mouse focus so a
       stale hover cannot pause a toast. Keyboard focus can still pause it. *)
-
-  val next_input_deadline : t -> float
-  (** Earliest input deadline, or [Float.infinity]. *)
 
   val set_scroll_cap_x : t -> int -> float -> unit
 

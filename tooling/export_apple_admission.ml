@@ -53,6 +53,8 @@ let () =
     "ToggleChangedDetail", ToggleChangedDetail (0, false, 0);
     "FocusWithinChanged", FocusWithinChanged (0, false);
     "VirtualRetention", VirtualRetention (0, 0, "");
+    "SelectionChanged", SelectionChanged (0, 0, 0);
+    "TextEdit", TextEdit (0, 0, 0, "");
   ] in
   let admitted_kinds event =
     List.filter_map (fun kind ->

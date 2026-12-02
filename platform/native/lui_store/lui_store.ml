@@ -51,9 +51,10 @@ let layout_prop_names =
     "icon"; "inset"; "inset-top"; "inset-right"; "inset-bottom";
     "inset-left"; "label"; "margin"; "margin-top"; "margin-right";
     "margin-bottom"; "margin-left"; "margin-horizontal"; "margin-vertical";
-    "orientation"; "overflow"; "padding"; "padding-horizontal";
+    "orientation"; "overflow"; "overscan"; "padding"; "padding-horizontal";
     "padding-vertical"; "padding-top"; "padding-right"; "padding-bottom"; "padding-left"; "placeholder"; "position"; "selected"; "size";
-    "text"; "title"; "value"; "first-pane-width"; "style-class" ]
+    "text"; "title"; "value"; "first-pane-width"; "item-extent"; "style-class";
+    "shrink" ]
 
 let layout_props =
   let t = Hashtbl.create 64 in
@@ -120,7 +121,8 @@ let semantics_props =
 (* Focus/selection/input-channel props. *)
 let input_prop_names =
   [ "enabled"; "disabled"; "focus"; "focused"; "selection";
-    "selection-start"; "selection-end"; "input-mode"; "readonly" ]
+    "selection-start"; "selection-end"; "input-mode"; "read-only";
+    "pointer-capture"; "toggle-detail-enabled"; "focus-within-enabled" ]
 
 let input_props =
   let t = Hashtbl.create 16 in
@@ -398,6 +400,18 @@ let rec drop t id =
     Hashtbl.remove t.roots id;
     mark_dirty_mask t id (d_structure lor d_paint)
 
+(* Walk [id]'s parent chain looking for [ancestor]. Used to reject
+   InsertChild/MoveChild ops that would close a cycle and hang
+   [iter_preorder]. *)
+let rec is_ancestor t ancestor id =
+  match Hashtbl.find_opt t.nodes id with
+  | Some n -> (
+    match n.parent with
+    | Some p when p = ancestor -> true
+    | Some p -> is_ancestor t ancestor p
+    | None -> false)
+  | None -> false
+
 (* Insert child at index within parent, detaching it from its previous
    parent first so a move never leaves the id listed twice.
 
@@ -405,6 +419,8 @@ let rec drop t id =
    the target's children: [c.parent = None] means the id sits in no
    child list, so the common first-attach path skips any walk. *)
 let insert_child t parent child index =
+  if parent = child || is_ancestor t child parent then
+    invalid_arg "child insertion would create a cycle";
   match (Hashtbl.find_opt t.nodes parent, Hashtbl.find_opt t.nodes child) with
   | Some p, Some c ->
     (match c.parent with
@@ -510,44 +526,186 @@ let apply_op t = function
   | RemoveChild (parent, child) as op -> (
     match (Hashtbl.find_opt t.nodes parent, Hashtbl.find_opt t.nodes child) with
     | Some p, Some c ->
-      if c.parent = Some parent then (
-        unlink p c;
-        c.parent <- None)
-      else begin
-        (* Defensive scan: the child claims a different parent but the
-           op names this one — walk the list and cut any matching link
-           so a stale record cannot leave the id listed twice. Only
-           clear the parent link when a link was actually cut: when the
-           child is not in this list at all it still sits in its real
-           parent's list, and dropping [c.parent] would leave it
-           reachable both there and as a root. *)
-        let rec scan prev cur =
-          match cur with
-          | None -> ()
-          | Some c' ->
-            if c'.id = child then (
-              let next = c'.next_sib in
-              (match prev with
-               | Some s -> s.next_sib <- next
-               | None -> p.first_child <- next);
-              (match next with
-               | Some s -> s.prev_sib <- prev
-               | None -> p.last_child <- prev);
-              p.child_count <- p.child_count - 1;
-              c'.prev_sib <- None;
-              c'.next_sib <- None;
-              c'.parent <- None)
-            else scan cur c'.next_sib
-        in
-        scan None p.first_child
-      end;
-      Hashtbl.replace t.roots child ();
-      mark_dirty_mask t parent (d_structure lor d_layout lor d_paint);
-      mark_dirty_mask t child (d_structure lor d_paint)
+      let unlinked =
+        if c.parent = Some parent then (
+          unlink p c;
+          c.parent <- None;
+          true)
+        else begin
+          (* Defensive scan: the child claims a different parent but the
+             op names this one — walk the list and cut any matching link
+             so a stale record cannot leave the id listed twice. Only
+             clear the parent link when a link was actually cut: when the
+             child is not in this list at all it still sits in its real
+             parent's list, and dropping [c.parent] would leave it
+             reachable both there and as a root. *)
+          let cut = ref false in
+          let rec scan prev cur =
+            match cur with
+            | None -> ()
+            | Some c' ->
+              if c'.id = child then (
+                let next = c'.next_sib in
+                (match prev with
+                 | Some s -> s.next_sib <- next
+                 | None -> p.first_child <- next);
+                (match next with
+                 | Some s -> s.prev_sib <- prev
+                 | None -> p.last_child <- prev);
+                p.child_count <- p.child_count - 1;
+                c'.prev_sib <- None;
+                c'.next_sib <- None;
+                c'.parent <- None;
+                cut := true)
+              else scan cur c'.next_sib
+          in
+          scan None p.first_child;
+          !cut
+        end
+      in
+      (* H2: a stale RemoveChild that unlinked nothing must not promote
+         the child to the forest roots — that duplicates it in preorder
+         while parent(child) still names the real parent. *)
+      if unlinked then begin
+        Hashtbl.replace t.roots child ();
+        mark_dirty_mask t parent (d_structure lor d_layout lor d_paint);
+        mark_dirty_mask t child (d_structure lor d_paint)
+      end
     | _ -> ());
     journal_push t op
 
+let describe_op = function
+  | CreateNode (node, _) -> Printf.sprintf "CreateNode %d" node
+  | CreateExtension (node, identifier, _) ->
+    Printf.sprintf "CreateExtension %d %s" node identifier
+  | DropNode node -> Printf.sprintf "DropNode %d" node
+  | DetachSubtree node -> Printf.sprintf "DetachSubtree node=%d" node
+  | SetProp (node, _, _) -> Printf.sprintf "SetProp %d" node
+  | RemoveProp (node, _) -> Printf.sprintf "RemoveProp %d" node
+  | SetExtensionProp (node, property, _) ->
+    Printf.sprintf "SetExtensionProp %d %s" node property
+  | RemoveExtensionProp (node, property) ->
+    Printf.sprintf "RemoveExtensionProp %d %s" node property
+  | InsertChild (parent, child, index) ->
+    Printf.sprintf "InsertChild parent=%d child=%d index=%d" parent child index
+  | RemoveChild (parent, child) ->
+    Printf.sprintf "RemoveChild parent=%d child=%d" parent child
+  | MoveChild (parent, child, index) ->
+    Printf.sprintf "MoveChild parent=%d child=%d index=%d" parent child index
+
+(* Lightweight structural shadow used to validate a batch before any
+   live node is mutated. Property ops on missing ids stay silent (the
+   web store's rule); structural ops on missing/detached/wrong-parent
+   nodes and cycle-forming inserts fail the whole batch so the host
+   can resync. *)
+type shadow = {
+  of_parent : (int, int option) Hashtbl.t;
+  of_children : (int, (int, unit) Hashtbl.t) Hashtbl.t;
+}
+
+let empty_kids () = Hashtbl.create 4
+
+let shadow_of t =
+  let of_parent = Hashtbl.create (Hashtbl.length t.nodes) in
+  let of_children = Hashtbl.create (Hashtbl.length t.nodes) in
+  Hashtbl.iter
+    (fun id n ->
+      Hashtbl.replace of_parent id n.parent;
+      let kids = empty_kids () in
+      List.iter (fun cid -> Hashtbl.replace kids cid ())
+        (map_children (fun c -> c.id) n);
+      Hashtbl.replace of_children id kids)
+    t.nodes;
+  { of_parent; of_children }
+
+let shadow_exists sh id = Hashtbl.mem sh.of_parent id
+
+let shadow_kids sh id =
+  match Hashtbl.find_opt sh.of_children id with
+  | Some h -> h
+  | None ->
+    let h = empty_kids () in
+    Hashtbl.replace sh.of_children id h;
+    h
+
+let shadow_has_child sh parent child = Hashtbl.mem (shadow_kids sh parent) child
+
+let rec shadow_is_ancestor sh ancestor id =
+  match Hashtbl.find_opt sh.of_parent id with
+  | Some (Some p) when p = ancestor -> true
+  | Some (Some p) -> shadow_is_ancestor sh ancestor p
+  | _ -> false
+
+let rec drop_shadow sh id =
+  if shadow_exists sh id then begin
+    (match Hashtbl.find sh.of_parent id with
+     | Some pid -> Hashtbl.remove (shadow_kids sh pid) id
+     | None -> ());
+    let kids = shadow_kids sh id in
+    let child_ids = Hashtbl.fold (fun cid _ acc -> cid :: acc) kids [] in
+    List.iter (drop_shadow sh) child_ids;
+    Hashtbl.remove sh.of_parent id;
+    Hashtbl.remove sh.of_children id
+  end
+
+let unlink_shadow sh child =
+  match Hashtbl.find_opt sh.of_parent child with
+  | Some (Some pid) ->
+    Hashtbl.remove (shadow_kids sh pid) child;
+    Hashtbl.replace sh.of_parent child None
+  | _ -> ()
+
+let insert_shadow sh parent child =
+  unlink_shadow sh child;
+  Hashtbl.replace (shadow_kids sh parent) child ();
+  Hashtbl.replace sh.of_parent child (Some parent)
+
+let fail_op index op msg =
+  invalid_arg
+    (Printf.sprintf "patch op %d (%s): %s" index (describe_op op) msg)
+
+let validate_batch t (batch : patch_batch) =
+  let sh = shadow_of t in
+  List.iteri
+    (fun op_index op ->
+      match op with
+      | CreateNode (id, _) | CreateExtension (id, _, _) ->
+        if shadow_exists sh id then drop_shadow sh id;
+        Hashtbl.replace sh.of_parent id None;
+        Hashtbl.replace sh.of_children id (empty_kids ())
+      | DropNode id | DetachSubtree id ->
+        if not (shadow_exists sh id) then fail_op op_index op "unknown node";
+        drop_shadow sh id
+      | SetProp (id, _, _)
+      | RemoveProp (id, _)
+      | SetExtensionProp (id, _, _)
+      | RemoveExtensionProp (id, _) ->
+        (* Missing-node property writes are moot; dropping them keeps
+           one stale write from aborting the rest of the batch. *)
+        ignore id
+      | InsertChild (parent, child, at) | MoveChild (parent, child, at) ->
+        if not (shadow_exists sh child) then
+          fail_op op_index op "unknown child";
+        (* Missing parent is a no-op, matching apply_op: CreateNode
+           leaves the id in the root set (gallery uses parent=-1). *)
+        if shadow_exists sh parent then begin
+          if parent = child || shadow_is_ancestor sh child parent then
+            fail_op op_index op "child insertion would create a cycle";
+          ignore at;
+          insert_shadow sh parent child
+        end
+      | RemoveChild (parent, child) ->
+        if not (shadow_exists sh parent) then
+          fail_op op_index op "unknown parent";
+        if not (shadow_exists sh child) then
+          fail_op op_index op "unknown child";
+        if not (shadow_has_child sh parent child) then
+          fail_op op_index op "child is not attached to parent";
+        unlink_shadow sh child)
+    batch.ops
+
 let apply_batch t (batch : patch_batch) =
+  validate_batch t batch;
   t.generation <- batch.generation;
   List.iter (apply_op t) batch.ops
 

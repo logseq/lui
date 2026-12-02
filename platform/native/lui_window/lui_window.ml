@@ -91,6 +91,15 @@ let parse_args argv =
   in
   loop default_config argv
 
+let fold_wait_ms ~ui_deadline_ms ~clock_delay_ms ~host_wants_frame ~now_ms =
+  let wait = ui_deadline_ms -. now_ms in
+  let wait =
+    match clock_delay_ms with
+    | None -> wait
+    | Some delay -> Float.min wait delay
+  in
+  if host_wants_frame then Float.min wait 0. else wait
+
 module Input = struct
   type key =
     | Return
@@ -520,20 +529,17 @@ module Ui = struct
     c_rect : int -> float * float * float;
   }
 
-  type textarea_selection = { anchor : int; head : int }
-  type textarea_edit = { from_ : int; to_ : int; insert : string }
-
   type textarea_snapshot = {
     text : string;
-    selection : textarea_selection;
+    selection : Lui_event_payloads.selection;
   }
 
   type textarea_edit_source = [ `Typing | `Paste | `Composition ]
 
   type textarea_proposal = {
     previous_text : string;
-    edit : textarea_edit option;
-    selection : textarea_selection;
+    edit : Lui_event_payloads.edit option;
+    selection : Lui_event_payloads.selection;
     source : textarea_edit_source;
   }
 
@@ -601,6 +607,7 @@ module Ui = struct
     mutable scroll_clock_ms : float;
     scrollbar_deadlines : (int, float) Hashtbl.t;
     toast_timers : (int, toast_timer) Hashtbl.t;
+    mutable toast_rev : int;
     mutable drag : Lui_drag.state;
     mutable overlay : Lui_overlay.state;
     mutable tooltip_open : int;
@@ -679,6 +686,7 @@ module Ui = struct
       scroll_clock_ms = 0.;
       scrollbar_deadlines = Hashtbl.create 8;
       toast_timers = Hashtbl.create 4;
+      toast_rev = -1;
       drag = Lui_drag.initial;
       overlay = Lui_overlay.initial;
       tooltip_open = 0; tooltip_candidate = 0;
@@ -713,6 +721,25 @@ module Ui = struct
     t.frame_at_scroll <- frame_at_scroll;
     t.reveal_below_sticky <- reveal_below_sticky;
     t.fit_child_hidden <- fit_child_hidden
+
+  (* Host-side synchronization for platform-owned editor surfaces: an
+     application that owns an authoritative selection can project it into
+     the focused editable without manufacturing synthetic key input. This
+     does not dispatch SelectionChanged back to the application; the
+     application is the source of the projection. *)
+  let set_text_selection t store ~anchor ~caret =
+    let id = Lui_focus.focused t.focus in
+    if Lui_text_input.editable store id then begin
+      let next = Lui_text_input.force_selection t.session ~anchor ~caret in
+      if
+        Lui_text_input.caret next <> Lui_text_input.caret t.session
+        || Lui_text_input.anchor next <> Lui_text_input.anchor t.session
+      then begin
+        t.session <- next;
+        t.dirty <- true
+      end
+    end
+
   let set_vlist_hook t h = t.vlist_hook <- h
 
   (* ---- state accessors -------------------------------------------- *)
@@ -1293,22 +1320,29 @@ module Ui = struct
     let previous_text = shadow t in
     let changed_selection =
       Lui_text_input.anchor session <> sel_anchor t
-      || Lui_text_input.caret session <> caret t in
+      || Lui_text_input.caret session <> caret t
+      || List.exists (function
+        | `Dispatch (SelectionChanged _) -> true
+        | _ -> false) actions in
     t.session <- session;
     match textarea t store node with
     | None -> perform_all t store actions
     | Some controller ->
       let edit = List.find_map (function
         | `Controlled_edit (from_, to_, insert) ->
-          Some { from_; to_; insert }
+          Some ({ from_; to_; insert } : Lui_event_payloads.edit)
         | _ -> None) actions in
       if Option.is_some edit || changed_selection then begin
-        let selection = { anchor = sel_anchor t; head = caret t } in
+        let selection = { Lui_event_payloads.anchor = sel_anchor t; head = caret t } in
         Fun.protect
           ~finally:(fun () -> sync_textarea t store ~node)
           (fun () -> controller.propose { previous_text; edit; selection; source })
       end;
-      perform_all t store actions
+      perform_all t store
+        (List.filter (function
+         | `Dispatch (TextEdit _ | TextChanged _ | SelectionChanged _)
+         | `Mirror_text _ -> false
+         | _ -> true) actions)
 
   let set_selection t store id ~anchor ~caret =
     if id = 0 || Lui_store.kind store id = "" then []
@@ -1328,9 +1362,8 @@ module Ui = struct
 
   let ime_surrounding t store =
     let id = focused t in
-    if not (Lui_text_input.editable store id && node_enabled store id)
-       || kind_name store id = "secure-field"
-       || bool_prop store id "read-only" then None
+    if not (Lui_text_input.accepts_edits store id && node_enabled store id)
+       || kind_name store id = "secure-field" then None
     else
       let text = shadow t and caret = caret t and anchor = sel_anchor t in
       Some { Lui_ime.text; caret;
@@ -1341,7 +1374,7 @@ module Ui = struct
     match ime_surrounding t store with
     | None -> []
     | Some _ ->
-      let session, actions = Lui_text_input.replace_committed t.session range text in
+      let session, actions = Lui_text_input.replace_committed store t.session range text in
       apply_text ~source:`Composition t store session actions
 
   (* The text a copy/cut puts on the clipboard: the static
@@ -1601,7 +1634,11 @@ module Ui = struct
     validate_tooltip_store t store;
     let acts = sync t store in
     validate_tooltip_store t store;
-    acts
+    let rev = Lui_store.revision store in
+    if rev <> t.toast_rev || Hashtbl.length t.toast_timers > 0 then begin
+      t.toast_rev <- rev;
+      acts @ tick_toasts t store ~now_ms:t.scroll_clock_ms
+    end else acts
 
   let resizing_split t = Lui_pointer.resizing t.pointer
 
@@ -2036,9 +2073,9 @@ module Ui = struct
        run m
      | Input.Paste s ->
        (* clipboard text the driver pulled after Paste_request *)
-       if s <> "" && Lui_text_input.editable store (focused t)
+       if s <> "" && Lui_text_input.accepts_edits store (focused t)
        then begin
-         let s', m = Lui_text_input.insert t.session s in
+         let s', m = Lui_text_input.insert store t.session s in
          run_text ~source:`Paste s' m
        end
      | Input.Key_down (key, _, true)
@@ -2171,7 +2208,7 @@ module Ui = struct
                selectable sibling in the static selection's
                container *)
             if Lui_text_input.editable store (focused t) then begin
-              let s', m = Lui_text_input.select_all t.session in
+              let s', m = Lui_text_input.select_all store t.session in
               run_text s' m
             end else begin
               let s', m =
@@ -2185,24 +2222,24 @@ module Ui = struct
              | Some s -> acts := Clipboard_write s :: !acts
              | None -> ())
           | Input.Other 27 when prim ->
-            let node = focused t in
-            if Lui_text_input.editable store node then
+            (* Cut: copy always when editable; delete only when edits
+               are admitted (read-only keeps the selection intact). *)
+            if Lui_text_input.editable store (focused t) then
               (match active_sel_text t store with
                | Some s ->
                  acts := Clipboard_write s :: !acts;
-                 if Option.is_none (textarea t store node)
-                    || not (bool_prop store node "read-only") then begin
-                   let s', m = Lui_text_input.splice t.session "" in
+                 if Lui_text_input.accepts_edits store (focused t) then begin
+                   let s', m = Lui_text_input.insert store t.session "" in
                    run_text s' m
                  end
                | None -> ())
           | Input.Other 25 when prim ->
-            if Lui_text_input.editable store (focused t)
+            if Lui_text_input.accepts_edits store (focused t)
             then acts := Paste_request :: !acts
           | Input.Other 29 when prim ->
-            if Lui_text_input.editable store (focused t) then begin
+            if Lui_text_input.accepts_edits store (focused t) then begin
               let s', m =
-                Lui_text_input.undo t.session ~shift:mods.Input.shift
+                Lui_text_input.undo store t.session ~shift:mods.Input.shift
               in
               run_text s' m
             end

@@ -718,502 +718,133 @@ match key.Lui_sdl3.Event.modified_keycode with
 ### Experimental native textareas can use an external editor model
 
 Register a mounted textarea with `Lui_window.Ui.register_textarea ui store
-~node controller`. The controller supplies a UTF-8 text and directed selection
-snapshot, receives synchronous edit and selection proposals, and can handle
-key-down events before native defaults. For example, use
-`{ snapshot = read_editor; propose = apply_proposal;
-focus_changed = report_focus; key_down = handle_key }` for an editor model
-that handles its own history. The textarea still shapes and paints text,
-handles native marked text and clipboard, and positions the caret.
+~node controller`. The controller returns a UTF-8 text and directed selection
+snapshot, receives synchronous edit and selection proposals, and can consume
+key-down events before textarea defaults. The host rereads the snapshot after
+every proposal, including rejected edits. The textarea still handles hit
+testing, caret and selection paint, clipboard and native marked text.
+The controller owns undo and redo.
 
-Registered textareas send edits through the controller instead of
-`TextChanged`. Replacement offsets index bytes in `previous_text`, and
-selection offsets index bytes in the proposed result. The host rereads the
-snapshot after each proposal. Native programmatic `Ui.set_selection` also
-requests selection through the controller. A handled Space or Return consumes
-the corresponding native text commit. Existing unregistered textareas continue to
-dispatch `TextChanged`.
+```ocaml
+let cancel =
+  Lui_window.Ui.register_textarea ui store ~node
+    { snapshot = read_editor; propose = apply_editor_proposal;
+      focus_changed = report_node_focus;
+      key_down = (fun key mods ~repeat ->
+        match key with
+        | Lui_window.Input.Space when handle_space mods ~repeat -> true
+        | _ -> handle_editor_key key mods ~repeat) }
+```
+
+Returning `true` for Space also consumes its separate ASCII space commit.
+
+Use `Ui.sync_textarea ui store ~node` after programmatic editor changes. For
+example, an editor key binding can publish follow-up changes from a deferred
+update callback. After layout, `Ui.reveal_textarea_caret ui store` uses the
+driver's shaped caret geometry to reveal the focused controlled textarea's
+caret in its nearest scrollable ancestor. Use the textarea's `label` and
+`accessibility_identifier` for native semantics. Call `cancel ()` on unmount
+before disposing the editor.
+A store change also detaches registrations whose native leaf was removed or
+recreated.
+
+Registered textareas deliver edits and selections only through the controller.
+They suppress `TextChanged`, `TextEdit` and `SelectionChanged` dispatches.
+Proposals use byte offsets in UTF-8, with the replacement range relative to
+`previous_text` and the selection relative to the proposed result. The
+`source` field distinguishes pasted text and IME commits from ordinary edits.
+The controller snapshot takes precedence over text patches while the leaf is
+registered, including while unfocused. Existing textarea callbacks and the
+wire schema require no migration.
+
 Cut on a registered read-only textarea copies the selection and keeps its
 text intact.
 
-Call `Ui.sync_textarea ui store ~node` after programmatic editor changes,
-`Ui.reveal_textarea_caret ui store` after layout when an edit moved the
-caret, and the cancellation function returned by registration before
-destroying the editor. The driver supplies OS window focus separately.
-
-### AppKit custom editors can publish visual lines
-
-Pass `~line_starts:[0; …]` to `Lui_ax.set_text_editor` with sorted UTF-8
-byte offsets of the first character of each visual line. Include hard line
-starts and the empty final line after a trailing newline. The bridge exposes
-the corresponding UTF-16 ranges through AppKit. Omit the argument during
-composition or when the layout belongs to different text to use logical
-lines.
-
-To support bounds queries, pass `~bounds:[first, last, rect; …]` to the
-same call. Use UTF-8 byte spans and clip each rectangle in view points.
-Several rectangles may describe one span. A zero-length span can supply
-the current caret, including a zero-width rectangle with positive height.
-The bridge unions intersecting visible rectangles and converts them to
-screen coordinates when AppKit queries the range. Both editable and
-read-only editors can supply geometry.
-
-Existing hosts can omit `~bounds` to keep returning the editor frame for
-range bounds queries. Pass `~bounds:[]` to return empty range bounds when
-the text is clipped or when composition or stale layout makes geometry
-unavailable.
-
-### AppKit can expose an extension's active text editor
-
-macOS hosts with an editor implemented by a LUI extension can pass its
-authoritative text and selection to `Lui_ax.set_text_editor`, for example
-`Lui_ax.set_text_editor bridge (Some (node, { text; anchor; caret; editable = true }))`.
-Supply the editor's frame through the bridge's existing `frame_of` callback
-and pass `None` when the editor closes. The snapshot uses UTF-8 byte offsets.
-The new `Set_text_selection` action returns UTF-16 offsets and the text
-snapshot they refer to. Check that snapshot against the current text and use
-`Lui_ax.utf8_offset_of_utf16` before applying the selection to your model.
-Hosts that match every action from `Lui_ax.drain_actions` must add branches
-for `Set_text_selection` and `Replace_text_selection` even if they do not
-publish a custom editor. A replacement host branch has the shape:
-
-```ocaml
-| Lui_ax.Replace_text_selection replacement ->
-    replace_current_selection replacement
-```
-
-Convert `Set_text_selection` UTF-16 ranges with `Lui_ax.utf8_offset_of_utf16`
-before comparing them with host text. A range write whose start or end splits
-a UTF-16 surrogate pair leaves the current selection unchanged and enqueues
-no callback. Selection notifications can also follow a text-only editor update
-because the same UTF-8 byte range may denote a different UTF-16 range.
-
-### Native custom editors accept selected-text replacement
-
-macOS custom editor accessibility elements now accept direct `AXSelectedText`
-writes in addition to selected-range writes. The bridge enqueues
-`Replace_text_selection` with the replacement string; hosts apply it to the
-editor selection current when the action is drained, after any queued
-selection write. Existing `Set_text_selection` behavior is unchanged.
-
-### Native accessibility follows press handlers and toggle-button state
-
-A native `box`, `row`, or `column` that opts into press handling now has
-button semantics by default, including `AXPress` on macOS. For example,
-an application can register a plain row's existing activation with
-`column ~on_press_detail:(fun _ -> open_page ()) [text ~value:title []]` and
-keep a supported explicit role override where one is already set. Retained
-toggle buttons publish their
-`selected` property as the checked state when no explicit checked value
-is present. On macOS, changes to that state, or to the selected state of
-an explicit tab, notify accessibility clients of an AX value change.
-
-### WebView2 delivers asynchronous JavaScript results
-
-On Windows, callbacks registered with `Lui_webview.call_async` now receive
-the serialized JavaScript result after the host pumps and drains events.
-For example, `call_async view "return document.title" on_title` delivers
-the JSON string to `on_title`. A script with no return value delivers
-`null`. If the script throws, the callback receives a JSON string with
-the `Error: ` prefix, such as `"Error: Error: failed"` for
-`throw new Error('failed')`.
-Keep registering callbacks with the same `call_async` signature. If a callback
-expects a specific result type, decode the JSON and handle `null` and
-`Error: ` strings before processing that type.
-
-### Windows hosts can forward UI Automation requests
-
-Win32 hosts that attach `Lui_ax_windows` to their own HWND can forward
-`WM_GETOBJECT` to `lui_axw_return_provider(hwnd, wparam, lparam)` in C.
-Return a nonzero result from the window procedure and pass a zero result
-to the original handler. This entry point can run with the OCaml runtime
-lock released. The OCaml `wm_getobject` function remains available.
-
-On the HWND's UI thread, add the following to its window procedure:
-
-```c
-extern LRESULT lui_axw_return_provider(HWND, WPARAM, LPARAM);
-
-/* Inside the message handler, before calling the original procedure. */
-if (message == WM_GETOBJECT) {
-  LRESULT result = lui_axw_return_provider(hwnd, wparam, lparam);
-  if (result != 0) return result;
-}
-```
-
-Give `frame_of` client-pixel coordinates, applying the host's DPI scale
-first if its layout uses logical units. The bridge maps client pixels to
-screen coordinates.
-
-### DirectWrite supports measured inline objects and line limits
-
-DirectWrite now accepts the same inline-object metrics, line height and cached
-line limit as the macOS and Pango text engines. Existing layout calls keep their
-natural line height and full line count. For literal records, use
-`sobject = None` in ordinary span styles and `rinline = false` in ordinary
-glyph runs. Prefer updating `default_style` when constructing a style.
-
-```ocaml
-let style =
-  { Lui_text_dwrite.default_style with
-    sobject = Some { object_width = 28.; object_ascent = 16.; object_descent = 6. } }
-in
-Lui_text_dwrite.Cache.layout_spans cache ~width:180. ~line_height:24.
-  ~max_lines:2 font [{ text = "A\xef\xbf\xbcB"; range = (1, 4); style }]
-```
-
-Use byte offsets covering exactly one U+FFFC. Paint the host-owned content for
-runs with `rinline = true` using the geometry of the placeholder glyph.
-
-### Modal ownership for anchored native popovers
-
-Native dialogs, sheets and modal drawers keep their input scope while a
-popover is open. A portaled popover with an `anchor-target` inside the modal
-participates in that scope for pointer presses, Tab, list navigation, and
-assistive input. The target can itself be inside another owned popover.
-For example, set `anchor-target` to the identifier of a button inside a dialog
-when mounting its popup in an external overlay layer.
-Use `At_target { x; y; owner = "dialog-editor" }` for a popover positioned
-by viewport coordinates, such as editor autocomplete at the caret. Its
-`owner` identifies the input owner and leaves the viewport position intact.
-
-Native hosts dispatching assistive input can call
-`Lui_window.Ui.accepts_accessibility_input ui store id` before acting on a
-node. Opening an unrelated light overlay no longer permits pointer or
-keyboard input outside the modal. A backdrop press dismisses an owned
-light-dismissible popover and consumes the press. Escape dismisses the
-top overlay in the modal scope. Permanent overlay layers are skipped.
-
-Custom native input hosts must apply the dismissal actions even on a
-consumed press. Replace a bare `` `Swallow `` case with:
-
-```ocaml
-match Lui_overlay.press store overlay path with
-| next, `Swallow actions ->
-    apply_overlay_actions next actions
-| next, `Proceed actions ->
-    apply_overlay_actions next actions;
-    forward_press path
-```
-
-Existing calls to `Lui_overlay.top_scan store ~open_menu` still work.
-Permanent light layers are now skipped. Use
-`Lui_overlay.top_scan ~modal_only:true store ~open_menu` to find the
-top modal and `Lui_overlay.top_scan ~scope:modal_id store ~open_menu`
-to find the top overlay within it.
-
-Linux hosts that can decline AT-SPI focus requests should use the checked
-handler to return their decision to the caller:
-
-```ocaml
-Lui_ax_linux.on_focus_request_checked bridge (fun id ->
-  if Lui_window.Ui.accepts_accessibility_input ui store id then begin
-    focus_node id;
-    true
-  end else false)
-```
-
-The existing unit-returning handler still acknowledges every invocation.
-Without a handler, `GrabFocus` returns false.
-
-### Registered native extensions keep standard box decoration
-
-Native registered extension renderers now receive the extension node's explicit
-standard box decoration (`background`, border, corner radius, and shadow
-families) underneath their custom paint. Previously registering a renderer
-silently discarded those props even though the extension schema admits them.
-Applications do not need source migration; remove any custom renderer paint that
-only duplicated the node's declared box decoration.
-
-### Native modal scrims escape card overflow clipping
-
-Native `dialog`, `sheet`, `drawer`, and `modal` surfaces now paint their
-viewport-sized backdrop outside the card's own `overflow:hidden` clip, matching
-the web backend where the backdrop is a sibling of the card rather than a child
-of it. Modal content inside the card remains clipped, and in-flow drawer panes
-still do not paint a scrim. Applications do not need source migration; remove
-any host workaround that avoided `overflow:hidden` on modal cards solely to
-keep the backdrop visible.
-
-### Linux WebKitGTK webviews initialize once successfully
-
-Repeated native webview creation on Linux now reuses the successful GTK/WebKit
-backend initialization instead of treating the cached success value as a
-failure. The first embed no longer consumes the only usable initialization:
-multiple independent webviews can be created, destroyed, and recreated in one
-process. Hosts do not need source migration; any workaround that limited a
-window or page to one Linux webview should remove it.
-
-### Native textareas insert Enter newlines on keydown
-
-Plain Enter in a native `textarea` now inserts `\n` through the same local
-edit path as other text input instead of depending on the platform to emit a
-later carriage-return text commit. Platforms that do emit the paired commit
-have that echo consumed exactly once, so the observable contract is one
-newline on every native backend. `submit-on-enter`, Ctrl/Meta+Enter, and an
-opted-in Shift+Enter navigation event keep their existing behavior and do not
-insert a newline. Applications do not need source migration; any host
-workaround that injected its own newline after Return should remove it to
-avoid double insertion.
-
-### SVG arc flags parse as single characters per spec
-
-The native SVG path parser now reads the arc `large-arc-flag` and `sweep-flag`
-as single characters, matching the SVG specification: compact arc data such as
-`a8 8 0 100-16 8 8` — produced by real-world icon sets like Heroicons — now
-tokenizes as flag `1`, flag `0`, x `0`, y `-16` instead of failing the whole
-document with `expected number in path data`. Paths that already parsed are
-unaffected; paths that previously errored out (and rendered nothing) now render.
-One tightening matches the specification and browser behavior: a signed flag
-such as `+1` was previously accepted by accident and is now rejected — replace
-it with `1` in any asset that carried one. No other application migration is
-required.
-
-### Native macOS open/save panels restore application keyboard focus
-
-After an `NSOpenPanel` or `NSSavePanel` modal session ends, the macOS native
-shell now explicitly reactivates the application and restores a visible
-key-capable non-panel window as key. Previously the SDL host window could
-continue drawing a focused caret while the application itself remained inactive,
-so real keyboard input was dropped until the user clicked the window. Hosts do
-not need source or migration changes; keyboard input after both accepted and
-cancelled panels now has the same ownership as input after ordinary window
-activation.
-
-### Native hosts can set the editable selection programmatically
-
-`Lui_window.Ui.set_selection ui store id ~anchor ~caret` focuses the node when
-needed and places the editable selection at byte offsets into the node's text,
-the native counterpart of the DOM's `setSelectionRange`. Offsets clamp to the
-text length and round back to UTF-8 sequence starts, mirroring how the browser
-clamps to the field length. Hosts that previously emulated select-all through
-the primary-modifier+A accelerator should call this API instead; keyboard and
-pointer selection behavior is unchanged, and no application migration is
-required.
-
-```ocaml
-(* select-all, replacing the primary-modifier+A accelerator hack: *)
-let text = Lui_store.string_prop store id "text" |> Option.value ~default:"" in
-ignore (Ui.set_selection ui store id ~anchor:0 ~caret:(String.length text))
-```
-
-
-### Resolving images during a one-shot CPU raster export
-
-Existing calls to `Lui_raster.render` still read image pixels from the scene.
-For an export that loads images on demand, call
-`Lui_raster.render_with_images ~scene ~resolve_image`. The callback runs
-on the caller's domain for each image op within conservative clip bounds.
-For example,
-`fun image -> if is_deferred image then load image else Some image` keeps
-ordinary scene images and loads deferred ones as needed. Replacements must
-match the dimensions of the original image. Return `None` to skip an
-unavailable image. The rasterizer keeps the original paint order and does
-not retain replacements.
-
-### Linux native text rasterizes with subpixel antialiasing by default
-
-The Linux Pango text backend now rasterizes monochrome glyphs as horizontal
-RGB subpixel coverage and native scenes mark those glyphs as subpixel, matching
-browser text more closely at scale 1. Color fonts still use color bitmaps, and
-color-atlas bytes are normalized to the documented RGBA order. Embedders can
-set `LUI_TEXT_ANTIALIAS=gray` or `LUI_TEXT_ANTIALIAS=none` before process
-startup to restore grayscale or aliased rasterization; the default is subpixel.
-Applications do not need source changes, but renderers must preserve the
-scene's existing `gsubpixel` semantics rather than treating subpixel glyph
-bitmaps as ordinary color glyphs.
-
-When using `LUI_TEXT_ANTIALIAS=gray`, outlined monochrome glyphs retain the
-fractional device-pixel position passed to `Lui_text_pango.rasterize`.
-Cairo uses slight hinting to reduce horizontal distortion while aligning
-glyphs to pixel rows. Consumers position the mask at its returned `left`
-and `top` offsets from the integer glyph origin.
-
-### Native typed images paint alt text while no bitmap is available
-
-The native layout and paint backends now treat a typed `image` with non-empty
-`alt` text like the browser's inline image fallback while its bitmap is loading
-or after decoding fails. If the host image lookup returns no bitmap, the alt
-text participates in intrinsic measurement and is painted clipped to the image
-box instead of the image collapsing to zero size. Hosts do not need a migration;
-applications that relied on broken native images occupying no space should use an
-empty `alt` value or explicit dimensions.
-
-### Native shells can transport named clipboard formats
-
-`Lui_shell` (macOS) and `Lui_shell_linux` now expose
-`clipboard_write_formats` and `clipboard_read_format`. The write operation
-atomically replaces the system clipboard with every supplied MIME/type pair,
-so applications that need structured clipboard data must include the fallback
-`text/plain` representation in the same call rather than writing formats one
-at a time. On Linux a supplied `text/plain` value is also exposed through the
-legacy `UTF8_STRING` target. Values are UTF-8 strings and may contain embedded
-NUL bytes; binary payloads must otherwise be encoded by the application before
-calling the API. On Linux, clipboard ownership and reads follow the existing
-GTK requirements: call on the GTK UI thread and keep servicing `pump` while
-the application owns the clipboard. The Linux shell requests clipboard-manager
-persistence during process shutdown rather than blocking after each copy. A
-Linux `text/plain` value must not
-contain embedded NUL bytes because GTK's plain-text paste API is
-NUL-terminated; custom formats may contain them. On macOS `text/plain` and
-`text/html` are written both under their exact MIME names and under the
-corresponding native pasteboard types when those native types are not
-explicitly present. If both forms are present, the exact MIME value remains
-authoritative for `clipboard_read_format` while native paste uses the explicit
-native value. Existing
-`clipboard_write`/`clipboard_read` behavior is unchanged, and applications
-that only transport plain text require no migration.
-
-```ocaml
-ignore
-  (Lui_shell.clipboard_write_formats
-     [ "text/plain", markdown
-     ; "text/html", html
-     ; "application/logseq", encoded_blocks ])
-```
-
-### Native textareas can opt in to Shift+Enter navigation keys
-
-`textarea` now accepts `~on_navigation_key` for the existing `navigation-key`
-wire event. The initial text-input admission is limited to `Enter`: when the
-handler is registered and the user presses Shift+Enter. Registration sets the additive
-`navigation-key-enabled` machine property, leaving `navigate-enabled` dedicated
-to Up/Down `NavigatePrevious`/`NavigateNext`; OCaml native hosts then dispatch `NavigationKey (node, "Enter", true)` instead of editing the caret,
-and the window host suppresses only the paired platform newline text commit.
-Plain Enter still inserts a newline through normal text input, and Ctrl/Cmd+Enter
-keeps the existing submit behavior. Existing unmodified Up/Down
-`NavigatePrevious`/`NavigateNext` semantics are unchanged even when only
-`on_navigation_key` is registered. Applications that do not register `on_navigation_key` require no migration; applications that do
-register it must handle the event and must not also insert their own newline
-for the same keypress.
-
-```ocaml
-Lui_elements.textarea
-  ~on_navigation_key:(fun nav ->
-    if nav.key = "Enter" && nav.shift then insert_sibling ())
-  []
-```
-
-The Apple SwiftUI and Android backends do not currently emit this textarea
-key event; hosts there should continue to use their existing keyboard path
-until backend coverage is added.
-
-### Native video EOF waits for the audio transport clock
-
-A playing native video no longer transitions to `Ended` merely because its
-video frame decoder reaches EOF. The decoder EOF now ends playback only when
-the effective playback position has also reached the asset duration. This
-preserves pause/resume controls for macOS videos whose audio track outlasts
-their picture; the final video frame remains visible while the audio tail
-plays. Hosts do not need a migration, but any host that intentionally treated
-frame-decoder EOF as end-of-media should now listen to `video_on_ended`
-instead of inferring EOF from frame availability.
-
-### Native macOS videos play their audio track
-
-`Lui_media.video_play` now also starts an AVPlayer-backed transport for the
-source asset's default audio track, with video tracks disabled, when the asset
-has audio. `video_pause`, `video_seek`,
-`video_set_rate`, and `video_set_volume` mirror the same transport to that
-audio output, and `video_position` uses the audio transport clock when it is
-available so decoded frames stay synchronized with audible playback. Videos
-without an audio track retain the previous wall-clock frame pacing. This is a
-behavior correction rather than a constructor or wire-protocol change; hosts
-that intentionally want silent video should call `video_set_volume video 0.`
-after opening the video.
-
-### Native dark text masks no longer receive light-ink coverage gain
-
-At this revision, `Lui_text.rasterize` still applied its manual coverage gain
-for light mask shades (`shade >= 0.5`) because alpha-only CoreText
-rasterization could not apply ink luminance dilation itself. Shades below
-`0.5` no longer received that gain. Dark text therefore kept tighter edges
-and could have lower mask coverage, especially for small near-black glyphs.
-See the later macOS display coverage migration for the replacement.
-
-### macOS monochrome glyph masks use CoreText display coverage
-
-`Lui_text.rasterize` now derives monochrome masks from CoreText smoothing
-on an opaque sRGB surface. The masks keep the one-byte atlas layout and
-already include the display transfer function. Hosts that set a custom
-`Lui_scene.gamma_ratios` for sRGB output should use the default gamma ratios
-on macOS to avoid correcting coverage a second time. Keep any explicit
-contrast settings.
-
-```ocaml
-if is_macos then
-  let gamma_ratios = Lui_scene.default_text_params.gamma_ratios in
-  scene.Lui_scene.text <- { scene.Lui_scene.text with gamma_ratios }
-```
-
-Linux and Windows keep their existing mask behavior. Color glyphs keep
-their premultiplied RGBA format.
-
-### Web popup exits retain inline app icons
-
-Web popup subtrees retained for their exit transition now keep inline `app:`
-SVG icons painted until the transition removes the surface. Store cleanup only
-releases renderer ownership; it no longer strips the icon DOM/styles early.
-This is a rendering bug fix with no constructor, wire-name or application
-migration requirement.
-
-### Native file dialogs accept SDL-style windows
-
-macOS `open_dialog` and `save_dialog` now treat a process with a visible,
-key-capable `NSWindow` as able to present a modal panel, even when the
-application drives its own event loop and `[NSApp isRunning]` is false. This
-covers SDL-backed native hosts. Running AppKit applications remain eligible
-even without such a window (for example menu-only hosts). Truly headless
-helper processes still have neither capability and continue to return `None`.
-The calling host remains responsible for presenting dialogs on the main
-thread; no application migration is required.
-
-### Generic native hosts accept shrink and focus-within observation
-
-Generic OCaml native hosts now accept the existing `shrink` property and
-`focus-within-enabled` observation instead of rejecting them as Web-only at
-runtime. SwiftUI and Kotlin hosts continue to ignore these schema Web hints.
-No constructor, wire-name or application migration is required; native hosts
-that already consume the retained properties can enable the behavior by
-updating the runtime dependency.
-
-### Explicit Web popover anchors own return focus
-
-An anchored popover with an explicit target now uses that target as its layer
-trigger, rather than a transient invoking control in a closing menu. This keeps
-a replacement form open when the old menu restores focus to the shared anchor.
-For example, ``popover ~target:(Anchor {source = Target "filter"; ...})`` returns
-focus to `filter`; it does not retain the selected option as its trigger. Parent
-and rectangle anchors retain their existing trigger behavior. No wire changes
-are required.
-
-### Web child replacement preserves surviving sibling order
-
-Web batches that replace keyed siblings now count pending-removal DOM children
-until their removal operation executes. A surviving row keeps its authored
-position when the surrounding rows are replaced. No API or wire migration is
-required.
-
-### Web menu popovers support keyboard navigation through layout wrappers
-
-Popovers authored with ``~role:`menu`` now support ArrowUp/ArrowDown, Home/End,
-typeahead and Enter activation, including menu rows nested in ordinary layout
-containers. Disabled rows and nested popup contents are excluded from the parent
-menu's focus order. Dialog and default popovers retain their existing keyboard
-behavior; Escape remains owned by the topmost popup layer.
-
-Enter is prevented only when the focused target is a navigable menu row that
-the menu activates itself. Plain buttons inside a menu popover retain their
-native Enter activation; no migration is required.
-
-```ocaml
-popover ~role:`menu
-  [column [menu_item ~text:"Rename" ~on_press:(fun _ -> rename ()) []]]
-```
-
-No constructor or wire changes are required. Menu popovers should use the typed
-role above rather than a DOM role attribute; ordinary forms should keep their
-dialog role.
+### Native grapheme tables follow current Unicode data
+
+The native secure-field masking and editing boundary tables now use current Unicode grapheme-break data. This can change cluster boundaries for scripts or sequences that older tables misclassified; for example halfwidth `ｶﾞ` is treated as one grapheme for masking/deletion rather than two. Applications should not depend on the old per-code-point masking count.
+
+### Native context menus restore prior focus
+
+The experimental native interaction layer now treats `context-menu` overlays as focus-owning surfaces even when an application mounts them directly rather than under `menu-trigger`. Closing such a menu restores the previously focused control when focus has not deliberately moved elsewhere. Applications that compensated by manually refocusing after context-menu dismissal can remove that workaround; direct menu mounting does not otherwise need to change.
+
+### Native editable selection can be projected by the host
+
+The experimental native host now exposes `Lui_window.Ui.set_text_selection ui store ~anchor ~caret` for platform-owned text surfaces whose authoritative selection lives in an application editor model. Offsets are UTF-8 byte offsets into the native shadow text and are clamped to grapheme boundaries. The projection does not dispatch `SelectionChanged` back to the application, avoiding an echo loop; applications that already synchronize selection into the native surface require no migration. Applications that implement their own authoritative editor should call it after applying model-side transactions instead of synthesizing key input or relying on text adoption to clamp the caret. When a transaction also changes the text, first flush the new text prop and run `Assembly.store_changed`/`Ui.store_changed` so the native shadow adopts it, then project the selection; projecting before that adoption clamps against the old string.
+
+### Textareas can observe native selection changes
+
+`textarea` now accepts `~on_selection_change`, receiving `{ anchor; head }` as byte offsets into the UTF-8 text whenever the native editing caret or selection changes, and `~on_edit`, receiving `{ from_; to_; insert }` byte offsets plus the inserted UTF-8 text for each precise host splice. Registering these callbacks sets the new `selection-enabled` and `edit-enabled` wire properties; text inputs that only use `on_input` do not receive the extra events. The experimental native host emits selection events for keyboard, pointer, paste/IME and model-correction movement, and edit events for host insertions, deletions, replacements, paste and IME commits. Undo/redo also emits a minimal precise replacement when `edit-enabled` is set, followed by the compatibility `TextChanged`. `SelectionChanged` and `TextEdit` are admitted for the other editable text-input kinds as well, although the public constructor callbacks are currently exposed only on `textarea`; they are appended after the existing protocol events, so all existing event constructor ordinals are unchanged. Applications that do not need selection tracking or precise edits require no migration; for example, use `textarea ~on_selection_change:(fun selection -> save_selection selection.anchor selection.head) ~on_edit:(fun edit -> apply_edit edit.from_ edit.to_ edit.insert) []`. Applications that consume `on_edit` should normally not also apply `on_input` for the same edit, because the compatibility `TextChanged` event is still emitted.
+
+### Native textarea Return inserts multiline text
+
+In the experimental native host, Return inside a `textarea` now inserts a newline unless `submit-on-enter` is set or a Ctrl/Meta modifier requests submission. Shift+Return still inserts a newline when submission is enabled. Read-only textareas remain unchanged. This corrects editing behavior without any wire or constructor migration. Applications that want the old single-line submit behavior can opt in explicitly, for example `textarea ~submit_on_enter:true ~on_submit:save []`. Direct consumers of the experimental Win32 `next_event` interface no longer receive a carriage-return character event after Return key-down; handle Return through the existing key-down event instead.
+
+### Apple extension callbacks follow their retained event source
+
+`LUIAppleExtensionViewContext.emit` ignores callbacks whose originating
+extension has been removed or replaced, including after a snapshot reuses a
+node ID. This also applies to `emit(on:…)` and to contexts derived with
+`context(of:)`. Deferred context events are discarded if the source or the
+selected target is replaced before delivery. Current contexts still validate
+event names and payloads. There are no signature or wire changes.
+
+For example, an async native editor callback can capture the context passed to
+its view factory and call `try context.emit(name: "selection-changed")`. After
+snapshot recovery, use the replacement view's context for new work and dispose
+the old view's observers through the platform lifecycle.
+
+### Android sheet hardware back is event-only
+
+Android modal sheets no longer let Material dismiss the native sheet before
+the application handles hardware Back. Back now emits the sheet's existing
+`dismiss` event while the native sheet remains visible; the application model
+decides whether to remove the sheet, navigate inside it, or ignore the event.
+An expanded sheet with a medium detent still collapses to that detent before
+a later Back emits `dismiss`. Outside presses and swipe dismissal are
+unchanged. Applications already handle `sheet ~on_dismiss` by updating their
+model, so no code migration is required; handlers that assumed every Back
+event meant close should perform their own hierarchical back navigation before
+removing the sheet.
+
+### iOS window-backed virtual lists use measured row heights
+
+The legacy virtual list window protocol keeps the same row and visible-range
+properties. On iOS, a list using window metadata lays out the mounted rows
+directly and uses measured heights or the configured item extent for offscreen
+spans. This removes the second layer of height estimation inside the scroll
+view. An appearance-based pagination marker fires when it intersects the
+keyboard-aware visible viewport. The pinned editor retains its native view
+appearance lifecycle in its overlay. Cached heights are reused at the
+viewport width they were measured at.
+
+No wire changes are required. For example, a list with rows 0–31 mounted can
+still set `data-scroll-index=500` and a new `data-scroll-key`. The list aligns
+the estimated position first and requests that row through visible-range
+tracking, even while the row is outside the mounted window. The index must
+be within the source's current logical count. An out-of-bounds request can be
+applied later when a source update makes the index valid.
+
+### Apple flow and box containers resolve their own alignment guides
+
+Apple row, column and box containers no longer merge descendant explicit
+alignment guides for ordinary or custom alignments. This avoids recursive
+child placement during alignment resolution. Flow containers still forward
+first and last text baselines through their non-positioned children. Box
+containers use their implicit guides, including baselines. The wire API and
+ordinary layout defaults are unchanged. Native integrations that previously
+attached a custom `.alignmentGuide` to a descendant should attach it to the
+container instead; for example, move `.alignmentGuide(.leading) { _ in 8 }`
+from a row's child to the row's root view.
+
+### Native headless frames use simulated time
+
+The macOS native window driver's `--headless N` mode now advances application,
+animation and input clocks at a simulated 60 Hz per window instead of sampling
+wall-clock execution time. For example, repeated `--headless 6 --windows 2` runs
+now produce identical checksums even when a window contains an animated drawer.
+Animated headless checksums may change; interactive timing and wire contracts
+are unchanged. No application migration is required.
 
 ### Web link URL updates preserve authored targets
 
@@ -1223,6 +854,19 @@ incorrectly replaced an authored target with `_blank` when only the URL changed.
 Links without an authored target retain their existing Web default of `_blank`.
 No constructor or wire changes are required; internal links should continue to
 use ``link ~url ~target:`self_ []``.
+
+### Apple nested flow measurement
+
+Apple flow containers now reuse native stack measurements for identical proposals
+until SwiftUI invalidates the layout cache. This prevents repeated horizontal and
+vertical stack probes from multiplying through deeply nested containers. An
+unspecified dimension remains distinct from zero or infinity. Child and layout
+changes invalidate measurements; absolute children remain excluded from intrinsic
+flow sizing and retain their existing positioning and paint order.
+
+No public API, wire property, default or event contract changes. Downstream code
+such as `row [column [row children]]` needs no migration or depth limit; update the
+Apple backend dependency without changing the view tree.
 
 ### Shared typed slot appearance
 
@@ -3960,6 +3604,28 @@ applications do not need to remove `grow` from scroll-contained textareas.
 Android dialogs also render the existing `description` property above their
 retained body. Neither correction changes the wire format or event ABI.
 
+Android columns (`column`, `box`, `table`, `card`, `panel`, list sections and
+sheet bodies) now measure without subcomposition. The decision to distribute
+remaining height among `grow` children is made at measure time, so the same
+column can be measured intrinsically by its parent, including inside a row with
+`cross = stretch`, whether or not any child grows. Children also keep their
+composition, focus and editor state when a sibling's `grow` changes between 0
+and a positive value. In a bounded column, growing children share the remaining height;
+in an unbounded measurement, they keep their natural height. An intrinsic height
+query reports enough height for every growing child's weighted share to fit its
+content, matching Compose `Column` weights.
+
+No application changes are required. For example, this layout previously threw
+an intrinsic-measurement exception on Android and now renders with both columns
+matching the tallest cell:
+
+```ocaml
+row ~cross:`stretch
+  [ column ~grow:1. [ text ~value:"Natural column" [] ]
+  ; column ~grow:1. [ text ~grow:1. ~value:"Growing child" [] ]
+  ; text ~height:96 ~value:"Tall cell" [] ]
+```
+
 The native Android component Gallery now derives a Material navigation drawer
 from the retained page roots and renders one selected page at a time. Shared
 OCaml model state remains authoritative across page switches; navigation is
@@ -5054,6 +4720,24 @@ boolean property. Removing it restores editable behavior. Applications that
 used `disabled` solely to prevent edits may switch to `read_only` when users
 should retain selection and copying.
 
+The experimental self-drawn native backend now enforces the same contract:
+`Lui_text_input.accepts_edits` gates insert, delete, paste, cut-deletion, undo
+and IME commit/composition, while focus, selection, copy and caret navigation
+remain available. Typed virtual-list `overscan` and `item-extent` are read by
+`Lui_layout` with precedence over legacy `data-overscan` / `data-item-extent`.
+
+### Native bridge registrar is a polymorphic record
+
+`Lui_native_bridge.register` takes `~register_named` as
+`{ register_named : 'a. string -> 'a -> unit }` instead of a bare function.
+Wrap `Callback.register` (or a test stub) in that record:
+
+```ocaml
+Lui_native_bridge.register
+  ~register_named:{ register_named = Callback.register }
+  "lui_ocaml" bridge
+```
+
 ### Tabs, lifecycle and scroll results
 
 Ordinary `tabs` keep their application-owned content. Arrow keys activate the
@@ -5367,3 +5051,213 @@ Lui_ax_windows.drain_actions bridge
   | id, Lui_ax_windows.Press -> activate id
   | _ -> ())
 ```
+
+
+## ADR 0008: capability-indexed Slot_style
+
+`Slot_style.t` is now phantom-capability indexed. Builders are split by admitted
+property families, and constructors take the matching capability bucket:
+
+| Builder | Capability | Properties |
+| --- | --- | --- |
+| `Slot_style.make` | `base` | overflow, hover/focus/shadow/cursor/opacity/viewport |
+| `Slot_style.typography` | `[> \`typography]` | font_*, line_height, letter_spacing, text_decoration, user_select |
+| `Slot_style.text_flow` | `[> \`text_flow]` | white_space, text_overflow |
+| `Slot_style.collision` | `[> \`collision]` | collision_padding |
+
+Combine with `Slot_style.merge`. Constructor `?style` parameters are exact:
+
+- `text` / `button` / `menu_item` / … → `Slot_style.text_caps`
+- `checkbox` / `text_field` / `select` / … → `Slot_style.typography_caps`
+- `switch_` / `radio_group` / `button_group` / … → `Slot_style.base`
+- `dropdown_menu` / `popover` / `menu` / `submenu` → `Slot_style.surface_caps`
+
+Passing a rejected property is now a compile-time type error (for example
+`button ~style:(Slot_style.collision ~collision_padding:5. ()) []`).
+
+```ocaml
+(* Before *)
+let style = Slot_style.make ~font_size:"14px" ~collision_padding:8. () in
+dropdown_menu ~style [dropdown_menu_item ~style []]
+
+(* After *)
+let surface =
+  Slot_style.merge
+    (Slot_style.make ~shadow:"0 4px 6px black" ())
+    (Slot_style.merge
+       (Slot_style.typography ~font_size:"14px" ())
+       (Slot_style.collision ~collision_padding:8. ()))
+in
+let item =
+  Slot_style.merge
+    (Slot_style.make ())
+    (Slot_style.merge
+       (Slot_style.typography ~font_size:"14px" ())
+       (Slot_style.text_flow ~white_space:`nowrap ()))
+in
+dropdown_menu ~style:surface [dropdown_menu_item ~style:item []]
+```
+
+`text` / `heading` / `paragraph` / `label` apply `Slot_style` before
+`~truncate` recipes, so `~truncate:true` cannot be overridden by
+`~style:(Slot_style.text_flow ~white_space:\`normal ())`.
+
+## ADR 0008: polymorphic `'kind el` and uniform dynamic combinators
+
+Restricted slot types are now transparent aliases of a covariant phantom
+`'kind el`. Base constructors return polymorphic upper bounds such as
+`[< \`general | \`toolbar_item ] el`. Uniform `if_`, `keyed`, `scoped`, and
+`dyn`/`reactive` work inside restricted parents without per-slot adapters:
+
+```ocaml
+(* Before *)
+toolbar ~label:"Actions"
+  [ toolbar_button ~text:"A" []
+  ; if_toolbar ~test:flag (toolbar_button ~text:"B" [])
+  ; keyed_toolbar ~source:items ~key:Fun.id ~cmp:compare
+      ~mount:(fun s -> toolbar_button ~text:(reactive s) []) ]
+
+(* After *)
+toolbar ~label:"Actions"
+  [ button ~text:"A" []
+  ; if_ ~test:flag (button ~text:"B" [])
+  ; keyed ~source:items ~key:Fun.id ~cmp:compare
+      ~mount:(fun s -> button ~text:(reactive s) []) ]
+```
+
+Legacy `toolbar_*` / `dropdown_menu_*` / `if_*` / `keyed_*` / `reactive_*` /
+`scoped_*` aliases remain available. `menu_trigger` still rejects `if_` /
+`keyed` because its single child is mandatory. Use `Lui_elements.custom` and
+`Lui_elements.mount` for host-owned element functions — `el` is abstract.
+
+## ADR 0008: dropdown_menu target grouping
+
+`dropdown_menu` no longer takes flat `?at` / `?anchor` / `?anchor_alignment` /
+`?anchor_offset`. Use `?target` / `?target_signal` with `dropdown_target`:
+
+```ocaml
+(* Before *)
+dropdown_menu ~at:(48., 96.) entries
+dropdown_menu ~anchor:`below ~anchor_alignment:`start entries
+
+(* After *)
+dropdown_menu ~target:(Menu_at (48., 96.)) entries
+dropdown_menu
+  ~target:(Menu_anchor { side = `below; align = `start; offset = 0. })
+  entries
+```
+
+`popover` already used `popover_target`; both surfaces now emit only the wire
+properties of the active mode and remove only stale mode properties on
+transitions. Same-mode updates emit zero `RemoveProp`.
+
+## ADR 0008: Lui.Ui Tier-1 contract
+
+`Lui.Ui` no longer includes `Lui_ui`. Raw `int`-returning builders live under
+`Lui.Raw` / `Lui_ui`. `Ui.form_section` and `Ui.data_list` accept
+`list_section_item_el list`; wrap general views with `Ui.form_row` /
+`Ui.data_row` (or pass `list_item` / `if_` / `keyed` / `reactive` directly):
+
+```ocaml
+(* Before *)
+Ui.form_section ~title:"Identity"
+  [ Ui.form_field ~label:"Name" (text_field [])
+  ; toggle ~text:"Enabled" [] ]
+
+(* After *)
+Ui.form_section ~title:"Identity"
+  [ Ui.form_row (Ui.form_field ~label:"Name" (text_field []))
+  ; Ui.form_row (toggle ~text:"Enabled" [])
+  ; if_ ~test:flag (Ui.form_row (text_field [])) ]
+
+(* Before *)
+Ui.form_sheet ~title:"Edit" ~confirm_disabled:(Signal.value disabled) content
+
+(* After — static bool and signal twins *)
+Ui.form_sheet ~title:"Edit" ~confirm_disabled:true content
+Ui.form_sheet ~title:"Edit" ~confirm_disabled_signal:(Signal.value disabled) content
+```
+
+`Ui.hstack` / `Ui.vstack` / `Ui.page` / `Ui.section` accept typed token
+parameters (`?background:color`, `?gap:space`, `?padding:space`, …) and resolve
+`Tokens.space` with `Tokens.space_value_for (Lui_ui.platform context)`
+(desktop/web denser than iOS/Android touch metrics).
+
+## ADR 0008: protocol numeric normalization and JSON enum decoding
+
+`Lui_protocol.normalize_property_value` clamps `CollisionPadding`,
+`FirstPaneWidth`, `AvailableHeight`, `GrowValue`, and `ShrinkValue` to
+`>= 0` (non-finite floats fall back to `0.` with a diagnostic), and clamps
+`TreeLevel` to `>= 1`. Web retained-property tests that previously expected
+throws for invalid `collision-padding` must assert clamping to `0.` instead.
+
+`Lui_json_view` enum decoders return `None` with a structured diagnostic for
+unknown values; they no longer raise `Invalid_argument`.
+
+## ADR 0008: split sizing_signal default
+
+Mounting `split ~sizing_signal` no longer emits a spurious default
+`ProgressValue 0.5` before the signal's first value. Mode transitions remove
+only properties belonging to the previous sizing mode.
+
+## Native store: structural patch validation
+
+`Lui_store.apply_batch` validates a batch against a structural shadow before
+mutating the live tree. Cyclic `InsertChild`/`MoveChild`, `RemoveChild` that
+names the wrong parent, and structural ops on missing nodes raise
+`Invalid_argument` with op index and a `describe_op` prefix (`patch op N (...):
+...`). The store is unchanged so `Lui_host.apply_batch` can return `false` and
+the runtime can resync, matching Web and Android. Property ops on missing
+nodes are still ignored. `InsertChild`/`MoveChild` whose parent is not a node
+(including the gallery sentinel `parent=-1`) stay a no-op so the child remains
+a root, matching `apply_op`. `apply_op` stays lenient except that inserting a
+node under itself or an ancestor raises to keep `iter_preorder` acyclic.
+
+```ocaml
+(* Before: InsertChild (2, 1) after InsertChild (1, 2) closed a cycle and
+   hung iter_preorder; RemoveChild (2, 3) while parent(3)=1 duplicated 3 in
+   the root set. *)
+Lui_store.apply_batch store { generation; ops = [ InsertChild (2, 1, 0) ] }
+
+(* After: the batch raises and the tree is unchanged. Hosts treat the
+   failure as a rejected batch:
+     Lui_host.apply_batch host batch  (* false *)
+*)
+```
+
+## Native hosts tick the application clock
+
+SDL/native window loops (macOS, Linux, Windows) call
+`Lui_app.tick_clock ~now` every iteration and fold `Lui_clock.next_delay`
+into the event-wait timeout via `Lui_window.fold_wait_ms`. `Lui_ui.after`
+and `Lui_ui.every` therefore fire on native windows, matching Apple,
+Android and Web.
+
+Toast `duration` is applied by the native UI layer: `Ui.store_changed`
+schedules a `Dismiss` at `now + duration` and `Ui.next_input_deadline`
+wakes the host for it. Demo drivers no longer keep a private
+`toast_since` clock.
+
+Native window loops also call `Lui_host.tick ~now` every iteration
+(seconds, matching the host animation clock). That starts
+`resize-duration` split transitions and advances retained popup motion;
+`Lui_host.wants_repaint` already requests frames while those animations
+run.
+
+## Native resource executor and Vulkan frame resize
+
+`Lui_resource.create` now defaults to a bounded worker pool instead of
+one `Domain.spawn` per load. `request`/`reload` mark the entry `Failed`
+when the executor raises (for example past the domain cap) instead of
+leaving it stuck `Loading`. Hosts call `drain_all` every frame and may
+install `set_completion_wake` (SDL hosts use
+`Lui_sdl3.run_on_main_thread`) so completions wake an idle wait.
+
+`Lui_vulkan.resize` recreates only the offscreen frame image and
+framebuffer. Window swapchain presentation remains a follow-up: Linux
+still reads the frame back and uploads damaged rows through
+`Lui_blit`.
+
+Terminal `pump` retries short PTY writes; `flush_pending` is the
+testable helper. Incoming chunks enqueue in O(1). `Terminal_pty.close`
+is idempotent.

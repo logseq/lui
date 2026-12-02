@@ -167,6 +167,7 @@ enum LUIWireValue: Decodable, Equatable {
              .pointerCapture, .indeterminate, .toggleDetailEnabled,
              .longPressEnabled,
              .changeEnabled, .toggleEnabled, .pressEnabled, .submitEnabled,
+             .selectionEnabled, .editEnabled,
              .doublePressEnabled, .appearEnabled, .pointerEnabled, .connector,
              .expanded, .enabled, .inert, .navigateEnabled, .navigationKeyEnabled,
              .scrollAnimated, .trackVisibleRange:

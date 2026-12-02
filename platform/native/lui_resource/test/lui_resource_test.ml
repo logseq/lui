@@ -279,6 +279,75 @@ let test_cooperative_cancel () =
 
 (* ---------- real domain executor ---------- *)
 
+let test_executor_raise_marks_failed () =
+  let exec _ = failwith "domain cap" in
+  let c = R.create ~executor:exec () in
+  let sc = scope () in
+  let seen = ref None in
+  let e =
+    R.request c ~scope:sc "k"
+      ~on_state:(fun e -> seen := Some (R.state e))
+      ~load:(fun _ -> Ok "v")
+  in
+  (match R.state e with
+   | R.Failed msg ->
+     check' bool "failed after spawn raise" true
+       (String.length msg > 0)
+   | _ -> fail "expected Failed, not stuck Loading");
+  (match !seen with
+   | Some (R.Failed _) -> ()
+   | _ -> fail "watcher should see Failed");
+  check' (option string) "not published" None (R.get c "k");
+  Signal.dispose_scope sc;
+  R.unregister c
+
+let test_executor_raise_retry_keeps_task () =
+  let n = ref 0 in
+  let exec job =
+    incr n;
+    if !n = 1 then failwith "domain cap" else job ()
+  in
+  let c = R.create ~executor:exec () in
+  let sc = scope () in
+  let rec on_state e =
+    match R.state e with
+    | R.Failed _ when !n = 1 ->
+      ignore (R.reload c ~scope:sc ~on_state "k" ~load:(fun _ -> Ok "retry"))
+    | _ -> ()
+  in
+  let e = R.request c ~scope:sc ~on_state "k" ~load:(fun _ -> Ok "v") in
+  check' bool "retry has a task" true (Option.is_some (R.task e));
+  (match R.state e with
+   | R.Failed _ -> fail "retry should not stay Failed"
+   | R.Loading | R.Ready _ -> ());
+  let cancelled = ref false in
+  (match R.task e with
+   | Some t -> R.task_set_on_cancel t (fun () -> cancelled := true)
+   | None -> fail "missing retry task");
+  Signal.dispose_scope sc;
+  check' bool "dispose cancelled the retry" true !cancelled;
+  R.unregister c
+
+let test_pool_executor () =
+  let exec = R.executor_pool ~workers:2 () in
+  let c = R.create ~executor:exec () in
+  let sc = scope () in
+  let woke = ref false in
+  R.set_completion_wake (fun () -> woke := true);
+  let e = R.request c ~scope:sc "k" ~load:(fun _ -> Ok "pooled") in
+  let deadline = Unix.gettimeofday () +. 5. in
+  while R.pending c = 0 && Unix.gettimeofday () < deadline do
+    Unix.sleepf 0.001
+  done;
+  check' bool "completed" true (R.pending c = 1);
+  check' bool "wake fired" true !woke;
+  ignore (R.drain c);
+  check' (option string) "ready" (Some "pooled") (R.get c "k");
+  ignore e;
+  R.set_completion_wake (fun () -> ());
+  Signal.dispose_scope sc;
+  R.unregister c
+
 let test_domain_executor () =
   let c = R.create ~executor:R.executor_domain () in
   let sc = scope () in
@@ -400,5 +469,10 @@ let () =
             test_late_watcher_fires_immediately;
         ] );
       ( "executors",
-        [ test_case "domain" `Quick test_domain_executor ] );
+        [ test_case "domain" `Quick test_domain_executor;
+          test_case "spawn raise marks failed" `Quick
+            test_executor_raise_marks_failed;
+          test_case "spawn raise retry keeps task" `Quick
+            test_executor_raise_retry_keeps_task;
+          test_case "bounded pool" `Quick test_pool_executor ] );
     ]

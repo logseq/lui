@@ -1,6 +1,7 @@
 package dev.lui
 
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -84,6 +84,7 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.DrawerValue
@@ -113,10 +114,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -132,6 +135,19 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ParentDataModifierNode
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import kotlin.math.roundToLong
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -184,10 +200,8 @@ fun LuiNodeView(backend: LuiBackend, id: Long) {
  */
 @Composable
 private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
-    var contextMenuAt by remember(id) { mutableStateOf(Offset.Zero) }
-    var contextMenuOpen by remember(id) { mutableStateOf(false) }
     val contextMenuId =
-        node.children.firstOrNull { backend.node(it)?.kind == LuiNodeKind.contextMenu }
+        node.children.firstOrNull { backend.nodeKind(it) == LuiNodeKind.contextMenu }
     val hidden = node.propString("display") == "none" ||
         (node.kind == LuiNodeKind.virtualList && node.prop("selected")?.boolValue == false)
     val retainedVisibility = if (hidden) {
@@ -196,6 +210,22 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
             layout(0, 0) { }
         }
     } else Modifier
+    if (contextMenuId == null) {
+        val modifier = retainedVisibility
+            .luiInspection(backend, id)
+            .luiChrome(node)
+            .luiGestures(backend, node, id) {}
+        if (node.kind == LuiNodeKind.popover) {
+            Box(propagateMinConstraints = true) {
+                LuiNodeContent(backend, node, id, modifier, onContextMenu = null)
+            }
+        } else {
+            LuiNodeContent(backend, node, id, modifier, onContextMenu = null)
+        }
+        return
+    }
+    var contextMenuAt by remember(id) { mutableStateOf(Offset.Zero) }
+    var contextMenuOpen by remember(id) { mutableStateOf(false) }
     val modifier = retainedVisibility
         .luiInspection(backend, id)
         .luiChrome(node)
@@ -206,30 +236,25 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
 
     Box(propagateMinConstraints = true) {
         LuiNodeContent(backend, node, id, modifier,
-            onContextMenu = if (contextMenuId == null) null else {
-                {
-                    contextMenuAt = Offset.Zero
-                    contextMenuOpen = true
-                    backend.emit(LuiEvent.ContextMenuPress(id, LuiPointerDetail()))
-                }
+            onContextMenu = {
+                contextMenuAt = Offset.Zero
+                contextMenuOpen = true
+                backend.emit(LuiEvent.ContextMenuPress(id, LuiPointerDetail()))
             })
-        val menuId = contextMenuId
         val anchor = contextMenuAt
-        if (menuId != null) {
-            val menu = backend.node(menuId)
-            if (menu != null) {
-                LuiMenuPopup(
-                    expanded = contextMenuOpen,
-                    onDismissRequest = {
-                        contextMenuOpen = false
-                        backend.emit(LuiEvent.Dismiss(menuId))
-                    },
-                    offset = with(LocalDensity.current) { DpOffset(anchor.x.toDp(), 0.dp) },
-                    backend = backend,
-                    menu = menu,
-                    onSelect = { contextMenuOpen = false },
-                )
-            }
+        val menu = backend.node(contextMenuId)
+        if (menu != null) {
+            LuiMenuPopup(
+                expanded = contextMenuOpen,
+                onDismissRequest = {
+                    contextMenuOpen = false
+                    backend.emit(LuiEvent.Dismiss(contextMenuId))
+                },
+                offset = with(LocalDensity.current) { DpOffset(anchor.x.toDp(), 0.dp) },
+                backend = backend,
+                menu = menu,
+                onSelect = { contextMenuOpen = false },
+            )
         }
     }
 }
@@ -296,14 +321,14 @@ private fun RowScope.GrowChildRow(backend: LuiBackend, childId: Long, stretch: B
     }
 }
 
-/** Applies `grow` to a child inside a Column. */
+/** Applies `grow` to a child inside a [LuiColumn]. */
 @Composable
-private fun ColumnScope.GrowChildColumn(backend: LuiBackend, childId: Long, boundedHeight: Boolean, stretch: Boolean = false) {
+private fun GrowChildColumn(backend: LuiBackend, childId: Long, stretch: Boolean = false) {
     val child = backend.node(childId)
     val grow = child?.prop("grow")?.numberValue ?: 0.0
     val fillWidth = stretch && child?.prop("width") == null && child?.prop("max-width") == null
-    if ((grow > 0 && boundedHeight) || stretch) {
-        val sizing = if (grow > 0 && boundedHeight) Modifier.weight(grow.toFloat().coerceAtLeast(0.001f)) else Modifier
+    if (grow > 0 || stretch) {
+        val sizing = if (grow > 0) Modifier.luiColumnGrow(grow.toFloat().coerceAtLeast(0.001f)) else Modifier
         Box(if (fillWidth) sizing.fillMaxWidth() else sizing, propagateMinConstraints = true) {
             LuiNodeView(backend, childId)
         }
@@ -312,19 +337,126 @@ private fun ColumnScope.GrowChildColumn(backend: LuiBackend, childId: Long, boun
     }
 }
 
+private class LuiColumnGrow(val weight: Float)
+
+private data class LuiColumnGrowElement(val weight: Float) : ModifierNodeElement<LuiColumnGrowNode>() {
+    override fun create() = LuiColumnGrowNode(weight)
+    override fun update(node: LuiColumnGrowNode) {
+        node.weight = weight
+    }
+}
+
+private class LuiColumnGrowNode(var weight: Float) : Modifier.Node(), ParentDataModifierNode {
+    override fun Density.modifyParentData(parentData: Any?): Any = LuiColumnGrow(weight)
+}
+
+private fun Modifier.luiColumnGrow(weight: Float): Modifier = this then LuiColumnGrowElement(weight)
+
+/**
+ * Lays out children vertically. Growing children share the remaining height only when it is
+ * bounded; otherwise they keep their natural height. Deciding this at measure time keeps one
+ * composition shape for every child, so a column never needs subcomposition and supports
+ * intrinsic measurement.
+ */
+private class LuiColumnMeasurePolicy(
+    private val verticalArrangement: Arrangement.Vertical,
+    private val horizontalAlignment: Alignment.Horizontal,
+) : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val count = measurables.size
+        val placeables = arrayOfNulls<Placeable>(count)
+        val spacing = verticalArrangement.spacing.roundToPx()
+        val bounded = constraints.hasBoundedHeight
+        val weights = FloatArray(count) { (measurables[it].parentData as? LuiColumnGrow)?.weight ?: 0f }
+        val totalWeight = if (bounded) weights.sum() else 0f
+        val totalSpacing = if (count > 1) spacing.toLong() * (count - 1) else 0L
+        var fixedHeight = 0L
+        var fixedSpace = 0L
+        var width = 0
+        for (index in 0 until count) {
+            if (totalWeight > 0f && weights[index] > 0f) continue
+            val remaining = if (bounded) (constraints.maxHeight - fixedSpace).coerceAtLeast(0L) else 0L
+            val maxHeight = if (bounded) remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else Constraints.Infinity
+            val placeable = measurables[index].measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = maxHeight))
+            placeables[index] = placeable
+            fixedHeight += placeable.height
+            fixedSpace += placeable.height + if (bounded) minOf(spacing.toLong(), (remaining - placeable.height).coerceAtLeast(0L)) else 0L
+            width = maxOf(width, placeable.width)
+        }
+        if (totalWeight > 0f) {
+            var remaining = (constraints.maxHeight - fixedHeight - totalSpacing).coerceAtLeast(0L)
+            var remainingWeight = totalWeight
+            for (index in 0 until count) {
+                val weight = weights[index]
+                if (weight <= 0f) continue
+                val height = if (remainingWeight <= weight) remaining
+                    else (remaining * (weight / remainingWeight)).roundToLong().coerceIn(0L, remaining)
+                remaining -= height
+                remainingWeight -= weight
+                val size = height.toInt()
+                val placeable = measurables[index].measure(
+                    Constraints(maxWidth = constraints.maxWidth, minHeight = size, maxHeight = size),
+                )
+                placeables[index] = placeable
+                width = maxOf(width, placeable.width)
+            }
+        }
+        val heights = IntArray(count) { placeables[it]!!.height }
+        val contentHeight = (heights.sum().toLong() + totalSpacing).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val layoutHeight = if (totalWeight > 0f) constraints.maxHeight
+            else contentHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+        val layoutWidth = width.coerceIn(constraints.minWidth, constraints.maxWidth)
+        val positions = IntArray(count)
+        with(verticalArrangement) { arrange(layoutHeight, heights, positions) }
+        return layout(layoutWidth, layoutHeight) {
+            placeables.forEachIndexed { index, placeable ->
+                placeable!!.place(horizontalAlignment.align(placeable.width, layoutWidth, layoutDirection), positions[index])
+            }
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        intrinsicHeight(measurables) { it.minIntrinsicHeight(width) }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        intrinsicHeight(measurables) { it.maxIntrinsicHeight(width) }
+
+    /** Growing children need enough height that each one's weighted share fits its content. */
+    private fun IntrinsicMeasureScope.intrinsicHeight(
+        measurables: List<IntrinsicMeasurable>,
+        height: (IntrinsicMeasurable) -> Int,
+    ): Int {
+        var fixed = 0L
+        var totalWeight = 0f
+        var heightPerWeight = 0f
+        measurables.forEach { child ->
+            val weight = (child.parentData as? LuiColumnGrow)?.weight ?: 0f
+            if (weight > 0f) {
+                totalWeight += weight
+                heightPerWeight = maxOf(heightPerWeight, height(child) / weight)
+            } else {
+                fixed += height(child)
+            }
+        }
+        val spacing = if (measurables.size > 1) verticalArrangement.spacing.roundToPx().toLong() * (measurables.size - 1) else 0L
+        val total = (fixed + spacing + (heightPerWeight * totalWeight).roundToLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        // Parents such as IntrinsicSize.Min turn this into a fixed-height constraint, so a tiny
+        // grow weight must not request more height than Constraints can encode.
+        return Constraints.fitPrioritizingHeight(0, Constraints.Infinity, total, total).maxHeight
+    }
+}
+
 @Composable
 private fun LuiColumn(
     modifier: Modifier = Modifier,
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
-    content: @Composable ColumnScope.(Boolean) -> Unit,
+    content: @Composable () -> Unit,
 ) {
-    BoxWithConstraints(modifier, propagateMinConstraints = true) {
-        val boundedHeight = constraints.hasBoundedHeight
-        Column(verticalArrangement = verticalArrangement, horizontalAlignment = horizontalAlignment) {
-            content(boundedHeight)
-        }
+    val measurePolicy = remember(verticalArrangement, horizontalAlignment) {
+        LuiColumnMeasurePolicy(verticalArrangement, horizontalAlignment)
     }
+    Layout(content, modifier, measurePolicy)
 }
 
 /**
@@ -339,8 +471,13 @@ private fun LuiNodeContent(
     modifier: Modifier,
     onContextMenu: (() -> Unit)?,
 ) {
-    val children = node.children.filter { childId ->
-        val kind = backend.node(childId)?.kind
+    val rawChildren = node.children
+    val hasAuxChild = rawChildren.any { childId ->
+        val kind = backend.nodeKind(childId)
+        kind == LuiNodeKind.contextMenu || kind == LuiNodeKind.swipeActions
+    }
+    val children = if (!hasAuxChild) rawChildren else rawChildren.filter { childId ->
+        val kind = backend.nodeKind(childId)
         kind != LuiNodeKind.contextMenu && kind != LuiNodeKind.swipeActions
     }
     val enabled = node.isEnabled()
@@ -380,8 +517,8 @@ private fun LuiNodeContent(
                 alignment = mainVerticalAlignment(node.propString("main")),
             ),
             horizontalAlignment = crossHorizontalAlignment(node.propString("cross")),
-        ) { boundedHeight ->
-            children.forEachNode { childId -> GrowChildColumn(backend, childId, boundedHeight, node.propString("cross") == "stretch") }
+        ) {
+            children.forEachNode { childId -> GrowChildColumn(backend, childId, node.propString("cross") == "stretch") }
         }
 
         LuiNodeKind.list -> {
@@ -416,12 +553,12 @@ private fun LuiNodeContent(
                 alignment = mainVerticalAlignment(node.propString("main")),
             ),
             horizontalAlignment = crossHorizontalAlignment(node.propString("cross")),
-        ) { boundedHeight ->
+        ) {
             children.forEachIndexedNode { index, childId ->
                 CompositionLocalProvider(
                     LocalLuiChildSlot provides LuiChildSlot(index, children.size),
                 ) {
-                    GrowChildColumn(backend, childId, boundedHeight)
+                    GrowChildColumn(backend, childId)
                 }
             }
         }
@@ -471,8 +608,8 @@ private fun LuiNodeContent(
 
         LuiNodeKind.bubble -> LuiBubble(backend, node, modifier, children)
 
-        LuiNodeKind.box -> LuiColumn(modifier) { boundedHeight ->
-            children.forEachNode { childId -> GrowChildColumn(backend, childId, boundedHeight) }
+        LuiNodeKind.box -> LuiColumn(modifier) {
+            children.forEachNode { childId -> GrowChildColumn(backend, childId) }
         }
 
         LuiNodeKind.text,
@@ -904,8 +1041,8 @@ private fun LuiStackLike(
                 verticalArrangement = if (node.propString("main") == "space_between") Arrangement.SpaceBetween
                     else Arrangement.spacedBy(gapOf(node).dp, alignment = mainVerticalAlignment(node.propString("main"))),
                 horizontalAlignment = crossHorizontalAlignment(node.propString("cross")),
-            ) { boundedHeight ->
-                visible.forEachNode { childId -> GrowChildColumn(backend, childId, boundedHeight, node.propString("cross") in setOf(null, "stretch")) }
+            ) {
+                visible.forEachNode { childId -> GrowChildColumn(backend, childId, node.propString("cross") in setOf(null, "stretch")) }
             }
         } else {
             Box(modifier) {
@@ -2368,28 +2505,38 @@ private fun LuiModalSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
             )
         }
         LuiNodeKind.sheet -> {
+            val skipPartiallyExpanded = node.prop("detents")?.stringValue
+                ?.split(",")?.map { it.trim() }?.contains("medium") != true
             val sheetState = rememberModalBottomSheetState(
-                skipPartiallyExpanded = node.prop("detents")?.stringValue
-                    ?.split(",")?.map { it.trim() }?.contains("medium") != true,
+                skipPartiallyExpanded = skipPartiallyExpanded,
             )
+            val scope = rememberCoroutineScope()
             ModalBottomSheet(
                 modifier = Modifier.luiChrome(node),
                 onDismissRequest = onDismiss,
                 sheetState = sheetState,
+                properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
                 containerColor = LocalLuiSemanticColors.current["background"] ?: MaterialTheme.colorScheme.surface,
             ) {
+                BackHandler {
+                    if (!skipPartiallyExpanded && sheetState.currentValue == SheetValue.Expanded) {
+                        scope.launch { sheetState.partialExpand() }
+                    } else {
+                        onDismiss()
+                    }
+                }
                 val imeVisible = WindowInsets.isImeVisible
                 LaunchedEffect(imeVisible, sheetState.currentValue) {
                     if (imeVisible && sheetState.currentValue == SheetValue.PartiallyExpanded) {
                         sheetState.expand()
                     }
                 }
-                LuiColumn(Modifier.fillMaxWidth().heightIn(max = node.prop("height")?.intValue?.dp ?: Dp.Infinity)) { boundedHeight ->
+                LuiColumn(Modifier.fillMaxWidth().heightIn(max = node.prop("height")?.intValue?.dp ?: Dp.Infinity)) {
                     if (node.text().isNotEmpty()) {
                         Text(node.text(), Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.headlineSmall)
                     }
-                    node.children.forEachNode { GrowChildColumn(backend, it, boundedHeight) }
+                    node.children.forEachNode { GrowChildColumn(backend, it) }
                 }
             }
         }

@@ -160,6 +160,9 @@ let pending : Demo_app.action Queue.t = Queue.create ()
 
 (* ---------- per-window helpers ---------- *)
 
+let surface_time_s (s : surf) =
+  if !headless then float s.driver.frame /. 60. else perf_s ()
+
 let drawable (s : surf) =
   (* Under the dummy driver this may report 0x0; fall back to the
      logical size so layout still gets a sane extent. *)
@@ -366,6 +369,11 @@ let poll_driver (s : surf) =
    until the nearest deadline. *)
 let tick ?(live_resize = false) (s : surf) ~t0 =
   let d = s.driver in
+  let now_s = surface_time_s s in
+  let now_ms = now_s *. 1000. in
+  ignore (Lui_app.tick_clock d.app ~now:now_ms);
+  Lui_host.tick s.host ~now:now_s;
+  ignore (Lui_resource.drain_all ());
   (match d.metal, d.presentations with
    | Some metal, Some meter when not !headless ->
      let displayed_frames = Lui_metal.presented_frames metal in
@@ -384,6 +392,7 @@ let tick ?(live_resize = false) (s : surf) ~t0 =
   let allocation_before = if frame_stats then
     Some (Gc.allocated_bytes (), (Gc.quick_stat ()).minor_collections) else None in
   let store = Lui_host.store s.host in
+  Ui.tick_scrollbars s.ui ~now_ms;
   ignore (Lui_app.flush d.app);
   apply_actions s (Ui.store_changed s.ui store);
   if not !headless then
@@ -403,7 +412,6 @@ let tick ?(live_resize = false) (s : surf) ~t0 =
     apply_actions s (Multi.dispatch s (Input.Caret (d.caret_rect ())));
   (* Headless proves the loop: force a repaint every iteration so
      the frame counter and checksum actually run. *)
-  Ui.tick_scrollbars s.ui ~now_ms:(perf_s () *. 1000.);
   if !headless || Ui.want_frame s.ui s.host then
     Frame.request_frame d.sched;
   let decision =
@@ -861,7 +869,7 @@ let handle_sdl_event e =
       | None -> Multi.find_focused windows, e in
     (match target, input_of_event e with
      | Some s, Some input ->
-       Ui.tick_scrollbars s.ui ~now_ms:(perf_s () *. 1000.);
+       Ui.tick_scrollbars s.ui ~now_ms:(surface_time_s s *. 1000.);
        apply_actions s (Multi.dispatch s input)
      | _ -> ())
 
@@ -949,6 +957,8 @@ let () =
   prefer_metal :=
     not !headless && not !use_cpu && env <> "gl" && env <> "opengl";
   sdl_ok (Sdl.init Sdl.Init.(video + events));
+  Lui_resource.set_completion_wake (fun () ->
+    try Sdl.run_on_main_thread ignore with _ -> ());
   (* GL context requirements from lui_gl.mli: OpenGL 3.3 core,
      double-buffered. Attributes are hints — SDL may refuse or
      substitute, in which case Lui_gl.init fails and the no-op
@@ -1010,8 +1020,14 @@ let () =
          | Frame.Wait_ms ms -> wait_ms := Float.min !wait_ms ms
          | Frame.Present when Ui.want_frame s.ui s.host -> wait_ms := 0.
          | Frame.Present | Frame.Idle -> ());
-        let deadline = Ui.next_input_deadline s.ui in
-        wait_ms := Float.min !wait_ms (deadline -. perf_s () *. 1000.));
+        let now_ms = perf_s () *. 1000. in
+        wait_ms :=
+          Float.min !wait_ms
+            (fold_wait_ms
+               ~ui_deadline_ms:(Ui.next_input_deadline s.ui)
+               ~clock_delay_ms:(Lui_clock.next_delay (Lui_app.clock s.driver.app))
+               ~host_wants_frame:false
+               ~now_ms));
     incr iter_no;
     if not !headless && continue () then begin
       Lui_metal.set_sdl_waiting true;

@@ -407,6 +407,9 @@ static LRESULT CALLBACK lww_wndproc(HWND hwnd, UINT msg, WPARAM wp,
     return 0;
   case WM_CHAR: {
     WCHAR w = (WCHAR)wp;
+    /* Return is already represented by WM_KEYDOWN; unlike ordinary
+       printable keys it must not also arrive as text input. */
+    if (w == L'\r') return 0;
     if (pending_surrogate) {
       if (w >= 0xDC00 && w <= 0xDFFF) {
         WCHAR pair[2] = { pending_surrogate, w };

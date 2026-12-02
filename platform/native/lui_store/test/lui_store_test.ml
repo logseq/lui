@@ -226,14 +226,96 @@ let test_root_ids () =
       InsertChild (1, 9, 0) ];
   check (list int) "roots" [1; 2] (Lui_store.root_ids t)
 
+(* Bound preorder so a cycle cannot hang the suite. *)
+let bounded_preorder t =
+  let ids = ref [] in
+  let n = ref 0 in
+  (try
+     Lui_store.iter_preorder t (fun id ->
+       incr n;
+       if !n > 32 then failwith "preorder loop";
+       ids := id :: !ids)
+   with Failure _ -> ());
+  List.rev !ids
+
 let test_ops_on_missing_are_ignored () =
   let t = Lui_store.create () in
-  apply t
-    [ SetProp (99, TextValue, StringValue "x");
-      InsertChild (99, 98, 0);
-      RemoveChild (99, 98);
-      DropNode 99 ];
+  apply t [ SetProp (99, TextValue, StringValue "x"); RemoveProp (99, TextValue) ];
   check int "still empty" 0 (Lui_store.node_count t)
+
+(* Gallery (and the runtime overlay) emit InsertChild(-1, root, 0). The
+   parent is not a node; apply_op already no-ops, and apply_batch must
+   too instead of aborting the mount. *)
+let test_insert_under_missing_parent_is_noop () =
+  let t = Lui_store.create () in
+  apply t [ CreateNode (1, Column); InsertChild (-1, 1, 0) ];
+  check (list int) "stays a root" [1] (Lui_store.root_ids t);
+  check (option int) "no parent" None (Lui_store.parent t 1);
+  check (list int) "preorder" [1] (bounded_preorder t)
+
+let test_structural_ops_on_missing_fail_atomically () =
+  let t = Lui_store.create () in
+  apply t [ CreateNode (1, Column); CreateNode (2, Text) ];
+  check_raises "unknown child"
+    (Invalid_argument
+       "patch op 0 (InsertChild parent=1 child=99 index=0): unknown child")
+    (fun () -> apply t [ InsertChild (1, 99, 0); SetProp (2, TextValue, StringValue "x") ]);
+  check (option string) "later SetProp not applied" None
+    (Lui_store.string_prop t 2 "text");
+  check (list int) "tree unchanged" [1; 2] (bounded_preorder t);
+  check_raises "unknown parent"
+    (Invalid_argument
+       "patch op 0 (RemoveChild parent=99 child=2): unknown parent")
+    (fun () -> apply t [ RemoveChild (99, 2) ]);
+  check_raises "unknown drop"
+    (Invalid_argument "patch op 0 (DropNode 99): unknown node")
+    (fun () -> apply t [ DropNode 99; SetProp (2, TextValue, StringValue "y") ]);
+  check (option string) "drop batch did not apply props" None
+    (Lui_store.string_prop t 2 "text")
+
+let test_stale_remove_child_batch_rejected () =
+  let t = Lui_store.create () in
+  apply t
+    [ CreateNode (1, Column); CreateNode (2, Column); CreateNode (3, Text);
+      InsertChild (1, 3, 0) ];
+  check_raises "wrong parent"
+    (Invalid_argument
+       "patch op 0 (RemoveChild parent=2 child=3): child is not attached to parent")
+    (fun () ->
+      apply t [ RemoveChild (2, 3); SetProp (3, TextValue, StringValue "x") ]);
+  check (option int) "parent of 3 stays 1" (Some 1) (Lui_store.parent t 3);
+  check (list int) "roots" [1; 2] (Lui_store.root_ids t);
+  check (list int) "preorder" [1; 3; 2] (bounded_preorder t);
+  check (option string) "text not applied" None (Lui_store.string_prop t 3 "text")
+
+let test_cyclic_insert_rejected () =
+  let t = Lui_store.create () in
+  apply t
+    [ CreateNode (1, Column); CreateNode (2, Column); InsertChild (1, 2, 0) ];
+  check_raises "cycle"
+    (Invalid_argument
+       "patch op 0 (InsertChild parent=2 child=1 index=0): child insertion would create a cycle")
+    (fun () -> apply t [ InsertChild (2, 1, 0) ]);
+  check (option int) "1 remains a root" None (Lui_store.parent t 1);
+  check (list int) "preorder" [1; 2] (bounded_preorder t);
+  check_raises "self insert"
+    (Invalid_argument
+       "patch op 0 (InsertChild parent=1 child=1 index=0): child insertion would create a cycle")
+    (fun () -> apply t [ InsertChild (1, 1, 0) ])
+
+(* H2: RemoveChild(parent, child) when child is not in that parent's
+   list must not add the child to the root set. Doing so duplicates it
+   in preorder (parent(3)=1 still, but 3 is also a root). *)
+let test_stale_remove_child_keeps_real_parent () =
+  let t = Lui_store.create () in
+  apply t
+    [ CreateNode (1, Column); CreateNode (2, Column); CreateNode (3, Text);
+      InsertChild (1, 3, 0) ];
+  Lui_store.apply_op t (RemoveChild (2, 3));
+  check (option int) "parent of 3 stays 1" (Some 1) (Lui_store.parent t 3);
+  check (list int) "child stays under 1" [3] (Lui_store.child_ids t 1);
+  check (list int) "roots do not gain 3" [1; 2] (Lui_store.root_ids t);
+  check (list int) "preorder visits 3 once" [1; 3; 2] (bounded_preorder t)
 
 (* Recreate must drop the previous subtree: otherwise children of the
    old node stay in the table with parent=Some id while the replacement
@@ -425,6 +507,15 @@ let () =
          test_case "recreate drops subtree" `Quick
            test_create_replaces_drops_subtree;
          test_case "roots" `Quick test_root_ids;
+         test_case "stale RemoveChild keeps real parent" `Quick
+           test_stale_remove_child_keeps_real_parent;
+         test_case "stale RemoveChild batch rejected" `Quick
+           test_stale_remove_child_batch_rejected;
+         test_case "cyclic insert rejected" `Quick test_cyclic_insert_rejected;
+         test_case "structural ops on missing fail atomically" `Quick
+           test_structural_ops_on_missing_fail_atomically;
+         test_case "insert under missing parent is a no-op" `Quick
+           test_insert_under_missing_parent_is_noop;
          test_case "preorder allocation" `Quick test_preorder_allocation;
          test_case "streamed preorder order" `Quick test_iter_preorder_order;
          test_case "kind lookup allocation" `Quick test_kind_lookup_allocation;

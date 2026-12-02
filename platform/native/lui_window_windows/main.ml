@@ -488,7 +488,7 @@ let () =
             (Lui_a11y.flatten a11y) in
         log "a11y: %d nodes — %s" (Lui_a11y.node_count a11y)
           (String.concat ", " names)
-      end
+      end;
     end
   in
   let continue () =
@@ -504,6 +504,12 @@ let () =
     let t0 = perf_s () in
     Ui.tick_scrollbars ui ~now_ms:(t0 *. 1000.);
     drain_events ();
+    let now_s = perf_s () in
+    let now_ms = now_s *. 1000. in
+    ignore (Lui_app.tick_clock app ~now:now_ms);
+    Lui_host.tick host ~now:now_s;
+    ignore (Lui_resource.drain_all ());
+    Ui.tick_scrollbars ui ~now_ms;
     (* Patches queued by dispatched events land in the store here;
        the engine re-syncs inside the next repaint. *)
     ignore (Lui_app.flush app);
@@ -564,12 +570,26 @@ let () =
        iteration (no repaint) also sleeps briefly so the poll loop
        does not spin at 100% CPU. *)
     if not headless then begin
+      let now_ms = perf_s () *. 1000. in
+      let wait =
+        fold_wait_ms
+          ~ui_deadline_ms:(Ui.next_input_deadline ui)
+          ~clock_delay_ms:(Lui_clock.next_delay (Lui_app.clock app))
+          ~host_wants_frame:false
+          ~now_ms
+      in
       if dirty then begin
-        let remaining = 16.6 -. ((perf_s () -. t0) *. 1000.) in
+        let remaining = Float.min wait (16.6 -. (now_ms -. t0 *. 1000.)) in
         if remaining > 0.5 then
           Lui_win32.delay_ms (int_of_float remaining)
       end
-      else Lui_win32.delay_ms 4
+      else begin
+        (* delay_ms is Sleep: cap idle so window messages still drain
+           while folding timer deadlines down to an immediate wake. *)
+        let cap = if wait = Float.infinity then 4. else Float.min wait 4. in
+        if cap > 0.5 then
+          Lui_win32.delay_ms (int_of_float (Float.ceil cap))
+      end
     end
   done;
   stats_report st (Renderer_ladder.active ladder_t).renderer.Lui_host.name;

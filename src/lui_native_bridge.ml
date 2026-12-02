@@ -235,8 +235,15 @@ let agent bridge request =
 let pointer_detail x y modifiers button target_class =
   {x; y; modifiers; button; target_class}
 
-let register ~(register_named : 'a. string -> 'a -> unit) prefix bridge =
-  let register suffix value = register_named (prefix ^ "_" ^ suffix) value in
+(* Rank-2 registrar: each callback may close over a different payload
+   type. OCaml only accepts that polymorphism through a record field,
+   so callers wrap [Callback.register] (or a test stub) in {!registrar}. *)
+type registrar = { register_named : 'a. string -> 'a -> unit }
+
+let register ~(register_named : registrar) prefix bridge =
+  let register suffix value =
+    register_named.register_named (prefix ^ "_" ^ suffix) value
+  in
   let node make node_id = dispatch_event bridge (make node_id) in
   register "appear" (node (fun id -> Appear id));
   register "press" (node (fun id -> Press id));
@@ -245,6 +252,10 @@ let register ~(register_named : 'a. string -> 'a -> unit) prefix bridge =
   register "long_press" (node (fun id -> LongPress id));
   register "text_changed" (fun id text ->
       dispatch_event bridge (TextChanged (id, text)));
+  register "selection_changed" (fun id anchor head ->
+      dispatch_event bridge (SelectionChanged (id, anchor, head)));
+  register "text_edit" (fun id from to_ insert ->
+      dispatch_event bridge (TextEdit (id, from, to_, insert)));
   register "submit" (node (fun id -> Submit id));
   register "navigate_previous" (node (fun id -> NavigatePrevious id));
   register "navigate_next" (node (fun id -> NavigateNext id));

@@ -516,6 +516,33 @@ let test_click_focus () =
      first press-admissible ancestor — the column *)
   Alcotest.(check int) "press bubbles" 2 (Ui.pressed ui)
 
+let test_textarea_return_inserts_newline () =
+  let ops =
+    List.map
+      (function
+        | CreateNode (4, TextField) -> CreateNode (4, Textarea)
+        | op -> op)
+      demo_ops
+  in
+  let s = store_of ops in
+  let rects = Rects.create () in
+  Layout.refresh s rects ~width:200 ~height:120 ~scale:1.
+    ~measure:Layout.default_measure;
+  let ui = Ui.create () in
+  Ui.set_focused ui s 4;
+  ignore (Ui.handle ui s rects (Input.Text_input "ab"));
+  let acts =
+    Ui.handle ui s rects
+      (Input.Key_down (Input.Return, Input.mods_none, false))
+  in
+  (match press_actions acts with
+   | [ TextChanged (4, "ab\n") ] -> ()
+   | _ -> Alcotest.fail "expected textarea Return to insert a newline");
+  let acts = Ui.handle ui s rects (Input.Text_input "c") in
+  match press_actions acts with
+  | [ TextChanged (4, "ab\nc") ] -> ()
+  | _ -> Alcotest.fail "expected text after the newline"
+
 let test_controlled_textarea () =
   let ops =
     List.map
@@ -539,8 +566,7 @@ let test_controlled_textarea () =
           if !accept then
             model := { Ui.text = "rewritten"; selection = { anchor = 3; head = 1 } });
         focus_changed = (fun focused -> focus := focused :: !focus);
-        key_down = (fun key mods ~repeat:_ ->
-          key = Input.Space || (key = Input.Return && mods.shift)) }
+        key_down = (fun key _ ~repeat:_ -> key = Input.Space) }
   in
   Ui.set_focused ui store 4;
   let actions = Ui.handle ui store rects (Input.Text_input "Z") in
@@ -549,9 +575,9 @@ let test_controlled_textarea () =
          selection = { anchor = 2; head = 2 }; source = `Typing } ] -> ()
    | _ -> Alcotest.fail "expected a single replacement and its collapsed selection");
   Alcotest.(check bool)
-    "controlled edit emits no legacy text event" true
+    "controlled edit emits no legacy text or selection events" true
     (List.for_all (function
-      | TextChanged _ -> false
+      | TextChanged _ | TextEdit _ | SelectionChanged _ -> false
       | _ -> true) (press_actions actions));
   Alcotest.(check (option string)) "store retains authoritative text"
     (Some "A😀") (Lui_store.string_prop store 4 "text");
@@ -562,17 +588,6 @@ let test_controlled_textarea () =
   ignore (Ui.handle ui store rects (Input.Key_down (Input.Space, Input.mods_none, false)));
   ignore (Ui.handle ui store rects (Input.Text_input " "));
   Alcotest.(check int) "a consumed Space suppresses its native commit" 0 (List.length !proposals);
-  let shift = { Input.mods_none with shift = true } in
-  ignore (Ui.handle ui store rects (Input.Key_down (Input.Return, shift, false)));
-  ignore (Ui.handle ui store rects (Input.Text_input "\r"));
-  Alcotest.(check int) "a consumed Shift-Enter suppresses its native commit"
-    0 (List.length !proposals);
-  Lui_store.apply_op store (SetProp (4, ReadOnly, BoolValue true));
-  let primary = { Input.mods_none with ctrl = true; meta = true } in
-  ignore (Ui.handle ui store rects (Input.Key_down (Input.Other 27, primary, false)));
-  Alcotest.(check int) "cut does not propose a deletion in a read-only textarea"
-    0 (List.length !proposals);
-  Lui_store.apply_op store (SetProp (4, ReadOnly, BoolValue false));
   accept := true;
   ignore (Ui.handle ui store rects (Input.Paste "paste"));
   accept := false;
@@ -2281,6 +2296,49 @@ let test_sel_shift_and_all () =
   Alcotest.(check int) "sel all a" 0 (Ui.sel_anchor ui);
   Alcotest.(check int) "sel all c" 5 (Ui.caret ui)
 
+(* Read-only keeps focus, selection and copy; typing, paste, cut
+   deletion, backspace and IME commits are rejected. *)
+let test_read_only_text_field () =
+  let s, rects = ui_store_fresh () in
+  Lui_store.apply_batch s
+    { generation = 2;
+      ops =
+        [ SetProp (4, TextValue, StringValue "locked");
+          SetProp (4, ReadOnly, BoolValue true) ] };
+  let ui = Ui.create () in
+  press_field s rects ui 5. 40.;
+  Alcotest.(check int) "focuses" 4 (Ui.focused ui);
+  Alcotest.(check string) "shadow" "locked" (Ui.shadow ui);
+  Alcotest.(check bool) "typing rejected" true
+    (press_actions (Ui.handle ui s rects (Input.Text_input "x")) = []);
+  Alcotest.(check string) "text unchanged after type" "locked" (Ui.shadow ui);
+  Alcotest.(check bool) "IME editing rejected" true
+    (Ui.handle ui s rects (Input.Text_editing ("候補", 0, 2)) = []);
+  Alcotest.(check string) "no marked text" "" (Ui.marked ui);
+  ignore (Ui.handle ui s rects (key ~mods:meta (Input.Other 4)));
+  Alcotest.(check int) "select-all anchor" 0 (Ui.sel_anchor ui);
+  Alcotest.(check int) "select-all caret" 6 (Ui.caret ui);
+  (match Ui.handle ui s rects (key ~mods:meta (Input.Other 6)) with
+   | [ Clipboard_write "locked" ] -> ()
+   | _ -> Alcotest.fail "copy must still work");
+  (match Ui.handle ui s rects (key ~mods:meta (Input.Other 27)) with
+   | [ Clipboard_write "locked" ] -> ()
+   | a -> Alcotest.failf "cut must copy without deleting (%d acts)" (List.length a));
+  Alcotest.(check string) "cut leaves text" "locked" (Ui.shadow ui);
+  Alcotest.(check bool) "paste request denied" true
+    (Ui.handle ui s rects (key ~mods:meta (Input.Other 25)) = []);
+  ignore (Ui.handle ui s rects (Input.Paste "nope"));
+  Alcotest.(check string) "paste rejected" "locked" (Ui.shadow ui);
+  ignore
+    (Ui.handle ui s rects
+       (Input.Key_down (Input.Backspace, Input.mods_none, false)));
+  Alcotest.(check string) "backspace rejected" "locked" (Ui.shadow ui);
+  (* Collapse the selection, then arrow navigation still moves the caret. *)
+  ignore (Ui.handle ui s rects (key Input.End));
+  Alcotest.(check int) "collapsed at end" 6 (Ui.caret ui);
+  ignore (Ui.handle ui s rects (key Input.Arrow_left));
+  Alcotest.(check int) "arrow left" 5 (Ui.caret ui)
+
 let test_clipboard_cycle () =
   let s, rects = ui_store_fresh () in
   let ui = Ui.create () in
@@ -3138,6 +3196,50 @@ let test_file_drop () =
     (match Ui.last_drop ui with
      | Some (3, "text:hello", 3) -> true
      | _ -> false)
+
+let test_fold_wait_ms () =
+  Alcotest.(check (float 0.001)) "ui deadline"
+    40.
+    (fold_wait_ms ~ui_deadline_ms:140. ~clock_delay_ms:None
+       ~host_wants_frame:false ~now_ms:100.);
+  Alcotest.(check (float 0.001)) "clock sooner than ui"
+    10.
+    (fold_wait_ms ~ui_deadline_ms:140. ~clock_delay_ms:(Some 10.)
+       ~host_wants_frame:false ~now_ms:100.);
+  Alcotest.(check (float 0.001)) "frame due wakes immediately"
+    0.
+    (fold_wait_ms ~ui_deadline_ms:140. ~clock_delay_ms:(Some 10.)
+       ~host_wants_frame:true ~now_ms:100.);
+  Alcotest.(check bool) "idle with no timers waits forever" true
+    (Float.is_infinite
+       (fold_wait_ms ~ui_deadline_ms:Float.infinity ~clock_delay_ms:None
+          ~host_wants_frame:false ~now_ms:100.))
+
+let test_toast_duration_dismiss () =
+  let s =
+    store_of
+      [ CreateNode (1, Root);
+        CreateNode (2, Toast);
+        InsertChild (1, 2, 0);
+        SetProp (2, DurationValue, IntValue 2500) ]
+  in
+  let ui = Ui.create () in
+  Ui.tick_scrollbars ui ~now_ms:1000.;
+  let dismiss acts =
+    List.filter_map
+      (function Dispatch (Dismiss id) -> Some id | _ -> None)
+      acts
+  in
+  Alcotest.(check (list int)) "no dismiss before duration"
+    [] (dismiss (Ui.store_changed ui s));
+  Alcotest.(check (float 0.001)) "deadline is now + duration"
+    3500. (Ui.next_input_deadline ui);
+  Ui.tick_scrollbars ui ~now_ms:3499.;
+  Alcotest.(check (list int)) "still open at deadline-1"
+    [] (dismiss (Ui.store_changed ui s));
+  Ui.tick_scrollbars ui ~now_ms:3500.;
+  Alcotest.(check (list int)) "dismisses when duration elapses"
+    [ 2 ] (dismiss (Ui.store_changed ui s))
 
 let test_overlay_close () =
   let s =
@@ -5791,7 +5893,9 @@ let test_nested_split_pointer_resize () =
 
 let () =
   Alcotest.run "lui_window"
-    [ ("config", [ Alcotest.test_case "parse_args" `Quick test_parse_args ]);
+    [ ("config",
+        [ Alcotest.test_case "parse_args" `Quick test_parse_args;
+          Alcotest.test_case "fold_wait_ms" `Quick test_fold_wait_ms ]);
       ( "input",
         [ Alcotest.test_case "tables" `Quick test_input_tables ] );
       ( "admission",
@@ -5875,7 +5979,8 @@ let () =
           Alcotest.test_case "siblings" `Quick test_sel_siblings ] );
       ( "clipboard",
         [ Alcotest.test_case "cut/copy/paste" `Quick test_clipboard_cycle;
-          Alcotest.test_case "undo/redo" `Quick test_undo_redo ] );
+          Alcotest.test_case "undo/redo" `Quick test_undo_redo;
+          Alcotest.test_case "read-only" `Quick test_read_only_text_field ] );
       ( "split resize",
         [ Alcotest.test_case "pointer feedback" `Quick test_split_pointer_resize;
           Alcotest.test_case "pixel pane resize" `Quick test_split_pointer_pixels;
@@ -5892,6 +5997,7 @@ let () =
           Alcotest.test_case "negative tabindex" `Quick test_negative_tabindex;
           Alcotest.test_case "time input kind" `Quick test_input_time_kind;
           Alcotest.test_case "submit on blur" `Quick test_submit_on_blur;
+          Alcotest.test_case "textarea newline" `Quick test_textarea_return_inserts_newline;
           Alcotest.test_case "controlled textarea" `Quick test_controlled_textarea;
           Alcotest.test_case "reveal controlled caret" `Quick test_reveal_textarea_caret;
           Alcotest.test_case "control keys" `Quick test_control_keys ] );
@@ -5915,6 +6021,8 @@ let () =
             test_anchor_tooltip_lifecycle;
           Alcotest.test_case "anchored tooltip child order" `Quick
             test_anchor_tooltip_child_order;
+          Alcotest.test_case "toast duration dismiss" `Quick
+            test_toast_duration_dismiss;
           Alcotest.test_case "modal+esc" `Quick test_overlay_close;
           Alcotest.test_case "retained anchor scroll shift" `Quick test_retained_anchor_scroll_shift;
           Alcotest.test_case "retained popover input" `Quick test_retained_popover_input;
