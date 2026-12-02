@@ -1,5 +1,20 @@
 # LUI API migration guide
 
+### SDL menu trigger icon opacity
+
+`MenuTrigger` accepts the float properties `IconOpacity`,
+`HoverIconOpacity`, and `PressedIconOpacity` from 0 to 1. The experimental
+SDL host applies them to the inline glyph. Press takes precedence over
+hover, with the resting value as a fallback. Keyboard focus and an open
+dropdown use full icon opacity. Labels, backgrounds, and dropdown
+contents keep their own alpha. Omitting the properties keeps the
+existing glyph opacity. Web and the mobile renderers keep their own
+appearance rules.
+
+For example, to dim the icon of an SDL trigger at rest, set
+`Lui_ui.float_property ctx trigger IconOpacity 0.4`, then add
+`HoverIconOpacity` at `0.8` and `PressedIconOpacity` at `1.`.
+
 ### WebKitGTK overlay clipping on X11
 
 On X11 servers with window shaping, `Lui_webview.layout_webview_clipped`

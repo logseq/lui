@@ -299,6 +299,9 @@ enum LUIProperty: String, Decodable, Hashable {
     case virtualRetentionReleases = "virtual-retention-releases"
     case selectionEnabled = "selection-enabled"
     case editEnabled = "edit-enabled"
+    case iconOpacity = "icon-opacity"
+    case hoverIconOpacity = "hover-icon-opacity"
+    case pressedIconOpacity = "pressed-icon-opacity"
 }
 
 enum LUISchemaMatrix {
@@ -406,7 +409,7 @@ enum LUISchemaMatrix {
         .toolbar: [.height, .padding, .background, .borderWidth, .cornerRadius, .orientation, .accessibilityLabel, .gap, .styleClass, .dataAttrs, .placement, .pointerEnabled],
         .bottomTabs: [.accessibilityLabel, .styleClass, .dataAttrs, .grow, .width, .height, .minWidth, .maxWidth, .minHeight, .maxHeight, .pointerEnabled],
         .bottomTab: [.title, .icon, .selected, .enabled, .pressEnabled, .pointerEnabled],
-        .menuTrigger: [.text, .textAlignment, .icon, .accessibilityLabel, .enabled, .foreground, .styleClass, .dataAttrs, .pointerEnabled],
+        .menuTrigger: [.text, .textAlignment, .icon, .iconOpacity, .hoverIconOpacity, .pressedIconOpacity, .accessibilityLabel, .enabled, .foreground, .styleClass, .dataAttrs, .pointerEnabled],
         .listSection: [.key, .separator, .pointerEnabled],
         .swipeActions: [],
         .swipeAction: [.text, .icon, .variant, .edge, .enabled, .background, .pressEnabled, .pointerEnabled],

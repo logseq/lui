@@ -318,6 +318,9 @@ type property =
   | VirtualRetentionReleases
   | SelectionEnabled
   | EditEnabled
+  | IconOpacity
+  | HoverIconOpacity
+  | PressedIconOpacity
 
 module Property_map : Map.S with type key = property
 
