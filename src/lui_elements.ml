@@ -1590,6 +1590,8 @@ let make_popover_target_applier context node =
        remove_properties context node [PopupX; PopupY]
      | Some (At_target _), (Cover | Anchor _) ->
        remove_properties context node [PopupX; PopupY; AnchorTarget]
+     | Some (At_target _), At _ ->
+       remove_properties context node [AnchorTarget]
      | Some (Anchor {source; _}), (Cover | At _) ->
        remove_properties context node
          ([AnchorValue; AnchorAlignmentValue; AnchorOffset; AnchorAlignmentOffset]
