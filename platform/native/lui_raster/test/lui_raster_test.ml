@@ -596,6 +596,15 @@ let test_parallel_staging_retention () =
   Lui_raster.Tile_renderer.render ~workers:4 renderer s ~emit:(fun _ _ -> ());
   Gc.full_major ();
   let retained = ((Gc.stat ()).live_words-before)*8 in
+  Lui_raster.Tile_renderer.trim renderer;
+  Alcotest.(check int) "idle trim releases background domains" 0
+    (Lui_raster.Tile_renderer.background_domains renderer);
+  Lui_raster.Tile_renderer.render ~workers:4 renderer s
+    ~emit:(fun _ _ -> Alcotest.fail "idle trim must preserve existing damage history");
+  Lui_raster.Tile_renderer.invalidate renderer;
+  Lui_raster.Tile_renderer.render ~workers:4 renderer s ~emit:(fun _ _ -> ());
+  Alcotest.(check int) "rendering after trim restarts background domains" 3
+    (Lui_raster.Tile_renderer.background_domains renderer);
   Lui_raster.Tile_renderer.release renderer;
   Printf.printf "parallel window staging retained %d bytes\n%!" retained;
   Alcotest.(check bool) "parallel window staging stays below 5 MB" true

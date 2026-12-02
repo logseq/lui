@@ -667,15 +667,14 @@ let edges_of_floats l = edges_of_or 0. l
    reports through state_of. *)
 let effective_state hooks store id =
   let s = hooks.state_of id in
-  { s with
-    selected =
-      s.selected || pbool store id "selected";
-    disabled =
-      s.disabled
-      || (match Lui_store.prop store id "enabled" with
-          | Some (Lui_protocol.BoolValue b) -> not b
-          | Some (Lui_protocol.StringValue v) -> v = "false"
-          | _ -> false) }
+  let selected = s.selected || pbool store id "selected" in
+  let disabled = s.disabled ||
+    (match Lui_store.prop store id "enabled" with
+     | Some (Lui_protocol.BoolValue b) -> not b
+     | Some (Lui_protocol.StringValue v) -> v = "false"
+     | _ -> false) in
+  if selected = s.selected && disabled = s.disabled then s
+  else { s with selected; disabled }
 
 (* Base props after the state channels cascade through them. *)
 type resolved = {

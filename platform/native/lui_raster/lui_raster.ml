@@ -2029,9 +2029,18 @@ module Tile_renderer = struct
   let create () = { slots = [||]; producers = [||]; damage = Damage.create () }
   let background_domains t = Array.length t.producers
   let invalidate t = Damage.invalidate t.damage
-  let release t =
+  let release_producers t =
     Array.iter release_producer t.producers;
-    t.producers <- [||];
+    t.producers <- [||]
+
+  let trim t =
+    if Array.length t.slots > 1 then begin
+      t.slots <- [| t.slots.(0) |];
+      release_producers t
+    end
+
+  let release t =
+    release_producers t;
     Array.iter (fun slot -> Image.resize slot.image ~w:0 ~h:0) t.slots;
     t.slots <- [||];
     invalidate t

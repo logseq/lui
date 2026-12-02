@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+### Idle tiled renderer staging
+
+A host that keeps its own copies of presented tiles can call
+`Lui_raster.Tile_renderer.trim renderer` after input and rendering settle.
+The renderer releases background workers and their scratch images while
+preserving damage history. Resume with the same renderer and `render`
+call. Continue to use `release` when discarding the renderer.
+
 ### Application zoom shortcuts in WebView2
 
 Register a host callback if Ctrl+Plus/Equals, Ctrl+Minus and Ctrl+0 should

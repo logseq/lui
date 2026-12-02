@@ -622,8 +622,9 @@ let selection_rects (lay : layout) (a, b) =
     Array.iter
       (fun (lb : line_layout) ->
          let cov =
-           Array.to_list lb.ll_units
-           |> List.filter (fun u -> u.cs < hi && u.ce > lo)
+           Array.fold_right
+             (fun u covered -> if u.cs < hi && u.ce > lo then u :: covered else covered)
+             lb.ll_units []
            |> List.sort (fun (a : cunit) (b : cunit) ->
                 compare a.cx0 b.cx0)
          in
