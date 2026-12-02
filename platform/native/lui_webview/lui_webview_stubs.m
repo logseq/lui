@@ -1981,12 +1981,16 @@ static const char *lui_win_zoom_character(WCHAR c)
   }
 }
 
-static const char *lui_win_zoom_shortcut(UINT key, UINT scancode)
+static const char *lui_win_zoom_shortcut(UINT key, UINT key_data)
 {
+  const UINT scancode = (key_data >> 16) & 0xff;
   switch (key) {
     case VK_ADD: return "in";
     case VK_SUBTRACT: return "out";
     case VK_NUMPAD0: return "reset";
+    case VK_INSERT:
+      /* Keypad 0 becomes non-extended Insert with Num Lock off. */
+      return scancode == 0x52 && !(key_data & (1u << 24)) ? "reset" : NULL;
   }
   GUITHREADINFO info = { .cbSize = sizeof info };
   DWORD thread = GetGUIThreadInfo(0, &info) && info.hwndFocus != NULL
@@ -1997,19 +2001,9 @@ static const char *lui_win_zoom_shortcut(UINT key, UINT scancode)
   if (GetKeyState(VK_SHIFT) < 0) keys[VK_SHIFT] = 0x80;
   /* Translate the printable key without Ctrl and without altering the
      keyboard's dead-key state (ToUnicodeEx flag bit 2, Windows 10+). */
-  const char *shortcut = NULL;
   if (ToUnicodeEx(key, scancode, keys, text, 4, 4, layout) == 1)
-    shortcut = lui_win_zoom_character(text[0]);
-  if (shortcut == NULL)
-    shortcut = lui_win_zoom_character((WCHAR)MapVirtualKeyExW(key, MAPVK_VK_TO_CHAR, layout));
-  if (shortcut != NULL) return shortcut;
-  /* Keep the conventional physical top-row fallback used by SDL hosts. */
-  switch (scancode) {
-    case 0x0b: return "reset";
-    case 0x0c: return "out";
-    case 0x0d: return "in";
-    default: return NULL;
-  }
+    return lui_win_zoom_character(text[0]);
+  return NULL;
 }
 
 static lui_hresult LUI_STDCALL lui_on_accelerator(void *self, lui_com ctl,
@@ -2027,7 +2021,7 @@ static lui_hresult LUI_STDCALL lui_on_accelerator(void *self, lui_com ctl,
       || FAILED(LUI_CALL1(args, LUI_ACCEL_GET_VIRTUAL_KEY, lui_hresult, UINT *, &key))
       || FAILED(LUI_CALL1(args, LUI_ACCEL_GET_LPARAM, lui_hresult, int *, &lparam)))
     return S_OK;
-  const char *shortcut = lui_win_zoom_shortcut(key, ((UINT)lparam >> 16) & 0xff);
+  const char *shortcut = lui_win_zoom_shortcut(key, (UINT)lparam);
   if (shortcut != NULL
       && SUCCEEDED(LUI_CALL1(args, LUI_ACCEL_PUT_HANDLED, lui_hresult, BOOL, TRUE))
       && !((UINT)lparam & (1u << 30))) {
