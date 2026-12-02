@@ -1,5 +1,19 @@
 # LUI API migration guide
 
+### Native menu-item icons use the Web glyph size
+
+The retained Native host now paints a `menu-item` `icon` in an 18px box,
+matching Web, where the icon span carries both `.lui-menu-item-icon` and the
+later `.lui-icon` rule. The label moves 2px right to keep the authored gap
+after the icon, and an intrinsically sized menu row grows by 2px. Selection
+checks stay 16px. No view or wire changes are required. For example,
+
+```ocaml
+menu_item ~icon:`settings ~text:"Settings" ~gap:4 ~padding_horizontal:8 []
+```
+
+now starts its label 30px from the row edge, as on Web.
+
 ### Apple glass menu icons match glass button icons
 
 An icon-only `Menu` action in `Lui_element_combine.buttons` now uses the same
