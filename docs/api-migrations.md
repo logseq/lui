@@ -1,5 +1,14 @@
 # LUI API migration guide
 
+## Unreleased: Modal scope for native popovers
+
+A presented popover can opt into native modal input with
+`~data_attrs:[ "data-overlay-modal", "true" ]`. Use this for a custom
+confirmation that opens above another dialog. It owns Tab and Escape,
+blocks outside presses and restores focus after dismissal while keeping
+its existing popover layout. Ordinary popovers and permanent overlay
+layer hosts keep their existing behavior.
+
 ### Idle tiled renderer staging
 
 A host that keeps its own copies of presented tiles can call

@@ -35,7 +35,12 @@ let overlay_class store id =
     match Lui_store.prop store id "selected" with
     | Some _ -> `none
     | None -> `modal)
-  | "popover" | "dropdown-menu" | "context-menu" -> `light
+  | "popover" ->
+    let attrs = Lui_query.data_attrs store id in
+    if List.assoc_opt "data-overlay-modal" attrs = Some "true"
+       && List.assoc_opt "data-overlay-layer" attrs <> Some "true"
+    then `modal else `light
+  | "dropdown-menu" | "context-menu" -> `light
   | _ -> `none
 
 (* Host-owned menu tracking: menu panels declared under a
