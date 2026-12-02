@@ -1,5 +1,11 @@
 # LUI API migration guide
 
+### Apple glass menu icons match glass button icons
+
+An icon-only `Menu` action in `Lui_element_combine.buttons` now uses the same
+24-point icon frame as an icon-only `Press` action. Existing action
+descriptors and hit areas require no changes.
+
 ### Native grapheme tables follow current Unicode data
 
 The native secure-field masking and editing boundary tables now use current Unicode grapheme-break data. This can change cluster boundaries for scripts or sequences that older tables misclassified; for example halfwidth `ｶﾞ` is treated as one grapheme for masking/deletion rather than two. Applications should not depend on the old per-code-point masking count.
