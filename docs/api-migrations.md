@@ -38,6 +38,11 @@ candidate IDs to the platform bridge's `sync ~visibility_changed`.
 Hosts using `Lui_window.Assembly` can obtain these IDs by calling
 `Assembly.take_fitting_visibility_changes` after repaint.
 
+Overlay modal and press handling accepts the same visibility predicate as
+`~fit_hidden`; hosts using `Lui_window.Ui` already thread it automatically.
+An inactive fitting candidate that contains a dialog therefore no longer
+traps pointer input or Tab traversal for the visible candidate.
+
 ### Bypassing WebView2's HTTP cache
 
 Windows hosts that explicitly retry a failed network resource can call

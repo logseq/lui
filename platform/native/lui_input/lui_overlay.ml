@@ -74,7 +74,7 @@ let overlay_dismissible store id =
 
 (* Topmost overlay = last overlay-kind node in paint (preorder)
    order; returns (id, modal, dismiss-admitted). *)
-let top_scan ?(modal_only = false) ?(scope = 0) store ~open_menu =
+let top_scan ?(modal_only = false) ?(scope = 0) ?(fit_hidden = fun _ -> false) store ~open_menu =
   let top = ref None in
   Lui_store.iter_preorder store (fun id ->
     match overlay_class store id with
@@ -83,7 +83,7 @@ let top_scan ?(modal_only = false) ?(scope = 0) store ~open_menu =
     | `light when Lui_query.data_attr store id "data-overlay-layer" = Some "true" -> ()
     | _ when menu_hidden store ~open_menu id -> ()
     | _ when Lui_store.inert_in_chain store id
-             || not (Lui_focus.chain_visible store id)
+             || not (Lui_focus.chain_visible ~hidden:fit_hidden store id)
              || not (Lui_query.in_scope store ~scope id) -> ()
     | cls -> top := Some (id, cls = `modal, overlay_dismissible store id));
   !top
@@ -97,8 +97,8 @@ let inside_anchor store overlay path =
   | _ -> false
 
 (* Modal focus-trap scope for focusables/tab order. *)
-let modal_scope store st =
-  match top_scan ~modal_only:true store ~open_menu:st.open_menu with
+let modal_scope ?fit_hidden store st =
+  match top_scan ~modal_only:true ?fit_hidden store ~open_menu:st.open_menu with
   | Some (ov, true, _) -> Some ov
   | _ -> None
 
@@ -107,12 +107,12 @@ let in_modal_scope store modal id =
   | None -> true
   | Some scope -> Lui_query.in_scope store ~scope id
 
-let active_overlay store st modal =
-  match top_scan store ~open_menu:st.open_menu with
+let active_overlay ?fit_hidden store st modal =
+  match top_scan ?fit_hidden store ~open_menu:st.open_menu with
   | Some (id, _, _) as top ->
     (match modal with
      | Some scope when not (Lui_query.in_scope store ~scope id) ->
-       top_scan ~scope store ~open_menu:st.open_menu
+       top_scan ~scope ?fit_hidden store ~open_menu:st.open_menu
      | _ -> top)
   | None -> None
 
@@ -161,10 +161,10 @@ let initial_menu_focus store menu ~keyboard =
    searchable light popover owns initial focus without trapping Tab or
    swallowing outside presses. Nested closure restores the nearest
    available target; closing the whole stack skips removed controls. *)
-let sync store st ~focused ~kbd ~keyboard =
-  let modal = modal_scope store st in
+let sync ?fit_hidden store st ~focused ~kbd ~keyboard =
+  let modal = modal_scope ?fit_hidden store st in
   let ov_id, ov_modal =
-    match active_overlay store st modal with
+    match active_overlay ?fit_hidden store st modal with
     | Some (id, modal, _) -> (id, modal)
     | None -> (0, false)
   in
@@ -309,8 +309,8 @@ let close_on_outside_press store st path =
 (* Overlay press semantics: a press outside the top overlay
    light-dismisses it when its kind admits Dismiss; a modal surface
    swallows the press entirely (focus trap). *)
-let press store st path =
-  let modal = modal_scope store st in
+let press ?fit_hidden store st path =
+  let modal = modal_scope ?fit_hidden store st in
   let outside_modal =
     match modal with
     | None -> false
@@ -320,7 +320,7 @@ let press store st path =
       | [] -> true
   in
   let dismiss =
-    match active_overlay store st modal with
+    match active_overlay ?fit_hidden store st modal with
     | Some (oid, false, true)
       when not (inside store oid path || inside_anchor store oid path) ->
       [ `Dispatch (Dismiss oid) ]
@@ -359,13 +359,13 @@ type esc =
   | `Blocked
   | `Pass ]
 
-let escape store st =
-  let modal = modal_scope store st in
+let escape ?fit_hidden store st =
+  let modal = modal_scope ?fit_hidden store st in
   if st.open_menu <> 0 && in_modal_scope store modal st.open_menu then
     (Option.value (close_submenu store st) ~default:{ st with open_menu = 0 },
      `Closed_menu)
   else
-    match active_overlay store st modal with
+    match active_overlay ?fit_hidden store st modal with
     | Some (oid, _, true) -> (st, `Dismissed oid)
     | Some _ -> (st, `Blocked)
     | None -> (st, `Pass)

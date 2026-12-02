@@ -1268,7 +1268,7 @@ module Ui = struct
     Lui_store.mem store id && Lui_query.chain_enabled store id
     && Lui_focus.chain_visible ~hidden:t.fit_child_hidden store id
     && not (Lui_store.inert_in_chain store id)
-    && match Lui_overlay.modal_scope store t.overlay with
+    && match Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay with
        | None -> true
        | Some scope -> Lui_query.in_scope store ~scope id
 
@@ -1446,7 +1446,7 @@ module Ui = struct
     in
     let next_focus = visible_focus (focused t) (focused t) in
     if next_focus <> focused t then begin
-      let scope = Lui_overlay.modal_scope store t.overlay in
+      let scope = Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay in
       let replacement = Lui_focus.focusables
         ~hidden:(fun id -> Lui_overlay.hidden store t.overlay id || t.fit_child_hidden id)
         store ~scope
@@ -1474,7 +1474,7 @@ module Ui = struct
       (let old_saved = Lui_overlay.saved_focus t.overlay in
        let focused = Lui_focus.focused t.focus in
        let ov', m =
-         Lui_overlay.sync store t.overlay ~focused
+         Lui_overlay.sync ~fit_hidden:t.fit_child_hidden store t.overlay ~focused
            ~kbd:(Lui_focus.kbd_visible t.focus) ~keyboard:t.keyboard_input in
        let saved = Lui_overlay.saved_focus ov' in
        if old_saved = 0 && saved <> 0 then
@@ -1845,14 +1845,14 @@ module Ui = struct
           (* overlay press semantics: a modal surface swallows
              outside presses entirely; a light-dismissible one
              emits its Dismiss *)
-          (match Lui_overlay.press store t.overlay path with
+          (match Lui_overlay.press ~fit_hidden:t.fit_child_hidden store t.overlay path with
            | ov', `Swallow dismiss ->
              t.overlay <- ov';
              emit_all (perform_all t store dismiss)
            | ov', `Proceed dismiss ->
              t.overlay <- ov';
              emit_all (perform_all t store dismiss);
-             let modal = Lui_overlay.modal_scope store t.overlay in
+             let modal = Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay in
              let path = List.filter (Lui_overlay.in_modal_scope store modal) path in
              match split_target t store rects path ~x ~y with
              | Some id ->
@@ -1923,7 +1923,7 @@ module Ui = struct
         | Input.Right ->
           let dx, dy = x *. t.scale, y *. t.scale in
           let path = hit_path ?spatial store rects ~x:dx ~y:dy in
-          let modal = Lui_overlay.modal_scope store t.overlay in
+          let modal = Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay in
           (match path with
            | id :: _ when Lui_overlay.in_modal_scope store modal id ->
              let path = List.filter (Lui_overlay.in_modal_scope store modal) path in
@@ -1968,7 +1968,7 @@ module Ui = struct
           t.pointer <- p;
           emit_all (perform_all t store up_acts);
           let dx, dy = x *. t.scale, y *. t.scale in
-          let modal = Lui_overlay.modal_scope store t.overlay in
+          let modal = Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay in
           let in_scope = Lui_overlay.in_modal_scope store modal in
           let path =
             match hit_path ?spatial store rects ~x:dx ~y:dy with
@@ -2151,7 +2151,7 @@ module Ui = struct
          | Input.Return -> "Enter" | Input.Space -> " " | Input.Escape -> "Escape"
          | _ -> assert false in
        let event = NavigationKey (target,name,mods.Input.shift) in
-       let in_scope = match Lui_overlay.modal_scope store t.overlay with
+       let in_scope = match Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay with
          | None -> true
          | Some scope -> Lui_query.in_scope store ~scope target in
        if in_scope && Lui_focus.chain_visible store target
@@ -2186,7 +2186,7 @@ module Ui = struct
               (* Escape peels one layer at a time: the open menu,
                  then a dismissible overlay; a non-dismissible top
                  overlay eats the key. *)
-              let ov', res = Lui_overlay.escape store t.overlay in
+              let ov', res = Lui_overlay.escape ~fit_hidden:t.fit_child_hidden store t.overlay in
               let res = match res, toast_ancestor store (focused t) with
                 | `Pass, Some id -> `Dismissed id
                 | _ -> res in
@@ -2249,7 +2249,7 @@ module Ui = struct
               Lui_focus.step store
                 ~hidden:(fun id -> Lui_overlay.hidden store t.overlay id
                                    || t.fit_child_hidden id)
-                ~scope:(Lui_overlay.modal_scope store t.overlay)
+                ~scope:(Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay)
                 ~cur:(Lui_focus.focused t.focus) ~dir
             in
             if next <> 0 then on_component_input ();
@@ -2323,7 +2323,7 @@ module Ui = struct
             end else begin
               let scope =
                 Option.value ~default:0
-                  (Lui_overlay.modal_scope store t.overlay)
+                  (Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay)
               in
               let g', m =
                 Lui_gesture.list_key store t.gesture ~scope
