@@ -308,6 +308,11 @@ module Ui : sig
   val open_menu : t -> int
   (** The trigger-owned menu panel currently open, 0 when none. *)
 
+  (** Apply menu dismissal for a primary pointer press that the host
+      handles outside {!handle}. Pass the current hit path, deepest node
+      first. A press inside the menu or on its trigger keeps it open. *)
+  val dismiss_menu_on_outside_press : t -> Lui_store.t -> int list -> unit
+
   val pointer : t -> float * float
   (** Last pointer position in logical px — wire to
       {!Lui_host.set_ctx_anchor} so unanchored context menus open at
