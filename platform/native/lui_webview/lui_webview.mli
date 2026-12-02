@@ -113,8 +113,8 @@ type zoom_shortcut = [ `In | `Out | `Reset ]
 val set_on_zoom_shortcut : t -> (zoom_shortcut -> unit) option -> bool
 (** On WebView2, [set_on_zoom_shortcut t (Some f)] reserves Ctrl+Plus/Equals,
     Ctrl+Minus and Ctrl+0 for the host while the webview owns keyboard focus.
-    Printable keys follow the active layout. Keypad zero also works with
-    Num Lock off.
+    Printable keys follow the active layout. Keypad zero resets zoom with
+    Num Lock on. Ctrl+Insert goes to the page, including keypad Insert.
     [f] runs on {!drain} for the initial key press. [None] restores normal
     WebView2 handling. Returns [false] if unsupported or registration fails.
     Other backends continue to use their usual input routing. *)

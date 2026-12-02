@@ -1981,16 +1981,13 @@ static const char *lui_win_zoom_character(WCHAR c)
   }
 }
 
-static const char *lui_win_zoom_shortcut(UINT key, UINT key_data)
+static const char *lui_win_zoom_shortcut(UINT key, UINT scancode)
 {
-  const UINT scancode = (key_data >> 16) & 0xff;
   switch (key) {
     case VK_ADD: return "in";
     case VK_SUBTRACT: return "out";
     case VK_NUMPAD0: return "reset";
-    case VK_INSERT:
-      /* Keypad 0 becomes non-extended Insert with Num Lock off. */
-      return scancode == 0x52 && !(key_data & (1u << 24)) ? "reset" : NULL;
+    case VK_INSERT: return NULL; /* Preserve Ctrl+Insert Copy, including keypad Insert. */
   }
   GUITHREADINFO info = { .cbSize = sizeof info };
   DWORD thread = GetGUIThreadInfo(0, &info) && info.hwndFocus != NULL
@@ -1999,6 +1996,7 @@ static const char *lui_win_zoom_shortcut(UINT key, UINT key_data)
   BYTE keys[256] = {0};
   WCHAR text[4];
   if (GetKeyState(VK_SHIFT) < 0) keys[VK_SHIFT] = 0x80;
+  keys[VK_CAPITAL] = GetKeyState(VK_CAPITAL) & 1;
   /* Translate the printable key without Ctrl and without altering the
      keyboard's dead-key state (ToUnicodeEx flag bit 2, Windows 10+). */
   if (ToUnicodeEx(key, scancode, keys, text, 4, 4, layout) == 1)
@@ -2021,7 +2019,7 @@ static lui_hresult LUI_STDCALL lui_on_accelerator(void *self, lui_com ctl,
       || FAILED(LUI_CALL1(args, LUI_ACCEL_GET_VIRTUAL_KEY, lui_hresult, UINT *, &key))
       || FAILED(LUI_CALL1(args, LUI_ACCEL_GET_LPARAM, lui_hresult, int *, &lparam)))
     return S_OK;
-  const char *shortcut = lui_win_zoom_shortcut(key, (UINT)lparam);
+  const char *shortcut = lui_win_zoom_shortcut(key, ((UINT)lparam >> 16) & 0xff);
   if (shortcut != NULL
       && SUCCEEDED(LUI_CALL1(args, LUI_ACCEL_PUT_HANDLED, lui_hresult, BOOL, TRUE))
       && !((UINT)lparam & (1u << 30))) {
