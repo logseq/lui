@@ -1741,7 +1741,16 @@ let test_menu_trigger_icon_opacity () =
       ("hovered", {neutral with hovered = true}, false, 0.8);
       ("pressed", {neutral with hovered = true; pressed = true}, false, 1.);
       ("keyboard focus", {neutral with focused = true; focus_visible = true}, false, 1.);
-      ("open popup", neutral, true, 1.) ]
+      ("open popup", neutral, true, 1.) ];
+  apply t [ SetProp (1, IconOpacity, FloatValue 0.) ];
+  let check_hidden_icon label =
+    check bool label false
+      (List.exists (function Image _ -> true | _ -> false)
+         (render neutral ~opened:false))
+  in
+  check_hidden_icon "zero opacity omits an icon-only glyph";
+  apply t [ SetProp (1, TextValue, StringValue "Open menu") ];
+  check_hidden_icon "zero opacity omits a labeled glyph"
 
 (* The icon prop's glyph is content, not chrome — a state background
    (hover-background, here painted through box_ops) must not cover it.
