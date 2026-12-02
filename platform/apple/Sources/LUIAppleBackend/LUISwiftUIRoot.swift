@@ -4712,6 +4712,11 @@ private struct LUIMenuTriggerView: View {
         !model.buttonIconName.isEmpty && model.text.isEmpty
     }
 
+    private var iconExtent: CGFloat {
+        let size = capsuleCell && iconOnly ? "icon" : model.buttonSize
+        return LUIButtonVisualPolicy.iconExtent(buttonSize: size)
+    }
+
     // A single-child box is the public Menu sizing cell. Its constraints
     // must reach the native label; sizing only the wrapper leaves a smaller
     // toolbar button inside it. Do not inherit unrelated ancestor bounds.
@@ -4761,10 +4766,7 @@ private struct LUIMenuTriggerView: View {
                         bundle: backend.appIconBundle
                     )
                     .scaledToFit()
-                    .frame(
-                        width: LUIButtonVisualPolicy.iconExtent(buttonSize: model.buttonSize),
-                        height: LUIButtonVisualPolicy.iconExtent(buttonSize: model.buttonSize)
-                    )
+                    .frame(width: iconExtent, height: iconExtent)
                     .modifier(LUIMenuItemForegroundModifier(model: model))
                 }
                 if !model.text.isEmpty {
