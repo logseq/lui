@@ -24,6 +24,23 @@ through boxed overlay hosts and sibling z-index. Hosts can use
 publishing accessibility. Use the painted overlay order when arranging
 controls that should receive input.
 
+### Element fullscreen for macOS webviews
+
+`Lui_webview.create` accepts `~element_fullscreen:true` to allow content
+such as a video to enter WebKit-managed fullscreen on macOS 12.3 and later.
+Existing calls retain their behavior. The option has no effect on other
+backends or older macOS releases.
+
+```ocaml
+let video_view =
+  Lui_webview.create ~element_fullscreen:true host frame
+    (Lui_webview.opts (Lui_webview.Url video_url))
+```
+
+Continue passing the inline placement to `Lui_webview.layout_webview_clipped`
+while fullscreen is active. WebKit owns the presentation frame until the
+content returns to the inline view.
+
 ### WebKitGTK overlay clipping on X11
 
 On X11 servers with window shaping, `Lui_webview.layout_webview_clipped`

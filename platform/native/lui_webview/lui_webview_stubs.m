@@ -241,7 +241,7 @@ static NSRect lui_wv_mac_rect(LuiWv *w, double x, double y,
 }
 
 static void lui_wv_mac_create(LuiWv *w, value vhost, double x, double y,
-                              double ww, double hh)
+                              double ww, double hh, BOOL element_fullscreen)
 {
   void *raw = (void *)(intnat)Nativeint_val(vhost);
   NSWindow *host = (__bridge NSWindow *)raw;
@@ -262,6 +262,8 @@ static void lui_wv_mac_create(LuiWv *w, value vhost, double x, double y,
   del = [[LuiWvDelegate alloc] init];
   del.core = w->core;
   cfg = [[WKWebViewConfiguration alloc] init];
+  if (@available(macOS 12.3, *))
+    cfg.preferences.elementFullscreenEnabled = element_fullscreen;
   /* Local pages must fetch their own sibling assets: a file:// entry
      (or an Html source on a file:// base) cannot load ./app.js or
      ./icons otherwise — WKWebView refuses file subresource and module
@@ -281,7 +283,21 @@ static void lui_wv_mac_create(LuiWv *w, value vhost, double x, double y,
 
 static void lui_wv_mac_destroy(LuiWv *w)
 {
-  [WV_CLIP(w) removeFromSuperview];
+  WKWebView *web = WV_WEB(w);
+  NSView *clip = WV_CLIP(w);
+  BOOL awaiting_exit = NO;
+  if (@available(macOS 12.3, *)) {
+    awaiting_exit = web.superview != nil && web.superview != clip;
+    if (@available(macOS 13.0, *))
+      awaiting_exit = web.fullscreenState != WKFullscreenStateNotInFullscreen;
+    if (awaiting_exit) {
+      clip.hidden = YES;
+      [web closeAllMediaPresentationsWithCompletionHandler:^{
+        [clip removeFromSuperview];
+      }];
+    }
+  }
+  if (!awaiting_exit) [clip removeFromSuperview];
   if (w->web != NULL) CFBridgingRelease(w->web);
   if (w->clip != NULL) CFBridgingRelease(w->clip);
   if (w->del != NULL) CFBridgingRelease(w->del);
@@ -425,7 +441,9 @@ static void lui_wv_mac_set_frames(LuiWv *w, NSRect frame, NSRect clip)
                                 clip.size.width, clip.size.height);
   NSRect inner = NSOffsetRect(frame, -clip.origin.x, -clip.origin.y);
   if (!NSEqualRects(WV_CLIP(w).frame, outer)) WV_CLIP(w).frame = outer;
-  if (!NSEqualRects(WV_WEB(w).frame, inner)) WV_WEB(w).frame = inner;
+  /* WebKit temporarily moves the web view into its own fullscreen window. */
+  if (WV_WEB(w).superview == WV_CLIP(w) && !NSEqualRects(WV_WEB(w).frame, inner))
+    WV_WEB(w).frame = inner;
 }
 
 static value lui_wv_mac_frame(LuiWv *w)
@@ -2481,9 +2499,10 @@ CAMLprim value lui_wv_host_main(value unit)
 }
 
 CAMLprim value lui_wv_create(value vhost, value vx, value vy, value vw,
-                             value vh)
+                             value vh, value vfullscreen)
 {
   CAMLparam5(vhost, vx, vy, vw, vh);
+  CAMLxparam1(vfullscreen);
   CAMLlocal1(v);
 #if defined(__linux__)
   if (lui_gtk_init() != 0) lui_wv_die(G.err);
@@ -2499,7 +2518,7 @@ CAMLprim value lui_wv_create(value vhost, value vx, value vy, value vw,
   double x = Double_val(vx), y = Double_val(vy);
   double ww = Double_val(vw), hh = Double_val(vh);
 #if defined(__APPLE__)
-  lui_wv_mac_create(w, vhost, x, y, ww, hh);
+  lui_wv_mac_create(w, vhost, x, y, ww, hh, Bool_val(vfullscreen));
 #elif defined(__linux__)
   if (G.wayland) {
     const char *error = lui_wpe_create(w, x, y, ww, hh);
@@ -2526,7 +2545,7 @@ CAMLprim value lui_wv_create(value vhost, value vx, value vy, value vw,
 CAMLprim value lui_wv_create_bc(value *argv, int argc)
 {
   (void)argc;
-  return lui_wv_create(argv[0], argv[1], argv[2], argv[3], argv[4]);
+  return lui_wv_create(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5]);
 }
 
 CAMLprim value lui_wv_is_composited(value v)
