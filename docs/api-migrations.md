@@ -321,6 +321,15 @@ Named families resolve against the private collection first. Existing calls
 keep their system font behavior when no private collection is configured,
 and system fallback still covers glyphs outside the bundled fonts.
 
+### Title and value notifications in the macOS accessibility bridge
+
+When one element changes both title and value in the same sync, AppKit
+observers receive `AXTitleChanged` before `AXValueChanged`. For example,
+a toggle that replaces a cue with an answer while becoming checked sends
+the title update first, followed by the checked value on the same element.
+Existing controls can keep updating both properties together. Observers
+that check event order should expect the title notification first.
+
 ### Focus released by the macOS accessibility bridge
 
 When a host releases an existing LUI focus in a key window with
