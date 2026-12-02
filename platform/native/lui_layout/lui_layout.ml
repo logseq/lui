@@ -3018,9 +3018,10 @@ let attach_child ctx ~parent:p ~child:c =
   mark_affected ctx o
 
 let detach_child ctx ~parent:p ~child:c =
-  match Hashtbl.find_opt ctx.pkids p, Hashtbl.find_opt ctx.sparent c with
-  | Some entries, Some parent when parent = p ->
-    Hashtbl.remove ctx.sparent c;
+  match Hashtbl.find_opt ctx.pkids p with
+  | Some entries ->
+    (* A reveal can already have built the child under its new parent. *)
+    if Hashtbl.find_opt ctx.sparent c = Some p then Hashtbl.remove ctx.sparent c;
     (* Replay against the mirror so later drops can still find their
        descendants. An unmounted parent must not get a shadow entry:
        a later attachment would mistake it for a mounted parent. *)
@@ -3030,7 +3031,7 @@ let detach_child ctx ~parent:p ~child:c =
     restyle_content_owner ctx o;
     (if index_sensitive (kind_of ctx o) then restyle_children_of ctx o);
     mark_affected ctx o
-  | _ -> ()
+  | None -> ()
 
 (* The store link is already gone (drop/recreate): find the old raw
    parent in the shadow, drop the entry, keep the subtree for reuse. *)
