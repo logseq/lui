@@ -616,37 +616,48 @@ let selection_rects (lay : layout) (a, b) =
   if lo >= hi then []
   else begin
     let rects = ref [] in
+    let covered u = u.cs < hi && u.ce > lo in
     Array.iter
       (fun (lb : line_layout) ->
-         let cov =
-           Array.fold_right
-             (fun u covered -> if u.cs < hi && u.ce > lo then u :: covered else covered)
-             lb.ll_units []
-           |> List.sort (fun (a : cunit) (b : cunit) ->
-                compare a.cx0 b.cx0)
+         let units = lb.ll_units in
+         let count = Array.length units in
+         let rec in_x_order previous i =
+           i = count ||
+           let u = units.(i) in
+           if covered u then
+             compare previous.cx0 u.cx0 <= 0 && in_x_order u (i + 1)
+           else in_x_order previous (i + 1)
          in
-         (* Covered intervals merge only while they touch: a unit left
-            out between two covered ones (a bidi gap) stays a gap. *)
-         match cov with
-         | [] -> ()
-         | u0 :: rest ->
-           let x0 = ref u0.cx0 and x1 = ref u0.cx1 in
-           List.iter
-             (fun u ->
-                if u.cx0 <= !x1 +. 0.01 then x1 := max !x1 u.cx1
-                else begin
-                  rects :=
-                    { rx = !x0; ry = lb.ll_top; rw = !x1 -. !x0;
-                      rh = lb.ll_height }
-                    :: !rects;
-                  x0 := u.cx0;
-                  x1 := u.cx1
-                end)
-             rest;
-           rects :=
-             { rx = !x0; ry = lb.ll_top; rw = !x1 -. !x0;
-               rh = lb.ll_height }
-             :: !rects)
+         let merge_intervals first iter =
+           let x0 = ref first.cx0 and x1 = ref first.cx1 in
+           let emit () =
+             rects := { rx = !x0; ry = lb.ll_top; rw = !x1 -. !x0;
+                        rh = lb.ll_height } :: !rects in
+           iter (fun u ->
+             if u.cx0 <= !x1 +. 0.01 then x1 := max !x1 u.cx1
+             else begin
+               emit ();
+               x0 := u.cx0;
+               x1 := u.cx1
+             end);
+           emit ()
+         in
+         match Array.find_index covered units with
+         | None -> ()
+         | Some first ->
+           (* Byte order usually matches x order. Bidi ranges still need
+              visual ordering, and gaps stay separate when merging. *)
+           if in_x_order units.(first) (first + 1) then
+             merge_intervals units.(first) (fun merge ->
+               for i = first + 1 to count - 1 do
+                 if covered units.(i) then merge units.(i)
+               done)
+           else
+             match Array.fold_right
+                 (fun u acc -> if covered u then u :: acc else acc) units []
+               |> List.sort (fun a b -> compare a.cx0 b.cx0) with
+             | first :: rest -> merge_intervals first (fun merge -> List.iter merge rest)
+             | [] -> assert false)
       lay.lay_lines;
     List.rev !rects
   end
