@@ -114,6 +114,18 @@ let test_notif_value () =
     [ (Lui_ax.notif_value, Lui_ax.On_element) ]
     (notifs ~old:(Some o) ~cur:(Some n))
 
+let test_notif_title_before_value () =
+  let toggle name checked =
+    node ~role:Lui_a11y.Toggle_button ~name:(Some name)
+      ~checked:(Some checked) ~focused:true ()
+  in
+  let old = toggle "Cue" Lui_a11y.Unchecked in
+  let cur = toggle "Answer" Lui_a11y.Checked in
+  check (list notif_testable) "title precedes value on the same toggle"
+    [ (Lui_ax.notif_title, Lui_ax.On_element);
+      (Lui_ax.notif_value, Lui_ax.On_element) ]
+    (Lui_ax.notifications_of ~old:(Some old) ~cur:(Some cur))
+
 let test_notif_title_and_focus () =
   let o = node ~role:Lui_a11y.Static_text ~name:(Some "a") () in
   let n = node ~role:Lui_a11y.Static_text ~name:(Some "b") () in
@@ -226,6 +238,7 @@ let () =
       ( "notifications",
         [ test_case "removed" `Quick test_notif_removed;
           test_case "value" `Quick test_notif_value;
+          test_case "title before value" `Quick test_notif_title_before_value;
           test_case "title + focus" `Quick test_notif_title_and_focus;
           test_case "selection + expanded" `Quick
             test_notif_selection_and_expanded;
