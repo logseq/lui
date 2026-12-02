@@ -278,12 +278,13 @@ let notifications_of ~old ~cur =
   | Some o, Some n ->
     let l = ref [] in
     let add c = l := c :: !l in
+    (* VoiceOver can replace a state update with a later title announcement. *)
+    if o.Lui_a11y.name <> n.name then add (notif_title, On_element);
     (* the state of a toggle is part of its AX value *)
     if o.Lui_a11y.value <> n.Lui_a11y.value
        || o.state.checked <> n.state.checked
        || (n.role = Tab && o.state.selected <> n.state.selected)
     then add (notif_value, On_element);
-    if o.name <> n.name then add (notif_title, On_element);
     if n.state.focused && not o.state.focused then
       add (notif_focused, On_element);
     if row_role n.role
