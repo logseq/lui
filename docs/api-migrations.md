@@ -18,7 +18,11 @@ matching Web, where the icon span carries both `.lui-menu-item-icon` and the
 later `.lui-icon` rule. The label moves 2px right to keep the authored gap
 after the icon, and an intrinsically sized menu row grows by 2px. Selection
 checks stay 16px. No view or wire changes are required. For example,
-`menu_item ~icon:"settings" ~text:"Settings" ~gap:4 ~padding_horizontal:8`
+
+```ocaml
+menu_item ~icon:`settings ~text:"Settings" ~gap:4 ~padding_horizontal:8 []
+```
+
 now starts its label 30px from the row edge, as on Web.
 
 ### Application zoom shortcuts in WebView2
