@@ -210,7 +210,7 @@ let test_modal_clears_background_focus () =
   Alcotest.(check int) "save slot reset" 0
     (Lui_overlay.saved_focus !ov)
 
-let test_portaled_modal_popover () =
+let test_portaled_modal_popover host_index () =
   let store = base_store () in
   let state, _ =
     Lui_overlay.sync store Lui_overlay.initial ~focused:10 ~kbd:true ~keyboard:true
@@ -223,7 +223,7 @@ let test_portaled_modal_popover () =
       SetProp (11, DataAttrs, StringValue (data_attrs_encode
         [ "data-overlay-modal", "true" ]));
       CreateNode (12, Button);
-      InsertChild (1, 13, 1);
+      InsertChild (1, 13, host_index);
       InsertChild (13, 11, 0);
       InsertChild (11, 12, 0) ] };
   let viewport = rect 0. 0. 320. 240. in
@@ -1491,8 +1491,10 @@ let () =
         [ Alcotest.test_case "inert owner" `Quick test_inert_overlay;
           Alcotest.test_case "modal focus scope" `Quick
             test_modal_clears_background_focus;
-          Alcotest.test_case "portaled modal popover" `Quick
-            test_portaled_modal_popover;
+          Alcotest.test_case "portaled modal popover before dialog" `Quick
+            (test_portaled_modal_popover 1);
+          Alcotest.test_case "portaled modal popover after dialog" `Quick
+            (test_portaled_modal_popover 2);
           Alcotest.test_case "press gate" `Quick
             test_modal_press_swallow_and_dismiss;
           Alcotest.test_case "escape" `Quick test_escape_peels ] );
