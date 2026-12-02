@@ -401,20 +401,17 @@ let edge_right_i (u : cunit) = if u.crtl then u.cs else u.ce
    for none); when it exceeds [stop] the gap is the line's newline and
    gets a half-em pseudo-unit so selections can light it up. *)
 let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
-  let bounds =
+  let cbs =
     let acc = ref [ l.start; l.stop ] in
     Array.iter
       (fun (r : run) ->
          Array.iter
-           (fun (g : glyph) -> acc := g.cluster :: !acc)
+           (fun (g : glyph) ->
+              if mem_break breaks g.cluster then acc := g.cluster :: !acc)
            r.glyphs)
       l.runs;
-    List.sort_uniq compare !acc |> Array.of_list
+    Array.of_list (List.sort_uniq Int.compare !acc)
   in
-  let is_caret i =
-    i = l.start || i = l.stop || mem_break breaks i
-  in
-  let cbs = Array.of_list (List.filter is_caret (Array.to_list bounds)) in
   let units = ref [] in
   for k = Array.length cbs - 2 downto 0 do
     let cs = cbs.(k) and ce = cbs.(k + 1) in
