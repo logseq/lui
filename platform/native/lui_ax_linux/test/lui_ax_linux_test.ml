@@ -912,10 +912,9 @@ let test_focus_events () =
 
 (* ---------- attributes ---------- *)
 
-let test_custom_text_editor () =
+let test_custom_text_editor create_editor () =
   let store = Lui_store.create () in
-  apply store [ CreateNode (1, Column); CreateExtension (2, "editor", "fp");
-                InsertChild (1, 2, 0) ];
+  apply store [ CreateNode (1, Column); create_editor; InsertChild (1, 2, 0) ];
   let bridge = Ax.create () in
   Ax.attach bridge (Lui_a11y.of_store store);
   let call ?(iargs = [||]) ?(sargs = [||]) iface member =
@@ -928,6 +927,12 @@ let test_custom_text_editor () =
   Ax.set_text_editor bridge (Some (2, editor));
   Ax.set_focus bridge 2;
   let expect name wanted actual = check bool name true (actual = Ax.Value wanted) in
+  (match value (call "Accessible" "GetInterfaces") with
+   | [Ax.DArr ("s", interfaces)] ->
+     let text = "org.a11y.atspi.Text" and editable = "org.a11y.atspi.EditableText" in
+     check (list string) "one of each text interface" [text; editable]
+       (List.filter (fun name -> name = text || name = editable) (List.map dstr interfaces))
+   | _ -> fail "GetInterfaces");
   expect "selection uses character offsets" [Ax.DInt 1; Ax.DInt 3]
     (call ~iargs:[|0|] "Text" "GetSelection");
   expect "visual line uses character offsets" [Ax.DStr "🦊\n"; Ax.DInt 2; Ax.DInt 4]
@@ -968,7 +973,7 @@ let test_custom_text_editor () =
   Ax.set_text_editor bridge None;
   (match call ~sargs:[|"stale"|] "EditableText" "SetTextContents" with
    | Ax.Error _ -> ()
-   | _ -> fail "blurred extension still accepts text edits")
+   | _ -> fail "blurred editor still accepts text edits")
 
 let test_attributes () =
   let t = Lui_store.create () in
@@ -1025,7 +1030,10 @@ let () =
           test_case "method table" `Quick test_served_calls;
           test_case "component geometry" `Quick test_component_geometry;
           test_case "text calls" `Quick test_text_calls;
-          test_case "custom text editor" `Quick test_custom_text_editor;
+          test_case "custom text editor" `Quick
+            (test_custom_text_editor (CreateExtension (2, "editor", "fp")));
+          test_case "native textarea editor" `Quick
+            (test_custom_text_editor (CreateNode (2, Textarea)));
           test_case "host custom actions" `Quick test_custom_actions;
           test_case "pressable text toggle" `Quick test_pressable_text_toggle;
           test_case "action+value callbacks" `Quick

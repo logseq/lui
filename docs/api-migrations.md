@@ -610,6 +610,12 @@ its object path and gains the multiline Text role and the
 Password extensions are excluded. Hosts that omit the snapshot keep their
 existing interfaces and caret handler.
 
+Hosts with a model-backed native textarea can supply the same snapshot
+using the textarea's existing node ID. The node keeps its Text interface
+and object path. For example, publish its current model selection as UTF-8
+byte offsets and route `on_text_edit_request` to that model. A read-only
+textarea exposes the selection through Text and omits EditableText.
+
 ```ocaml
 Lui_ax_linux.on_text_edit_request bridge (fun id ~source edit ->
     apply_to_focused_editor id ~expected_source:source edit);

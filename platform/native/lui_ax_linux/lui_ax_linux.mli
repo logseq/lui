@@ -336,8 +336,8 @@ type text_edit =
     supplies the selection anchor and caret, in that order. *)
 
 val set_text_editor : t -> (int * text_editor) option -> unit
-(** Publish the focused non-password extension as a multiline Text
-    object. An enabled, editable snapshot also exposes EditableText.
+(** Publish live multiline Text for the focused non-password extension or
+    native textarea. An enabled, writable editor also exposes EditableText.
     Publish [None] when the editor loses focus. *)
 
 val on_text_edit_request :
