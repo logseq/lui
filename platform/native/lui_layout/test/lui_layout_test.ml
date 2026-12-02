@@ -1817,6 +1817,18 @@ let test_dispose_hidden_text_flow () =
   check (option reject) "disposed text flow has no geometry" None
     (Lui_layout.rect layout 6)
 
+let test_move_child_into_revealed_parent () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  apply store
+    [ CreateNode (1,Column); CreateNode (2,Column); CreateNode (3,Column);
+      CreateNode (4,Text); SetProp (4,HeightValue,IntValue 20);
+      SetProp (3,DisplayValue,StringValue "none");
+      InsertChild (1,2,0); InsertChild (1,3,1); InsertChild (2,4,0) ];
+  Lui_layout.sync ~width:200. ~height:100. layout store;
+  apply store [ RemoveProp (3,DisplayValue); RemoveChild (2,4); InsertChild (3,4,0) ];
+  Lui_layout.sync ~width:200. ~height:100. layout store;
+  check_equiv "reveal destination and move child" store layout
+
 let test_retained_child_through_disposed_parent () =
   List.iter (fun scale -> List.iter (fun reverse ->
     let store = Lui_store.create () and layout = Lui_layout.create () in
@@ -2870,6 +2882,7 @@ let () =
          test_case "transient links before disposal" `Quick test_transient_links_before_disposal;
          test_case "nested disposal purges geometry" `Quick test_nested_disposal_purges_geometry;
          test_case "dispose hidden text flow" `Quick test_dispose_hidden_text_flow;
+         test_case "move child into revealed parent" `Quick test_move_child_into_revealed_parent;
          test_case "retained child through disposed parent" `Quick test_retained_child_through_disposed_parent;
          test_case "fractional ancestor offsets" `Quick test_fractional_ancestor_offsets;
          test_case "child restyle allocation" `Quick test_child_restyle_allocation;
