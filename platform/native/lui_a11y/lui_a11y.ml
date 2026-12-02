@@ -89,6 +89,7 @@ type node_a11y = {
 
 type t = {
   store : Lui_store.t;
+  hidden : int -> bool;
   nodes : (int, node_a11y) Hashtbl.t;
   mutable roots : int list;
   mutable focused : int option;
@@ -260,10 +261,18 @@ let name_props =
 
 let description_props = [ "title"; "description"; "meta" ]
 
+let compute_password store id kind =
+  kind = "secure-field"
+  || (match prop store id "input-type" with
+      | Some (StringValue "password") -> true
+      | _ -> false)
+  || bool_prop store id "password"
+
 (* ---------- visibility ---------- *)
 
-let self_hidden store id =
-  Lui_store.bool_prop store id "inert" ||
+let self_hidden t id =
+  let store = t.store in
+  t.hidden id || Lui_store.bool_prop store id "inert" ||
   (match prop store id "visible" with
    | Some (BoolValue false) | Some (StringValue "false") -> true
    | _ -> false)
@@ -273,11 +282,11 @@ let self_hidden store id =
   | _ -> false
 
 (* A node is excluded when it or any ancestor is hidden. *)
-let rec hidden_in_chain store id =
-  self_hidden store id
+let rec hidden_in_chain t id =
+  self_hidden t id
   ||
-  match Lui_store.parent store id with
-  | Some p -> hidden_in_chain store p
+  match Lui_store.parent t.store id with
+  | Some p -> hidden_in_chain t p
   | None -> false
 
 (* ---------- names accumulated from descendants ---------- *)
@@ -302,12 +311,14 @@ let value_role = function
 
 (* Preorder walk over the subtree collecting "text" props; hidden
    subtrees are skipped. *)
-let accumulate_text store id =
+let accumulate_text t id =
+  let store = t.store in
   let buf = Buffer.create 64 in
   let rec walk cid =
-    if not (self_hidden store cid) then begin
+    if not (self_hidden t cid) then begin
       (match prop store cid "text" with
-       | Some (StringValue s) when s <> "" ->
+       | Some (StringValue s) when s <> "" &&
+           not (compute_password store cid (Lui_store.kind store cid)) ->
          if Buffer.length buf > 0 then Buffer.add_char buf ' ';
          Buffer.add_string buf s
        | _ -> ());
@@ -334,7 +345,9 @@ let compute_checked store id role =
     (* Checkable roles report Unchecked by default; other roles carry
        no checked state at all. *)
     (match role with
-     | Check_box | Radio_button | Switch | Toggle_button -> Some Unchecked
+     | Toggle_button ->
+       Some (if bool_prop store id "selected" then Checked else Unchecked)
+     | Check_box | Radio_button | Switch -> Some Unchecked
      | _ -> None)
 
 let compute_focusable store id role disabled =
@@ -355,13 +368,6 @@ let compute_disabled store id =
    | Some (BoolValue false) -> true
    | _ -> false)
   || bool_prop store id "disabled"
-
-let compute_password store id kind =
-  kind = "secure-field"
-  || (match prop store id "input-type" with
-      | Some (StringValue "password") -> true
-      | _ -> false)
-  || bool_prop store id "password"
 
 let compute_state store id kind role focused =
   let disabled = compute_disabled store id in
@@ -409,30 +415,60 @@ let compute_value store id role =
 (* ---------- node computation ---------- *)
 
 let compute_role store id kind =
+  let default =
+    match kind with
+    | ("box" | "row" | "column" | "text")
+        when bool_prop store id "press-enabled" -> Button
+    | _ -> role_of_kind kind
+  in
   match prop store id "role" with
   | Some (StringValue s) ->
     (match role_of_role_prop (String.lowercase_ascii s) with
      | Some r -> r
-     | None -> role_of_kind kind)
-  | _ -> role_of_kind kind
+     | None -> default)
+  | _ -> default
+
+let pressed_state store id kind role =
+  if kind = "text" && role = Button && bool_prop store id "press-enabled" then
+    match prop store id "data-attrs" with
+    | Some (StringValue attrs) ->
+      (match List.assoc_opt "aria-pressed" (Lui_protocol.data_attrs_decode attrs) with
+       | Some "true" -> Some Checked
+       | Some "false" -> Some Unchecked
+       | Some "mixed" -> Some Mixed
+       | _ -> None)
+    | _ -> None
+  else None
 
 let compute_node_a11y t id =
   match Lui_store.find_opt t.store id with
   | None -> None
   | Some n ->
-    if hidden_in_chain t.store id then None
+    if hidden_in_chain t id then None
     else begin
       let kind = Lui_store.node_kind n in
       let role = compute_role t.store id kind in
+      let role, state =
+        match pressed_state t.store id kind role with
+        | None -> role, compute_state t.store id kind role t.focused
+        | Some checked ->
+          let role = Toggle_button in
+          role, { (compute_state t.store id kind role t.focused) with
+                  checked = Some checked }
+      in
       let name =
-        match first_string t.store id name_props with
+        let props =
+          if state.password then List.filter (( <> ) "text") name_props
+          else name_props
+        in
+        match first_string t.store id props with
         | Some _ as s -> s
         | None ->
-          if composite_role role then accumulate_text t.store id else None
+          if composite_role role then accumulate_text t id else None
       in
       let children =
         List.filter
-          (fun c -> Lui_store.mem t.store c && not (self_hidden t.store c))
+          (fun c -> Lui_store.mem t.store c && not (self_hidden t c))
           (Lui_store.node_children n)
       in
       Some
@@ -441,8 +477,8 @@ let compute_node_a11y t id =
           role;
           name;
           description = first_string t.store id description_props;
-          state = compute_state t.store id kind role t.focused;
-          value = compute_value t.store id role;
+          state;
+          value = if state.password then None else compute_value t.store id role;
           parent = Lui_store.node_parent n;
           children;
           ext_id = Lui_store.node_ext_id n }
@@ -469,7 +505,7 @@ let replace_record t id record =
 let rebuild_roots t =
   t.roots <-
     List.filter
-      (fun id -> not (hidden_in_chain t.store id))
+      (fun id -> not (hidden_in_chain t id))
       (Lui_store.root_ids t.store)
 
 let populate t =
@@ -482,8 +518,8 @@ let populate t =
     (Lui_store.preorder t.store);
   rebuild_roots t
 
-let of_store store =
-  let t = { store; nodes = Hashtbl.create 64; roots = []; focused = None } in
+let of_store ?(hidden = fun _ -> false) store =
+  let t = { store; hidden; nodes = Hashtbl.create 64; roots = []; focused = None } in
   populate t;
   t
 
@@ -546,7 +582,7 @@ let update t dirty =
     (fun id ->
       add id;
       let was_visible = Hashtbl.mem t.nodes id in
-      let is_visible = Lui_store.mem t.store id && not (hidden_in_chain t.store id) in
+      let is_visible = Lui_store.mem t.store id && not (hidden_in_chain t id) in
       if was_visible <> is_visible then begin
         if was_visible then add_a11y_subtree id;
         if is_visible then add_store_subtree id
@@ -563,7 +599,8 @@ let update t dirty =
   rebuild_roots t;
   ISet.elements !changed
 
-let sync t = update t (Lui_store.drain_dirty t.store)
+let sync ?(visibility_changed = []) t =
+  update t (List.rev_append visibility_changed (Lui_store.drain_dirty t.store))
 
 (* ---------- focus ---------- *)
 
@@ -574,15 +611,22 @@ let focused_node t =
   | Some id -> find t id
   | None -> None
 
-let recompute_change t id =
-  if replace_record t id (compute_node_a11y t id) then [ id ] else []
+let update_focus_flag t id =
+  (* Publish structure only during [update], when the bridge can also
+     link newly exposed nodes to their parents and remove whole subtrees. *)
+  let focused = t.focused = Some id in
+  match find t id with
+  | Some node when node.state.focused <> focused ->
+    Hashtbl.replace t.nodes id { node with state = { node.state with focused } };
+    [ id ]
+  | _ -> []
 
 let set_focused t id =
   let prev = t.focused in
   t.focused <- Some id;
   let changed =
-    (match prev with Some p -> recompute_change t p | None -> [])
-    @ recompute_change t id
+    (match prev with Some p -> update_focus_flag t p | None -> [])
+    @ update_focus_flag t id
   in
   List.sort_uniq compare changed
 
@@ -591,4 +635,4 @@ let clear_focused t =
   | None -> []
   | Some p ->
     t.focused <- None;
-    recompute_change t p
+    update_focus_flag t p

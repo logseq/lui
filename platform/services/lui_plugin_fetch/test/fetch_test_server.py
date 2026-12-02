@@ -10,10 +10,35 @@ Endpoints:
 """
 import json
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class Handler(BaseHTTPRequestHandler):
+    pending_posts = threading.Barrier(3, timeout=8)
+    release_posts = threading.Event()
+
+    def _wait_for_posts(self):
+        try:
+            self.pending_posts.wait()
+            return True
+        except threading.BrokenBarrierError:
+            self.send_error(408, "Concurrent POSTs did not arrive")
+            return False
+
+    def _redirect_post(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        if not self._wait_for_posts():
+            return
+        if not self.release_posts.wait(timeout=8):
+            self.send_error(408, "Concurrent POSTs were not released")
+            return
+        self.send_response(307)
+        self.send_header("Location", "/concurrent-post-echo")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def _echo(self):
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""
@@ -41,7 +66,34 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _route(self):
-        if self.path == "/redirect":
+        if self.path == "/concurrent-post-ready":
+            if self._wait_for_posts():
+                self._fixed(b"")
+        elif self.path == "/concurrent-post-release":
+            self.release_posts.set()
+            self._fixed(b"")
+        elif self.path == "/concurrent-post":
+            self._redirect_post()
+        elif self.path == "/concurrent-post-echo":
+            self._fixed(self.rfile.read(int(self.headers["Content-Length"])))
+        elif self.path in ("/slow_redirect", "/slow_redirect_hop"):
+            time.sleep(0.65)
+            self.send_response(302)
+            self.send_header("Location", "/slow_redirect_hop" if self.path == "/slow_redirect" else "/get")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif self.path == "/slow_body":
+            self.send_response(200)
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            try:
+                for byte in b"body":
+                    self.wfile.write(bytes([byte]))
+                    self.wfile.flush()
+                    time.sleep(0.35)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        elif self.path == "/redirect":
             self.send_response(302)
             self.send_header("Location", "/get")
             self.send_header("Content-Length", "0")
@@ -71,4 +123,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+    with ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler) as server:
+        def stop_at_eof():
+            sys.stdin.buffer.read()
+            server.shutdown()
+
+        threading.Thread(target=stop_at_eof, daemon=True).start()
+        server.serve_forever(poll_interval=0.05)

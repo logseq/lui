@@ -1433,9 +1433,10 @@ type drawer = {
   mutable rs : renderer array;
   bd : backdrop;
   mutable fx : (fx * effect_pixels) list;
+  resolve_image : (image -> image option) option;
 }
 
-let new_drawer () = { rs = [||]; bd = bd_create (); fx = [] }
+let new_drawer ?resolve_image () = { rs = [||]; bd = bd_create (); fx = []; resolve_image }
 
 (* What draws e on the CPU, made the first time. *)
 let pixels_of d e =
@@ -1455,7 +1456,7 @@ let pixels_of d e =
    bounds miss it, over the clear color from the first; those before only
    clip. px draws operation from when it is an effect, over the
    backdrop b. *)
-let renderer_render ?(origin_y=0) r dst s ops _fxs glyphs area bounds from to_ px b =
+let renderer_render ?(origin_y=0) ?resolve_image r dst s ops _fxs glyphs area bounds from to_ px b =
   r.dst <- dst;
   r.origin_y <- origin_y;
   r.rclips <- [];
@@ -1519,7 +1520,12 @@ let renderer_render ?(origin_y=0) r dst s ops _fxs glyphs area bounds from to_ p
           | Fill f -> r_fill r f
           | Shadow sh -> if sh.sinset then r_inset_shadow r sh else r_shadow r sh
           | Glyphs g -> r_glyphs r g s glyphs
-          | Image im -> r_image r im
+          | Image im ->
+            (match resolve_image with
+             | None -> r_image r im
+             | Some resolve ->
+               Option.iter (fun image -> r_image r { im with iimage = image })
+                 (resolve im.iimage))
           | Hole h -> r_hole r h
           | Effect ed -> if i = from then (match px with Some p -> r_effect r ed p b | None -> ())
           | Push_clip _ | Pop_clip -> ()
@@ -1545,7 +1551,8 @@ let draw_ops d dst s ops fxs glyphs area bounds from to_ px b workers =
     while Array.length d.rs < n do
       d.rs <- Array.append d.rs [| new_renderer () |]
     done;
-    if n <= 1 then renderer_render d.rs.(0) dst s ops fxs glyphs area bounds from to_ px b
+    if n <= 1 then
+      renderer_render ?resolve_image:d.resolve_image d.rs.(0) dst s ops fxs glyphs area bounds from to_ px b
     else
       run_team n bands (fun member part ->
         let y0 = area.y0 + part * rows in
@@ -1921,6 +1928,13 @@ let render ?workers ~scene () =
   let d = new_drawer () in
   let bounds = op_bounds scene in
   draw d img scene (irect 0 0 img.w img.h) bounds workers;
+  img
+
+let render_with_images ~scene ~resolve_image =
+  let img = Image.create ~w:scene.width ~h:scene.height in
+  let d = new_drawer ~resolve_image () in
+  let bounds = op_bounds scene in
+  draw d img scene (irect 0 0 img.w img.h) bounds (Some 1);
   img
 
 let render_into ?workers ~image ~scene ?(area = irect 0 0 image.Image.w image.Image.h)

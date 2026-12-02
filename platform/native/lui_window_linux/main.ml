@@ -513,8 +513,21 @@ let () =
   (* Accessibility: mirror the Lui_a11y semantic tree over the a11y
      bus. Everything is transport-guarded: offline, events queue and
      flush reports zero sent — the app is unaffected. *)
-  let a11y = Lui_a11y.of_store store in
+  let a11y = Lui_a11y.of_store ~hidden:(Lui_host.fit_child_hidden host) store in
+  let initial_focus = Ui.focused ui in
+  if initial_focus <> 0 then ignore (Lui_a11y.set_focused a11y initial_focus);
   let ax = Lui_ax_linux.create ~toolkit_name:"lui" () in
+  let bounds id =
+    let r = Rects.get rects id in
+    if Lui_scene.rect_empty r then None
+    else
+      let pixel v = int_of_float (Float.round (v /. !scale_cell)) in
+      let x = pixel r.x and y = pixel r.y in
+      Some { Lui_ax_linux.x; y;
+        width = pixel (r.x +. r.w) - x; height = pixel (r.y +. r.h) - y }
+  in
+  Lui_ax_linux.on_component_geometry ax ~bounds
+    ~window_origin:(fun () -> Result.to_option (Sdl.get_window_position !win));
   Lui_ax_linux.attach ax a11y;
   let ax_transport = Lui_ax_linux.connect ax in
   ax_cell := Some ax;
@@ -525,22 +538,26 @@ let () =
      | Lui_ax_linux.A11y_bus -> "a11y-bus")
     (Lui_a11y.node_count a11y);
   (* AT invocations route through the same dispatch path as input. *)
-  Lui_ax_linux.on_action ax (fun id name ->
-    match Lui_linux.a11y_event_of_action store id name with
-    | Some ev -> apply_actions [ Dispatch ev ]
-    | None -> ());
-  Lui_ax_linux.on_focus_request ax (fun id ->
-    if Lui_store.mem store id && node_enabled store id then begin
-      Ui.set_focused ui store id;
-      apply_actions [ Focus_changed id ]
-    end);
+  Lui_ax_linux.on_action_request ax (fun id name ->
+    Ui.accepts_accessibility_input ui store id
+    && ((name = "press" && Ui.open_accessible_menu ui store id)
+        || match Lui_linux.a11y_event_of_action store id name with
+           | Some ev -> apply_actions [ Dispatch ev ]; true
+           | None -> false));
+  Lui_ax_linux.on_focus_request_checked ax (fun id ->
+    if Ui.accepts_accessibility_input ui store id then begin
+      Ui.set_focused ~kbd:true ui store id;
+      apply_actions [ Focus_changed id ];
+      true
+    end else false);
   Lui_ax_linux.on_caret_request ax (fun _id _offset -> false);
   Lui_ax_linux.on_value_request ax (fun id v ->
-    match Lui_linux.a11y_event_of_value store id v with
-    | Some ev -> (
-      try Lui_app.dispatch_event app ev
-      with Invalid_argument _ -> false)
-    | None -> false);
+    Ui.accepts_accessibility_input ui store id
+    && match Lui_linux.a11y_event_of_value store id v with
+       | Some ev -> (
+         try Lui_app.dispatch_event app ev
+         with Invalid_argument _ -> false)
+       | None -> false);
   (* Desktop shell: app name, a status item with a generated icon and
      a two-item menu (Show raises the window, Quit ends the loop), and
      a notification handler — all inert without a session bus or the
@@ -671,12 +688,6 @@ let () =
        notification activations and opened URLs dispatch to their
        handlers on this thread. No-op offline. *)
     ignore (Lui_shell_linux.pump ());
-    (* Accessibility: fold the frame's dirty store ids into the
-       semantic tree and answer pending AT calls; offline both sides
-       are plain no-ops. *)
-    Lui_ax_linux.sync ax;
-    ignore (Lui_ax_linux.dispatch ax);
-    ignore (Lui_ax_linux.flush ax);
     (* Report the caret once per frame: while a composition is open
        the state machine emits Ime_rect on movement so the candidate
        window tracks the caret; idle, the rect is only remembered. *)
@@ -701,6 +712,12 @@ let () =
       if !frame mod 60 = 0 then
         stats_report st (Renderer_ladder.active ladder_t).renderer.Lui_host.name
     end;
+    (* The fitting selection is current after repaint, including resizes
+       that did not produce any store patches. *)
+    Lui_ax_linux.sync
+      ~visibility_changed:(Assembly.take_fitting_visibility_changes asm) ax;
+    ignore (Lui_ax_linux.dispatch ax);
+    ignore (Lui_ax_linux.flush ax);
     if not headless && continue () then begin
       ignore (Lui_app.flush app);
       let now = perf_s () *. 1000. in

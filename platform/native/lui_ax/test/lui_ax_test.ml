@@ -125,6 +125,9 @@ let test_notif_title_and_focus () =
   check (list notif_testable) "new focus -> focused"
     [ (Lui_ax.notif_focused, Lui_ax.On_element) ]
     (notifs ~old:(Some calm) ~cur:(Some n));
+  check (list notif_testable) "new focused element announces focus"
+    [ (Lui_ax.notif_focused, Lui_ax.On_element) ]
+    (notifs ~old:None ~cur:(Some n));
   (* losing focus alone is not announced *)
   check (list notif_testable) "blur quiet" []
     (notifs ~old:(Some n) ~cur:(Some calm))

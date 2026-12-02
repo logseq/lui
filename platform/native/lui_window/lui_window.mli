@@ -210,7 +210,7 @@ val event_supported :
     mirror — the walk then visits only subtrees that could contain
     the point. *)
 val hit_path :
-  ?spatial:Lui_spatial.t -> Lui_store.t -> Rects.t -> x:float ->
+  ?spatial:Lui_spatial.t -> ?hidden:(int -> bool) -> Lui_store.t -> Rects.t -> x:float ->
   y:float -> int list
 
 val hit :
@@ -256,6 +256,12 @@ module Ui : sig
   val hovered : t -> int
   val pressed : t -> int
   val focused : t -> int
+
+  val keyboard_input : t -> bool
+  (** Whether the latest input that can change focus modality came from
+      the keyboard. A host can use this for focus transferred by an
+      element's activation handler. *)
+
   val caret : t -> int
 
   (** Editable selection anchor (byte offset into {!shadow}); the
@@ -358,6 +364,18 @@ module Ui : sig
 
   val set_content_rect : t -> (int -> Lui_scene.rect) -> unit
 
+  val set_presented_rect :
+    t -> frame:(int -> Lui_paint.frame option) ->
+    ?frame_at_scroll:(scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option) ->
+    ?reveal_below_sticky:(scrollport:int -> x:float -> y:float -> int -> float) ->
+    ?fit_child_hidden:(int -> bool) ->
+    (int -> Lui_scene.rect option) -> unit
+  (** Supply translated layout boxes and clipped paint frames for focus
+      and caret reveal. [frame_at_scroll] projects a frame at candidate
+      offsets without scrolling. [reveal_below_sticky] may adjust the vertical
+      offset for a fully covered focus target and defaults to returning [y].
+      Keep [set_content_rect] on the unscrolled layout. *)
+
   (** Layout-engine forwards for virtual-list math: the pieces
       scroll-target resolution, visible-range reports and
       reveal-on-focus need on logical items that may not be mounted.
@@ -410,6 +428,71 @@ module Ui : sig
   (** [~kbd:true] marks keyboard-driven focus (affects
       {!focus_visible}); the default is pointer/programmatic focus. *)
   val set_focused : ?kbd:bool -> t -> Lui_store.t -> int -> unit
+
+  val accepts_accessibility_input : t -> Lui_store.t -> int -> bool
+  (** Whether a visible, enabled control is eligible for assistive input in
+      the active modal scope, including through a popover's anchor. *)
+
+  val open_accessible_menu : t -> Lui_store.t -> int -> bool
+  (** Opens the node's owned menu, if it is a menu trigger. Check
+      {!accepts_accessibility_input} first. *)
+
+  (** Programmatic selection, the native counterpart of the DOM's
+      [setSelectionRange]: focuses [id] when it is not focused, then
+      sets the editable selection to [min anchor caret .. max anchor
+      caret). Offsets are byte positions into the node's text — the
+      live session text, so hosts should run {!store_changed} first
+      when model updates may still be unsynced — clamped to the text
+      length and rounded back to UTF-8 sequence starts, the browser's
+      clamping semantics applied to UTF-8 storage. The returned actions
+      carry [Focus_changed] when the focus moved, and must be applied
+      like {!handle} results so drivers start text input and update
+      accessibility focus. No-op (with no actions) for node 0 or
+      unknown nodes. *)
+  val set_selection :
+    t -> Lui_store.t -> int -> anchor:int -> caret:int -> action list
+
+  type textarea_snapshot = {
+    text : string;
+    selection : Lui_event_payloads.selection;
+  }
+
+  type textarea_edit_source = [ `Typing | `Paste | `Composition ]
+
+  type textarea_proposal = {
+    previous_text : string;
+    edit : Lui_event_payloads.edit option;
+    selection : Lui_event_payloads.selection;
+    source : textarea_edit_source;
+  }
+  (** Selection is directed and refers to the text after applying [edit].
+      All offsets are UTF-8 byte positions at scalar boundaries. *)
+
+  type textarea_controller = {
+    snapshot : unit -> textarea_snapshot;
+    propose : textarea_proposal -> unit;
+    focus_changed : bool -> unit;
+    key_down : Input.key -> Input.mods -> repeat:bool -> bool;
+  }
+
+  val register_textarea :
+    t -> Lui_store.t -> node:int -> textarea_controller -> (unit -> unit)
+  (** Make a mounted experimental-native textarea use an external editing
+      model. Register on the UI domain and cancel on unmount. Both
+      [propose] and [key_down] run synchronously and may update the model.
+      The host reads [snapshot] again before applying further input.
+      Handling Space or Return suppresses the corresponding native text commit.
+      Other translated text arrives independently of the physical key.
+      The controller owns edit history. Normal textarea text and selection
+      events are replaced by [propose] while registered. Native marked text,
+      caret rendering and clipboard stay with the textarea. [focus_changed]
+      reports node focus. Drivers report OS window focus separately. *)
+
+  val sync_textarea : t -> Lui_store.t -> node:int -> unit
+  (** Reflect a programmatic model change into the native leaf without
+      emitting a user proposal. The driver calls this before presenting
+      changes made outside input dispatch. Missing or detached nodes are
+      ignored. *)
 
   (** Effects that react to store changes: dead-focus cleanup, modal
       overlay focus save/restore, Appear lifecycle events,
@@ -484,6 +567,13 @@ module Ui : sig
       deadlines, or [infinity] when none are pending. Hosts fold this
       into their event-wait timeout. *)
 
+  val tick_toasts :
+    ?pointer_in_window:bool -> t -> Lui_store.t -> now_ms:float -> action list
+  (** Advance toast lifetimes using the driver's monotonic clock. Apply the
+      returned dismiss actions after the store and input state are current.
+      Pass [pointer_in_window:false] when the window loses mouse focus so a
+      stale hover cannot pause a toast. Keyboard focus can still pause it. *)
+
   val set_scroll_cap_x : t -> int -> float -> unit
 
   (** Programmatic scroll APIs (clamped to the driver-filled caps);
@@ -505,6 +595,12 @@ module Ui : sig
   (** Reveal a node inside its nearest scrollable ancestor (minimal
       reveal on both axes — only scrolls when the node is clipped). *)
   val scroll_show : t -> Lui_store.t -> int -> action list
+
+  val reveal_textarea_caret : t -> Lui_store.t -> action list
+  (** Reveal the focused controlled textarea's main caret inside the nearest
+      scrollable ancestor. Call after layout has updated the content
+      rectangles and scroll caps. Requires the driver's caret geometry hook.
+      Returns any resulting visible-range actions. *)
 
   (** Repaint pacing: true when the store is dirty (wants_repaint) or
       hover/press/focus state changed since the last frame. *)
@@ -871,6 +967,10 @@ module Assembly : sig
   (** One frame's paint path: [Lui_host.repaint] (which re-syncs the
       engine) then {!populate} — always in this order, on every
       platform. Returns the frame bytes and populate's actions. *)
+
+  val take_fitting_visibility_changes : t -> int list
+  (** Drain candidate IDs whose fitting visibility changed since the last
+      call. Call after {!repaint} and pass the IDs to the accessibility sync. *)
 
   val caret_rect : t -> rect
   (** Focused field's caret rect, device px — the IME candidate-window

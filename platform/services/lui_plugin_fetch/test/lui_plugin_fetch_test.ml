@@ -2,8 +2,8 @@
    127.0.0.1 exercises the full JSON service contract — methods,
    arbitrary headers, bodies, redirect following and status codes.
 
-   The transport is libcurl via dlopen; when libcurl or python3 is
-   absent the e2e cases report themselves skipped. *)
+   The Windows CI job provisions Python and runs this suite explicitly.
+   Missing WinHTTP or a usable interpreter is a test failure on Windows. *)
 
 module F = Lui_plugin_fetch
 module P = Lui_plugin
@@ -26,15 +26,36 @@ let free_port () =
   Unix.close sock;
   port
 
-let python_bin () =
-  List.find_opt
+let windows_python () =
+  List.find_map
     (fun name ->
-      let ic =
-        Unix.open_process_in ("command -v " ^ name ^ " 2>/dev/null")
-      in
-      let line = try input_line ic with End_of_file -> "" in
+      let ic = Unix.open_process_args_in "where.exe" [| "where.exe"; name |] in
+      let paths = In_channel.input_lines ic in
       ignore (Unix.close_process_in ic);
-      line <> "")
+      List.find_map (fun path ->
+          let path = String.trim path in
+          (* Launching the App Installer aliases can open the Store. *)
+          let directory = String.lowercase_ascii (Filename.basename (Filename.dirname path)) in
+          if path = "" || directory = "windowsapps" then None
+          else
+            try
+              let ic = Unix.open_process_args_in path
+                  [| path; "-I"; "-S"; "-c"; "import sys; print(sys.version_info.major)" |] in
+              let output = In_channel.input_all ic |> String.trim in
+              if Unix.close_process_in ic = Unix.WEXITED 0 && output = "3"
+              then Some path else None
+            with Unix.Unix_error _ -> None)
+        paths)
+    ["python.exe"; "python3.exe"]
+
+let python_bin () =
+  if Sys.win32 then windows_python ()
+  else List.find_map
+    (fun name ->
+      let ic = Unix.open_process_in ("command -v " ^ name ^ " 2>/dev/null") in
+      let line = try String.trim (input_line ic) with End_of_file -> "" in
+      let status = Unix.close_process_in ic in
+      if line <> "" && status = Unix.WEXITED 0 then Some line else None)
     [ "python3"; "python" ]
 
 let server_ready port =
@@ -52,33 +73,33 @@ let server_ready port =
 (* [with_server f] spawns the echo server and calls [f base_url]. *)
 let with_server f () =
   match python_bin () with
+  | None when Sys.win32 ->
+    Alcotest.fail "Install Python 3 and put its executable on PATH before running the Windows Fetch tests"
   | None -> Printf.printf "python3 not found, skipping\n%!"
   | Some python ->
     let port = free_port () in
-    let devnull = Unix.openfile "/dev/null" [ Unix.O_RDWR ] 0 in
+    let stdin, stop = Unix.pipe ~cloexec:true () in
+    let devnull = Unix.openfile Filename.null [ Unix.O_RDWR; Unix.O_CLOEXEC ] 0 in
     let pid =
-      Unix.create_process python
-        [| python; "fetch_test_server.py"; string_of_int port |]
-        devnull devnull devnull
+      Fun.protect ~finally:(fun () -> Unix.close stdin; Unix.close devnull)
+        (fun () ->
+          match Unix.create_process python
+            [| python; "fetch_test_server.py"; string_of_int port |]
+            stdin devnull Unix.stderr with
+          | pid -> pid
+          | exception exn -> Unix.close stop; raise exn)
     in
-    Unix.close devnull;
-    let deadline = Unix.gettimeofday () +. 5.0 in
-    while (not (server_ready port)) && Unix.gettimeofday () < deadline do
-      Unix.sleepf 0.05
-    done;
-    if not (server_ready port) then Alcotest.fail "server did not start";
     Fun.protect
       ~finally:(fun () ->
-        (* Unix.kill cannot deliver SIGTERM on Windows; taskkill is the
-           equivalent (same approach as lui_updater_test). *)
-        if Sys.win32 then
-          ignore
-            (Sys.command
-               ("taskkill /F /PID " ^ string_of_int pid))
-        else (
-          Unix.kill pid Sys.sigterm;
-          ignore (Unix.waitpid [] pid)))
-      (fun () -> f (Printf.sprintf "http://127.0.0.1:%d" port))
+        Unix.close stop;
+        ignore (Unix.waitpid [] pid))
+      (fun () ->
+        let deadline = Unix.gettimeofday () +. 5.0 in
+        while (not (server_ready port)) && Unix.gettimeofday () < deadline do
+          Unix.sleepf 0.05
+        done;
+        if not (server_ready port) then Alcotest.fail "server did not start";
+        f (Printf.sprintf "http://127.0.0.1:%d" port))
 
 (* ---- service calls through the plugin registry ---- *)
 
@@ -145,6 +166,40 @@ let test_post_echo base =
          | `List [ `String "X-Custom-Header"; `String "lui-1" ] -> true
          | _ -> false))
 
+let test_concurrent_binary_posts base =
+  let post seed =
+    let payload = String.init 1024 (fun i -> Char.chr ((i + seed) mod 256)) in
+    let json = Yojson.Safe.to_string
+        (`Assoc [
+          "url", `String (base ^ "/concurrent-post");
+          "method", `String "POST";
+          "body_base64", `String (F.Private.b64_encode payload);
+        ]) in
+    let status, error, _, echoed = must_call json in
+    (payload, status, error, echoed)
+  in
+  let get path =
+    let status, _, _, _ = must_call
+        (Printf.sprintf {|{"url":"%s%s"}|} base path) in
+    status
+  in
+  let first = Domain.spawn (fun () -> post 0) in
+  let second = Domain.spawn (fun () -> post 137) in
+  let ready = get "/concurrent-post-ready" in
+  (* Both POSTs are waiting for the 307 response. Collect before libcurl
+     follows the redirects and sends the same request bodies again. *)
+  Gc.minor ();
+  let released = get "/concurrent-post-release" in
+  let first = Domain.join first in
+  let second = Domain.join second in
+  check int "both initial POSTs arrived" 200 ready;
+  check int "POST redirects released" 200 released;
+  List.iter (fun (payload, status, error, echoed) ->
+      check string "no transport error" "" error;
+      check int "POST succeeded" 200 status;
+      check bool "exact binary payload echoed" true (payload = echoed))
+    [first; second]
+
 let test_redirect base =
   let status, _, _, body =
     must_call
@@ -159,6 +214,21 @@ let test_no_redirect base =
       (Printf.sprintf {|{"url":"%s/redirect","redirect":false}|} base)
   in
   check int "302 kept" 302 status
+
+let test_request_deadline base =
+  List.iter (fun (path, timeout, expect_timeout) ->
+      let status, error, _, body = must_call
+        (Printf.sprintf {|{"url":"%s%s","timeout_ms":%d}|} base path timeout) in
+      if expect_timeout then (
+        check int "deadline returns a transport failure" 0 status;
+        check bool "deadline error reported" true (error <> "")
+      ) else (
+        check int "disabled deadline permits completion" 200 status;
+        check string "complete response body" "lui fetch test body\n" body
+      ))
+    (* Each redirect takes about 650 ms, with a fast final response. The
+       chain can only time out if both redirects share the same budget. *)
+    ["/slow_redirect", 1000, true; "/slow_body", 800, true; "/slow_redirect", 0, false]
 
 let test_status_passthrough base =
   let status, error, _, _ =
@@ -193,6 +263,24 @@ let test_bad_args () =
   | Error _ -> ()
   | Ok _ -> Alcotest.fail "missing url must be an error"
 
+let check_cold_start_availability () =
+  let waiting = Atomic.make 0 in
+  let start = Atomic.make false in
+  let workers =
+    Array.init 4 (fun _ ->
+        Domain.spawn (fun () ->
+            Atomic.incr waiting;
+            while not (Atomic.get start) do Domain.cpu_relax () done;
+            F.available ()))
+  in
+  while Atomic.get waiting < Array.length workers do Domain.cpu_relax () done;
+  Atomic.set start true;
+  let results = Array.map Domain.join workers in
+  let available = F.available () in
+  if not (Array.for_all (( = ) available) results) then
+    Alcotest.fail "A cold-start caller disagreed with transport availability";
+  available
+
 let () =
   P.reset ();
   (match P.use [ F.plugin ] with
@@ -201,7 +289,11 @@ let () =
   let policy =
     [ ("policy", [ Alcotest.test_case "url allowlist" `Quick test_url_policy ]) ]
   in
-  if F.available () then
+  let available =
+    if Sys.win32 then F.available () else check_cold_start_availability ()
+  in
+  if Sys.win32 && not available then Alcotest.fail "WinHTTP transport is unavailable";
+  if available then
     Alcotest.run "lui_plugin_fetch"
       (policy
       @ [
@@ -210,9 +302,17 @@ let () =
               Alcotest.test_case "get" `Quick (with_server test_get);
               Alcotest.test_case "post echo" `Quick
                 (with_server test_post_echo);
+            ]
+            @ (if Sys.win32 then [] else [
+                Alcotest.test_case "concurrent binary posts survive GC" `Quick
+                  (with_server test_concurrent_binary_posts);
+              ])
+            @ [
               Alcotest.test_case "redirect" `Quick (with_server test_redirect);
               Alcotest.test_case "no redirect" `Quick
                 (with_server test_no_redirect);
+              Alcotest.test_case "overall request deadline" `Quick
+                (with_server test_request_deadline);
               Alcotest.test_case "status passthrough" `Quick
                 (with_server test_status_passthrough);
               Alcotest.test_case "transport error" `Quick test_transport_error;
@@ -220,8 +320,8 @@ let () =
             ] );
         ])
   else begin
-    Printf.printf "libcurl unavailable, e2e skipped\n%!";
+    Printf.printf "HTTP transport unavailable, loopback tests skipped\n%!";
     Alcotest.run "lui_plugin_fetch"
       (policy
-      @ [ ("skip", [ Alcotest.test_case "no libcurl" `Quick (fun () -> ()) ]) ])
+      @ [ ("skip", [ Alcotest.test_case "no HTTP transport" `Quick (fun () -> ()) ]) ])
   end

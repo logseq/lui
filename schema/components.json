@@ -2238,6 +2238,11 @@
       "swift": "navigateEnabled"
     },
     {
+      "lg": "NavigationKeyEnabled",
+      "wire": "navigation-key-enabled",
+      "swift": "navigationKeyEnabled"
+    },
+    {
       "lg": "FirstPaneWidth",
       "wire": "first-pane-width",
       "swift": "firstPaneWidth"
@@ -2844,6 +2849,7 @@
       "display"
     ],
     "dialog": [
+      "accessibility-label",
       "description",
       "background",
       "foreground",
@@ -2905,7 +2911,8 @@
       "read-only"
     ],
     "textarea": [
-      "read-only"
+      "read-only",
+      "navigation-key-enabled"
     ],
     "combobox": [
       "read-only"

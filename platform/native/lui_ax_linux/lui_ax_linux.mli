@@ -105,6 +105,8 @@ val interfaces_of : Lui_a11y.node_a11y -> string list
 
 type action = { name : string; description : string }
 
+type custom_action = { action : action; localized_name : string }
+
 val actions_of : Lui_a11y.node_a11y -> action list
 (** Named actions a node exposes: role activation ("press"/"toggle")
     first, then expansion state ("expand"/"contract"). *)
@@ -159,9 +161,15 @@ type transport =
   | Session_bus   (** Serving on the session bus (a11y bus missing) *)
   | A11y_bus      (** Serving on the accessibility bus *)
 
-val create : ?toolkit_name:string -> ?toolkit_version:string -> unit -> t
+val create : ?toolkit_name:string -> ?toolkit_version:string ->
+  ?pressable:(Lui_a11y.node_a11y -> bool) -> unit -> t
 (** [create ()] is a bridge with no tree attached and no bus.  Pure:
-    never touches the transport, so it works on every platform. *)
+    never touches the transport, so it works on every platform.
+    [pressable] adds a host-implemented [press] action to enabled nodes
+    accepted by the predicate. It is evaluated when serving a new or
+    updated semantic node. Call [update] with the affected node ids when
+    eligibility changes only in host state. Handle the action with
+    [on_action_request]. *)
 
 val attach : t -> Lui_a11y.t -> unit
 (** [attach t a11y] binds the forest: every node becomes a served object
@@ -171,15 +179,25 @@ val attach : t -> Lui_a11y.t -> unit
     call [connect] to start serving. *)
 
 val a11y : t -> Lui_a11y.t option
+
+type rect = { x : int; y : int; width : int; height : int }
+
+val on_component_geometry :
+  t -> bounds:(int -> rect option) -> window_origin:(unit -> (int * int) option)
+  -> unit
+(** Provides current component bounds in SDL window coordinates and the
+    window's origin in the same units on the desktop. Return [None] for
+    components without layout and for platforms without a window origin. *)
+
 val update : t -> int list -> unit
 (** [update t changed] applies one [Lui_a11y.update] result (the ids
-    whose records changed) to the served objects and queues the
+    whose records changed), or refreshes supplied ids, and queues the
     resulting events: ChildrenChanged add/remove on parents,
     AddAccessible/RemoveAccessible on the cache, StateChanged,
     PropertyChange (name/description/value/parent/role) and
     TextChanged/TextCaretMoved where the payloads changed. *)
 
-val sync : t -> unit
+val sync : ?visibility_changed:int list -> t -> unit
 (** [sync t] drains the bound store's dirty set through
     [Lui_a11y.sync] then [update]. *)
 
@@ -266,18 +284,70 @@ val handle_call : t -> call -> reply
 
 val on_action : t -> (int -> string -> unit) -> unit
 (** [on_action t f] registers the host's action invoker: AT-triggered
-    DoAction on node id calls [f id action_name]. *)
+    DoAction on node id calls [f id action_name] and accepts the action. *)
+
+val on_action_request : t -> (int -> string -> bool) -> unit
+(** Registers an action invoker that returns whether it accepted the action. *)
+
+val set_custom_actions : t -> (int * custom_action list) list -> unit
+(** Replace the complete snapshot of actions supplied by the host. Actions
+    on enabled nodes follow built-in actions and remain in the given order.
+    If there are no built-in actions, the first custom action is the default.
+    Supply one entry per node and distinct machine-readable names per node.
+    Names already used by a built-in action are ignored. [on_action_request]
+    receives the machine-readable name. The localized name and description
+    are served to AT-SPI clients. Pass an empty list to withdraw all custom
+    actions. *)
 
 val on_focus_request : t -> (int -> unit) -> unit
 (** Called when an AT asks the bridge to move focus to a node
     (Component:GrabFocus, or the focus action). *)
 
+val on_focus_request_checked : t -> (int -> bool) -> unit
+(** Register a focus handler whose result is returned by Component:GrabFocus.
+    A bridge with no handler returns false. Either focus setter replaces the
+    previous handler. *)
+
 val on_caret_request : t -> (int -> int -> bool) -> unit
 (** Called when an AT asks to move the caret of a text node; returning
     [true] accepts (SetCaretOffset answer). *)
 
+type text_editor = {
+  text : string;
+  anchor : int;
+  caret : int;
+  editable : bool;
+  line_starts : int list;
+  bounds : (int * int * rect) list;
+}
+(** A custom multiline editor snapshot. Positions are UTF-8 byte
+    boundaries. [line_starts] is the sorted list of visual line starts
+    including zero, or [[]] to use the text's hard line breaks.
+    [bounds] maps visible half-open byte ranges to SDL window rectangles.
+    A zero-length entry can describe the caret. *)
+
+type text_edit =
+  | Select of int * int
+  | Replace of int * int * string
+  | Copy of int * int
+  | Cut of int * int
+  | Paste of int
+(** Requests use UTF-8 byte offsets and half-open ranges. [Select]
+    supplies the selection anchor and caret, in that order. *)
+
+val set_text_editor : t -> (int * text_editor) option -> unit
+(** Publish the focused non-password extension as a multiline Text
+    object. An enabled, editable snapshot also exposes EditableText.
+    Publish [None] when the editor loses focus. *)
+
+val on_text_edit_request :
+  t -> (int -> source:string -> text_edit -> text_editor option) -> unit
+(** Apply a request against [source] and return the resulting live
+    snapshot so following calls observe the updated text and selection.
+    Return [None] when the request is rejected. *)
+
 val on_value_request : t -> (int -> float -> bool) -> unit
-(** Called when an AT asks to set a numeric value (Value:SetCurrentValue);
+(** Called when an AT writes Value.CurrentValue or calls SetCurrentValue;
     returning [true] accepts and the served record updates on the next
     [update]. *)
 

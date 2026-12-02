@@ -12,6 +12,9 @@ external test_create_window : unit -> nativeint
 external test_destroy_window : nativeint -> unit
   = "axw_test_destroy_window"
 
+external select_from_point : int -> int -> float -> float -> bool
+  = "lui_axw_probe_select_from_point"
+
 let batch ops = { Lui_protocol.generation = 1; ops }
 let apply t ops = Lui_store.apply_batch t (batch ops)
 
@@ -157,6 +160,7 @@ let test_actions () =
   let acts = drain_actions t in
   let desc_of = function
     | Press -> "press"
+    | Custom_action -> "custom"
     | Increment -> "incr"
     | Decrement -> "decr"
     | Focus -> "focus"
@@ -164,6 +168,8 @@ let test_actions () =
     | Scroll_to_visible -> "scroll"
     | Expand -> "expand"
     | Collapse -> "collapse"
+    | Set_text_selection { location; length; _ } ->
+      Printf.sprintf "select:%d:%d" location length
   in
   let acts = List.map (fun (i, a) -> (i, desc_of a)) acts in
   check bool "invoke -> press" true (List.mem (2, "press") acts);
@@ -224,6 +230,86 @@ let test_sync_update () =
   probe_free h1;
   teardown (win, t)
 
+let test_editor_projection_before_sync () =
+  let store = build_store () in
+  let win = test_create_window () in
+  let open Lui_ax_windows in
+  let t = attach ~frame_of:rect (Lui_a11y.of_store store) win in
+  Fun.protect ~finally:(fun () -> teardown (win, t)) (fun () ->
+    let id = 8 and text_pattern = 10014 in
+    apply store [ CreateExtension (id, "test-editor", ""); InsertChild (1, id, 0) ];
+    set_text_editor t (Some (id, { text = "text"; anchor = 4; caret = 4; editable = true }));
+    ignore (sync t);
+    check bool "mounted editor exposes TextPattern" true (probe_pattern t id text_pattern);
+    set_text_editor t None;
+    check bool "withdrawal removes TextPattern" false (probe_pattern t id text_pattern))
+
+let test_range_from_point_prefers_containing_box () =
+  let store = build_store () in
+  let win = test_create_window () in
+  let open Lui_ax_windows in
+  let t = attach ~frame_of:rect (Lui_a11y.of_store store) win in
+  Fun.protect ~finally:(fun () -> teardown (win, t)) (fun () ->
+    let id = 8 and text = "ב\nA" in
+    apply store [ CreateExtension (id, "test-editor", ""); InsertChild (1, id, 0) ];
+    let bounds =
+      [ (2, 0, { x = 10.; y = 240.; w = 40.; h = 20. });
+        (3, 4, { x = 27.; y = 261.; w = 6.; h = 20. }) ]
+    in
+    set_text_editor ~bounds t (Some (id, { text; anchor = 0; caret = 0; editable = true }));
+    ignore (sync t);
+    let check_point y expected =
+      check bool "selected range from point" true (select_from_point (bridge_id t) id 28. y);
+      let selections =
+        drain_actions t
+        |> List.filter_map (function
+          | node, Set_text_selection { source; location; length }
+            when node = id && source = text -> Some (location, length)
+          | _ -> None)
+      in
+      check (list (pair int int)) "UTF-16 range" [expected, 0] selections
+    in
+    check_point 259. 1;
+    check_point 260.75 2)
+
+let test_secondary_invoke () =
+  let store = build_store () in
+  apply store [ CreateNode (8, Link); InsertChild (1, 8, 0) ];
+  let win = test_create_window () in
+  let open Lui_ax_windows in
+  let pressable (node : Lui_a11y.node_a11y) =
+    node.id = 1 && List.length node.children = 6 in
+  let t = attach ~pressable ~frame_of:rect (Lui_a11y.of_store store) win in
+  Fun.protect ~finally:(fun () -> teardown (win, t)) (fun () ->
+    check bool "parent opted into Invoke" true (probe_pattern t 1 pattern_invoke);
+    set_custom_actions t [ 8, "Edit block" ];
+    check bool "synthetic children do not affect press eligibility" true
+      (probe_pattern t 1 pattern_invoke);
+    (* Exercise provider lookups after the node table has grown. *)
+    let extra = List.concat_map (fun id ->
+      [ CreateNode (id, Button); InsertChild (1, id, 1 + id - 9) ])
+      (List.init 48 (fun index -> 9 + index)) in
+    apply store extra;
+    ignore (sync t);
+    let root = probe_find t 1 in
+    let ids = Fun.protect ~finally:(fun () -> probe_free root)
+      (fun () -> probe_children root) in
+    check int "link and companion plus existing children" 55 (Array.length ids);
+    check int "original link" 8 ids.(0);
+    let button = ids.(1) in
+    check bool "secondary control has its own Invoke" true (probe_pattern t button pattern_invoke);
+    probe_invoke t 8;
+    probe_invoke t button;
+    check bool "distinct actions on the same semantic link" true
+      (drain_actions t = [ 8, Press; 8, Custom_action ]);
+    probe_invoke t button;
+    set_custom_actions t [];
+    check bool "withdrawn companion is gone" false (probe_pattern t button pattern_invoke);
+    set_custom_actions t [ 8, "Edit block again" ];
+    probe_invoke t button;
+    check bool "only the replacement companion's invocation survives" true
+      (drain_actions t = [ 8, Custom_action ]))
+
 let test_detach_safe () =
   let _, win, t = attach_test () in
   teardown (win, t);
@@ -241,6 +327,11 @@ let () =
           test_case "sync" `Quick test_sync_update ] );
       ( "actions",
         [ test_case "drain" `Quick test_actions;
+          test_case "secondary Invoke" `Quick test_secondary_invoke;
           test_case "focus + hit" `Quick test_focus_and_hit ] );
+      ( "text",
+        [ test_case "point prefers containing glyph" `Quick
+            test_range_from_point_prefers_containing_box ] );
       ( "lifecycle",
-        [ test_case "detach" `Quick test_detach_safe ] ) ]
+        [ test_case "publish editor before sync" `Quick test_editor_projection_before_sync;
+          test_case "detach" `Quick test_detach_safe ] ) ]

@@ -60,6 +60,18 @@ let test_clipboard () =
   if clipboard_write "lui-clip" then begin
     check "count-bumped" true (clipboard_change_count () > n0);
     check "readback" true (clipboard_read () = Some "lui-clip");
+    let items =
+      [ "text/plain", "plain blocks"
+      ; "text/html", "<b>blocks</b>"
+      ; "application/logseq", "payload\000end" ]
+    in
+    check "write formats" true (clipboard_write_formats items);
+    List.iter
+      (fun (name, expected) ->
+        check ("read format " ^ name) true
+          (clipboard_read_format name = Some expected))
+      items;
+    check "plain fallback" true (clipboard_read () = Some "plain blocks");
     ignore (clipboard_clear ())
   end else
     check "no-clipboard" true (n0 < 0 || not (gui_available ()))
@@ -70,6 +82,22 @@ let test_dialogs () =
   if not (can_present_dialogs ()) then begin
     check "open-none" true (open_dialog () = None);
     check "save-none" true (save_dialog () = None)
+  end
+
+exception Cancel_probe
+
+let test_dialog_cancellation () =
+  if Sys.getenv_opt "LUI_TEST_GTK_DIALOGS" <> Some "1" then
+    Alcotest.skip ()
+  else begin
+    check "GTK chooser available" true (can_present_dialogs ());
+    check "open canceled" true
+      (open_dialog ~should_cancel:(fun () -> true) () = None);
+    Alcotest.check_raises "save propagates predicate exception" Cancel_probe
+      (fun () ->
+        ignore (save_dialog ~should_cancel:(fun () -> raise Cancel_probe) ()));
+    check "reopened chooser canceled" true
+      (open_dialog ~should_cancel:(fun () -> true) () = None)
   end
 
 let test_open_url () =
@@ -119,7 +147,8 @@ let () =
       "clipboard",
       [ Alcotest.test_case "roundtrip" `Quick test_clipboard ];
       "dialogs",
-      [ Alcotest.test_case "headless" `Quick test_dialogs ];
+      [ Alcotest.test_case "headless" `Quick test_dialogs;
+        Alcotest.test_case "cancellation" `Quick test_dialog_cancellation ];
       "url",
       [ Alcotest.test_case "open" `Quick test_open_url;
         Alcotest.test_case "handler" `Quick test_open_url_handler ] ]

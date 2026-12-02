@@ -25,6 +25,7 @@ type run = {
   glyphs : glyph array;
   rcolor : int option;
   under : int;
+  rinline : bool;
 }
 
 type line = {
@@ -46,11 +47,14 @@ type bitmap = {
   pixels : bytes;
 }
 
-external c_named : string -> float -> float -> bool -> font option
+external c_register_font_files : string array -> unit
+  = "lui_dwrite_register_font_files"
+
+external c_named : string -> float -> float -> bool -> bool -> font option
   = "lui_dwrite_named"
 external c_system : float -> float -> bool -> bool -> font
   = "lui_dwrite_system"
-external c_cascade : font -> string array -> float -> bool -> font
+external c_cascade : font -> (string * bool) array -> font
   = "lui_dwrite_cascade"
 external c_fallback : font -> string -> font option
   = "lui_dwrite_fallback"
@@ -58,18 +62,24 @@ external c_metrics : font -> float * float * float * float
   = "lui_dwrite_metrics"
 external c_is_color : font -> bool = "lui_dwrite_is_color"
 external c_family : font -> string = "lui_dwrite_family"
+external c_cascade_id : font -> int = "lui_dwrite_cascade_id" [@@noalloc]
 external c_shape : font -> string -> float -> bool -> int -> line array
   = "lui_dwrite_shape"
-external c_rasterize : font -> int -> float -> float -> float ->
+external c_window_subpixel_order : nativeint -> int
+  = "lui_dwrite_window_subpixel_order"
+external c_rasterize : font -> int -> float -> float -> int ->
   bitmap option
   = "lui_dwrite_rasterize"
 
-(* What the C stub consumes per span: the styled byte range relative
-   to the segment being shaped, with resolved attributes. A tuple, not
-   a record — the C side reads the fields positionally and OCaml never
-   does, so record labels would warn as unused. *)
+type inline_object = {
+  object_width : float;
+  object_ascent : float;
+  object_descent : float;
+}
+
+(* The segment-relative byte range and resolved attributes consumed by C. *)
 type span_attr =
-  int * int * font option * int option * float * int
+  int * int * font option * int option * float * int * inline_object option
 
 external c_shape_spans : font -> string -> float -> bool -> int ->
   span_attr array -> line array
@@ -78,7 +88,7 @@ external c_shape_spans : font -> string -> float -> bool -> int ->
 (* CSS weight, which the platform font matching takes natively. *)
 let dwrite_weight w = float (min (max w 100) 900)
 (* Generic family names and their concrete expansions. *)
-type slot = System of bool | Named of string list
+type slot = System of bool | Named of { names : string list; use_private : bool }
 
 let slot_of_family f =
   let n = String.lowercase_ascii (String.trim f) in
@@ -87,10 +97,11 @@ let slot_of_family f =
   | "-apple-system" | "blinkmacsystemfont" -> Some (System false)
   | "monospace" | "ui-monospace" -> Some (System true)
   | "serif" | "ui-serif" ->
-    Some (Named [ "Times New Roman"; "Cambria"; "Georgia" ])
+    Some (Named { names = [ "Times New Roman"; "Cambria"; "Georgia" ];
+                  use_private = false })
   | "cursive" | "fantasy" | "emoji" | "math" | "fangsong" ->
-    Some (Named [ n ])
-  | _ -> Some (Named [ String.trim f ])
+    Some (Named { names = [ n ]; use_private = true })
+  | _ -> Some (Named { names = [ String.trim f ]; use_private = true })
 
 let slots_of_families families =
   List.concat_map (String.split_on_char ',') families
@@ -98,20 +109,20 @@ let slots_of_families families =
 
 let make_font ~families ~weight ~italic ~size =
   let w = dwrite_weight weight in
-  (* The first family the system has decides the font; the rest of the
+  (* The first available family decides the font; the rest of the
      named families come before the system's fallbacks. *)
-  let rec first_match = function
+  let rec first_match use_private = function
     | [] -> None
     | n :: ns ->
-      (match c_named n size w italic with
+      (match c_named n size w italic use_private with
        | Some _ as f -> f
-       | None -> first_match ns)
+       | None -> first_match use_private ns)
   in
   let rec pick = function
     | [] -> `Sys (c_system size w italic false)
     | System mono :: _ -> `Sys (c_system size w italic mono)
-    | Named names :: rest ->
-      (match first_match names with
+    | Named { names; use_private } :: rest ->
+      (match first_match use_private names with
        | Some f -> `Named (f, rest)
        | None -> pick rest)
   in
@@ -119,27 +130,37 @@ let make_font ~families ~weight ~italic ~size =
   | `Sys f -> f
   | `Named (f, rest) ->
     let cascade =
-      List.concat_map (function Named ns -> ns | System _ -> []) rest
+      List.concat_map (function
+        | Named { names; use_private } -> List.map (fun name -> name, use_private) names
+        | System _ -> []) rest
     in
     (match cascade with
      | [] -> f
-     | ns -> c_cascade f (Array.of_list ns) w italic)
+     | ns -> c_cascade f (Array.of_list ns))
 (* The same arguments give the same font. *)
 let cache : (string list * float * int * bool, font) Hashtbl.t =
   Hashtbl.create 16
 
+(* Protect both the first DirectWrite lookup and the shared font cache. *)
+let font_mutex = Mutex.create ()
+
+let register_font_files paths =
+  Mutex.protect font_mutex (fun () -> c_register_font_files paths)
+
 let create ?(families = []) ?(weight = 400) ?(italic = false) ~size () =
   let key = (families, size, weight, italic) in
-  match Hashtbl.find_opt cache key with
-  | Some f -> f
-  | None ->
-    let f = make_font ~families ~weight ~italic ~size in
-    Hashtbl.add cache key f;
-    f
+  Mutex.protect font_mutex (fun () ->
+    match Hashtbl.find_opt cache key with
+    | Some f -> f
+    | None ->
+      let f = make_font ~families ~weight ~italic ~size in
+      Hashtbl.add cache key f;
+      f)
 
 let system ?(weight = 400) ?(italic = false) ?(monospace = false)
     ~size () =
-  c_system size (dwrite_weight weight) italic monospace
+  Mutex.protect font_mutex (fun () ->
+    c_system size (dwrite_weight weight) italic monospace)
 
 let fallback = c_fallback
 
@@ -197,10 +218,25 @@ let measure ?(width = 0.) ?(rtl = false) f s =
 (0., 0.)
 (shape ~width ~rtl f s)
 
-let rasterize ?(scale = 1.) ?(dx = 0.) ?(shade = 1.) f id =
+type subpixel_order = RGB | BGR
+
+let window_subpixel_order hwnd =
+  match c_window_subpixel_order hwnd with
+  | 1 -> Some RGB
+  | 2 -> Some BGR
+  | _ -> None
+
+let rasterize_with_order order scale dx f id =
   if scale <= 0. || dx < 0. || dx >= 1. then
     invalid_arg "Lui_text_dwrite.rasterize";
-  c_rasterize f id scale dx shade
+  c_rasterize f id scale dx order
+
+let rasterize ?(scale = 1.) ?(dx = 0.) ?shade:_ f id =
+  rasterize_with_order 0 scale dx f id
+
+let rasterize_subpixel ~order ?(scale = 1.) ?(dx = 0.) f id =
+  let order = match order with RGB -> 1 | BGR -> 2 in
+  rasterize_with_order order scale dx f id
 
 let subpixel_positions ?(scale = 1.) f =
   (* The platform puts glyph pens at fewer fractional positions the
@@ -230,10 +266,11 @@ type span_style = {
   scolor : int option;
   skern : float;
   sunder : int;
+  sobject : inline_object option;
 }
 
 let default_style =
-  { sfont = None; scolor = None; skern = 0.; sunder = 0 }
+  { sfont = None; scolor = None; skern = 0.; sunder = 0; sobject = None }
 
 (* A styled byte range of a shared source string: every span passed to
    [shape_spans] carries the same [text], and [range] selects the bytes
@@ -249,6 +286,16 @@ let span_text = function
   | s :: _ -> s.text
 
 let shape_spans ?(width = 0.) ?(rtl = false) f spans =
+  let valid_metric value = Float.is_finite value && value >= 0. in
+  List.iter (fun span ->
+    Option.iter (fun obj ->
+      let first, last = span.range in
+      if first < 0 || last > String.length span.text || last - first <> 3
+         || String.sub span.text first 3 <> "\xef\xbf\xbc"
+         || not (valid_metric obj.object_width && valid_metric obj.object_ascent
+                 && valid_metric obj.object_descent) then
+        invalid_arg "Inline objects require one U+FFFC and finite nonnegative metrics")
+      span.style.sobject) spans;
   match spans with
   | [] -> shape ~width ~rtl f ""
   | { text = s; _ } :: _ ->
@@ -278,7 +325,7 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
                    Some
                      ( lo - i, hi - i, sp.style.sfont,
                        sp.style.scolor, sp.style.skern,
-                       sp.style.sunder ))
+                       sp.style.sunder, sp.style.sobject ))
               spans
           in
           List.rev_append
@@ -515,8 +562,11 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
   end
   else base_arr
 
-let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) f s
+let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height f s
     (lines : line array) =
+  Option.iter (fun value ->
+    if not (Float.is_finite value) || value < 0. then
+      invalid_arg "line_height must be finite and nonnegative") line_height;
   let breaks =
     match breaks with
     | Some b -> b
@@ -529,7 +579,8 @@ let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) f s
     Array.init n
       (fun i ->
          let l = lines.(i) in
-         let h = l.ascent +. l.descent +. l.leading in
+         let natural = l.ascent +. l.descent +. l.leading in
+         let h = Option.value ~default:natural line_height in
          let next_start =
            if i + 1 < n then lines.(i + 1).start else -1
          in
@@ -537,7 +588,8 @@ let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) f s
            ~breaks l in
          let lb =
            { ll_line = l; ll_top = !y; ll_height = h;
-             ll_baseline = !y +. l.ascent; ll_units = units }
+             ll_baseline = !y +. (h -. natural) /. 2. +. l.ascent;
+             ll_units = units }
          in
          if l.width > !w then w := l.width;
          y := !y +. h;
@@ -547,12 +599,12 @@ let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) f s
     lay_lines = lbs; lay_width = !w; lay_height = !y;
     lay_breaks = breaks }
 
-let layout ?(width = 0.) ?(rtl = false) ?breaks f s =
-  layout_of_lines ?breaks ~width ~rtl f s (shape ~width ~rtl f s)
+let layout ?(width = 0.) ?(rtl = false) ?breaks ?line_height f s =
+  layout_of_lines ?breaks ~width ~rtl ?line_height f s (shape ~width ~rtl f s)
 
-let layout_spans ?(width = 0.) ?(rtl = false) ?breaks f spans =
-  layout_of_lines ?breaks ~width ~rtl f (span_text spans)
-(shape_spans ~width ~rtl f spans)
+let layout_spans ?(width = 0.) ?(rtl = false) ?breaks ?line_height f spans =
+  layout_of_lines ?breaks ~width ~rtl ?line_height f (span_text spans)
+    (shape_spans ~width ~rtl f spans)
 (* ---- caret, hit-testing, selection ---- *)
 (* The line owning byte [i]: the last line starting at or before it.
    An index shared by a wrapped line's end and the next line's start
@@ -913,18 +965,57 @@ let truncate ?(mode = `End) ?(rtl = false) ~width f s =
 (* Shaped layouts are expensive; editing paths measure often and paint
    sometimes, so the cache is measure-first: [measure] populates the
    same entry a later [layout] reuses. Entries keyed by
-   (text, wrap width, direction, font, span signature) live in an LRU;
+   (text, wrap width, direction, line height, font, span signature,
+   line limit) live in an LRU;
    an entry whose text exceeds [max_bytes] is built but not kept, so a
    giant paragraph can't evict everything else. *)
+let clamp_spans ~max_lines ~width ~rtl ?line_height font spans layout =
+  if max_lines <= 0 then invalid_arg "line clamp must be positive";
+  if Array.length layout.lay_lines <= max_lines then layout else
+  let text = layout.lay_text in
+  let last = layout.lay_lines.(max_lines - 1).ll_line in
+  let cuts = Array.to_list layout.lay_breaks
+    |> List.filter (fun index -> index >= last.start && index <= last.stop)
+    |> Array.of_list in
+  let candidate stop =
+    let source = String.sub text 0 stop ^ "\xe2\x80\xa6" in
+    let prefix = List.filter_map (fun span ->
+      let first, last = span.range in
+      if first >= stop then None
+      else Some { span with text = source; range = first, min last stop }) spans in
+    let style = List.fold_left (fun style span ->
+      let first, last = span.range in
+      if first < stop && last >= stop then span.style else style)
+      default_style spans in
+    let ellipsis = { text = source; range = stop, String.length source;
+                     style = { style with sobject = None } } in
+    layout_spans ~width ~rtl ?line_height font (prefix @ [ellipsis])
+  in
+  (* Moving across a span boundary can make the ellipsis narrower.
+     Try longer prefixes first without assuming their widths are ordered. *)
+  let rec longest_fit i =
+    if i < 0 then candidate last.start else
+    let next = candidate cuts.(i) in
+    if Array.length next.lay_lines <= max_lines
+       && (width <= 0. || next.lay_width <= width +. 0.001) then next
+    else longest_fit (i - 1)
+  in
+  longest_fit (Array.length cuts - 1)
+
 module Cache = struct
-  (* The span part of a key: (start, stop, font, color, kern, under)
-     per span, kern quantized to thousandths of a point. *)
+  (* Font equality identifies a glyph face. Layout also depends on the
+     fallback chain, which may differ between handles for the same face. *)
+  type font_key = font * int
+
+  let font_key font = font, c_cascade_id font
+
+  (* Keep the full object metrics and quantize kern to thousandths of a point. *)
   type span_sig =
-    (int * int * font option * int option * int * int) list
+    (int * int * font_key option * int option * int * int * inline_object option) list
 
   type key =
     | K_sentinel
-    | K of string * float * bool * font * span_sig
+    | K of string * float * bool * float option * font_key * span_sig * int option
 
   (* Intrusive doubly-linked list behind the table: head.next is the
      hottest entry, head.prev the eviction candidate. *)
@@ -1005,25 +1096,30 @@ module Cache = struct
       end;
       v
 
-  let layout t ?(rtl = false) ?(width = 0.) f s =
-    get t ~key:(K (s, width, rtl, f, [])) ~text_len:(String.length s)
-(fun () -> layout ~width ~rtl f s)
+  let layout t ?(rtl = false) ?(width = 0.) ?line_height f s =
+    get t ~key:(K (s, width, rtl, line_height, font_key f, [], None))
+      ~text_len:(String.length s)
+      (fun () -> layout ~width ~rtl ?line_height f s)
 
-  let measure t ?(rtl = false) ?(width = 0.) f s =
-    let l = layout t ~rtl ~width f s in
+  let measure t ?(rtl = false) ?(width = 0.) ?line_height f s =
+    let l = layout t ~rtl ~width ?line_height f s in
     (l.lay_width, l.lay_height)
 
   let sig_of_spans spans =
     List.map
       (fun sp ->
          let a, b = sp.range in
-         (a, b, sp.style.sfont, sp.style.scolor,
-          int_of_float (sp.style.skern *. 1024.), sp.style.sunder))
+         (a, b, Option.map font_key sp.style.sfont, sp.style.scolor,
+          int_of_float (sp.style.skern *. 1024.), sp.style.sunder, sp.style.sobject))
       spans
 
-  let layout_spans t ?(rtl = false) ?(width = 0.) f spans =
+  let layout_spans t ?(rtl = false) ?(width = 0.) ?line_height ?max_lines f spans =
     let s = span_text spans in
-    get t ~key:(K (s, width, rtl, f, sig_of_spans spans))
+    get t ~key:(K (s, width, rtl, line_height, font_key f, sig_of_spans spans, max_lines))
       ~text_len:(String.length s)
-(fun () -> layout_spans ~width ~rtl f spans)
+      (fun () ->
+        let layout = layout_spans ~width ~rtl ?line_height f spans in
+        match max_lines with
+        | None -> layout
+        | Some max_lines -> clamp_spans ~max_lines ~width ~rtl ?line_height f spans layout)
 end

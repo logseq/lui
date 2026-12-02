@@ -148,7 +148,8 @@ let a11y_event_of_action store id (act : Lui_ax_windows.action) =
        pick (TextChanged (id, s)))
   | Lui_ax_windows.Increment -> step 1.
   | Lui_ax_windows.Decrement -> step (-1.)
-  | Lui_ax_windows.Focus | Lui_ax_windows.Scroll_to_visible -> None
+  | Lui_ax_windows.Focus | Lui_ax_windows.Scroll_to_visible
+  | Lui_ax_windows.Custom_action | Lui_ax_windows.Set_text_selection _ -> None
 
 (* Value request from an AT (UIA Value.SetValue with a number): the
    protocol's [ValueChanged] behind the same gate. *)

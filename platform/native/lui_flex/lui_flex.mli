@@ -152,6 +152,16 @@ val mark_dirty : node -> unit
 val has_new_layout : node -> bool
 val clear_new_layout : node -> unit
 
+type fit_axis = Horizontal | Vertical
+
+(** Select the first child that fits along the axis, or the last child.
+    Only the selected child participates in the final layout. *)
+val set_fit_axis : node -> fit_axis option -> unit
+
+(** True for a child of a fitting container that did not participate
+    in its parent's last layout. *)
+val fit_child_hidden : node -> bool
+
 (** [compute_layout node ~width ~height ?direction] runs the full
     layout pass on [node]'s subtree. [width]/[height] are the offered
     size (pass [undefined] to measure it). *)

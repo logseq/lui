@@ -1,11 +1,10 @@
-(** Native web views embedded as OS subviews over rects of the host
-    window.
+(** Native web views placed within rects of the host window.
 
     A [t] is a real platform web view — WKWebView on macOS, WebKitGTK
-    on Linux, WebView2 on Windows — placed over the host window at a
-    rect the host's layout engine recomputes every frame
-    ({!layout_webview}). The web view is an OS-level overlay: it does
-    not rasterize into the host's scene, it simply covers the rect.
+    on Linux/X11, WPE WebKit on Linux/Wayland, WebView2 on Windows —
+    placed at a rect the host recomputes with {!layout_webview}.
+    Wayland hosts paint frames and route input to the web view via the
+    composited interface. The other backends present OS-level overlays.
 
     The interface is identical on every platform. Where a platform
     backend cannot provide a feature it degrades, never crashes:
@@ -35,16 +34,15 @@ type rect = {
 val rect : float -> float -> float -> float -> rect
 
 type host_window = private nativeint
-(** A platform window handle: NSWindow* on macOS, an X11 window id on
-    Linux, an HWND on Windows. Obtain one from an SDL window with
+(** A platform window handle: NSWindow* on macOS, an X11 window id or
+    Wayland surface on Linux, an HWND on Windows. Obtain one with
     {!host_of_sdl_window}. *)
 
 val host_of_sdl_window : nativeint -> host_window
 (** [host_of_sdl_window p] takes the raw [SDL_Window*] of an SDL3 host
     window ([Lui_sdl3.unsafe_ptr_of_window]) and resolves the platform
     window handle via [SDL_GetWindowProperties]. Raises [Failure] when SDL
-    cannot report a native handle or the window manager is unsupported
-    (e.g. Wayland on Linux). *)
+    cannot report a native handle. *)
 
 val host_main_window : unit -> host_window
 (** The app's main window, for single-window hosts that do not keep the
@@ -94,18 +92,47 @@ type event =
 
 (** {1 Construction} *)
 
-val create : host_window -> rect -> opts -> t
+val create : ?composited:bool -> host_window -> rect -> opts -> t
 (** [create host frame o] attaches a web view covering [frame] inside
     [host]. [opts.source] starts loading immediately. Raises [Failure]
-    when the platform backend is unavailable. *)
+    when the platform backend is unavailable. Pass [~composited:true] to
+    opt into Wayland views whose frames and input the host must manage. *)
+
+val is_composited : t -> bool
+(** Whether the host paints the view and forwards its input. *)
+
+val take_rgba_frame : t -> (int * int * bytes) option
+(** The latest unread frame as width, height, and tightly packed
+    premultiplied RGBA. Call after {!pump}. *)
+
+val set_focus : t -> bool -> unit
+(** Notify a composited view that the host transferred keyboard focus. *)
+
+val text_input_area : t -> ((int * int * int * int) * bool) option
+(** [Some ((x, y, width, height), secure)] if a focused Wayland view requests text
+    input. The caret rectangle uses logical SDL window coordinates.
+    Use it with [SDL_SetTextInputArea] while this view owns text input.
+    [secure] requests SDL's password input mode. Recheck whether SDL text
+    input is active after pumping the view. The adapter may stop it when
+    WebKit cancels a live composition.
+    Returns [None] on overlay backends and outside an editable element. *)
+
+val dispatch_sdl_event : t -> nativeint -> bool
+(** Send the SDL pointer, scroll, key, or text event at this address to a
+    composited view. The host must first choose the focused view or hit
+    test in logical window coordinates. Use a live, polled [SDL_Event]. *)
 
 val backend_name : unit -> string
-(** ["wkwebview"], ["webkit2gtk"], ["webview2"], or ["none"]. *)
+(** ["wkwebview"], ["webkit2gtk"], ["wpe-webkit"], ["webview2"], or
+    ["none"]. Initialize SDL video before querying its Linux backend. *)
 
 val destroy : t -> unit
 (** Detaches and releases the view. Idempotent; the handle must not be
     used afterwards (a handle dropped without [destroy] is finalized,
-    but engines release faster when asked). *)
+    but engines release faster when asked).
+
+    On X11, explicitly destroy every attached webview before destroying
+    its native host window. *)
 
 (** {1 Navigation} *)
 
@@ -122,6 +149,14 @@ val url : t -> string
 (** Currently committed URL, or the last one requested. [""] when none. *)
 
 val is_loading : t -> bool
+
+val bypass_http_cache : t -> (bool -> unit) -> unit
+(** Ask WebView2 to bypass its HTTP cache for subsequent requests from this
+    view's top-level page. Out-of-process frames are outside its scope.
+    Once the host's Win32 message loop (or {!pump}) dispatches the native
+    completion, {!drain} invokes the callback with [true] on success or
+    [false] on failure. Other backends call back with [false] immediately.
+    The setting lasts until the view is destroyed. *)
 
 (** {1 Scripts} *)
 
@@ -145,12 +180,19 @@ val layout_webview : t -> rect -> unit
 (** The placement contract: the host calls this every frame with the
     rect layout assigned to the view. Cheap when unchanged. *)
 
+val layout_webview_clipped : t -> frame:rect -> clip:rect -> unit
+(** Place a view using its full [frame] and a nonempty visible intersection
+    [clip], both in top-left logical points. WKWebView clips the full viewport
+    without resizing it. WebKitGTK/X11 and WebView2 size the view to [clip].
+    Composited views use [frame] and the host clips their output.
+    Use {!set_visible} for an empty intersection. *)
+
 val set_frame : t -> rect -> unit
 (** Alias of {!layout_webview}. *)
 
 val frame : t -> rect
-(** The native view's current frame in top-left logical points —
-    readback for tests and debugging. *)
+(** The native overlay's visible frame, or the full frame for composited
+    views, in top-left logical points. X11 overlay readback returns zeros. *)
 
 val capture_page : t -> bytes option
 (** [capture_page t] snapshots the visible page as PNG bytes. Pumps the

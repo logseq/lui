@@ -412,9 +412,14 @@ let popup_kind = function
    the box, later children overlay it (mirrors the web grid 1/1
    treatment). *)
 let zstack_kind = function
-  | "overlay" | "stack" | "resizable"
-  | "view-that-fits" -> true
+  | "overlay" | "stack" | "resizable" -> true
   | _ -> false
+
+let set_fit_axis store id kind node =
+  if kind = "view-that-fits" then
+    let axis = if pstr store id "orientation" = Some "vertical"
+      then Lui_flex.Vertical else Lui_flex.Horizontal in
+    Lui_flex.set_fit_axis node (Some axis)
 
 let scroll_kind = function
   | "scroll" | "list" | "virtual-list" -> true
@@ -441,7 +446,10 @@ let popup_has_edges store id =
    containers lay children out along the main axis. An explicit
    [orientation] prop wins over the kind default. *)
 let direction_of ~store ~id kind : Lui_flex.flex_direction =
-  match pstr store id "orientation" with
+  (* Fitting orientation controls measurement. The selected child fills
+     the cell's width through cross-axis stretch. *)
+  if kind = "view-that-fits" then Column
+  else match pstr store id "orientation" with
   | Some "horizontal" -> Row
   | Some "vertical" -> Column
   | _ -> (
@@ -565,6 +573,13 @@ let style_of ?(scale = 1.) ?(viewport = (0., 0.)) store id : Lui_flex.style =
         | Some "lg" | Some "large" -> (Unset, Pt (44. *. scale))
         | Some _ -> (Unset, Pt (40. *. scale))
         | None -> (Unset, Unset))
+    | "menu-trigger"
+      when (match pstr store id "icon" with Some name -> name <> "" | None -> false)
+           && Option.value ~default:"" (pstr store id "text") = "" ->
+      (* The dropdown is out of flow, leaving the icon as the trigger's
+         only content. Keep its chrome the same size as it opens. *)
+      let size = Pt (32. *. scale) in
+      (size, size)
     | "icon" -> (
       (* A bare icon's [size] picks its glyph box like the web's
          ti-size utilities (sm→14², lg→20², default 16²). *)
@@ -1143,7 +1158,16 @@ let popup_min_style ctx id cids kids (style : Lui_flex.style) : Lui_flex.style =
 
 let image_measure_of ctx id _node ~width ~width_mode ~height ~height_mode =
   match ctx.image_measure id with
-  | None -> {Lui_flex.width=0.;height=0.}
+  | None -> (
+    (* Browser images expose their alt text as the inline fallback while
+       loading or after a decode failure. Measure that text instead of
+       collapsing the element to zero when it has no intrinsic bitmap. *)
+    match Lui_store.string_prop ctx.store id "alt" with
+    | Some alt when alt <> "" -> (
+      match ctx.tm id alt width height with
+      | Some (width, height) -> { Lui_flex.width; height }
+      | None -> { Lui_flex.width = 0.; height = 0. })
+    | _ -> {Lui_flex.width=0.;height=0.})
   | Some (natural_width,natural_height) ->
       let source_width=Option.value (pnum ctx.store id "source-width") ~default:natural_width
       and source_height=Option.value (pnum ctx.store id "source-height") ~default:natural_height in
@@ -1302,6 +1326,7 @@ let rec build ctx ~owner_id ~pkind ~pid ~index id : (Lui_flex.node * int) list =
     let style = popup_min_style ctx id cids kids style in
     let m = measure_for ctx id ~kids in
     let node = Lui_flex.create ~style ?measure:m kids in
+    set_fit_axis ctx.store id kind node;
     Hashtbl.replace ctx.nodes id node;
     Hashtbl.replace ctx.applied id style;
     Hashtbl.replace ctx.owner id owner_id;
@@ -1607,10 +1632,71 @@ let refine_popups ctx =
   (* Bottom y of the last placed toast per containing block, so a
      viewport's toasts stack downward like the web viewport. *)
   let toast_next = Hashtbl.create 2 in
+  let toast_gap = 8. *. ctx.scale in
+  let toast_width = Float.min (360. *. ctx.scale)
+    (Float.max 0. (ctx.vw -. 32. *. ctx.scale)) in
+  let toast_style (style : Lui_flex.style) =
+    let width = match style.width with Unset -> Pt toast_width | width -> width in
+    { style with width; max_width = Pt toast_width }
+  in
+  let anchored sid =
+    List.exists (has_prop ctx.store sid) ["x"; "y"; "anchor"]
+    || (match Lui_store.parent ctx.store sid with
+        | Some p -> Lui_store.kind ctx.store p = "menu-trigger"
+        | None -> false)
+  in
+  let toast_owner sid = Hashtbl.find_opt ctx.owner sid in
+  let toast_stacks = Hashtbl.create 2 in
+  List.iter (fun (node, sid) ->
+    if Lui_store.kind ctx.store sid = "toast"
+       && not (anchored sid || popup_has_edges ctx.store sid)
+    then
+      let owner = toast_owner sid in
+      let stack = Option.value ~default:[] (Hashtbl.find_opt toast_stacks owner) in
+      Hashtbl.replace toast_stacks owner ((node, sid) :: stack))
+    !(ctx.popups);
+  (* Measure stacked cards at their actual wrapping width. Short follow-up
+     messages can then keep their full height while long bodies share a
+     constrained viewport. *)
+  let toast_heights = Hashtbl.create 4 in
+  let toasts_remaining = Hashtbl.create 2 in
+  Hashtbl.iter (fun owner -> function
+    | [] | [_] -> ()
+    | stack ->
+      let count, total = List.fold_left (fun (count, total) (node, sid) ->
+        match Hashtbl.find_opt ctx.applied sid with
+        | None -> count, total
+        | Some style ->
+          Lui_flex.set_style node (toast_style style);
+          Lui_flex.compute_layout node ~width:Lui_flex.undefined
+            ~height:Lui_flex.undefined ();
+          let height = (Lui_flex.absolute_layout node).h in
+          Lui_flex.set_style node style;
+          Hashtbl.replace toast_heights sid height;
+          count + 1, total +. height) (0, 0.) stack in
+      Hashtbl.replace toasts_remaining owner (count, total))
+    toast_stacks;
+  let toast_budget sid available =
+    match Hashtbl.find_opt toast_heights sid with
+    | None -> available
+    | Some height ->
+      let owner = toast_owner sid in
+      let count, total = Hashtbl.find toasts_remaining owner in
+      let later = count - 1 in
+      let later_height = Float.max 0. (total -. height) in
+      Hashtbl.replace toasts_remaining owner (later, later_height);
+      let usable = Float.max 0. (available -. toast_gap *. float_of_int later) in
+      let later_share = usable *. float_of_int later /. float_of_int count in
+      usable -. Float.min later_height later_share
+  in
   (* Ancestor surfaces are positioned before the final flex pass. Resolve
      descendant anchors in that final coordinate space, especially when a
      viewport collision clamps a menu inside a newly centered dialog. *)
   let placed = Hashtbl.create 4 in
+  (* Popup refinement can shrink max extents before placement. Preserve
+     that constrained style for fixed popups; otherwise the fixed-edge
+     conversion below would restore the uncapped extents. *)
+  let refined_styles = Hashtbl.create 4 in
   let final_rect sid node =
     match Hashtbl.find_opt placed sid with
     | Some r -> r
@@ -1809,6 +1895,7 @@ let refine_popups ctx =
                    Pt (Float.min available declared));
               max_height }
           in
+          Hashtbl.replace refined_styles sid pstyle;
           Lui_flex.set_style pnode pstyle;
           Lui_flex.compute_layout pnode ~width:Lui_flex.undefined
             ~height:Lui_flex.undefined ();
@@ -1821,22 +1908,26 @@ let refine_popups ctx =
           and _mb =
             edge_px ~owner:pr.h pstyle.margin.bottom pstyle.margin.vertical pstyle.margin
           in
-          let anchored =
-            List.exists (has_prop ctx.store sid) [ "x"; "y"; "anchor" ]
-            || (* trigger-owned menu panels anchor below their trigger *)
-               (match Lui_store.parent ctx.store sid with
-                | Some p -> Lui_store.kind ctx.store p = "menu-trigger"
-                | None -> false)
-          in
-          if (not anchored) && popup_has_edges ctx.store sid then ()
+          let is_anchored = anchored sid in
+          if (not is_anchored) && popup_has_edges ctx.store sid then ()
           else
           let kind = Lui_store.kind ctx.store sid in
-          (* Toasts keep the shared 22.5rem viewport cap. *)
+          let toast_top () =
+            Option.value (Hashtbl.find_opt toast_next (cb.x, cb.y))
+              ~default:(cb.y +. 48. *. ctx.scale) in
+          (* Give text a definite wrapping width and leave both viewport
+             gutters available even when the window is narrower than the card. *)
           (match kind with
            | "toast" ->
-             let w = Float.min (360. *. ctx.scale) ctx.vw in
-             Lui_flex.set_style pnode
-               { pstyle with max_width = Pt w };
+             let pstyle = toast_style pstyle in
+             let max_height =
+               if is_anchored then pstyle.max_height
+               else
+                 let remaining = ctx.vh -. toast_top () -. 16. *. ctx.scale in
+                 let available = toast_budget sid remaining in
+                 let limit = len_px ~owner:ctx.vh pstyle.max_height in
+                 Pt (Float.max 0. (Float.min available limit)) in
+             Lui_flex.set_style pnode { pstyle with max_height };
              Lui_flex.compute_layout pnode ~width:Lui_flex.undefined
                ~height:Lui_flex.undefined ()
            | _ -> ());
@@ -1859,7 +1950,9 @@ let refine_popups ctx =
                 if prp.h <= first || first >= other then preferred, first
                 else (if preferred = "above" then "below" else "above"), other in
               if available < prp.h then begin
-                Lui_flex.set_style pnode {pstyle with max_height = Pt available};
+                let side_style = { pstyle with max_height = Pt available } in
+                Hashtbl.replace refined_styles sid side_style;
+                Lui_flex.set_style pnode side_style;
                 Lui_flex.compute_layout pnode ~width:Lui_flex.undefined ~height:Lui_flex.undefined ();
                 Lui_flex.absolute_layout pnode, Some side
               end else prp, Some side
@@ -1877,7 +1970,7 @@ let refine_popups ctx =
             (ax -. pr.x -. bor_l -. ml, ay -. pr.y -. bor_t -. mt)
           in
           let left, top =
-            if anchored then
+            if is_anchored then
               abs_of
                 (match Option.bind psid_opt (fun parent -> select_alignment sid parent prp) with
                  | Some xy -> xy
@@ -1902,19 +1995,14 @@ let refine_popups ctx =
               | "toast" ->
                 (* Web .lui-toast-viewport: top:3rem right:1rem
                    (2rem when vw ≥ 500px), stacking downward. *)
-                let top_m = 48. *. ctx.scale
-                and right_m =
+                let right_m =
                   (if ctx.vw >= 500. *. ctx.scale then 32. else 16.)
                   *. ctx.scale
                 in
-                let y =
-                  match Hashtbl.find_opt toast_next (cb.x, cb.y) with
-                  | Some next -> next
-                  | None -> cby +. top_m
-                in
+                let y = toast_top () in
                 Hashtbl.replace toast_next (cb.x, cb.y)
-                  (y +. prp.h +. (8. *. ctx.scale));
-                (cbx +. cb.w -. prp.w -. right_m -. bor_r -. mr, y)
+                  (y +. prp.h +. toast_gap);
+                (cbx +. cb.w -. prp.w -. right_m -. bor_r -. mr, y -. pr.y)
               | _ -> center
           in
           (* Pin the viewport-measured box as explicit dimensions —
@@ -1944,6 +2032,150 @@ let refine_popups ctx =
   let pending = Hashtbl.create (List.length ordered)
   and visited = Hashtbl.create (List.length ordered) in
   List.iter (fun ((_,id) as popup) -> Hashtbl.add pending id popup) ordered;
+  (* [position:fixed] uses the viewport as its containing block even
+     when the flex parent is a collapsed overlay wrapper. Convert the
+     viewport-relative result back into the parent's absolute-position
+     coordinate space before the final layout pass. *)
+  let depth id =
+    let rec go id n =
+      match Hashtbl.find_opt ctx.owner id with
+      | Some parent when parent <> frame_id -> go parent (n + 1)
+      | _ -> n
+    in
+    go id 0
+  in
+  let fixed_entries =
+    Hashtbl.fold
+      (fun id node acc ->
+        if pstr ctx.store id "position" = Some "fixed"
+           && List.exists (has_prop ctx.store id)
+                [ "inset"; "inset-top"; "inset-right"; "inset-bottom"; "inset-left" ]
+        then (id, node) :: acc
+        else acc)
+      ctx.nodes []
+    |> List.sort (fun (a, _) (b, _) -> compare (depth a) (depth b))
+  in
+  let fixed_rects = Hashtbl.create 8 in
+  let correct_fixed fixed =
+    List.iter
+    (fun (sid, node) ->
+      match ( (match Hashtbl.find_opt refined_styles sid with
+               | Some style -> Some style
+               | None -> Hashtbl.find_opt ctx.applied sid),
+              Hashtbl.find_opt ctx.owner sid,
+              Lui_flex.parent node ) with
+      | Some pstyle, Some owner, Some parent_node ->
+          let pr, parent_style =
+            if owner = frame_id then
+              ({ Lui_flex.x = 0.; y = 0.; w = ctx.vw; h = ctx.vh }, None)
+            else
+              let rect =
+                match Hashtbl.find_opt fixed_rects owner with
+                | Some rect -> rect
+                | None -> final_rect owner parent_node
+              in
+              (rect, Hashtbl.find_opt ctx.applied owner)
+          in
+          let bor_l, bor_t =
+            match parent_style with
+            | Some (parent_style : Lui_flex.style) ->
+              ( edge_px ~owner:pr.w parent_style.border.left
+                  parent_style.border.horizontal parent_style.border,
+                edge_px ~owner:pr.h parent_style.border.top
+                  parent_style.border.vertical parent_style.border )
+            | None -> (0., 0.)
+          in
+          let ml = edge_px ~owner:pr.w pstyle.margin.left
+              pstyle.margin.horizontal pstyle.margin
+          and mt = edge_px ~owner:pr.h pstyle.margin.top
+              pstyle.margin.vertical pstyle.margin
+          and mr = edge_px ~owner:pr.w pstyle.margin.right
+              pstyle.margin.horizontal pstyle.margin
+          and mb = edge_px ~owner:pr.h pstyle.margin.bottom
+              pstyle.margin.vertical pstyle.margin in
+          let current = Lui_flex.absolute_layout node in
+          let defined = function Lui_flex.Unset | Lui_flex.Auto -> false | _ -> true in
+          let edge_len named axis (edges : Lui_flex.edges) =
+            if defined named then named
+            else if defined axis then axis
+            else edges.all
+          in
+          let left_len = edge_len pstyle.position.left pstyle.position.horizontal pstyle.position
+          and right_len = edge_len pstyle.position.right pstyle.position.horizontal pstyle.position
+          and top_len = edge_len pstyle.position.top pstyle.position.vertical pstyle.position
+          and bottom_len = edge_len pstyle.position.bottom pstyle.position.vertical pstyle.position in
+          let x_fixed = defined left_len || defined right_len
+          and y_fixed = defined top_len || defined bottom_len in
+          let x =
+            if defined left_len then len_px ~owner:ctx.vw left_len +. ml
+            else if defined right_len then
+              ctx.vw -. current.w -. len_px ~owner:ctx.vw right_len -. mr
+            else current.x
+          and y =
+            if defined top_len then len_px ~owner:ctx.vh top_len +. mt
+            else if defined bottom_len then
+              ctx.vh -. current.h -. len_px ~owner:ctx.vh bottom_len -. mb
+            else current.y
+          in
+          let left = x -. pr.x -. bor_l -. ml
+          and top = y -. pr.y -. bor_t -. mt in
+          Hashtbl.replace fixed_rects sid { current with Lui_flex.x = x; y };
+          Lui_flex.set_style node
+            { pstyle with
+              position =
+                { Lui_flex.edges_auto with
+                  left = (if x_fixed then Pt left else left_len);
+                  right = (if x_fixed then (if defined left_len && defined right_len then right_len else Unset) else right_len);
+                  top = (if y_fixed then Pt top else top_len);
+                  bottom = (if y_fixed then (if defined top_len && defined bottom_len then bottom_len else Unset) else bottom_len) } }
+      | _ -> ())
+      fixed
+  in
+  (* Correct fixed surfaces at the point their containing popup becomes
+     final: viewport-fixed nodes outside popups first, then each popup's
+     fixed descendants immediately after that popup is placed. Descendant
+     popups therefore read corrected anchor geometry, while fixed nodes
+     still compensate for centered or clamped ancestors. *)
+  let rec nearest_popup id =
+    if Hashtbl.mem pending id then Some id
+    else
+      match Hashtbl.find_opt ctx.owner id with
+      | Some parent when parent <> frame_id -> nearest_popup parent
+      | _ -> None
+  in
+  let root_fixed = ref [] in
+  let popup_fixed = Hashtbl.create 4 in
+  List.iter
+    (fun (sid, node) ->
+      match nearest_popup sid with
+      | None -> root_fixed := (sid, node) :: !root_fixed
+      | Some owner ->
+        let members =
+          match Hashtbl.find_opt popup_fixed owner with
+          | Some members -> members
+          | None ->
+            let members = ref [] in
+            Hashtbl.replace popup_fixed owner members;
+            members
+        in
+        members := (sid, node) :: !members)
+    fixed_entries;
+  let fixed_members sid =
+    match Hashtbl.find_opt popup_fixed sid with
+    | Some members -> List.rev !members
+    | None -> []
+  in
+  let publish_fixed fixed =
+    List.iter
+      (fun (sid, _) ->
+        match Hashtbl.find_opt fixed_rects sid with
+        | Some rect -> Hashtbl.replace placed sid rect
+        | None -> ())
+      fixed
+  in
+  let root_fixed = List.rev !root_fixed in
+  correct_fixed root_fixed;
+  publish_fixed root_fixed;
   let rec visit ((_,sid) as popup) =
     if not (Hashtbl.mem visited sid) then begin
       let rec ancestor id =
@@ -1957,13 +2189,19 @@ let refine_popups ctx =
       in
       ancestor sid;
       Hashtbl.add visited sid ();
-      refine popup
+      refine popup;
+      let fixed = fixed_members sid in
+      correct_fixed fixed;
+      publish_fixed fixed
     end
   in
   (* Full rebuilds register children before parents; incremental mounts
      can do the reverse. Respect ancestor dependencies in both cases,
-     preserving registration order for unrelated surfaces and toasts. *)
-  List.iter visit ordered
+     preserving registration order for unrelated surfaces and toasts.
+     Popups themselves still run exactly once, so stateful placement such
+     as toast stacking cannot drift. *)
+  List.iter visit ordered;
+  Hashtbl.length fixed_rects > 0
 
 (* Union of the frame children's absolute rect edges — the extent the
    laid-out content actually occupies. *)
@@ -1993,6 +2231,10 @@ let update_rect (t : t) id r =
    | _ | exception Not_found -> Hashtbl.replace t.rect_changed id ());
   Hashtbl.replace t.rects id r'
 
+(* A private sentinel lets the geometry refresh cache hidden descendants
+   without allocating an option for every visible node. *)
+let hidden_rect : Lui_flex.rect = { x = 0.; y = 0.; w = 0.; h = 0. }
+
 let absolute_reader (t : t) =
   let resolved = Hashtbl.create (Hashtbl.length t.nodes) in
   let frame = Lui_flex.layout (Option.get t.root) in
@@ -2000,19 +2242,32 @@ let absolute_reader (t : t) =
     match Hashtbl.find resolved id with
     | rect -> rect
     | exception Not_found ->
-      let local = Lui_flex.layout (Hashtbl.find t.nodes id) in
-      let owner = Hashtbl.find t.owner id in
-      let parent = if owner=frame_id then frame else read owner in
-      (* Keep ancestor positions unsnapped: only the exported leaf edges
-         round to device pixels, so fractional offsets cannot accumulate. *)
-      let rect = {local with Lui_flex.x=parent.x +. local.x; y=parent.y +. local.y} in
+      let node = Hashtbl.find t.nodes id in
+      let rect =
+        if Lui_flex.fit_child_hidden node then hidden_rect
+        else
+          let owner = Hashtbl.find t.owner id in
+          let parent = if owner=frame_id then frame else read owner in
+          if parent == hidden_rect then hidden_rect
+          else
+            (* Keep ancestor positions unsnapped until the rect is exported. *)
+            let local = Lui_flex.layout node in
+            {local with Lui_flex.x=parent.x +. local.x; y=parent.y +. local.y}
+      in
       Hashtbl.add resolved id rect;
       rect in
   read
 
+let collect_rect t id rect =
+  if rect != hidden_rect then update_rect t id rect
+  else if Hashtbl.mem t.rects id then begin
+    Hashtbl.remove t.rects id;
+    Hashtbl.replace t.rect_changed id ()
+  end
+
 let collect (t : t) =
   let read = absolute_reader t in
-  Hashtbl.iter (fun id _ -> update_rect t id (read id)) t.nodes
+  Hashtbl.iter (fun id _ -> collect_rect t id (read id)) t.nodes
 
 let collect_text_flows ctx =
   let live = Hashtbl.create (Hashtbl.length ctx.eng.flow_owners) in
@@ -2215,8 +2470,8 @@ let build_vrows _t ctx store (v : vlist) ~first ~last =
         refine_grids rctx ~relayout:(fun () ->
           Lui_flex.compute_layout root ~width:v.cross_size
             ~height:Lui_flex.undefined ());
-        refine_popups rctx;
-        (if !(rctx.grids) <> [] || !(rctx.popups) <> [] then
+        let fixed = refine_popups rctx in
+        (if fixed || !(rctx.grids) <> [] || !(rctx.popups) <> [] then
            Lui_flex.compute_layout root ~width:v.cross_size
              ~height:Lui_flex.undefined ());
         vlist_measure v i (Lui_flex.absolute_layout root).h;
@@ -2323,14 +2578,20 @@ let collect_vlist t (v : vlist) =
        Hashtbl.remove t.rects id)
     v.mounted_ids;
   let ids = ref [] in
-  Hashtbl.iter
+  let rec candidate_hidden f =
+    Lui_flex.fit_child_hidden f
+    || match Lui_flex.parent f with
+       | Some parent -> candidate_hidden parent
+       | None -> false
+  in
+  if Hashtbl.mem t.rects v.vid then Hashtbl.iter
     (fun i (row : vrow) ->
        let ry = v.origin_main +. v.bor0 +. v.pad0 +. bit_sum v.bit i in
        let rr = Lui_flex.absolute_layout row.rf in
        List.iter
          (fun id ->
             match Hashtbl.find_opt v.nodes id with
-            | Some f ->
+            | Some f when not (candidate_hidden f) ->
               let r = Lui_flex.absolute_layout f in
               (* Row rects share the engine's snapped scene_rect —
                  paint, hit-test and retained pieces all read the same
@@ -2350,7 +2611,7 @@ let collect_vlist t (v : vlist) =
               Hashtbl.remove prev id;
               Hashtbl.replace t.rects id r';
               ids := id :: !ids
-            | None -> ())
+            | Some _ | None -> ())
          row.rids)
     v.rows;
   (* Rows that slid out of the window lost their rect. *)
@@ -2691,6 +2952,7 @@ let restyle_gen_at ctx o g index =
        Hashtbl.replace ctx.applied g style;
        Hashtbl.replace ctx.owner g o;
        let kind = Lui_store.kind ctx.store g in
+       set_fit_axis ctx.store g kind f;
        unregister ctx g;
        register ctx g kind f style)
   | None -> ()
@@ -2928,7 +3190,7 @@ let apply_journal_op ctx (op : patch_op) =
    moves its siblings, so the refresh root is the owner — the flex
    parent — not the changed node). [frame_id] dirties everything. *)
 let rec refresh_sub ctx read sid =
-  if Hashtbl.mem ctx.nodes sid then update_rect ctx.eng sid (read sid);
+  if Hashtbl.mem ctx.nodes sid then collect_rect ctx.eng sid (read sid);
   List.iter
     (fun e -> List.iter (fun g -> refresh_sub ctx read g) e.gens)
     (pkids_of ctx sid)
@@ -2993,8 +3255,8 @@ let finish ctx (t : t) ~width ~height ~vport ~full =
     (* A table can resize a grid inside a cell. *)
     (if tables <> [] then refine_grids ctx ~relayout:(fun () ->
        Lui_flex.compute_layout root ~width:ew ~height:eh ()));
-    refine_popups ctx;
-    (if !(ctx.grids) <> [] || !(ctx.popups) <> [] then
+    let fixed = refine_popups ctx in
+    (if fixed || !(ctx.grids) <> [] || !(ctx.popups) <> [] then
        Lui_flex.compute_layout root ~width:ew ~height:eh ());
     t.extent <- (ew, eh);
     (* Virtual lists learn their content geometry only after the frame
@@ -3292,6 +3554,21 @@ let layout_hook (t : t) id =
   | None -> Lui_paint.placement_of_rect (Lui_scene.rect 0. 0. 0. 0.)
 
 let rect (t : t) id = Hashtbl.find_opt t.rects id
+
+let fit_child_hidden (t : t) id =
+  let rec virtual_node ancestor =
+    match Hashtbl.find_opt t.sparent ancestor with
+    | None -> None
+    | Some parent ->
+      match Hashtbl.find_opt t.vlists parent with
+      | Some v -> Hashtbl.find_opt v.nodes id
+      | None -> virtual_node parent
+  in
+  let node = match Hashtbl.find_opt t.nodes id with
+    | Some _ as node -> node
+    | None -> virtual_node id
+  in
+  Option.fold ~none:false ~some:Lui_flex.fit_child_hidden node
 
 let run ?(scale = 1.) ?hidden ?ctx_anchor store ~measure ~width ~height =
   let t = create () in

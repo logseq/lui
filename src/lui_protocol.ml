@@ -287,6 +287,7 @@ type property =
   | Transition
   | Inert
   | NavigateEnabled
+  | NavigationKeyEnabled
   | FirstPaneWidth
   | GridColumnSpan
   | LabelOpacity
@@ -535,10 +536,11 @@ let event_supported kind event =
     kind = TextField || kind = SecureField || kind = Input
     || kind = SearchField || kind = Textarea
   | NavigationKey (_, key, _) ->
-    (kind = Button || kind = Row || kind = Box) &&
-    (List.mem key
-      ["ArrowLeft";"ArrowRight";"ArrowUp";"ArrowDown";"Home";"End";"PageUp";"PageDown"]
-    || (kind = Row || kind = Box) && List.mem key ["Enter";" ";"Escape"])
+    (kind = Textarea && key = "Enter")
+    || (kind = Button || kind = Row || kind = Box)
+       && (List.mem key
+             ["ArrowLeft";"ArrowRight";"ArrowUp";"ArrowDown";"Home";"End";"PageUp";"PageDown"]
+           || (kind = Row || kind = Box) && List.mem key ["Enter";" ";"Escape"])
   | TextChanged _ | SelectionChanged _ | TextEdit _ ->
     (match kind with
     | TextField
@@ -643,8 +645,13 @@ let event_supported_for_lookup kind lookup event =
   | SelectionChanged _ -> enabled SelectionEnabled && event_supported kind event
   | TextEdit _ -> enabled EditEnabled && event_supported kind event
   | (Press _ | PressModifiers _) when kind = Link -> enabled PressEnabled
-  | NavigatePrevious _ | NavigateNext _ | NavigationKey _ ->
+  | NavigatePrevious _ | NavigateNext _ ->
     enabled NavigateEnabled
+    && lookup Enabled <> Some (BoolValue false)
+    && event_supported kind event
+  | NavigationKey _ ->
+    (if kind = Textarea then enabled NavigationKeyEnabled
+     else enabled NavigateEnabled)
     && lookup Enabled <> Some (BoolValue false)
     && event_supported kind event
   | _ ->
@@ -1164,6 +1171,7 @@ let common_property_supported kind property =
     kind = Button || kind = Row || kind = Box
     || kind = TextField || kind = SecureField || kind = Input
     || kind = SearchField || kind = Textarea
+  | NavigationKeyEnabled -> kind = Textarea
   | SubmitEnabled -> event_supported kind (Submit 0)
   | DoublePressEnabled -> kind = ListItem
   | AppearEnabled -> kind <> Root
@@ -1465,7 +1473,8 @@ let property_supported kind property =
         ]
     | Dialog ->
       List.mem property
-        [DescriptionValue; BackgroundValue; ForegroundValue; BorderColorValue; BorderWidth; CornerRadius; Gap]
+        [ AccessibilityLabel; DescriptionValue; BackgroundValue; ForegroundValue
+        ; BorderColorValue; BorderWidth; CornerRadius; Gap ]
       || common_property_supported kind property
     | FilePreview ->
       property = PathValue || property = PointerEnabled
@@ -1759,6 +1768,7 @@ let property_value_supported property value =
   | ToggleEnabled, BoolValue _ -> true
   | PressEnabled, BoolValue _ -> true
   | NavigateEnabled, BoolValue _
+  | NavigationKeyEnabled, BoolValue _
   | SubmitEnabled, BoolValue _ -> true
   | DoublePressEnabled, BoolValue _ -> true
   | AppearEnabled, BoolValue _ -> true

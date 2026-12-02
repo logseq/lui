@@ -35,45 +35,79 @@ let set st ~id ~kbd =
   else { st with focused = id; kbd_visible = kbd }
 
 (* Hidden ancestors exclude controls from initial focus and Tab order. *)
-let rec chain_visible store id =
+let rec chain_visible ?(hidden = fun _ -> false) store id =
   if Lui_store.prop store id "visible" = Some (BoolValue false)
      || Lui_store.string_prop store id "display" = Some "none"
-     || not (Lui_store.anchor_available store id) then false
+     || not (Lui_store.anchor_available store id) || hidden id then false
   else
     match Lui_store.parent store id with
-    | Some parent -> chain_visible store parent
+    | Some parent -> chain_visible ~hidden store parent
     | None -> true
 
-let focusables store ~scope =
+let focusables ?hidden store ~scope =
   List.filter
     (fun id ->
        Lui_query.node_enabled store id
        && Lui_query.focus_candidate store id
-       && chain_visible store id
+       && chain_visible ?hidden store id
        && not (Lui_store.inert_in_chain store id)
        &&
        match scope with
        | None -> true
-       | Some ov -> id = ov || Lui_query.is_desc store id ov)
+       | Some ov -> Lui_query.in_scope store ~scope:ov id)
     (Lui_store.preorder store)
 
 (* Next focusable in tab order; wraps. 0 when no focusable exists. *)
-let step store ~scope ~cur ~dir =
+let step ?hidden store ~scope ~cur ~dir =
   let sequential id =
     match Lui_query.data_attr store id "tabindex" with
     | None -> true
     | Some value -> int_of_string value >= 0
   in
-  match List.filter sequential (focusables store ~scope) with
+  match List.filter sequential (focusables ?hidden store ~scope) with
   | [] -> 0
   | ids ->
     let n = List.length ids in
-    let idx =
-      match Lui_query.index_of cur ids with
-      | Some i -> i
-      | None -> if dir > 0 then -1 else n
-    in
-    List.nth ids (((idx + dir) mod n + n) mod n)
+    (match Lui_query.index_of cur ids with
+     | Some i -> List.nth ids (((i + dir) mod n + n) mod n)
+     | None ->
+       let positional =
+         let origin_in_traversal_tree =
+           Lui_store.mem store cur
+           && not (Lui_query.node_enabled store cur)
+           && Lui_query.focus_candidate store cur
+           && chain_visible ?hidden store cur
+           && not (Lui_store.inert_in_chain store cur)
+           &&
+           match scope with
+           | None -> true
+           | Some ov -> Lui_query.in_scope store ~scope:ov cur
+         in
+         if origin_in_traversal_tree then begin
+           let order = Lui_store.preorder store in
+           let positions = Hashtbl.create (List.length order) in
+           List.iteri (fun index id -> Hashtbl.replace positions id index) order;
+           match Hashtbl.find_opt positions cur with
+           | None -> None
+           | Some cur_pos ->
+             List.fold_left
+               (fun best id ->
+                  let pos = Hashtbl.find positions id in
+                  let after = pos > cur_pos and before = pos < cur_pos in
+                  if (dir > 0 && after) || (dir <= 0 && before) then
+                    match best with
+                    | Some (best_pos, _)
+                        when (dir > 0 && pos >= best_pos)
+                          || (dir <= 0 && pos <= best_pos) -> best
+                    | _ -> Some (pos, id)
+                  else best)
+               None ids
+             |> Option.map snd
+         end else None
+       in
+       (match positional with
+        | Some id -> id
+        | None -> if dir > 0 then List.hd ids else List.nth ids (n - 1)))
 
 (* Store-sync half A: the focused node disappeared — ask the driver
    to drop focus ([`Focus (0, false)] intent). *)
@@ -94,16 +128,16 @@ let refresh_seen previous ids =
 (* Store-sync half B: first not-yet-seen visible autofocus control in
    the active overlay scope. The seen set is refreshed to whatever
    carries autofocus now (it is a mount-lifecycle record). *)
-let scan_autofocus store st ~scope:ov_id =
+let scan_autofocus ?hidden store st ~scope:ov_id =
   let now = ref [] and candidate = ref None in
   Lui_store.iter_preorder store (fun id ->
-    if Lui_store.bool_prop store id "autofocus" && chain_visible store id
+    if Lui_store.bool_prop store id "autofocus" && chain_visible ?hidden store id
        && not (Lui_store.inert_in_chain store id) then begin
       now := id :: !now;
       if !candidate = None && not (IntSet.mem id st.autofocus_seen)
          && Lui_query.node_enabled store id
          && Lui_query.focus_candidate store id
-         && (ov_id = 0 || id = ov_id || Lui_query.is_desc store id ov_id)
+         && Lui_query.in_scope store ~scope:ov_id id
       then candidate := Some id
     end);
   ({ st with autofocus_seen = refresh_seen st.autofocus_seen !now }, !candidate)

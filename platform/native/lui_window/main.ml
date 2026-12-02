@@ -395,6 +395,9 @@ let tick ?(live_resize = false) (s : surf) ~t0 =
   Ui.tick_scrollbars s.ui ~now_ms;
   ignore (Lui_app.flush d.app);
   apply_actions s (Ui.store_changed s.ui store);
+  if not !headless then
+    apply_actions s (Ui.tick_toasts s.ui store
+      ~pointer_in_window:(Sdl.has_mouse_focus d.sdl) ~now_ms:(perf_s () *. 1000.));
   (* Effects can dispatch back into the app — flush once more so the
      patches they produced land in this same frame instead of waiting
      for the next wake-up. *)
@@ -428,7 +431,8 @@ let tick ?(live_resize = false) (s : surf) ~t0 =
      let repaint_start = perf_s () in
      apply_actions s (snd (Assembly.repaint s.driver.asm));
      let repaint_ms = (perf_s () -. repaint_start) *. 1000. in
-     ignore (Lui_a11y.sync d.a11y);
+     ignore (Lui_a11y.sync
+       ~visibility_changed:(Assembly.take_fitting_visibility_changes d.asm) d.a11y);
      if !(d.gl_live_cell) then begin
        (match !(d.gctx_cell) with
         | Some c -> ignore (Sdl.gl_make_current d.sdl c)
@@ -752,7 +756,7 @@ let open_window ~title ~idx =
   ignore (Assembly.repaint asm);
   (* The a11y forest mirrors the store: synced after every repaint,
      focused along with the Ui focus, dumped on request and at quit. *)
-  let a11y = Lui_a11y.of_store store in
+  let a11y = Lui_a11y.of_store ~hidden:(Lui_host.fit_child_hidden host) store in
   (* Caret rect of the focused field, device px — the candidate-window
      anchor while composing. *)
   let caret_rect () = Assembly.caret_rect asm in

@@ -256,7 +256,13 @@ let test_notif_value () =
   let n = node ~role:Lui_a11y.Text_field ~value:(vt "ab") () in
   check (list notif_testable) "text -> Value.Value"
     [ (Prop (prop_value, V_str "a", V_str "ab"), On_element) ]
-    (notifs ~old:(Some o) ~cur:(Some n))
+    (notifs ~old:(Some o) ~cur:(Some n));
+  let before = node ~role:Lui_a11y.Text_area ~value:(vt "text") () in
+  let after = node ~role:Lui_a11y.Text_area ~value:(vt "text") ~read_only:true () in
+  let value_is_read_only_property = 30046 in
+  check (list notif_testable) "editor becoming read-only -> Value.IsReadOnly"
+    [ (Prop (value_is_read_only_property, V_bool false, V_bool true), On_element) ]
+    (notifs ~old:(Some before) ~cur:(Some after))
 
 let test_notif_events () =
   let open Lui_ax_windows in

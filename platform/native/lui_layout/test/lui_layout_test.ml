@@ -568,6 +568,24 @@ let test_text_measured () =
   Lui_layout.sync ~measure ~width:200. ~height:100. t store;
   check_some_rect "text" 0. 0. 80. 12. (Lui_layout.rect t 3)
 
+let test_image_alt_fallback_measure () =
+  let store = Lui_store.create () in
+  apply store
+    [ CreateNode (1, Root); CreateNode (10, Row); CreateNode (2, Image);
+      InsertChild (1, 10, 0); InsertChild (10, 2, 0);
+      SetProp (2, AltValue, StringValue "missing image") ];
+  let layout = Lui_layout.create () in
+  let measure id text _w _h =
+    if id = 2 && text = "missing image" then Some (64., 13.)
+    else if id = 2 && text = "a much longer missing image label" then Some (96., 13.)
+    else None
+  in
+  Lui_layout.sync ~measure ~width:200. ~height:100. layout store;
+  check_some_rect "image alt fallback" 0. 0. 64. 13. (Lui_layout.rect layout 2);
+  apply store [SetProp (2, AltValue, StringValue "a much longer missing image label")];
+  Lui_layout.sync ~measure ~width:200. ~height:100. layout store;
+  check_some_rect "image alt updates invalidate layout" 0. 0. 96. 13. (Lui_layout.rect layout 2)
+
 let test_inline_white_space () =
   List.iter (fun scale ->
     List.iter (fun width ->
@@ -2031,6 +2049,72 @@ let test_menu_height_cap () =
         ])
     [ 1.; 2. ]
 
+(* Protect the intrinsic height of a toast whose body can scroll. *)
+let test_toast_content_height () =
+  List.iter (fun (body_height, viewport_height, with_action) ->
+    let store = Lui_store.create () and layout = Lui_layout.create () in
+    let backend = { backend_profile = profile MacOS GenericHost;
+      apply_batch = (fun batch -> Lui_store.apply_batch store batch; true) } in
+    let open Lui_elements in
+    let body_action =
+      if with_action then Some (`After (button ~height:28 ~text:"Copy" [])) else None in
+    let app = Lui_app.create backend () (fun () () -> ())
+      (fun _ _ _ -> column [toast ~padding:12
+        [toast_content ?body_action ~close:(box ~width:32 ~height:32 [])
+          [box ~height:body_height []]]]) in
+    Fun.protect ~finally:(fun () -> ignore (Lui_app.dispose app)) (fun () ->
+      ignore (Lui_app.start app);
+      ignore (Lui_app.flush app);
+      Lui_layout.sync ~width:640. ~height:viewport_height layout store;
+      let rect kind =
+        let id = List.find (fun id -> Lui_store.kind store id = kind)
+            (Lui_store.preorder store) in
+        Option.get (Lui_layout.rect layout id) in
+      let card = rect "toast" and scroll = rect "scroll" in
+      if with_action then begin
+        let copy = rect "button" in
+        check bool "body remains scrollable" true (scroll.h > 0. && scroll.h < 320.);
+        check bool "copy keeps enough height for its label" true (copy.h >= 24.);
+        check bool "copy stays below the scroll and inside the card" true
+          (copy.y >= scroll.y +. scroll.h && copy.y +. copy.h <= card.y +. card.h);
+        check bool "card fits below the top inset" true
+          (card.y +. card.h <= viewport_height)
+      end else begin
+        check (float eps) "body uses its height up to the scroll cap"
+          (float_of_int (min body_height 320)) scroll.h;
+        check (float 2.) "toast wraps content and padding"
+          (float_of_int (24 + max 32 (min body_height 320))) card.h
+      end))
+    [20, 720., false; 480, 720., false; 480, 400., true]
+
+let test_short_toast_stack () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  let backend = { backend_profile = profile MacOS GenericHost;
+    apply_batch = (fun batch -> Lui_store.apply_batch store batch; true) } in
+  let open Lui_elements in
+  let card body_height =
+    toast ~padding:12
+      [toast_content ~close:(box ~width:32 ~height:32 [])
+         [box ~height:body_height []]] in
+  let app = Lui_app.create backend () (fun () () -> ())
+      (fun _ _ _ -> column [card 480; card 44]) in
+  Fun.protect ~finally:(fun () -> ignore (Lui_app.dispose app)) (fun () ->
+    ignore (Lui_app.start app);
+    ignore (Lui_app.flush app);
+    Lui_layout.sync ~width:640. ~height:400. layout store;
+    let rects kind =
+      Lui_store.preorder store
+      |> List.filter_map (fun id ->
+        if Lui_store.kind store id = kind then Lui_layout.rect layout id else None) in
+    match rects "toast", rects "scroll" with
+    | [warning; error], [warning_body; error_body] ->
+      check bool "warning retains scrollable space" true (warning_body.h > 0.);
+      check bool "error stays below the warning" true
+        (error.y >= warning.y +. warning.h);
+      check (float eps) "error shows its full message" 44. error_body.h;
+      check bool "error stays in the viewport" true (error.y +. error.h <= 400.)
+    | _ -> fail "expected two toast cards and their scroll bodies")
+
 let test_popover_capped_content () =
   List.iter (fun scale ->
     let store=Lui_store.create () and layout=Lui_layout.create () in
@@ -2063,7 +2147,7 @@ let test_positioned_overlay_child kind position () =
       SetProp (2,BorderWidth,IntValue 0);
       CreateNode (3,Box); InsertChild (2,3,0);
       SetProp (3,HeightValue,IntValue 600);
-      CreateNode (4,kind); InsertChild (2,4,1);
+      CreateNode (4,kind); InsertChild (2,4,if parent_kind = ViewThatFits then 0 else 1);
       SetProp (4,Position,StringValue position);
       SetProp (4,InsetRight,FloatValue 32.); SetProp (4,InsetBottom,FloatValue 58.);
       SetProp (4,WidthValue,IntValue 200); SetProp (4,HeightValue,IntValue 180);
@@ -2086,6 +2170,69 @@ let test_positioned_overlay_child kind position () =
       RemoveProp (4,InsetBottom); SetProp (4,InsetTop,FloatValue 20.)];
     verify 640 720 64. 20.) [1.;2.])
     [Stack;Overlay;Panel;Card;Resizable;ViewThatFits]
+
+let test_fixed_child_escapes_zero_height_parent () =
+  List.iter (fun kind ->
+    List.iter (fun scale ->
+      let store = Lui_store.create () and layout = Lui_layout.create () in
+      apply store [CreateNode (1, Root); CreateNode (2, Stack);
+        InsertChild (1,2,0); SetProp (2,WidthValue,IntValue 640);
+        SetProp (2,HeightValue,IntValue 0); SetProp (2,PaddingValue,IntValue 0);
+        SetProp (2,BorderWidth,IntValue 0);
+        CreateNode (3,Box); InsertChild (2,3,0);
+        SetProp (3,HeightValue,IntValue 1);
+        CreateNode (4,kind); InsertChild (2,4,1);
+        SetProp (4,Position,StringValue "fixed");
+        SetProp (4,InsetRight,FloatValue 32.); SetProp (4,InsetBottom,FloatValue 58.);
+        SetProp (4,WidthValue,IntValue 200); SetProp (4,HeightValue,IntValue 180);
+        SetProp (4,PaddingValue,IntValue 0); SetProp (4,BorderWidth,IntValue 0);
+        CreateNode (5,Box); InsertChild (4,5,0);
+        SetProp (5,WidthValue,IntValue 40); SetProp (5,HeightValue,IntValue 32)];
+      Lui_layout.sync ~scale ~width:(640.*.scale) ~height:(720.*.scale) layout store;
+      let panel=Option.get (Lui_layout.rect layout 4)
+      and child=Option.get (Lui_layout.rect layout 5) in
+      check_rect "fixed position uses viewport height inside a collapsed parent"
+        ((640.-.200.-.32.)*.scale) ((720.-.180.-.58.)*.scale)
+        (200.*.scale) (180.*.scale) panel;
+      check_rect "fixed descendants share the corrected origin"
+        panel.x panel.y (40.*.scale) (32.*.scale) child)
+      [1.;2.])
+    [Box;Popover]
+
+let test_fixed_popup_ordering () =
+  List.iter (fun scale ->
+    let store = Lui_store.create () and layout = Lui_layout.create () in
+    apply store [CreateNode (1, Root); CreateNode (2, Dialog);
+      InsertChild (1,2,0); SetProp (2,WidthValue,IntValue 400);
+      SetProp (2,HeightValue,IntValue 300); SetProp (2,PaddingValue,IntValue 0);
+      SetProp (2,BorderWidth,IntValue 0);
+      CreateNode (4,Popover); InsertChild (2,4,0);
+      SetProp (4,Position,StringValue "fixed");
+      SetProp (4,InsetLeft,FloatValue 600.); SetProp (4,InsetTop,FloatValue 450.);
+      SetProp (4,WidthValue,IntValue 100); SetProp (4,HeightValue,IntValue 80);
+      SetProp (4,PaddingValue,IntValue 0); SetProp (4,BorderWidth,IntValue 0);
+      CreateNode (5,Box); InsertChild (4,5,0);
+      SetProp (5,AccessibilityIdentifier,StringValue "fixed-target");
+      SetProp (5,WidthValue,IntValue 20); SetProp (5,HeightValue,IntValue 20);
+      CreateNode (6,DropdownMenu); InsertChild (5,6,0);
+      SetProp (6,AnchorTarget,StringValue "fixed-target");
+      SetProp (6,AnchorValue,StringValue "below");
+      SetProp (6,WidthValue,IntValue 100); SetProp (6,HeightValue,IntValue 40);
+      CreateNode (7,Box); InsertChild (2,7,1);
+      SetProp (7,Position,StringValue "fixed");
+      SetProp (7,InsetRight,FloatValue 20.); SetProp (7,InsetBottom,FloatValue 20.);
+      SetProp (7,WidthValue,IntValue 30); SetProp (7,HeightValue,IntValue 30)];
+    Lui_layout.sync ~scale ~width:(800.*.scale) ~height:(600.*.scale) layout store;
+    let panel = Option.get (Lui_layout.rect layout 4)
+    and menu = Option.get (Lui_layout.rect layout 6)
+    and fixed_box = Option.get (Lui_layout.rect layout 7) in
+    check_rect "fixed popup inside a centered dialog uses viewport coordinates"
+      (600.*.scale) (450.*.scale) (100.*.scale) (80.*.scale) panel;
+    check_rect "popup anchors follow descendants of corrected fixed popups"
+      (600.*.scale) (474.*.scale) (100.*.scale) (40.*.scale) menu;
+    check_rect "fixed non-popup inside a centered dialog uses viewport coordinates"
+      (750.*.scale) (550.*.scale) (30.*.scale) (30.*.scale) fixed_box)
+    [1.;2.]
 
 let test_surface_defaults () =
   List.iter (fun (kind, padding) ->
@@ -2584,6 +2731,34 @@ let test_auto_field_height () =
       check (float eps) "auto restored without remount" (Float.round (33.5 *. scale)) (height ()))
       [Input;TextField;SearchField]) [1.;2.]
 
+let test_view_that_fits () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  apply store
+    [ CreateNode (1, Column); CreateNode (2, ViewThatFits);
+      SetProp (2, OrientationValue, StringValue "horizontal");
+      CreateNode (3, Row); CreateNode (4, Box); CreateNode (5, Row);
+      CreateNode (6, Box); CreateNode (7, Box);
+      SetProp (4, WidthValue, IntValue 100);
+      SetProp (4, HeightValue, IntValue 20);
+      SetProp (6, WidthValue, IntValue 0);
+      SetProp (6, GrowValue, FloatValue 1.);
+      SetProp (7, WidthValue, IntValue 40);
+      SetProp (7, HeightValue, IntValue 30);
+      InsertChild (5, 6, 0); InsertChild (5, 7, 1);
+      InsertChild (3, 4, 0); InsertChild (2, 3, 0); InsertChild (2, 5, 1);
+      InsertChild (1, 2, 0) ];
+  List.iter (fun (width, shown, hidden, height) ->
+    Lui_layout.sync ~width ~height:100. layout store;
+    check bool "only the selected candidate has geometry" true
+      (Option.is_some (Lui_layout.rect layout shown)
+       && Lui_layout.rect layout hidden = None);
+    check (float eps) "only the selected candidate determines height" height
+      (Option.get (Lui_layout.rect layout 2)).h;
+    if shown = 5 then
+      check (float eps) "the selected row distributes the full cell width" 40.
+        (Option.get (Lui_layout.rect layout 6)).w)
+    [120., 4, 5, 20.; 80., 5, 4, 30.; 120., 4, 5, 20.]
+
 let () =
   run "lui_layout"
     [ ("layout",
@@ -2593,7 +2768,10 @@ let () =
          test_case "nested table and empty cells" `Quick test_table_nested_and_empty_cells;
          test_case "table cell content alignment" `Quick test_table_cell_content_alignment;
          test_case "dialog viewport width" `Quick test_dialog_viewport_width;
+         test_case "toast content height" `Quick test_toast_content_height;
+         test_case "short toast stack" `Quick test_short_toast_stack;
          test_case "auto container width" `Quick test_auto_container_width;
+         test_case "view that fits" `Quick test_view_that_fits;
          test_case "auto field height" `Quick test_auto_field_height;
          test_case "choice intrinsic size" `Quick test_choice_intrinsic_size;
          test_case "column padding/gap" `Quick test_column_padding_gap;
@@ -2610,6 +2788,7 @@ let () =
          test_case "grid column spans" `Quick test_grid_column_spans;
          test_case "absolute inset" `Quick test_absolute_inset;
          test_case "text measured" `Quick test_text_measured;
+         test_case "image alt fallback measure" `Quick test_image_alt_fallback_measure;
          test_case "inline white-space inheritance" `Quick test_inline_white_space;
          test_case "nowrap label in row" `Quick test_nowrap_label_in_row;
          test_case "picker intrinsic width" `Quick test_picker_intrinsic_width;
@@ -2637,6 +2816,8 @@ let () =
          test_case "absolute popup in overlay" `Quick (test_positioned_overlay_child Popover "absolute");
          test_case "fixed box in overlay" `Quick (test_positioned_overlay_child Box "fixed");
          test_case "absolute box in overlay" `Quick (test_positioned_overlay_child Box "absolute");
+         test_case "fixed child in collapsed parent" `Quick test_fixed_child_escapes_zero_height_parent;
+         test_case "fixed popup ordering" `Quick test_fixed_popup_ordering;
          test_case "frozen popover anchor" `Quick test_frozen_popover_anchor;
          test_case "retained popover target" `Quick test_retained_popover_target;
          test_case "anchor alignment offset" `Quick test_anchor_alignment_offset;

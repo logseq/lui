@@ -15,6 +15,9 @@ external c_indicator : unit -> bool = "lui_shx_indicator"
 external c_pump : int -> (int * int * string) array = "lui_shx_pump"
 external c_unix_fd : unit -> int = "lui_shx_unix_fd"
 
+external scope_gtk_accessibility_to_dialogs : unit -> bool
+  = "lui_shx_scope_gtk_accessibility_to_dialogs"
+
 (* Well-known session-bus addresses, most specific first: the
    environment, the systemd per-user socket, then the X11 autolaunch
    transport. *)
@@ -338,6 +341,36 @@ external c_clip_write : string -> bool = "lui_shx_clip_write"
 external c_clip_read : unit -> string option = "lui_shx_clip_read"
 external c_clip_clear : unit -> int = "lui_shx_clip_clear"
 external c_clip_count : unit -> int = "lui_shx_clip_count"
+external c_clip_write_formats : string array -> bool = "lui_shx_clip_write_formats"
+external c_clip_read_format : string -> string option = "lui_shx_clip_read_format"
+external c_clip_store : unit -> unit = "lui_shx_clip_store"
+
+let valid_format_name name =
+  let n = String.length name in
+  n > 0 && n < 256 && not (String.contains name '\000')
+
+let clipboard_write_formats items =
+  probe ();
+  let valid =
+    items <> []
+    && List.for_all
+         (fun (name, text) ->
+           valid_format_name name && String.is_valid_utf_8 text)
+         items
+  in
+  valid
+  && c_clip_write_formats
+       (Array.of_list
+          (List.concat_map (fun (name, text) -> [ name; text ]) items))
+
+let clipboard_read_format name =
+  probe ();
+  if valid_format_name name then c_clip_read_format name else None
+
+(* X11 clipboard ownership normally dies with the process. Ask a clipboard
+   manager to retain the current contents during process shutdown instead of
+   blocking the UI thread after every copy. *)
+let () = at_exit c_clip_store
 
 let clipboard_write s =
   probe ();
@@ -358,16 +391,17 @@ let clipboard_change_count () =
 (* ------------------------------------------------------------ dialogs *)
 
 external c_can_present : unit -> bool = "lui_shx_can_present"
-external c_open_panel : bool -> bool -> bool -> string array ->
+external c_open_panel : bool -> bool -> bool -> string array -> (unit -> bool) option ->
   string array option = "lui_shx_open_panel"
-external c_save_panel : string -> string option = "lui_shx_save_panel"
+external c_save_panel : string -> (unit -> bool) option -> string option =
+  "lui_shx_save_panel"
 
 let can_present_dialogs () =
   probe ();
   c_can_present ()
 
 let open_dialog ?(dirs = false) ?(files = true) ?(multi = false)
-    ?(filters = []) () =
+    ?(filters = []) ?should_cancel () =
   let filters =
     filters
     |> List.map (fun f ->
@@ -377,11 +411,12 @@ let open_dialog ?(dirs = false) ?(files = true) ?(multi = false)
            else f)
     |> List.filter (fun f -> f <> "")
   in
-  match c_open_panel files dirs multi (Array.of_list filters) with
+  match c_open_panel files dirs multi (Array.of_list filters) should_cancel with
   | Some paths -> Some (Array.to_list paths)
   | None -> None
 
-let save_dialog ?(default_name = "") () = c_save_panel default_name
+let save_dialog ?(default_name = "") ?should_cancel () =
+  c_save_panel default_name should_cancel
 
 (* ----------------------------------------------------------- open-url *)
 

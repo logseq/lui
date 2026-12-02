@@ -103,8 +103,16 @@ val destroy_window : Sdl3.T.window -> unit
 val show_window : Sdl3.T.window -> unit
 val raise_window : Sdl3.T.window -> unit
 val get_window_id : Sdl3.T.window -> int
+
+val has_mouse_focus : window -> bool
+(** Whether SDL currently routes mouse input to the given window. *)
+
 val get_window_size : Sdl3.T.window -> int * int
 val get_window_size_in_pixels : Sdl3.T.window -> int * int
+
+val get_window_position : Sdl3.T.window -> (int * int, [ `Msg of string ]) result
+(** Desktop position in SDL window coordinates. Returns an error on Wayland. *)
+
 val unsafe_ptr_of_window : window -> nativeint
 val set_window_minimum_size :
   Sdl3.T.window -> w:int -> h:int -> unit
@@ -185,7 +193,7 @@ module Event :
       | Focus_gained
       | Focus_lost
       | Other_window of int
-    type key = { scancode : int; keymod : int; repeat : bool; }
+    type key = { scancode : int; keycode : int; modified_keycode : int; keymod : int; repeat : bool; }
     type motion = { x : float; y : float; xrel : float; yrel : float; }
     type button = { x : float; y : float; button : int; clicks : int; }
     type kind =
@@ -213,6 +221,11 @@ module Event :
     val create : unit -> t
     val of_event : event -> t
     val value : t -> event
+
+    val unsafe_ptr : t -> nativeint
+    (** Address of the raw [SDL_Event], for synchronous native consumers
+        after polling or waiting. Keep [t] alive while using the address. *)
+
     val map_pointer : (float -> float -> float * float) -> t -> t
   end
 val poll_event : Event.t option -> bool
@@ -221,6 +234,6 @@ val wait_event_timeout : Event.t option -> int -> bool
 val pump_events : unit -> unit
 val push_key_event :
   Sdl3.T.window ->
-  down:bool -> scancode:int -> keymod:int -> repeat:bool -> unit
+  down:bool -> scancode:int -> keycode:int -> keymod:int -> repeat:bool -> unit
 val push_quit_event : unit -> unit
 val push_expose_event : Sdl3.T.window -> unit

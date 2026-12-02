@@ -108,8 +108,11 @@ val build : Lui_store.t -> node_a11y list
     hidden via [visible]=false or [display]="none" are excluded together
     with their subtrees. *)
 
-val of_store : Lui_store.t -> t
-(** Retained a11y forest bound to a store for incremental [update]. *)
+val of_store : ?hidden:(int -> bool) -> Lui_store.t -> t
+(** Retained a11y forest bound to a store for incremental [update].
+    The optional [hidden] predicate excludes a node and its descendants
+    using host presentation state. Include nodes whose predicate result
+    changed in the next [update]. *)
 
 val store : t -> Lui_store.t
 val roots : t -> node_a11y list
@@ -130,8 +133,9 @@ val update : t -> int list -> int list
     changed — added, modified or removed — sorted ascending; exactly the
     set a platform bridge turns into change notifications. *)
 
-val sync : t -> int list
-(** [sync t] drains the bound store's dirty set and applies [update]. *)
+val sync : ?visibility_changed:int list -> t -> int list
+(** [sync t] drains the bound store's dirty set and applies [update].
+    Supply [visibility_changed] when the external hidden predicate changes. *)
 
 (** {2 Focus tracking} *)
 
@@ -139,6 +143,7 @@ val focused : t -> int option
 val focused_node : t -> node_a11y option
 val set_focused : t -> int -> int list
 (** [set_focused t id] marks [id] focused, clearing any previous focus.
-    Returns the ids whose records changed (old and new focus targets). *)
+    Returns the existing records whose focus state changed. An unpublished
+    target receives focus when its record is added by [update]. *)
 
 val clear_focused : t -> int list

@@ -907,6 +907,27 @@ let test_image_fractional_coverage () =
     assert_pixels_close "Bilinear image fractional edge coverage" expected actual
   ) [false;true]) [0.;0.5]
 
+let test_deferred_image_paint_order () =
+  let placeholder = new_image ~w:1 ~h:1 Bytes.empty in
+  let replacement = new_image ~w:1 ~h:1 (Bytes.of_string "\x40\x00\x00\x80") in
+  let hidden = new_image ~w:1 ~h:1 Bytes.empty in
+  let draw image = iimage (rect 0. 0. 5. 5.) image (rect 0. 0. 1. 1.) in
+  let visible image =
+    [ iclip (rect 1. 1. 3. 3.)
+    ; draw image
+    ; ifill (rect 2. 2. 2. 2.) (color 0 255 0 128)
+    ; Pop_clip
+    ]
+  in
+  let deferred = scene ~w:5 ~h:5 (visible placeholder @
+    [iclip (rect 6. 6. 1. 1.); draw hidden; Pop_clip]) in
+  let expected = Lui_raster.render ~scene:(scene ~w:5 ~h:5 (visible replacement)) () in
+  let actual = Lui_raster.render_with_images ~scene:deferred ~resolve_image:(fun image ->
+    if image == placeholder then Some replacement
+    else Alcotest.fail "A fully clipped image must not be loaded") in
+  assert_pixels_close "Deferred pixels keep the original clip and paint order"
+    (bytes_of expected) (bytes_of actual)
+
 let test_glyph_damage_allocation () =
   let glyphs =
     List.init 1000 (fun i ->
@@ -1257,6 +1278,7 @@ let () =
           Alcotest.test_case "oklab gradient" `Quick test_oklab_gradient;
           Alcotest.test_case "empty inset fill" `Quick test_empty_inset_matches_fill;
           Alcotest.test_case "fractional image coverage" `Quick test_image_fractional_coverage;
+          Alcotest.test_case "deferred image paint order" `Quick test_deferred_image_paint_order;
           Alcotest.test_case "clip row changes" `Quick test_clip_row_changes ] );
       ( "damage",
         [ Alcotest.test_case "redraws what changed" `Slow test_damage_redraws_plain;
