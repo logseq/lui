@@ -84,6 +84,8 @@ typedef struct LuiWv {
   void *ctl, *wv;         /* COM interface pointers */
   void *hwnd;
   int com_initialized;
+  int zoom_shortcuts_enabled;
+  int zoom_shortcuts_registered;
 #endif
 } LuiWv;
 
@@ -1651,6 +1653,7 @@ typedef struct { void **vt; } lui_obj_t;
 #define LUI_CTL_PUT_BOUNDS 6
 #define LUI_CTL_GET_ZOOM 7
 #define LUI_CTL_PUT_ZOOM 8
+#define LUI_CTL_ADD_ACCELERATOR 19
 #define LUI_CTL_CLOSE 24
 #define LUI_CTL_GET_WEBVIEW2 25
 #define LUI_WV_GET_SETTINGS 3
@@ -1673,6 +1676,11 @@ typedef struct { void **vt; } lui_obj_t;
 #define LUI_ARGS_GET_URI 3         /* NavigationStartingEventArgs */
 #define LUI_ARGS_GET_IS_SUCCESS 3  /* NavigationCompletedEventArgs */
 #define LUI_ARGS_TRY_STRING 5      /* WebMessageReceivedEventArgs */
+#define LUI_ACCEL_GET_KIND 3       /* AcceleratorKeyPressedEventArgs */
+#define LUI_ACCEL_GET_VIRTUAL_KEY 4
+#define LUI_ACCEL_GET_LPARAM 5
+#define LUI_ACCEL_PUT_HANDLED 8
+#define LUI_ACCEL_KEY_DOWN 0
 #define LUI_STREAM_RELEASE 2       /* IStream::Release */
 
 /* ICoreWebView2Settings2 iid, for QueryInterface. */
@@ -1963,6 +1971,72 @@ static lui_hresult LUI_STDCALL lui_on_network_enabled(void *self,
   return S_OK;
 }
 
+static const char *lui_win_zoom_character(WCHAR c)
+{
+  switch (c) {
+    case L'+': case L'=': return "in";
+    case L'-': return "out";
+    case L'0': return "reset";
+    default: return NULL;
+  }
+}
+
+static const char *lui_win_zoom_shortcut(UINT key, UINT scancode)
+{
+  switch (key) {
+    case VK_ADD: return "in";
+    case VK_SUBTRACT: return "out";
+    case VK_NUMPAD0: return "reset";
+  }
+  GUITHREADINFO info = { .cbSize = sizeof info };
+  DWORD thread = GetGUIThreadInfo(0, &info) && info.hwndFocus != NULL
+    ? GetWindowThreadProcessId(info.hwndFocus, NULL) : 0;
+  HKL layout = GetKeyboardLayout(thread);
+  BYTE keys[256] = {0};
+  WCHAR text[4];
+  if (GetKeyState(VK_SHIFT) < 0) keys[VK_SHIFT] = 0x80;
+  /* Translate the printable key without Ctrl and without altering the
+     keyboard's dead-key state (ToUnicodeEx flag bit 2, Windows 10+). */
+  const char *shortcut = NULL;
+  if (ToUnicodeEx(key, scancode, keys, text, 4, 4, layout) == 1)
+    shortcut = lui_win_zoom_character(text[0]);
+  if (shortcut == NULL)
+    shortcut = lui_win_zoom_character((WCHAR)MapVirtualKeyExW(key, MAPVK_VK_TO_CHAR, layout));
+  if (shortcut != NULL) return shortcut;
+  /* Keep the conventional physical top-row fallback used by SDL hosts. */
+  switch (scancode) {
+    case 0x0b: return "reset";
+    case 0x0c: return "out";
+    case 0x0d: return "in";
+    default: return NULL;
+  }
+}
+
+static lui_hresult LUI_STDCALL lui_on_accelerator(void *self, lui_com ctl,
+                                                 lui_com args)
+{
+  (void)ctl;
+  lui_h_t *h = self;
+  if (h->core->dead || !h->w->zoom_shortcuts_enabled) return S_OK;
+  int kind, lparam;
+  UINT key;
+  if (FAILED(LUI_CALL1(args, LUI_ACCEL_GET_KIND, lui_hresult, int *, &kind))
+      || kind != LUI_ACCEL_KEY_DOWN
+      || GetKeyState(VK_CONTROL) >= 0 || GetKeyState(VK_MENU) < 0
+      || GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0
+      || FAILED(LUI_CALL1(args, LUI_ACCEL_GET_VIRTUAL_KEY, lui_hresult, UINT *, &key))
+      || FAILED(LUI_CALL1(args, LUI_ACCEL_GET_LPARAM, lui_hresult, int *, &lparam)))
+    return S_OK;
+  const char *shortcut = lui_win_zoom_shortcut(key, ((UINT)lparam >> 16) & 0xff);
+  if (shortcut != NULL
+      && SUCCEEDED(LUI_CALL1(args, LUI_ACCEL_PUT_HANDLED, lui_hresult, BOOL, TRUE))
+      && !((UINT)lparam & (1u << 30))) {
+    /* The browser blocks in this callback. Deliver the command on drain. */
+    lui_wv_push(h->core, 7, shortcut, "");
+  }
+  return S_OK;
+}
+
 /* WebView2 callback interface IDs, as declared by WebView2.h. */
 #define LUI_HANDLER(name, invoke, d1, d2, d3, a, b, c, d, e, f, g, h) \
   static const lui_h_class name = { \
@@ -1987,6 +2061,8 @@ LUI_HANDLER(lui_h_network_enabled, lui_on_network_enabled, 0x5c4889f0, 0x5ef6,
             0x4c5a, 0x95, 0x2c, 0xd8, 0xf1, 0xb9, 0x2d, 0x05, 0x74);
 LUI_HANDLER(lui_h_cache_disabled, lui_on_cache_disabled, 0x5c4889f0, 0x5ef6,
             0x4c5a, 0x95, 0x2c, 0xd8, 0xf1, 0xb9, 0x2d, 0x05, 0x74);
+LUI_HANDLER(lui_h_accelerator, lui_on_accelerator, 0xb29c7e28, 0xfa79,
+            0x41a8, 0x8e, 0x44, 0x65, 0x81, 0x1c, 0x76, 0xdc, 0xb2);
 #undef LUI_HANDLER
 
 typedef long (LUI_STDCALL *lui_wv2_create_fn)(void *, void *, void *,
@@ -2471,6 +2547,29 @@ CAMLprim value lui_wv_set_focus(value v, value focused)
   }
 #endif
   CAMLreturn(Val_unit);
+}
+
+CAMLprim value lui_wv_enable_zoom_shortcuts(value v, value enabled)
+{
+  CAMLparam2(v, enabled);
+#if defined(_WIN32)
+  LuiWv *w = lui_wv_wv(v);
+  if (Bool_val(enabled) && !w->zoom_shortcuts_registered) {
+    lui_h_t *h = lui_h_new(&lui_h_accelerator, w, 0);
+    if (h == NULL) caml_raise_out_of_memory();
+    int64_t token;
+    lui_hresult hr = LUI_CALL2(w->ctl, LUI_CTL_ADD_ACCELERATOR, lui_hresult,
+                              void *, h, int64_t *, &token);
+    lui_h_release(h);
+    if (FAILED(hr)) CAMLreturn(Val_false);
+    /* Closing the controller releases its event handlers. */
+    w->zoom_shortcuts_registered = 1;
+  }
+  w->zoom_shortcuts_enabled = Bool_val(enabled);
+  CAMLreturn(Val_true);
+#else
+  CAMLreturn(Val_false);
+#endif
 }
 
 CAMLprim value lui_wv_text_input_area(value v)

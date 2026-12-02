@@ -30,13 +30,17 @@ type event =
   | Load_error of string * string
   | Script_message of string
 
+type zoom_shortcut = [ `In | `Out | `Reset ]
+
 (* Event tags pushed by the stubs: 0 navigate, 1 commit, 2 finish,
    3 load error (url, msg), 4 async-eval result (token, json),
-   5 script message, 6 native cache result (token, success). *)
+   5 script message, 6 native cache result (token, success),
+   7 native zoom shortcut. *)
 type t = {
   native : nativeint;
   mutable destroyed : bool;
   mutable on_event : event -> unit;
+  mutable on_zoom_shortcut : (zoom_shortcut -> unit) option;
   pending : (int, string -> unit) Hashtbl.t;
   pending_cache : (int, string -> unit) Hashtbl.t;
   mutable tok : int;
@@ -77,6 +81,8 @@ external c_is_composited : nativeint -> bool = "lui_wv_is_composited"
 external c_take_rgba_frame : nativeint -> (int * int * bytes) option
   = "lui_wv_take_rgba_frame"
 external c_set_focus : nativeint -> bool -> unit = "lui_wv_set_focus"
+external c_enable_zoom_shortcuts : nativeint -> bool -> bool
+  = "lui_wv_enable_zoom_shortcuts"
 external c_text_input_area : nativeint -> ((int * int * int * int) * bool) option
   = "lui_wv_text_input_area"
 external c_dispatch_sdl_event : nativeint -> nativeint -> bool
@@ -106,6 +112,7 @@ let create ?(composited = false) host frame o =
     { native;
       destroyed = false;
       on_event = ignore;
+      on_zoom_shortcut = None;
       pending = Hashtbl.create 8;
       pending_cache = Hashtbl.create 1;
       tok = 0;
@@ -210,6 +217,12 @@ let capture_page t =
 
 let set_on_event t f = t.on_event <- f
 
+let set_on_zoom_shortcut t handler =
+  check t;
+  let enabled = c_enable_zoom_shortcuts t.native (Option.is_some handler) in
+  if enabled then t.on_zoom_shortcut <- handler;
+  enabled
+
 let resolve_async pending token result =
   match int_of_string_opt token with
   | Some tok ->
@@ -232,6 +245,13 @@ let decode t (tag, a, b) =
   | 5 -> Some (Script_message a)
   | 6 ->
     resolve_async t.pending_cache a b;
+    None
+  | 7 ->
+    (match t.on_zoom_shortcut, a with
+     | Some handle, "in" -> handle `In
+     | Some handle, "out" -> handle `Out
+     | Some handle, "reset" -> handle `Reset
+     | _ -> ());
     None
   | _ -> None
 
