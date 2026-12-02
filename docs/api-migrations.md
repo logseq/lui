@@ -692,6 +692,8 @@ using the textarea's existing node ID. The node keeps its Text interface
 and object path. For example, publish its current model selection as UTF-8
 byte offsets and route `on_text_edit_request` to that model. A read-only
 textarea exposes the selection through Text and omits EditableText.
+If publishing or clearing the snapshot changes the exposed text, the bridge
+emits `TextChanged` with the changed range in character offsets.
 
 ```ocaml
 Lui_ax_linux.on_text_edit_request bridge (fun id ~source edit ->

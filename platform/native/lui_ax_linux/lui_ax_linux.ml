@@ -1062,6 +1062,10 @@ let diff_served t s ?edit_start (n : Lui_a11y.node_a11y) =
     (List.sort_uniq compare (s.states @ new_states));
   (match s.editor, editor, s.text, new_text with
    | Some _, Some _, Some a, Some b when a <> b -> editor_text_change t s ?edit_start a b
+   | Some _, None, Some a, Some b
+   | None, Some _, Some a, Some b
+     when o.role = Text_area && n.role = Text_area && a <> b ->
+       editor_text_change t s a b
    | None, None, Some a, Some b when a <> b -> text_change t s ~old:a ~new_:b ()
    | None, None, None, Some b -> text_change t s ~old:"" ~new_:b ()
    | None, None, Some a, None -> text_change t s ~old:a ~new_:"" ()

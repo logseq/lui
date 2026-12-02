@@ -975,6 +975,28 @@ let test_custom_text_editor create_editor () =
    | Ax.Error _ -> ()
    | _ -> fail "blurred editor still accepts text edits")
 
+let test_textarea_snapshot_changes () =
+  let store = Lui_store.create () in
+  apply store [ CreateNode (1, Textarea); SetProp (1, TextValue, StringValue "a🦊z") ];
+  let bridge = Ax.create () in
+  Ax.attach bridge (Lui_a11y.of_store store);
+  ignore (Ax.drain_events bridge);
+  let changes () =
+    Ax.drain_events bridge |> obj_events
+    |> List.filter_map (function
+      | { Ax.member = "TextChanged"; path; detail; detail1; detail2; any = Ax.D_str text; _ }
+        when path = Ax.path_of 1 -> Some (detail, (detail1, detail2, text))
+      | _ -> None)
+  in
+  Ax.set_text_editor bridge (Some (1, {
+    text = "aé🦊z"; anchor = 0; caret = 0; editable = true;
+    line_starts = []; bounds = [];
+  }));
+  let delta = list (pair string (triple int int string)) in
+  check delta "snapshot reports changed text" ["insert", (1, 1, "é")] (changes ());
+  Ax.set_text_editor bridge None;
+  check delta "fallback reports changed text" ["delete", (1, 1, "é")] (changes ())
+
 let test_attributes () =
   let t = Lui_store.create () in
   apply t
@@ -1034,6 +1056,7 @@ let () =
             (test_custom_text_editor (CreateExtension (2, "editor", "fp")));
           test_case "native textarea editor" `Quick
             (test_custom_text_editor (CreateNode (2, Textarea)));
+          test_case "textarea snapshot changes" `Quick test_textarea_snapshot_changes;
           test_case "host custom actions" `Quick test_custom_actions;
           test_case "pressable text toggle" `Quick test_pressable_text_toggle;
           test_case "action+value callbacks" `Quick
