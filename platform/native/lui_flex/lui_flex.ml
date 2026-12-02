@@ -292,6 +292,8 @@ type ilayout = {
   mutable height : float;
 }
 
+type fit_axis = Horizontal | Vertical
+
 type node = {
   mutable spec : style;
   mutable style : istyle;
@@ -305,6 +307,8 @@ type node = {
                      -> dims) option;
   mutable children : node array;
   mutable children_count : int;
+  mutable fit_axis : fit_axis option;
+  mutable fit_selected : node;
   mutable is_dirty : bool;
   mutable owner_independent : bool option;
   (* Auto margins resolved by the parent during its flex line layout,
@@ -509,6 +513,8 @@ let rec null_node : node = {
   measure = None;
   children = [||];
   children_count = 0;
+  fit_axis = None;
+  fit_selected = null_node;
   is_dirty = false;
   owner_independent = None;
   res_margin_left = zero;
@@ -1053,7 +1059,9 @@ let rec owner_independent (n : node) =
   match n.owner_independent with
   | Some independent -> independent
   | None ->
-    let independent = not (spec_uses_owner n.spec)
+    (* A fitting subtree can choose a different intrinsic size under a
+       different offer even when all lengths are absolute. *)
+    let independent = n.fit_axis = None && not (spec_uses_owner n.spec)
       && Array.for_all owner_independent n.children in
     n.owner_independent <- Some independent;
     independent
@@ -1168,12 +1176,6 @@ let style_dimension_for_axis (n : node) (axis : flex_direction) : float =
   match axis with
   | Column | Column_reverse -> n.style.height
   | Row | Row_reverse -> n.style.width
-
-let style_min_dimension_for_axis (n : node) (axis : flex_direction) : float =
-  match axis with
-  | Column | Column_reverse -> n.style.min_height
-  | Row | Row_reverse -> n.style.min_width
-
 
 let dim_with_margin_of (n : node) (axis : flex_direction) : float =
   layout_measured_dimension_for_axis n axis +. margin_axis_of n axis
@@ -1354,11 +1356,11 @@ let pos_seed (n : node) (axis : flex_direction) : float =
   | Row_reverse -> n.pos_seed_r
 
 let rec mark_dirty_internal (n : node) : unit =
-  if not n.is_dirty then begin
-    n.is_dirty <- true;
-    n.layout.computed_flex_basis <- undefined;
-    if n.parent != null_node then mark_dirty_internal n.parent
-  end
+  (* Rejected fitting candidates can remain dirty after their parent
+     finishes layout, so a dirty ancestor is not a stopping point. *)
+  n.is_dirty <- true;
+  n.layout.computed_flex_basis <- undefined;
+  if n.parent != null_node then mark_dirty_internal n.parent
 
 let mark_dirty (n : node) : unit = mark_dirty_internal n
 
@@ -1904,6 +1906,59 @@ and absolute_layout_child
    end)
 
 and layout_node_impl
+    (node : node) available_width available_height parent_direction
+    width_measure_mode height_measure_mode perform_layout =
+  match node.fit_axis with
+  | Some axis when node.children_count > 0 ->
+    let inner axis available =
+      if is_undefined available then undefined
+      else bound_axis node axis (available -. get_margin_axis node axis)
+        -. get_padding_and_border_axis node axis
+    in
+    let width = inner Row available_width
+    and height = inner Column available_height in
+    let horizontal = axis = Horizontal in
+    let offered = if horizontal then width else height in
+    let direction = resolve_direction node parent_direction in
+    let rec choose i =
+      let child = node.children.(i) in
+      if i = node.children_count - 1 || is_undefined offered then child
+      else begin
+        ignore (resolve_specs child ~owner_w:width ~owner_h:height
+          ~owner_main:(if is_row_direction node.style.flex_direction then width else height));
+        let measure axis defined constrained =
+          if is_style_dim_defined child axis then
+            let size = if is_row_direction axis then child.style.width else child.style.height in
+            (size +. get_margin_axis child axis, Measure_exactly)
+          else if constrained && is_defined defined then (defined, Measure_at_most)
+          else (undefined, Measure_undefined)
+        in
+        let w, wm = measure Row width (not horizontal)
+        and h, hm = measure Column height horizontal in
+        ignore (layout_node_internal child w h direction wm hm false);
+        let size =
+          if horizontal then child.layout.measured_width +. get_margin_axis child Row
+          else child.layout.measured_height +. get_margin_axis child Column
+        in
+        if size <= offered then child else choose (i + 1)
+      end
+    in
+    let selected = choose 0 in
+    if perform_layout then node.fit_selected <- selected;
+    let children = node.children in
+    let count = node.children_count in
+    Fun.protect
+      ~finally:(fun () -> node.children <- children; node.children_count <- count)
+      (fun () ->
+        node.children <- [| selected |];
+        node.children_count <- 1;
+        layout_flex_node node available_width available_height parent_direction
+          width_measure_mode height_measure_mode perform_layout)
+  | _ ->
+    layout_flex_node node available_width available_height parent_direction
+      width_measure_mode height_measure_mode perform_layout
+
+and layout_flex_node
     (node : node)
     (available_width : float)
     (available_height : float)
@@ -1998,6 +2053,9 @@ and layout_node_impl
       in
       let available_inner_main_dim =
         if is_main_axis_row then available_inner_width else available_inner_height
+      in
+      let min_inner_main_dim =
+        bound_axis node main_axis zero -. padding_and_border_axis_main
       in
       let available_inner_cross_dim =
         if is_main_axis_row then available_inner_height else available_inner_width
@@ -2254,6 +2312,12 @@ and layout_node_impl
            (* Indefinite main dim, negative consumption: the node will
               clamp to zero content size. *)
            remaining_free_space := -. !size_consumed_on_current_line);
+        (* An at-most offer caps the main size. Only an explicit
+           minimum guarantees positive free space under that offer. *)
+        if measure_mode_main_dim = Measure_at_most
+           && !remaining_free_space > zero then
+          remaining_free_space :=
+            fmaxf zero (min_inner_main_dim -. !size_consumed_on_current_line);
         (* A scroll container's children overflow along its main axis —
            they grow to fill spare space but never shrink to fit, so a
            negative remainder resolves like a content-sized line. *)
@@ -2261,6 +2325,7 @@ and layout_node_impl
           remaining_free_space := zero;
         let original_remaining_free_space = !remaining_free_space in
         let delta_free_space = ref zero in
+        let distribute_grow = measure_mode_main_dim <> Measure_undefined in
 
         if not can_skip_flex then begin
           (* Two passes over the flex items: the first finds the items
@@ -2272,62 +2337,35 @@ and layout_node_impl
              spec's repeat-until-stable process but bounds the work. *)
           let delta_flex_shrink_scaled_factors = ref zero in
           let delta_flex_grow_factors = ref zero in
+          let frozen_sizes = ref [] in
           current_relative_child := !first_relative_child;
           if !remaining_free_space <> zero then
           while !current_relative_child != null_node do
             let child_flex_basis =
               (!current_relative_child).layout.computed_flex_basis
             in
-            if !remaining_free_space < zero then begin
-              let flex_shrink_scaled_factor =
-                -. get_flex_shrink !current_relative_child
-                *. child_flex_basis
-              in
-              (* Is this child able to shrink? *)
-              if flex_shrink_scaled_factor <> zero then begin
-                let base_main_size =
-                  child_flex_basis
-                  (* Scale first, then divide, keeping the math faithful
-                     to fixed-point encodings. *)
-                  +. flex_shrink_scaled_factor
-                     *. !remaining_free_space
-                     /. !total_flex_shrink_scaled_factors
-                in
-                let bound_main_size =
-                  bound_axis !current_relative_child main_axis base_main_size
-                in
-                if base_main_size <> bound_main_size then begin
-                  (* Excluding this item's size and factor makes its
-                     constraint trigger identically in the second pass. *)
-                  delta_free_space :=
-                    !delta_free_space -. (bound_main_size -. child_flex_basis);
-                  delta_flex_shrink_scaled_factors :=
-                    !delta_flex_shrink_scaled_factors -. flex_shrink_scaled_factor
-                end
+            let shrink = -. get_flex_shrink !current_relative_child *. child_flex_basis in
+            let grow = get_flex_grow !current_relative_child in
+            let proposed =
+              if !remaining_free_space < zero && shrink <> zero then
+                Some (child_flex_basis +. shrink *. !remaining_free_space
+                      /. !total_flex_shrink_scaled_factors)
+              else if distribute_grow && !remaining_free_space > zero && grow <> zero then
+                Some (child_flex_basis +. grow *. !remaining_free_space
+                      /. !total_flex_grow_factors)
+              else None
+            in
+            (match proposed with
+            | Some size ->
+              let bound = bound_axis !current_relative_child main_axis size in
+              if size <> bound then begin
+                frozen_sizes := (!current_relative_child, bound) :: !frozen_sizes;
+                delta_free_space := !delta_free_space -. (bound -. child_flex_basis);
+                delta_flex_shrink_scaled_factors :=
+                  !delta_flex_shrink_scaled_factors -. shrink;
+                delta_flex_grow_factors := !delta_flex_grow_factors -. grow
               end
-            end
-            else if (perform_layout || measure_mode_main_dim = Measure_exactly)
-                    && !remaining_free_space > zero then begin
-              let flex_grow_factor = get_flex_grow !current_relative_child in
-              (* Is this child able to grow? *)
-              if flex_grow_factor <> zero then begin
-                let base_main_size =
-                  child_flex_basis
-                  +. flex_grow_factor
-                     *. !remaining_free_space
-                     /. !total_flex_grow_factors
-                in
-                let bound_main_size =
-                  bound_axis !current_relative_child main_axis base_main_size
-                in
-                if base_main_size <> bound_main_size then begin
-                  delta_free_space :=
-                    !delta_free_space -. (bound_main_size -. child_flex_basis);
-                  delta_flex_grow_factors :=
-                    !delta_flex_grow_factors -. flex_grow_factor
-                end
-              end
-            end;
+            | None -> ());
             current_relative_child := (!current_relative_child).next_child
           done;
           total_flex_shrink_scaled_factors :=
@@ -2336,14 +2374,27 @@ and layout_node_impl
           total_flex_grow_factors :=
             !total_flex_grow_factors +. !delta_flex_grow_factors;
           remaining_free_space :=
-            !remaining_free_space +. !delta_free_space;
+            if measure_mode_main_dim = Measure_at_most && !delta_free_space <> zero then
+              let used = !size_consumed_on_current_line -. !delta_free_space in
+              if used > available_inner_main_dim && node.style.overflow <> Scroll then
+                available_inner_main_dim -. used
+              else fmaxf zero (min_inner_main_dim -. used)
+            else !remaining_free_space +. !delta_free_space;
 
           (* Second pass: resolve the sizes of the flexible items. *)
+          frozen_sizes := List.rev !frozen_sizes;
           delta_free_space := zero;
           current_relative_child := !first_relative_child;
           while !current_relative_child != null_node do
             let child_flex_basis =
               (!current_relative_child).layout.computed_flex_basis
+            in
+            let frozen_main_size =
+              match !frozen_sizes with
+              | (child, size) :: rest when child == !current_relative_child ->
+                frozen_sizes := rest;
+                Some size
+              | _ -> None
             in
             (* A clean child under an identical context and an inert
                flex pass is being offered exactly what this site
@@ -2355,6 +2406,7 @@ and layout_node_impl
             let clean_inert =
               perform_layout && (!current_relative_child).spec_clean
               && (!current_relative_child).ctx_same
+              && frozen_main_size = None
               && ((not (is_flex !current_relative_child))
                   || !remaining_free_space = zero)
             in
@@ -2379,46 +2431,39 @@ and layout_node_impl
             then
               current_relative_child := (!current_relative_child).next_child
             else begin
-            let updated_main_size = ref child_flex_basis in
-            if !remaining_free_space < zero then begin
-              let flex_shrink_scaled_factor =
-                -. get_flex_shrink !current_relative_child
-                *. child_flex_basis
-              in
-              if flex_shrink_scaled_factor <> zero then begin
-                let child_size =
-                  if !total_flex_shrink_scaled_factors = zero
-                  then child_flex_basis +. flex_shrink_scaled_factor
-                  else
-                    child_flex_basis
-                    +. flex_shrink_scaled_factor
-                       *. !remaining_free_space
-                       /. !total_flex_shrink_scaled_factors
-                in
-                updated_main_size :=
+            let updated_main_size =
+              match frozen_main_size with
+              | Some size -> size
+              | None when !remaining_free_space < zero ->
+                let shrink = -. get_flex_shrink !current_relative_child *. child_flex_basis in
+                if shrink = zero then child_flex_basis
+                else
+                  let child_size =
+                    if !total_flex_shrink_scaled_factors = zero then child_flex_basis +. shrink
+                    else child_flex_basis +. shrink *. !remaining_free_space
+                         /. !total_flex_shrink_scaled_factors
+                  in
                   bound_axis !current_relative_child main_axis child_size
-              end
-            end
-            else if (perform_layout || measure_mode_main_dim = Measure_exactly)
-                    && !remaining_free_space > zero then begin
-              let flex_grow_factor = get_flex_grow !current_relative_child in
-              if flex_grow_factor <> zero then
-                updated_main_size :=
-                  bound_axis !current_relative_child main_axis
+              | None when distribute_grow && !remaining_free_space > zero
+                          && !total_flex_grow_factors > zero ->
+                let grow = get_flex_grow !current_relative_child in
+                if grow = zero then child_flex_basis
+                else bound_axis !current_relative_child main_axis
                     (child_flex_basis
-                     +. flex_grow_factor
+                     +. grow
                         *. !remaining_free_space
                         /. !total_flex_grow_factors)
-            end;
+              | None -> child_flex_basis
+            in
             delta_free_space :=
-              !delta_free_space -. (!updated_main_size -. child_flex_basis);
+              !delta_free_space -. (updated_main_size -. child_flex_basis);
             let child_width = ref zero in
             let child_height = ref zero in
             let child_width_mode = ref Measure_undefined in
             let child_height_mode = ref Measure_undefined in
             if is_main_axis_row then begin
               child_width :=
-                !updated_main_size
+                updated_main_size
                 +. get_margin_axis !current_relative_child Row;
               child_width_mode := Measure_exactly;
               if is_defined available_inner_cross_dim
@@ -2446,7 +2491,7 @@ and layout_node_impl
             end
             else begin
               child_height :=
-                !updated_main_size
+                updated_main_size
                 +. get_margin_axis !current_relative_child Column;
               child_height_mode := Measure_exactly;
               if is_defined available_inner_cross_dim
@@ -2539,25 +2584,29 @@ and layout_node_impl
            dimensions are set except for stretched items, resolved
            below. *)
 
-        (* Under "at most" rules, the remaining space is capped by the
-           container's min size on the main axis. *)
+        (* Justify using the resolved line size. If shrinking leaves
+           space under an at-most offer, only the minimum could reserve it. *)
         if measure_mode_main_dim = Measure_at_most
-           && !remaining_free_space > zero
-        then begin
-          let min_dim = style_min_dimension_for_axis node main_axis in
-          if is_defined min_dim && min_dim >= zero then
-            remaining_free_space :=
-              fmaxf zero
-                (min_dim
-                 -. (available_inner_main_dim -. !remaining_free_space))
-          else
-            remaining_free_space := zero
+           && not can_skip_flex
+           && (justify_content <> Justify_flex_start || !any_auto_anywhere) then begin
+          let consumed = ref (float_of_int (max 0 (!items_on_line - 1)) *. gap_main) in
+          current_relative_child := !first_relative_child;
+          while !current_relative_child != null_node do
+            consumed := !consumed +. dim_with_margin_of !current_relative_child main_axis;
+            current_relative_child := (!current_relative_child).next_child
+          done;
+          let finish = fmaxf min_inner_main_dim !consumed in
+          let finish =
+            if node.style.overflow = Scroll then finish
+            else fminf available_inner_main_dim finish
+          in
+          remaining_free_space := finish -. !consumed
         end;
 
         (* Auto margins on the main axis absorb the remaining free space
            before any justification applies: each auto margin gets an
            equal share of it. *)
-        let leading_main_dim, between_main_dim =
+        let leading_main_dim, between_main_dim, trailing_main_dim =
           let auto_count = ref 0 in
           (if !any_auto_anywhere then
              for i = !start_of_line_index to !end_of_line_index - 1 do
@@ -2589,26 +2638,28 @@ and layout_node_impl
           end;
           match justify_content with
           | Justify_center ->
-            (divideScalarByInt !remaining_free_space 2, zero)
-          | Justify_flex_end -> (!remaining_free_space, zero)
+            (divideScalarByInt !remaining_free_space 2, zero, zero)
+          | Justify_flex_end -> (!remaining_free_space, zero, zero)
           | Justify_space_between ->
             (zero,
-             if !items_on_line > 1 then
+             (if !items_on_line > 1 then
                divideScalarByInt (fmaxf !remaining_free_space zero)
                  (!items_on_line - 1)
-             else zero)
+             else zero),
+             zero)
           | Justify_space_around ->
             let between =
-              divideScalarByInt !remaining_free_space !items_on_line
+              divideScalarByInt (fmaxf !remaining_free_space zero) !items_on_line
             in
-            (divideScalarByInt between 2, between)
+            let edge = divideScalarByInt between 2 in
+            (edge, between, edge)
           | Justify_space_evenly ->
             let between =
               divideScalarByInt (fmaxf !remaining_free_space zero)
                 (!items_on_line + 1)
             in
-            (between, between)
-          | Justify_flex_start -> (zero, zero)
+            (between, between, between)
+          | Justify_flex_start -> (zero, zero, zero)
         in
         let main_dim =
           ref (leading_padding_and_border_main +. leading_main_dim)
@@ -2632,7 +2683,7 @@ and layout_node_impl
           else if (!child).style.position_type = Relative then begin
             (* Gaps only appear between consecutive items. *)
             (if !relative_index > 0 then
-               main_dim := !main_dim +. gap_main);
+               main_dim := !main_dim +. gap_main +. between_main_dim);
             relative_index := !relative_index + 1;
             (if perform_layout then
                (* Auto margins were seeded as zero before resolution, so
@@ -2650,7 +2701,6 @@ and layout_node_impl
                  accumulate the basis instead. *)
               main_dim :=
                 !main_dim
-                +. between_main_dim
                 +. margin_axis_of !child main_axis
                 +. (!child).layout.computed_flex_basis;
               (* A wrapping container's line cross is the line's largest
@@ -2666,8 +2716,7 @@ and layout_node_impl
               (* The main dimension is the sum of the items' dimensions
                  plus the spacing. *)
               main_dim :=
-                !main_dim +. between_main_dim
-                +. dim_with_margin_of !child main_axis;
+                !main_dim +. dim_with_margin_of !child main_axis;
               (* The cross dimension is the max of the items' cross
                  dimensions. *)
               cross_dim :=
@@ -2682,7 +2731,7 @@ and layout_node_impl
                +. get_leading_border !child main_axis
                +. leading_main_dim)
         done;
-        main_dim := !main_dim +. trailing_padding_and_border_main;
+        main_dim := !main_dim +. trailing_main_dim +. trailing_padding_and_border_main;
         let container_cross_axis = ref available_inner_cross_dim in
         if measure_mode_cross_dim = Measure_undefined
            || measure_mode_cross_dim = Measure_at_most
@@ -3067,6 +3116,17 @@ let child_count (n : node) : int = n.children_count
 let parent (n : node) : node option =
   if n.parent == null_node then None else Some n.parent
 
+let set_fit_axis (n : node) axis =
+  if axis <> n.fit_axis then begin
+    n.fit_axis <- axis;
+    n.fit_selected <- null_node;
+    invalidate_owner_independent n;
+    mark_dirty_internal n
+  end
+
+let fit_child_hidden (n : node) =
+  n.parent.fit_selected != null_node && n.parent.fit_selected != n
+
 let set_style (n : node) (s : style) : unit =
   invalidate_owner_independent n;
   n.spec <- s;
@@ -3086,6 +3146,8 @@ let set_children (n : node) (kids : node list) : unit =
   Array.iter (fun c -> c.parent <- n) arr;
   n.children <- arr;
   n.children_count <- Array.length arr;
+  if n.fit_selected != null_node && n.fit_selected.parent != n then
+    n.fit_selected <- null_node;
   mark_dirty_internal n
 
 (* Text/leaf re-measure: the mirror rebuilds the closure when a measure

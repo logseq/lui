@@ -261,7 +261,7 @@ let () =
      bridge maps them to screen coordinates with ClientToScreen; the
      window procedure forwards WM_GETOBJECT to the bridge inside
      lui_window_windows_stubs.c, so no subclassing is needed here. *)
-  let a11y = Lui_a11y.of_store store in
+  let a11y = Lui_a11y.of_store ~hidden:(Lui_host.fit_child_hidden host) store in
   let ax =
     Lui_ax_windows.attach
       ~frame_of:(fun id ->
@@ -502,6 +502,7 @@ let () =
     (if headless then " [headless]" else "");
   while continue () do
     let t0 = perf_s () in
+    Ui.tick_scrollbars ui ~now_ms:(t0 *. 1000.);
     drain_events ();
     let now_s = perf_s () in
     let now_ms = now_s *. 1000. in
@@ -515,6 +516,8 @@ let () =
     (* Store-driven effects: Appear lifecycle events, scroll-target
        completions, visible-range reports, modal focus save/restore. *)
     apply_actions (Ui.store_changed ui store);
+    if not headless then
+      apply_actions (Ui.tick_toasts ui store ~now_ms:(perf_s () *. 1000.));
     (* Shell event pump: tray-menu selections and notification
        activations dispatch on this thread via the shell's hidden
        window. *)
@@ -561,7 +564,8 @@ let () =
     (* The semantic tree tracks the store every iteration — cheap
        when nothing changed, and UIA needs it between paints too
        (focus moves without a repaint). *)
-    ignore (Lui_ax_windows.sync ax);
+    ignore (Lui_ax_windows.sync
+      ~visibility_changed:(Assembly.take_fitting_visibility_changes asm) ax);
     (* No vsync on this path: pace the loop explicitly. An idle
        iteration (no repaint) also sleeps briefly so the poll loop
        does not spin at 100% CPU. *)

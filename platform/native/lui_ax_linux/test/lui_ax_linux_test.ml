@@ -130,10 +130,13 @@ let test_states_text_and_expansion () =
       CreateNode (2, TextField);
       CreateNode (3, Textarea);
       CreateNode (4, Row);
+      CreateNode (5, Text);
+      CreateNode (6, Text);
       SetProp (1, TextValue, StringValue "x");
       SetExtensionProp (2, "read-only", BoolValue true);
       SetProp (3, TextValue, StringValue "a\nb");
-      SetProp (4, Expanded, BoolValue false) ];
+      SetProp (4, Expanded, BoolValue false);
+      SetExtensionProp (6, "role", StringValue "heading") ];
   let a = Lui_a11y.of_store t in
   let s id = st None (find_exn a id) in
   check bool "editable" true (List.mem 7 (s 1));
@@ -141,6 +144,8 @@ let test_states_text_and_expansion () =
   check bool "read-only not editable" false (List.mem 7 (s 2));
   check bool "read only" true (List.mem 43 (s 2));
   check bool "multi line" true (List.mem 17 (s 3));
+  check bool "static text is not editable" false (List.mem 7 (s 5));
+  check bool "headings are not editable" false (List.mem 7 (s 6));
   check bool "expandable" true (List.mem 9 (s 4));
   check bool "collapsed" true (List.mem 5 (s 4))
 
@@ -330,6 +335,21 @@ let test_served_calls () =
   Ax.attach br a;
   ignore (Ax.drain_events br);
   let call = call ~serial:1 in
+  (match value (Ax.handle_call br
+     (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Accessible") ~member:"GetInterfaces" ()))
+   with
+   | [ Ax.DArr ("s", interfaces) ] ->
+     check (list string) "qualified interfaces"
+       (List.map (( ^ ) itf) [ "Accessible"; "Component"; "Action" ])
+       (List.map dstr interfaces)
+   | _ -> fail "GetInterfaces");
+  (match value (Ax.handle_call br
+     (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Accessible") ~member:"GetState" ()))
+   with
+   | [ Ax.DArr ("u", [ Ax.DUInt lo; Ax.DUInt hi ]) ] ->
+     check bool "visible bit" true (lo land (1 lsl 30) <> 0);
+     check int "no high states" 0 hi
+   | _ -> fail "GetState");
   (* name / role *)
   check string "name"
     (single dstr
@@ -465,6 +485,37 @@ let test_served_calls () =
        has "org.a11y.atspi.Action" && has "org.a11y.atspi.Accessible"
      | _ -> false)
 
+let test_component_geometry () =
+  let br = Ax.create () in
+  Ax.attach br (sample_tree ());
+  let origin = ref (Some (100, 200)) in
+  Ax.on_component_geometry br ~window_origin:(fun () -> !origin)
+    ~bounds:(function
+      | 1 -> Some { Ax.x = 5; y = 8; width = 60; height = 50 }
+      | 2 -> Some { Ax.x = 15; y = 20; width = 20; height = 10 }
+      | _ -> None);
+  let call member args =
+    value (Ax.handle_call br
+      (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Component")
+         ~member ~iargs:(Array.of_list args) ())) in
+  let ints member args = List.map dint (call member args) in
+  let check_extents coords expected =
+    match call "GetExtents" [coords] with
+    | [Ax.DStruct fields] ->
+      check (list int) "extent is a struct" expected (List.map dint fields)
+    | _ -> fail "GetExtents" in
+  check_extents 0 [115; 220; 20; 10];
+  check (list int) "parent position" [10; 12] (ints "GetPosition" [2]);
+  check (list int) "size is two integers" [20; 10] (ints "GetSize" []);
+  origin := Some (150, 240);
+  check bool "hit uses the current origin" true
+    (single dbool (call "Contains" [165; 260; 0]));
+  check bool "old origin is a miss" false
+    (single dbool (call "Contains" [115; 220; 0]));
+  origin := None;
+  check_extents 0 [-1; -1; 20; 10];
+  check_extents 1 [15; 20; 20; 10]
+
 let test_text_calls () =
   let t = Lui_store.create () in
   apply t
@@ -534,6 +585,72 @@ let test_text_calls () =
          | _ -> false)
        evs)
 
+let test_custom_actions () =
+  let store = Lui_store.create () in
+  apply store [CreateNode (1, Link); CreateNode (2, Text)];
+  let bridge = Ax.create () in
+  Ax.attach bridge (Lui_a11y.of_store store);
+  ignore (Ax.drain_events bridge);
+  let check_cached_action label expected =
+    let events = Ax.drain_events bridge in
+    check bool label true
+      (List.exists (function
+        | Ax.Cache_add item when item.path = Ax.path_of 2 ->
+          List.mem "Action" item.interfaces = expected
+        | _ -> false) events);
+    check bool "custom action preserves the accessible object" false
+      (List.exists (function Ax.Cache_remove path -> path = Ax.path_of 2 | _ -> false) events)
+  in
+  let call ?(index = 0) member =
+    value (Ax.handle_call bridge
+      (call ~path:(Ax.path_of 1) ~iface:(itf ^ "Action")
+         ~member ~iargs:[|index|] ())) in
+  let invoked = ref [] in
+  Ax.on_action bridge (fun _ name -> invoked := name :: !invoked);
+  let custom = [
+    { Ax.action = { name = "edit"; description = "Edit this item" };
+      localized_name = "Edit item" }
+  ] in
+  Ax.set_custom_actions bridge [1, custom; 2, custom];
+  check_cached_action "cached interface for custom-only action" true;
+  check string "default action name" "press" (single dstr (call "GetName"));
+  check string "custom action name" "edit" (single dstr (call ~index:1 "GetName"));
+  check string "localized custom action" "Edit item"
+    (single dstr (call ~index:1 "GetLocalizedName"));
+  check bool "bulk action query uses the localized label" true
+    (call "GetActions" = [Ax.DArr ("(sss)", [
+        Ax.DStruct [Ax.DStr "press"; Ax.DStr "Activate the control"; Ax.DStr ""];
+        Ax.DStruct [Ax.DStr "Edit item"; Ax.DStr "Edit this item"; Ax.DStr ""]
+      ])]);
+  check bool "invoke default action" true (single dbool (call "DoAction"));
+  check bool "invoke secondary action" true (single dbool (call ~index:1 "DoAction"));
+  check (list string) "callbacks receive machine-readable IDs" ["edit"; "press"] !invoked;
+  Ax.set_custom_actions bridge [];
+  check_cached_action "cached interface after custom-only action is removed" false;
+  check bool "removed action cannot be called" false (single dbool (call ~index:1 "DoAction"))
+
+let test_pressable_text_toggle () =
+  let t = Lui_store.create () in
+  apply t
+    [ CreateNode (1, Text);
+      SetProp (1, PressEnabled, BoolValue true);
+      SetProp (1, DataAttrs,
+        StringValue (data_attrs_encode [ "aria-pressed", "mixed" ])) ];
+  let a = Lui_a11y.of_store t in
+  let br = Ax.create () in
+  Ax.attach br a;
+  let invoke = call ~serial:1 ~path:(Ax.path_of 1) in
+  (match value (Ax.handle_call br
+    (invoke ~iface:(itf ^ "Accessible") ~member:"GetState" ())) with
+   | [ Ax.DArr ("u", [ Ax.DUInt _; Ax.DUInt hi ]) ] ->
+     check bool "indeterminate state" true (hi land 1 <> 0)
+   | _ -> fail "GetState");
+  Ax.on_action_request br (fun id name -> id = 1 && name = "press");
+  match value (Ax.handle_call br
+    (invoke ~iface:(itf ^ "Action") ~member:"DoAction" ~iargs:[| 0 |] ())) with
+  | [ Ax.DBool handled ] -> check bool "text press action" true handled
+  | _ -> fail "DoAction reply"
+
 let test_action_and_value_callbacks () =
   let t = Lui_store.create () in
   apply t
@@ -558,7 +675,7 @@ let test_action_and_value_callbacks () =
        (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Action")
           ~member:"DoAction" ~iargs:[| 0 |] ())
    with
-   | Ax.Value [] -> ()
+   | Ax.Value [ Ax.DBool true ] -> ()
    | _ -> fail "DoAction reply");
   check string "invoked press" "2:press" !invoked;
   (* action name + NActions property *)
@@ -577,14 +694,19 @@ let test_action_and_value_callbacks () =
                 ~member:"Get"
                 ~sargs:[| itf ^ "Action"; "NActions" |] ()))));
   (* GrabFocus *)
+  let grab_focus () =
+    single dbool
+      (value
+         (Ax.handle_call br
+            (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Component")
+               ~member:"GrabFocus" ())))
+  in
+  check bool "no focus handler" false (grab_focus ());
+  Ax.on_focus_request_checked br (fun _ -> false);
+  check bool "focus refused by host" false (grab_focus ());
   let focused = ref 0 in
   Ax.on_focus_request br (fun id -> focused := id);
-  check bool "grab focus" true
-    (single dbool
-       (value
-          (Ax.handle_call br
-             (call ~path:(Ax.path_of 2) ~iface:(itf ^ "Component")
-                ~member:"GrabFocus" ()))));
+  check bool "grab focus" true (grab_focus ());
   check int "focus cb" 2 !focused;
   (* SetCurrentValue *)
   let v = ref 0. in
@@ -651,6 +773,35 @@ let test_update_add_remove () =
          e.Ax.member = "ChildrenChanged" && e.Ax.detail = "remove"
          && e.Ax.detail1 = 1)
        (obj_events evs))
+
+let test_update_press_interfaces () =
+  let t = Lui_store.create () in
+  apply t
+    [ CreateNode (1, Column);
+      CreateNode (2, Text);
+      SetProp (2, Enabled, BoolValue false);
+      InsertChild (1, 2, 0) ];
+  let eligible = ref true in
+  let br = Ax.create ~pressable:(fun n -> n.Lui_a11y.id = 2 && !eligible) () in
+  Ax.attach br (Lui_a11y.of_store t);
+  let cached_press evs =
+    List.find_map
+      (function
+        | Ax.Cache_add ci when ci.path = Ax.path_of 2 ->
+          Some (List.mem "Action" ci.interfaces)
+        | _ -> None)
+      evs
+  in
+  check (option bool) "initially disabled" (Some false)
+    (cached_press (Ax.drain_events br));
+  apply t [ SetProp (2, Enabled, BoolValue true) ];
+  Ax.sync br;
+  check (option bool) "cached action after enable" (Some true)
+    (cached_press (Ax.drain_events br));
+  eligible := false;
+  Ax.update br [ 2 ];
+  check (option bool) "cached action after host-only change" (Some false)
+    (cached_press (Ax.drain_events br))
 
 let test_update_props () =
   let t = Lui_store.create () in
@@ -735,9 +886,89 @@ let test_focus_events () =
          && e.Ax.path = Ax.path_of 2)
        (obj_events evs));
   Ax.clear_focus br;
-  check (option int) "none" None (Ax.focused br)
+  check (option int) "none" None (Ax.focused br);
+  Ax.set_focus br 3;
+  ignore (Ax.drain_events br);
+  apply t [ DropNode 3 ];
+  Ax.sync br;
+  let removed_path = Ax.path_of 3 in
+  let removal_events = List.filter_map (function
+    | Ax.Object_event { path; member = "StateChanged"; detail = "focused";
+                        detail1 = 0; _ } when path = removed_path -> Some "focus loss"
+    | Ax.Cache_remove path when path = removed_path -> Some "cache removal"
+    | _ -> None) (Ax.drain_events br) in
+  check (list string) "focused node loses focus before removal"
+    ["focus loss"; "cache removal"] removal_events;
+  apply t [ CreateNode (4, Button); InsertChild (1, 4, 0) ];
+  Ax.set_focus br 4;
+  Ax.sync br;
+  let added_path = Ax.path_of 4 in
+  let publication_events = List.filter_map (function
+    | Ax.Cache_add item when item.path = added_path -> Some "cache registration"
+    | Ax.Focus_event path when path = added_path -> Some "focus"
+    | _ -> None) (Ax.drain_events br) in
+  check (list string) "newly focused node is registered before focus"
+    ["cache registration"; "focus"] publication_events
 
 (* ---------- attributes ---------- *)
+
+let test_custom_text_editor () =
+  let store = Lui_store.create () in
+  apply store [ CreateNode (1, Column); CreateExtension (2, "editor", "fp");
+                InsertChild (1, 2, 0) ];
+  let bridge = Ax.create () in
+  Ax.attach bridge (Lui_a11y.of_store store);
+  let call ?(iargs = [||]) ?(sargs = [||]) iface member =
+    Ax.handle_call bridge
+      (call ~path:(Ax.path_of 2) ~iface:("org.a11y.atspi." ^ iface)
+         ~member ~iargs ~sargs ()) in
+  let editor : Ax.text_editor =
+    { text = "àé🦊\nxy"; anchor = 2; caret = 8; editable = true;
+      line_starts = [0; 4; 9]; bounds = [] } in
+  Ax.set_text_editor bridge (Some (2, editor));
+  Ax.set_focus bridge 2;
+  let expect name wanted actual = check bool name true (actual = Ax.Value wanted) in
+  expect "selection uses character offsets" [Ax.DInt 1; Ax.DInt 3]
+    (call ~iargs:[|0|] "Text" "GetSelection");
+  expect "visual line uses character offsets" [Ax.DStr "🦊\n"; Ax.DInt 2; Ax.DInt 4]
+    (call ~iargs:[|2; 3|] "Text" "GetStringAtOffset");
+  Ax.on_text_edit_request bridge (fun id ~source edit ->
+    match id, source, edit with
+    | 2, "àé🦊\nxy", Replace (2, 2, "é") ->
+      Some { editor with text = "àéé🦊\nxy"; anchor = 4; caret = 4; line_starts = [] }
+    | 2, "àéé🦊\nxy", Replace (0, 13, "àéé🦊\nxy!") ->
+      Some { editor with text = "àéé🦊\nxy!"; anchor = 14; caret = 14; line_starts = [] }
+    | _ -> None);
+  ignore (Ax.drain_events bridge);
+  expect "insert forwards byte offset and honors byte length" [Ax.DBool true]
+    (call ~iargs:[|1; 2|] ~sargs:[|"é!"|] "EditableText" "InsertText");
+  expect "caret reads the accepted snapshot" [Ax.DInt 2]
+    (call "Text" "GetCaretOffset");
+  expect "invalid range is rejected" [Ax.DBool false]
+    (call ~iargs:[|1; 99|] "EditableText" "DeleteText");
+  check bool "insert event disambiguates the edit offset in repeated text" true
+    (List.exists (function
+       | Ax.Object_event { member = "TextChanged"; detail = "insert";
+                          detail1 = 1; detail2 = 1; any = D_str "é"; _ } -> true
+       | _ -> false) (Ax.drain_events bridge));
+  expect "whole-text append accepted" [Ax.DBool true]
+    (call ~sargs:[|"àéé🦊\nxy!"|] "EditableText" "SetTextContents");
+  let changes = List.filter_map (function
+    | Ax.Object_event { member = "TextChanged"; detail; detail1; detail2; any; _ } ->
+      Some (detail, detail1, detail2, any)
+    | _ -> None) (Ax.drain_events bridge) in
+  check bool "whole-text append emits only the appended character" true
+    (changes = ["insert", 7, 1, Ax.D_str "!"]);
+  Ax.set_text_editor bridge (Some (2, { editor with
+    text = "café\u{00a0}noir"; anchor = 0; caret = 0; line_starts = [] }));
+  expect "nonbreaking space separates words" [Ax.DStr "café\u{00a0}"; Ax.DInt 0; Ax.DInt 5]
+    (call ~iargs:[|3; 1|] "Text" "GetStringAtOffset");
+  expect "word-start range includes the nonbreaking space" [Ax.DStr "café\u{00a0}"; Ax.DInt 0; Ax.DInt 5]
+    (call ~iargs:[|4; 1|] "Text" "GetTextAtOffset");
+  Ax.set_text_editor bridge None;
+  (match call ~sargs:[|"stale"|] "EditableText" "SetTextContents" with
+   | Ax.Error _ -> ()
+   | _ -> fail "blurred extension still accepts text edits")
 
 let test_attributes () =
   let t = Lui_store.create () in
@@ -792,11 +1023,16 @@ let () =
       ( "served",
         [ test_case "attach cache events" `Quick test_attach_events;
           test_case "method table" `Quick test_served_calls;
+          test_case "component geometry" `Quick test_component_geometry;
           test_case "text calls" `Quick test_text_calls;
+          test_case "custom text editor" `Quick test_custom_text_editor;
+          test_case "host custom actions" `Quick test_custom_actions;
+          test_case "pressable text toggle" `Quick test_pressable_text_toggle;
           test_case "action+value callbacks" `Quick
             test_action_and_value_callbacks ] );
       ( "update",
         [ test_case "add/remove events" `Quick test_update_add_remove;
+          test_case "refresh cached press interface" `Quick test_update_press_interfaces;
           test_case "prop/state/text events" `Quick test_update_props;
           test_case "focus events" `Quick test_focus_events ] );
       ( "transport",

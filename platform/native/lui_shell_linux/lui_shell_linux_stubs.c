@@ -17,11 +17,10 @@
    indicator library bound. Anything a capability does not cover
    degrades to false/NULL/-1 instead of failing.
 
-   Events never call back into OCaml from C: the transport queues
-   (kind, iarg, sarg) triples and lui_shx_pump drains them; the OCaml
-   side translates and dispatches. GTK callbacks and the D-Bus object
-   vtable all run inside pump (or a nested dialog loop) on the calling
-   thread, so queuing is always safe. */
+   Shell events queue (kind, iarg, sarg) triples and lui_shx_pump drains
+   them; the OCaml side translates and dispatches. GTK callbacks and the
+   D-Bus object vtable run on the calling thread. The file dialog can also
+   invoke the caller's cancellation predicate from its nested GTK loop. */
 
 #if defined(__linux__)
 
@@ -101,6 +100,7 @@ struct DBusMessageIter {
 
 #define DBUS_HANDLER_RESULT_HANDLED         0
 #define DBUS_HANDLER_RESULT_NOT_YET_HANDLED 1
+#define DBUS_HANDLER_RESULT_NEED_MEMORY     2
 
 typedef int dbus_bool_t;
 typedef unsigned int dbus_uint32_t;
@@ -129,12 +129,21 @@ static DBusConnection *(*p_dbus_connection_open)(const char *,
                                                  DBusError *) = 0;
 static dbus_bool_t (*p_dbus_bus_register)(DBusConnection *,
                                           DBusError *) = 0;
+static DBusConnection *(*p_dbus_connection_ref)(DBusConnection *) = 0;
 static void (*p_dbus_connection_unref)(DBusConnection *) = 0;
 static void (*p_dbus_connection_set_exit_on_disconnect)(DBusConnection *,
                                                       dbus_bool_t) = 0;
 static dbus_bool_t (*p_dbus_connection_send)(DBusConnection *,
                                              DBusMessage *,
                                              dbus_uint32_t *) = 0;
+static dbus_bool_t (*p_dbus_connection_add_filter)(
+    DBusConnection *, DBusObjectPathMessageFunction, void *, void (*)(void *)) = 0;
+static void (*p_dbus_connection_remove_filter)(
+    DBusConnection *, DBusObjectPathMessageFunction, void *) = 0;
+static dbus_bool_t (*p_dbus_message_has_path)(DBusMessage *, const char *) = 0;
+static dbus_bool_t (*p_dbus_message_is_method_call)(
+    DBusMessage *, const char *, const char *) = 0;
+static const char *(*p_dbus_message_get_sender)(DBusMessage *) = 0;
 static void (*p_dbus_connection_flush)(DBusConnection *) = 0;
 static dbus_bool_t (*p_dbus_connection_read_write_dispatch)(
     DBusConnection *, int) = 0;
@@ -198,11 +207,25 @@ static void (*p_g_free)(void *) = 0;
 static int (*p_g_utf8_validate)(const char *, intptr_t, const char **) = 0;
 static void (*p_g_slist_free)(GSList *) = 0;
 static int (*p_g_main_context_iteration)(void *, int) = 0;
+static unsigned int (*p_g_timeout_add)(unsigned int, int (*)(void *),
+                                       void *) = 0;
+static int (*p_g_source_remove)(unsigned int) = 0;
 static void (*p_g_object_unref)(void *) = 0;
+static void *(*p_g_object_ref)(void *) = 0;
 static void *(*p_g_object_ref_sink)(void *) = 0;
 static unsigned long (*p_g_signal_connect_data)(void *, const char *,
                                                 void *, void *, void *,
                                                 int) = 0;
+typedef struct _GValue GValue;
+typedef struct _GSignalInvocationHint GSignalInvocationHint;
+typedef int (*GSignalEmissionHook)(GSignalInvocationHint *, unsigned int,
+                                   const GValue *, void *);
+static unsigned int (*p_g_signal_lookup)(const char *, size_t) = 0;
+static unsigned long (*p_g_signal_add_emission_hook)(
+    unsigned int, unsigned int, GSignalEmissionHook, void *, void (*)(void *)) = 0;
+static void (*p_g_signal_remove_emission_hook)(unsigned int, unsigned long) = 0;
+static void *(*p_g_value_get_object)(const GValue *) = 0;
+static int (*p_g_type_check_instance_is_a)(void *, size_t) = 0;
 static void (*p_g_error_free)(GError *) = 0;
 static int (*p_g_app_info_launch_default_for_uri)(const char *, void *,
                                                   GError **) = 0;
@@ -216,6 +239,15 @@ typedef struct {
 } GtkTargetEntry;
 
 static int (*p_gtk_init_check)(int *, char ***) = 0;
+static int (*p_atk_bridge_adaptor_init)(int *, char ***) = 0;
+static void (*p_atk_bridge_adaptor_cleanup)(void) = 0;
+static void (*p_spi_atk_add_client)(const char *) = 0;
+static DBusConnection *(*p_atspi_get_a11y_bus)(void) = 0;
+static size_t (*p_gtk_widget_get_type)(void) = 0;
+static size_t (*p_gtk_file_chooser_dialog_get_type)(void) = 0;
+static size_t (*p_gtk_message_dialog_get_type)(void) = 0;
+static void *(*p_gtk_window_get_transient_for)(void *) = 0;
+static void (*p_gtk_widget_hide)(void *) = 0;
 static void *(*p_gdk_atom_intern)(const char *, int) = 0;
 static void *(*p_gtk_clipboard_get)(void *) = 0;
 static int (*p_gtk_clipboard_set_with_data)(void *, const GtkTargetEntry *,
@@ -224,6 +256,13 @@ static int (*p_gtk_clipboard_set_with_data)(void *, const GtkTargetEntry *,
 static void (*p_gtk_clipboard_set_can_store)(void *, const GtkTargetEntry *,
                                             int) = 0;
 static int (*p_gtk_selection_data_set_text)(void *, const char *, int) = 0;
+static void *(*p_gtk_selection_data_get_target)(void *) = 0;
+static void (*p_gtk_selection_data_set)(void *, void *, int,
+                                        const void *, int) = 0;
+static const void *(*p_gtk_selection_data_get_data)(void *) = 0;
+static int (*p_gtk_selection_data_get_length)(void *) = 0;
+static void (*p_gtk_selection_data_free)(void *) = 0;
+static void *(*p_gtk_clipboard_wait_for_contents)(void *, void *) = 0;
 static void *(*p_gtk_target_list_new)(const GtkTargetEntry *, unsigned int) = 0;
 static void (*p_gtk_target_list_add_text_targets)(void *, unsigned int) = 0;
 static GtkTargetEntry *(*p_gtk_target_table_new_from_list)(void *, int *) = 0;
@@ -231,10 +270,12 @@ static void (*p_gtk_target_list_unref)(void *) = 0;
 static void (*p_gtk_target_table_free)(GtkTargetEntry *, int) = 0;
 static char *(*p_gtk_clipboard_wait_for_text)(void *) = 0;
 static void (*p_gtk_clipboard_clear)(void *) = 0;
+static void (*p_gtk_clipboard_store)(void *) = 0;
 static void *(*p_gtk_file_chooser_native_new)(const char *, void *,
                                               int, const char *,
                                               const char *) = 0;
 static int (*p_gtk_native_dialog_run)(void *) = 0;
+static void (*p_gtk_native_dialog_hide)(void *) = 0;
 static void (*p_gtk_native_dialog_destroy)(void *) = 0;
 static void (*p_gtk_file_chooser_set_select_multiple)(void *, int) = 0;
 static void (*p_gtk_file_chooser_set_current_name)(void *,
@@ -285,6 +326,7 @@ static int cap_bits = 0;   /* 1 session bus, 2 gui, 4 indicator lib */
 static int did_probe = 0;
 static DBusConnection *session = 0;
 static int gtk_ready = 0;
+static int gtk_a11y_dialogs_only = 0;
 static int clip_watch = 0;
 static long clip_generation = 0;
 static char openurl_path[256];
@@ -611,6 +653,14 @@ static int probe_dbus(void)
             (void **) &p_dbus_connection_set_exit_on_disconnect);
   ok &= sym(h, "dbus_connection_send",
             (void **) &p_dbus_connection_send);
+  if (gtk_a11y_dialogs_only) {
+    sym(h, "dbus_connection_ref", (void **) &p_dbus_connection_ref);
+    sym(h, "dbus_connection_add_filter", (void **) &p_dbus_connection_add_filter);
+    sym(h, "dbus_connection_remove_filter", (void **) &p_dbus_connection_remove_filter);
+    sym(h, "dbus_message_has_path", (void **) &p_dbus_message_has_path);
+    sym(h, "dbus_message_is_method_call", (void **) &p_dbus_message_is_method_call);
+    sym(h, "dbus_message_get_sender", (void **) &p_dbus_message_get_sender);
+  }
   ok &= sym(h, "dbus_connection_flush",
             (void **) &p_dbus_connection_flush);
   ok &= sym(h, "dbus_connection_read_write_dispatch",
@@ -677,14 +727,24 @@ static int probe_glib(void)
   ok &= sym(h, "g_slist_free", (void **) &p_g_slist_free);
   ok &= sym(h, "g_main_context_iteration",
             (void **) &p_g_main_context_iteration);
+  ok &= sym(h, "g_timeout_add", (void **) &p_g_timeout_add);
+  ok &= sym(h, "g_source_remove", (void **) &p_g_source_remove);
   ok &= sym(h, "g_error_free", (void **) &p_g_error_free);
   if (!ok) return 0;
   h = dlopen("libgobject-2.0.so.0", RTLD_NOW | RTLD_GLOBAL);
   if (h == 0) return 0;
   ok &= sym(h, "g_object_unref", (void **) &p_g_object_unref);
+  ok &= sym(h, "g_object_ref", (void **) &p_g_object_ref);
   ok &= sym(h, "g_object_ref_sink", (void **) &p_g_object_ref_sink);
   ok &= sym(h, "g_signal_connect_data",
             (void **) &p_g_signal_connect_data);
+  ok &= sym(h, "g_signal_lookup", (void **) &p_g_signal_lookup);
+  ok &= sym(h, "g_signal_add_emission_hook",
+            (void **) &p_g_signal_add_emission_hook);
+  ok &= sym(h, "g_signal_remove_emission_hook",
+            (void **) &p_g_signal_remove_emission_hook);
+  ok &= sym(h, "g_value_get_object", (void **) &p_g_value_get_object);
+  ok &= sym(h, "g_type_check_instance_is_a", (void **) &p_g_type_check_instance_is_a);
   if (!ok) return 0;
   h = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_GLOBAL);
   if (h != 0)
@@ -702,6 +762,21 @@ static int probe_gtk(void)
   ok &= sym(h, "gdk_atom_intern", (void **) &p_gdk_atom_intern);
   h = dlopen("libgtk-3.so.0", RTLD_NOW | RTLD_GLOBAL);
   if (h == 0) return 0;
+  if (gtk_a11y_dialogs_only) {
+    /* Use the adaptor already loaded by GTK, if this build has one. */
+    sym(h, "atk_bridge_adaptor_init", (void **) &p_atk_bridge_adaptor_init);
+    sym(h, "atk_bridge_adaptor_cleanup", (void **) &p_atk_bridge_adaptor_cleanup);
+    sym(h, "spi_atk_add_client", (void **) &p_spi_atk_add_client);
+    sym(h, "atspi_get_a11y_bus", (void **) &p_atspi_get_a11y_bus);
+  }
+  ok &= sym(h, "gtk_widget_get_type", (void **) &p_gtk_widget_get_type);
+  ok &= sym(h, "gtk_file_chooser_dialog_get_type",
+            (void **) &p_gtk_file_chooser_dialog_get_type);
+  ok &= sym(h, "gtk_message_dialog_get_type",
+            (void **) &p_gtk_message_dialog_get_type);
+  ok &= sym(h, "gtk_window_get_transient_for",
+            (void **) &p_gtk_window_get_transient_for);
+  ok &= sym(h, "gtk_widget_hide", (void **) &p_gtk_widget_hide);
   ok &= sym(h, "gtk_init_check", (void **) &p_gtk_init_check);
   ok &= sym(h, "gtk_clipboard_get", (void **) &p_gtk_clipboard_get);
   ok &= sym(h, "gtk_clipboard_set_with_data",
@@ -710,6 +785,18 @@ static int probe_gtk(void)
             (void **) &p_gtk_clipboard_set_can_store);
   ok &= sym(h, "gtk_selection_data_set_text",
             (void **) &p_gtk_selection_data_set_text);
+  ok &= sym(h, "gtk_selection_data_get_target",
+            (void **) &p_gtk_selection_data_get_target);
+  ok &= sym(h, "gtk_selection_data_set",
+            (void **) &p_gtk_selection_data_set);
+  ok &= sym(h, "gtk_selection_data_get_data",
+            (void **) &p_gtk_selection_data_get_data);
+  ok &= sym(h, "gtk_selection_data_get_length",
+            (void **) &p_gtk_selection_data_get_length);
+  ok &= sym(h, "gtk_selection_data_free",
+            (void **) &p_gtk_selection_data_free);
+  ok &= sym(h, "gtk_clipboard_wait_for_contents",
+            (void **) &p_gtk_clipboard_wait_for_contents);
   ok &= sym(h, "gtk_target_list_new", (void **) &p_gtk_target_list_new);
   ok &= sym(h, "gtk_target_list_add_text_targets",
             (void **) &p_gtk_target_list_add_text_targets);
@@ -721,10 +808,14 @@ static int probe_gtk(void)
             (void **) &p_gtk_clipboard_wait_for_text);
   ok &= sym(h, "gtk_clipboard_clear",
             (void **) &p_gtk_clipboard_clear);
+  ok &= sym(h, "gtk_clipboard_store",
+            (void **) &p_gtk_clipboard_store);
   ok &= sym(h, "gtk_file_chooser_native_new",
             (void **) &p_gtk_file_chooser_native_new);
   ok &= sym(h, "gtk_native_dialog_run",
             (void **) &p_gtk_native_dialog_run);
+  ok &= sym(h, "gtk_native_dialog_hide",
+            (void **) &p_gtk_native_dialog_hide);
   ok &= sym(h, "gtk_native_dialog_destroy",
             (void **) &p_gtk_native_dialog_destroy);
   ok &= sym(h, "gtk_file_chooser_set_select_multiple",
@@ -822,6 +913,8 @@ static void do_probe(const char *bus_addr)
   if (probe_glib() && probe_gtk() && p_gtk_init_check(0, 0)) {
     gtk_ready = 1;
     cap_bits |= 2;
+    if (p_atk_bridge_adaptor_init && p_atk_bridge_adaptor_cleanup)
+      p_atk_bridge_adaptor_cleanup();
   }
   if (probe_indicator()) cap_bits |= 4;
 }
@@ -831,6 +924,14 @@ CAMLprim value lui_shx_probe(value vaddr)
   CAMLparam1(vaddr);
   do_probe(String_val(vaddr));
   CAMLreturn(Val_int(cap_bits));
+}
+
+CAMLprim value lui_shx_scope_gtk_accessibility_to_dialogs(value unit)
+{
+  CAMLparam1(unit);
+  if (did_probe) CAMLreturn(Val_false);
+  gtk_a11y_dialogs_only = 1;
+  CAMLreturn(Val_true);
 }
 
 CAMLprim value lui_shx_gui(value unit)
@@ -1154,6 +1255,147 @@ CAMLprim value lui_shx_clip_write(value vstr)
   CAMLreturn(Val_bool(ok));
 }
 
+
+typedef struct {
+  int count;
+  clip_text_t **items;
+} clip_formats_t;
+
+static void clip_formats_free(clip_formats_t *formats)
+{
+  int i;
+  if (formats == 0) return;
+  for (i = 0; i < formats->count; i++) free(formats->items[i]);
+  free(formats->items);
+  free(formats);
+}
+
+static void clip_get_format(void *board, void *selection,
+                            unsigned int info, void *data)
+{
+  clip_formats_t *formats = data;
+  clip_text_t *text;
+  (void) board;
+  if (info >= (unsigned int) formats->count) return;
+  text = formats->items[info];
+  p_gtk_selection_data_set(selection,
+      p_gtk_selection_data_get_target(selection), 8,
+      text->text, text->length);
+}
+
+static void clip_clear_formats(void *board, void *data)
+{
+  (void) board;
+  clip_formats_free(data);
+}
+
+static int clip_valid_text(const char *text, mlsize_t length)
+{
+  (void) text;
+  return length < INT_MAX;
+}
+
+/* OCaml passes a flat string array: mime, text, mime, text...  GTK owns
+   the copies only after set_with_data accepts ownership. */
+CAMLprim value lui_shx_clip_write_formats(value vitems)
+{
+  CAMLparam1(vitems);
+  mlsize_t entries = Wosize_val(vitems);
+  int count, target_count = 0, plain = -1, ok = 0;
+  int i;
+  void *board = clip_board();
+  clip_formats_t *formats = 0;
+  GtkTargetEntry *targets = 0;
+  if ((entries & 1) != 0 || entries == 0 || entries / 2 > INT_MAX)
+    CAMLreturn(Val_false);
+  count = (int) (entries / 2);
+  if (board != 0) {
+    formats = calloc(1, sizeof(*formats));
+    if (formats != 0) {
+      formats->count = count;
+      formats->items = calloc((size_t) count, sizeof(*formats->items));
+      if (formats->items == 0) {
+        free(formats);
+        formats = 0;
+      }
+    }
+  }
+  if (formats == 0) CAMLreturn(Val_false);
+  for (i = 0; i < count; i++) {
+    value vname = Field(vitems, i * 2);
+    value vtext = Field(vitems, i * 2 + 1);
+    mlsize_t name_len = caml_string_length(vname);
+    mlsize_t text_len = caml_string_length(vtext);
+    clip_text_t *copy;
+    if (name_len == 0 || name_len >= 256
+        || memchr(String_val(vname), '\0', name_len) != 0
+        || !clip_valid_text(String_val(vtext), text_len)
+        || (strcmp(String_val(vname), "text/plain") == 0
+            && memchr(String_val(vtext), '\0', text_len) != 0))
+      goto done;
+    copy = malloc(sizeof(*copy) + text_len + 1);
+    if (copy == 0) goto done;
+    copy->length = (int) text_len;
+    memcpy(copy->text, String_val(vtext), text_len);
+    copy->text[text_len] = '\0';
+    formats->items[i] = copy;
+    if (strcmp(String_val(vname), "text/plain") == 0) plain = i;
+  }
+  target_count = count + (plain >= 0 ? 1 : 0);
+  targets = calloc((size_t) target_count, sizeof(*targets));
+  if (targets == 0) goto done;
+  for (i = 0; i < count; i++) {
+    targets[i].target = (char *) String_val(Field(vitems, i * 2));
+    targets[i].flags = 0;
+    targets[i].info = (unsigned int) i;
+  }
+  if (plain >= 0) {
+    targets[count].target = "UTF8_STRING";
+    targets[count].flags = 0;
+    targets[count].info = (unsigned int) plain;
+  }
+  ok = p_gtk_clipboard_set_with_data(board, targets,
+      (unsigned int) target_count, clip_get_format, clip_clear_formats,
+      formats);
+  if (ok) {
+    p_gtk_clipboard_set_can_store(board, 0, 0);
+    clip_generation++;
+    formats = 0;
+  }
+
+done:
+  free(targets);
+  clip_formats_free(formats);
+  CAMLreturn(Val_bool(ok));
+}
+
+CAMLprim value lui_shx_clip_read_format(value vname)
+{
+  CAMLparam1(vname);
+  CAMLlocal2(vopt, vs);
+  void *board = clip_board();
+  void *selection = 0;
+  mlsize_t name_len = caml_string_length(vname);
+  vopt = Val_int(0);
+  if (board != 0 && name_len > 0 && name_len < 256
+      && memchr(String_val(vname), '\0', name_len) == 0) {
+    void *atom = p_gdk_atom_intern(String_val(vname), 0);
+    if (atom != 0)
+      selection = p_gtk_clipboard_wait_for_contents(board, atom);
+  }
+  if (selection != 0) {
+    int length = p_gtk_selection_data_get_length(selection);
+    const void *bytes = p_gtk_selection_data_get_data(selection);
+    if (length >= 0 && bytes != 0) {
+      vs = caml_alloc_initialized_string(length, bytes);
+      vopt = caml_alloc(1, 0);
+      Store_field(vopt, 0, vs);
+    }
+    p_gtk_selection_data_free(selection);
+  }
+  CAMLreturn(vopt);
+}
+
 CAMLprim value lui_shx_clip_read(value unit)
 {
   CAMLparam1(unit);
@@ -1169,6 +1411,15 @@ CAMLprim value lui_shx_clip_read(value unit)
     Store_field(vopt, 0, vs);
   }
   CAMLreturn(vopt);
+}
+
+
+CAMLprim value lui_shx_clip_store(value unit)
+{
+  CAMLparam1(unit);
+  void *board = clip_board();
+  if (board != 0) p_gtk_clipboard_store(board);
+  CAMLreturn(Val_unit);
 }
 
 CAMLprim value lui_shx_clip_clear(value unit)
@@ -1190,6 +1441,134 @@ CAMLprim value lui_shx_clip_count(value unit)
 
 /* ---- Dialogs ---- */
 
+/* An empty address directs clients to the regular AT-SPI bus.
+   Some ATK adaptors leave their optional peer listener open on cleanup. */
+static int chooser_bus_address(DBusConnection *bus, DBusMessage *msg, void *data)
+{
+  (void) data;
+  if (!p_dbus_message_is_method_call(msg, "org.a11y.atspi.Application",
+                                     "GetApplicationBusAddress")
+      || !p_dbus_message_has_path(msg, "/org/a11y/atspi/accessible/root"))
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+
+  DBusMessage *reply = p_dbus_message_new_method_return(msg);
+  if (!reply) return DBUS_HANDLER_RESULT_NEED_MEMORY;
+  /* Keep the bridge's cache and event initialization for clients that
+     discover the chooser without subscribing to registry events. */
+  if (p_spi_atk_add_client && p_dbus_message_get_sender) {
+    const char *sender = p_dbus_message_get_sender(msg);
+    if (sender) p_spi_atk_add_client(sender);
+  }
+  DBusMessageIter it;
+  const char *address = "";
+  p_dbus_message_iter_init_append(reply, &it);
+  int sent = p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &address)
+             && p_dbus_connection_send(bus, reply, 0);
+  p_dbus_message_unref(reply);
+  return sent ? DBUS_HANDLER_RESULT_HANDLED : DBUS_HANDLER_RESULT_NEED_MEMORY;
+}
+
+struct file_dialog {
+  void *native;
+  void *chooser;
+  void *prompt;
+  value *predicate;
+  value *exception;
+  int cancel_requested;
+  int bridge_enabled;
+  DBusConnection *bridge_bus;
+};
+
+static int file_dialog_mapped(GSignalInvocationHint *hint, unsigned int count,
+                               const GValue *values, void *data)
+{
+  struct file_dialog *dialog = data;
+  (void) hint;
+  if (count == 0) return 1;
+  void *widget = p_g_value_get_object(values);
+  if (dialog->chooser
+      && p_g_type_check_instance_is_a(widget, p_gtk_message_dialog_get_type())
+      && p_gtk_window_get_transient_for(widget) == dialog->chooser) {
+    if (dialog->prompt) p_g_object_unref(dialog->prompt);
+    dialog->prompt = p_g_object_ref(widget);
+    return 1;
+  }
+  if (!p_g_type_check_instance_is_a(widget, p_gtk_file_chooser_dialog_get_type()))
+    return 1;
+  if (!dialog->chooser && Is_block(*dialog->predicate))
+    dialog->chooser = p_g_object_ref(widget);
+  if (!dialog->bridge_enabled || dialog->bridge_bus) return 1;
+
+  const char *no_bridge = getenv("NO_AT_BRIDGE");
+  if (no_bridge && atoi(no_bridge) == 1) return 1;
+
+  DBusConnection *bus = p_atspi_get_a11y_bus();
+  if (bus && p_dbus_connection_add_filter(bus, chooser_bus_address, 0, 0)) {
+    p_dbus_connection_ref(bus);
+    if (p_atk_bridge_adaptor_init(0, 0) == 0)
+      dialog->bridge_bus = bus;
+    else {
+      p_dbus_connection_remove_filter(bus, chooser_bus_address, 0);
+      p_dbus_connection_unref(bus);
+    }
+  }
+  return 1;
+}
+
+static int check_dialog_cancel(void *data)
+{
+  struct file_dialog *dialog = data;
+  if (dialog->cancel_requested) return 1;
+  value result = caml_callback_exn(Field(*dialog->predicate, 0), Val_unit);
+  if (Is_exception_result(result)) {
+    *dialog->exception = Extract_exception(result);
+  } else if (!Bool_val(result)) {
+    return 1;
+  }
+  dialog->cancel_requested = 1;
+  /* GTK runs another modal loop for overwrite and error prompts.
+     Unmap the transient prompt to let that loop unwind too. */
+  if (dialog->prompt) p_gtk_widget_hide(dialog->prompt);
+  p_gtk_native_dialog_hide(dialog->native);
+  return 1;
+}
+
+static int run_file_dialog(void *native, value *predicate, value *error)
+{
+  struct file_dialog dialog = { .native = native, .predicate = predicate,
+                                .exception = error };
+  unsigned int map_signal = 0;
+  unsigned long hook = 0;
+  dialog.bridge_enabled = p_atk_bridge_adaptor_init && p_atk_bridge_adaptor_cleanup
+      && p_atspi_get_a11y_bus
+      && p_dbus_connection_add_filter && p_dbus_connection_remove_filter
+      && p_dbus_connection_ref && p_dbus_connection_unref
+      && p_dbus_message_is_method_call && p_dbus_message_has_path
+      && p_dbus_message_new_method_return && p_dbus_message_iter_init_append
+      && p_dbus_message_iter_append_basic && p_dbus_connection_send
+      && p_dbus_message_unref;
+  if (dialog.bridge_enabled || Is_block(*predicate)) {
+    /* Only GTK's in-process chooser maps a GtkFileChooserDialog. */
+    map_signal = p_g_signal_lookup("map", p_gtk_widget_get_type());
+    if (map_signal)
+      hook = p_g_signal_add_emission_hook(map_signal, 0, file_dialog_mapped,
+                                          &dialog, 0);
+  }
+  unsigned int timer = Is_block(*predicate)
+    ? p_g_timeout_add(16, check_dialog_cancel, &dialog) : 0;
+  int response = p_gtk_native_dialog_run(native);
+  if (timer) p_g_source_remove(timer);
+  if (hook) p_g_signal_remove_emission_hook(map_signal, hook);
+  if (dialog.prompt) p_g_object_unref(dialog.prompt);
+  if (dialog.chooser) p_g_object_unref(dialog.chooser);
+  if (dialog.bridge_bus) {
+    p_dbus_connection_remove_filter(dialog.bridge_bus, chooser_bus_address, 0);
+    p_atk_bridge_adaptor_cleanup();
+    p_dbus_connection_unref(dialog.bridge_bus);
+  }
+  return response;
+}
+
 CAMLprim value lui_shx_can_present(value unit)
 {
   CAMLparam1(unit);
@@ -1197,10 +1576,10 @@ CAMLprim value lui_shx_can_present(value unit)
 }
 
 CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
-                                  value vmulti, value vfilters)
+                                  value vmulti, value vfilters, value vcancel)
 {
-  CAMLparam4(vfiles, vdirs, vmulti, vfilters);
-  CAMLlocal4(vopt, varr, vs, vtmp);
+  CAMLparam5(vfiles, vdirs, vmulti, vfilters, vcancel);
+  CAMLlocal5(vopt, varr, vs, vtmp, verror);
   void *dlg = 0;
   int response = -1;
   vopt = Val_int(0);
@@ -1227,7 +1606,7 @@ CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
         }
         p_gtk_file_chooser_add_filter(dlg, filter);
       }
-      response = p_gtk_native_dialog_run(dlg);
+      response = run_file_dialog(dlg, &vcancel, &verror);
       if (response == -3 || response == -5) {
         GSList *list = p_gtk_file_chooser_get_filenames(dlg);
         GSList *node;
@@ -1246,15 +1625,16 @@ CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
       }
       p_gtk_native_dialog_destroy(dlg);
       p_g_object_unref(dlg);
+      if (verror != Val_unit) caml_raise(verror);
     }
   }
   CAMLreturn(vopt);
 }
 
-CAMLprim value lui_shx_save_panel(value vname)
+CAMLprim value lui_shx_save_panel(value vname, value vcancel)
 {
-  CAMLparam1(vname);
-  CAMLlocal2(vopt, vs);
+  CAMLparam2(vname, vcancel);
+  CAMLlocal3(vopt, vs, verror);
   void *dlg = 0;
   int response = -1;
   vopt = Val_int(0);
@@ -1266,7 +1646,7 @@ CAMLprim value lui_shx_save_panel(value vname)
         p_gtk_file_chooser_set_current_name(dlg,
                                             String_val(vname));
       p_gtk_file_chooser_set_do_overwrite_confirmation(dlg, 1);
-      response = p_gtk_native_dialog_run(dlg);
+      response = run_file_dialog(dlg, &vcancel, &verror);
       if (response == -3 || response == -5) {
         char *path = p_gtk_file_chooser_get_filename(dlg);
         if (path != 0) {
@@ -1278,6 +1658,7 @@ CAMLprim value lui_shx_save_panel(value vname)
       }
       p_gtk_native_dialog_destroy(dlg);
       p_g_object_unref(dlg);
+      if (verror != Val_unit) caml_raise(verror);
     }
   }
   CAMLreturn(vopt);
@@ -1412,6 +1793,8 @@ CAMLprim value lui_shx_probe(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_gui(value a) {
   (void)a; return unsupported(); }
+CAMLprim value lui_shx_scope_gtk_accessibility_to_dialogs(value a) {
+  (void)a; return unsupported(); }
 CAMLprim value lui_shx_indicator(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_launcher(value a, value b, value c, value d,
@@ -1435,6 +1818,12 @@ CAMLprim value lui_shx_status_set_on_click(value a, value b) {
   (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_shx_clip_write(value a) {
   (void)a; return unsupported(); }
+CAMLprim value lui_shx_clip_write_formats(value a) {
+  (void)a; return unsupported(); }
+CAMLprim value lui_shx_clip_store(value a) {
+  (void)a; return Val_unit; }
+CAMLprim value lui_shx_clip_read_format(value a) {
+  (void)a; return unsupported(); }
 CAMLprim value lui_shx_clip_read(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_clip_clear(value a) {
@@ -1443,10 +1832,10 @@ CAMLprim value lui_shx_clip_count(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_can_present(value a) {
   (void)a; return unsupported(); }
-CAMLprim value lui_shx_open_panel(value a, value b, value c, value d) {
-  (void)a; (void)b; (void)c; (void)d; return unsupported(); }
-CAMLprim value lui_shx_save_panel(value a) {
-  (void)a; return unsupported(); }
+CAMLprim value lui_shx_open_panel(value a, value b, value c, value d, value e) {
+  (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
+CAMLprim value lui_shx_save_panel(value a, value b) {
+  (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_shx_open_url(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_openurl_bus(value a, value b) {

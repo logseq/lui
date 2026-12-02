@@ -67,6 +67,17 @@ let test_focus_step () =
   Alcotest.(check bool) "in-scope focusable" true (n2 <> 0);
   ignore st
 
+let test_focus_step_from_disabled_position () =
+  let store = store_of
+    [ CreateNode (1, Root); CreateNode (2, Button); CreateNode (3, Button);
+      CreateNode (4, Button); InsertChild (1, 2, 0); InsertChild (1, 3, 1);
+      InsertChild (1, 4, 2); SetProp (3, Enabled, BoolValue false);
+      SetProp (3, DataAttrs, StringValue (data_attrs_encode [ "tabindex", "-1" ])) ] in
+  Alcotest.(check int) "forward keeps the disabled position" 4
+    (Lui_focus.step store ~scope:None ~cur:3 ~dir:1);
+  Alcotest.(check int) "backward keeps the disabled position" 2
+    (Lui_focus.step store ~scope:None ~cur:3 ~dir:(-1))
+
 let test_pointer_control_focus () =
   List.iter (fun kind ->
     let store=store_of [CreateNode (1,Root);CreateNode (2,Button);CreateNode (3,kind);
@@ -203,7 +214,7 @@ let test_modal_press_swallow_and_dismiss () =
   let store = base_store () in
   (* modal dialog: a press outside its subtree is swallowed *)
   (match Lui_overlay.press store Lui_overlay.initial [ 4; 2; 1 ] with
-   | _, `Swallow -> ()
+   | _, `Swallow [] -> ()
    | _ -> Alcotest.fail "modal should swallow an outside press");
   (match Lui_overlay.press store Lui_overlay.initial [ 10; 9; 1 ] with
    | _, `Proceed [] -> ()
@@ -412,6 +423,43 @@ let test_text_navigation () =
     Alcotest.(check bool) "disabled controls cannot navigate" false
       (List.exists (function `Dispatch (NavigatePrevious _ | NavigateNext _) -> true | _ -> false) actions))
     [TextField;SecureField;Input;SearchField;Textarea]
+
+let test_textarea_enter_navigation_key () =
+  let store = store_of
+    [ CreateNode (1, Textarea);
+      SetProp (1, TextValue, StringValue "first");
+      SetProp (1, NavigationKeyEnabled, BoolValue true);
+      SetProp (1, SubmitEnabled, BoolValue true) ]
+  in
+  let rects = rects_of [ 1, rect 0. 0. 200. 60. ] in
+  let st = Lui_text_input.attach Lui_text_input.initial ~node:1 ~text:"first" in
+  let run mods key = Lui_text_input.key hooks store rects st ~k:key ~mods ~prim:false in
+  let shift = { none with Lui_input.shift = true } in
+  let next, actions = run shift Lui_input.Return in
+  Alcotest.(check bool) "opted-in shift enter dispatches navigation key" true
+    (actions = [ `Dispatch (NavigationKey (1, "Enter", true)) ] && next = st);
+  let next, actions = run none Lui_input.Return in
+  Alcotest.(check bool) "plain enter inserts a textarea newline" true
+    (actions =
+       [ `Dispatch (TextChanged (1, "first\n"));
+         `Mirror_text (1, "first\n");
+         `Repaint ]
+     && Lui_text_input.text next = "first\n");
+  let _, actions = run none Lui_input.Arrow_up in
+  Alcotest.(check bool) "navigation-key opt-in alone keeps arrow editing local" true
+    (not (List.exists (function `Dispatch _ -> true | _ -> false) actions));
+  let ctrl_shift = { shift with Lui_input.ctrl = true } in
+  let _, actions = run ctrl_shift Lui_input.Return in
+  Alcotest.(check bool) "ctrl enter retains submit semantics" true
+    (actions = [ `Dispatch (Submit 1) ]);
+  Lui_store.apply_op store (RemoveProp (1, NavigationKeyEnabled));
+  let next, actions = run shift Lui_input.Return in
+  Alcotest.(check bool) "unregistered shift enter falls back to newline editing" true
+    (actions =
+       [ `Dispatch (TextChanged (1, "first\n"));
+         `Mirror_text (1, "first\n");
+         `Repaint ]
+     && Lui_text_input.text next = "first\n")
 
 let test_scroll_anchor_alignment () =
   List.iter (fun scale ->
@@ -1387,6 +1435,8 @@ let () =
       ( "focus",
         [ Alcotest.test_case "inert subtree" `Quick test_inert_subtree;
           Alcotest.test_case "step" `Quick test_focus_step;
+          Alcotest.test_case "step from disabled position" `Quick
+            test_focus_step_from_disabled_position;
           Alcotest.test_case "pointer controls" `Quick test_pointer_control_focus;
           Alcotest.test_case "dead" `Quick test_focus_dead ] );
       ( "overlay",
@@ -1403,6 +1453,7 @@ let () =
             test_list_modal_scope ] );
       ( "text input",
         [ Alcotest.test_case "navigation" `Quick test_text_navigation;
+          Alcotest.test_case "textarea enter navigation key" `Quick test_textarea_enter_navigation_key;
           Alcotest.test_case "splice" `Quick test_text_session;
           Alcotest.test_case "read-only" `Quick test_read_only_accepts_edits;
           Alcotest.test_case "unchanged committed replacement" `Quick test_unchanged_committed_replacement;

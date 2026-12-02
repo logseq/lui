@@ -23,6 +23,17 @@ type rect = { x : float; y : float; w : float; h : float }
 type native_window = nativeint
 (** A raw HWND. *)
 
+type text_editor = { text : string; anchor : int; caret : int; editable : bool }
+type text_layout = int array * (int * int * rect) array
+type text_snapshot = int * int * text_layout
+
+type editor_view = {
+  editor : text_editor;
+  line_starts : int list;
+  bounds : (int * int * rect) list;
+  snapshot : text_snapshot;
+}
+
 (* Descriptor pushed to the C side per changed node, as a tuple: the
    C stub reads fields positionally, so the order is fixed with
    lui_ax_windows_stubs.c —
@@ -33,22 +44,27 @@ type native_window = nativeint
    (-1/0/1), 17 toggle state (-1/0/1/2), 18 password, 19 position in
    set (1-based, -1 none), 20 size of set (-1 none), 21 level
    (1-based, -1 none), 22 required, 23 live setting, 24 action mask,
-   25 is dialog, 26 read only. *)
+   25 is dialog, 26 read only, 27 projected TextPattern snapshot. *)
 type uia_desc =
   int * int * string * string * string * int * float * string * bool *
   float * bool * float * bool * int * bool * bool * int * int * bool *
-  int * int * int * bool * int * int * bool * bool
+  int * int * int * bool * int * int * bool * bool * text_snapshot option
 
 (* A VARIANT pushed to C, as (tag, num, str): 0 empty, 1 int,
    2 double, 3 bool (num 0/1), 4 string. *)
 type uia_v = int * float * string
+
+module Int_map = Map.Make (Int)
 
 type t = {
   id : int;
   a11y : Lui_a11y.t;
   win : native_window;
   frame_of : int -> rect option;
+  pressable : Lui_a11y.node_a11y -> bool;
   pushed : (int, Lui_a11y.node_a11y) Hashtbl.t;
+  mutable custom_actions : string Int_map.t;
+  mutable text_editor : (int * editor_view) option;
 }
 
 external c_attach : native_window -> int = "lui_axw_attach"
@@ -66,7 +82,7 @@ external c_raise_event : int -> int -> int -> unit =
   "lui_axw_raise_event"
 external c_raise_struct : int -> int -> unit = "lui_axw_raise_struct"
 external c_set_focus : int -> int -> unit = "lui_axw_set_focus"
-external c_drain : int -> (int * int * string) array = "lui_axw_drain"
+external c_drain : int -> (int * int * string * int * int) array = "lui_axw_drain"
 external c_get_object : native_window -> nativeint -> nativeint ->
   nativeint = "lui_axw_get_object"
 external c_probe_has_provider : int -> bool =
@@ -121,6 +137,7 @@ let prop_level = 30154
 let prop_full_description = 30159
 let prop_is_dialog = 30174
 let prop_value = 30045
+let prop_value_is_read_only = 30046
 let prop_range_value = 30047
 let prop_expand_state = 30070
 let prop_is_selected = 30079
@@ -130,6 +147,8 @@ let event_focus_changed = 20005
 let event_element_selected = 20012
 let event_added_to_selection = 20010
 let event_removed_from_selection = 20011
+let event_text_selection_changed = 20014
+let event_text_changed = 20015
 
 let pattern_invoke = 10000
 let pattern_selection = 10001
@@ -259,6 +278,7 @@ let bit_range_value = 16
 let bit_value = 32
 let bit_expand_collapse = 64
 let bit_scroll_item = 128
+let bit_text = 256
 
 let patterns_of (n : Lui_a11y.node_a11y) =
   let open Lui_a11y in
@@ -406,6 +426,13 @@ let notifications_of ~old ~cur =
              V_bool (not o.state.disabled),
              V_bool (not n.state.disabled) ),
          On_element);
+    if textual_role o.role && textual_role n.role then begin
+      let was_read_only = o.state.read_only || o.state.disabled in
+      let is_read_only = n.state.read_only || n.state.disabled in
+      if was_read_only <> is_read_only then
+        add (Prop (prop_value_is_read_only, V_bool was_read_only,
+                   V_bool is_read_only), On_element)
+    end;
     (match o.value, n.value with
      | Some ov, Some nv when ov.numeric <> nv.numeric ->
        (match range_role n.role with
@@ -567,9 +594,37 @@ let utf16_encode s =
    consistent. *)
 let utf16_length s = Array.length (utf16_encode s)
 
+let text_snapshot (editor : text_editor) line_starts bounds =
+  let text = editor.text in
+  let length = String.length text in
+  let offsets = Array.make (length + 1) 0 in
+  let rec fill byte units =
+    offsets.(byte) <- units;
+    if byte < length then begin
+      let decoded = String.get_utf_8_uchar text byte in
+      let width = Uchar.utf_decode_length decoded in
+      for i = byte + 1 to byte + width - 1 do offsets.(i) <- units done;
+      let units = units + (if Uchar.to_int (Uchar.utf_decode_uchar decoded) > 0xFFFF then 2 else 1) in
+      fill (byte + width) units
+    end in
+  fill 0 0;
+  let offset byte = offsets.(max 0 (min length byte)) in
+  let starts = ref (0 :: line_starts) in
+  String.iteri (fun i c -> if c = '\n' then starts := (i + 1) :: !starts) text;
+  let lines = List.map offset !starts |> List.sort_uniq Int.compare |> Array.of_list in
+  let bounds = List.map (fun (left, right, rect) -> offset left, offset right, rect) bounds
+    |> List.stable_sort (fun (a, b, _) (c, d, _) -> Int.compare (min a b) (min c d))
+    |> Array.of_list in
+  offset editor.anchor, offset editor.caret, (lines, bounds)
+
 (* ---------- node -> descriptor ---------- *)
 
 let opt = function Some s -> s | None -> ""
+
+let editor_at t id =
+  match t.text_editor with
+  | Some (editor_id, view) when editor_id = id -> Some view
+  | _ -> None
 
 (* Position of a row node among the row-role children of its parent —
    UIA's 1-based PositionInSet, with the row count as SizeOfSet. *)
@@ -644,8 +699,18 @@ let desc_of t (n : Lui_a11y.node_a11y) : uia_desc =
     match n.state.expanded with Some b -> if b then 1 else 0 | None -> -1
   in
   let pos, size = row_index t n in
+  let synthetic = n.id < -1 in
+  let semantic = Lui_a11y.find t.a11y n.id in
+  let host_press =
+    not n.state.disabled && Option.exists (fun (source : Lui_a11y.node_a11y) ->
+      t.pressable { n with children = source.children }) semantic in
+  let snapshot = match semantic with
+    | Some { role = Extension; _ } -> Option.map (fun view -> view.snapshot) (editor_at t n.id)
+    | _ -> None in
   ( control_type_of n,
-    patterns_of n,
+    (if synthetic then bit_invoke
+     else patterns_of n lor (if host_press then bit_invoke else 0)
+          lor (if Option.is_some snapshot then bit_text else 0)),
     opt n.name,
     localized_type_of n,
     opt n.description,
@@ -671,11 +736,50 @@ let desc_of t (n : Lui_a11y.node_a11y) : uia_desc =
     level_of t n,
     n.state.required,
     (if n.role = Status_bar then 1 else 0),
-    actions_of n,
+    (if synthetic then bit_press else actions_of n lor (if host_press then bit_press else 0)),
     n.role = Dialog,
-    n.state.read_only )
+    n.state.read_only,
+    snapshot )
 
 (* ---------- bridge ---------- *)
+
+let project_editor t (n : Lui_a11y.node_a11y) =
+  match editor_at t n.id with
+  | Some { editor; _ } when n.role = Extension ->
+    { n with role = Text_area;
+      state = { n.state with focusable = true; read_only = not editor.editable };
+      value = Some { text = Some editor.text; numeric = None;
+                     minimum = None; maximum = None } }
+  | _ -> n
+
+(* The store uses positive ids. UIA companions use their bitwise complements
+   so neither an existing node nor the fragment root (-1) can claim one. *)
+let custom_button t id =
+  Option.bind (Int_map.find_opt id t.custom_actions) (fun label ->
+    match Lui_a11y.find t.a11y id with
+    | Some { parent = Some _ as parent; state = { disabled = false; _ }; _ } ->
+      Some Lui_a11y.{
+        id = lnot id; kind = "button"; role = Button; name = Some label;
+        description = None; parent; children = []; value = None; ext_id = None;
+        state = { focusable = false; focused = false; selected = false;
+                  checked = None; disabled = false; expanded = None;
+                  required = false; read_only = false; password = false };
+      }
+    | _ -> None)
+
+let projected_node t id =
+  if id < -1 then custom_button t (lnot id)
+  else
+    Option.map (fun (node : Lui_a11y.node_a11y) ->
+      let node = project_editor t node in
+      if Int_map.is_empty t.custom_actions then node
+      else
+        let children = List.concat_map (fun child ->
+          match custom_button t child with
+          | Some button -> [ child; button.id ]
+          | None -> [ child ]) node.children in
+        { node with children })
+      (Lui_a11y.find t.a11y id)
 
 let raise_one t id (ntf, tgt) =
   let target =
@@ -691,11 +795,24 @@ let raise_one t id (ntf, tgt) =
   | Prop (prop, ov, nv) -> c_raise_prop t.id target prop (enc ov) (enc nv)
   | Event ev -> c_raise_event t.id target ev
 
-let push_changed t changed =
+let push_changed ?editor_change t changed =
+  let add_parent (node : Lui_a11y.node_a11y option) ids =
+    match Option.bind node (fun n -> n.parent) with
+    | Some parent -> parent :: ids
+    | None -> ids
+  in
+  let expanded = List.fold_left (fun ids id ->
+    let companion = lnot id in
+    let old = Hashtbl.find_opt t.pushed companion
+    and cur = custom_button t id in
+    if old = None && cur = None then ids
+    else companion :: add_parent old (add_parent cur ids)) changed changed in
+  let changed = if expanded == changed then changed else List.sort_uniq Int.compare expanded in
   let snapshot =
     List.map
       (fun id ->
-        (id, Hashtbl.find_opt t.pushed id, Lui_a11y.find t.a11y id))
+        (id, Hashtbl.find_opt t.pushed id,
+         projected_node t id))
       changed
   in
   (* removals first: the disconnect happens while the element still
@@ -714,9 +831,7 @@ let push_changed t changed =
       match cur with
       | Some n ->
         c_apply t.id id (desc_of t n);
-        (match t.frame_of id with
-         | Some r -> c_set_frame t.id id r
-         | None -> ());
+        if id > 0 then Option.iter (c_set_frame t.id id) (t.frame_of id);
         Hashtbl.replace t.pushed id n
       | None -> ())
     snapshot;
@@ -742,15 +857,28 @@ let push_changed t changed =
   List.iter
     (fun (id, old, cur) ->
       List.iter (raise_one t id)
-        (notifications_of ~old ~cur))
+        (notifications_of ~old ~cur);
+      match old, cur, editor_at t id with
+      | Some { role = Text_area; state = old; _ },
+        Some { role = Text_area; state = cur; _ }, Some _ ->
+        let text_changed, endpoints_changed =
+          match editor_change with
+          | Some (editor_id, text, endpoints) when editor_id = id -> text, endpoints
+          | _ -> false, false in
+        if text_changed then c_raise_event t.id id event_text_changed;
+        let selectable state = not (state.Lui_a11y.disabled || state.read_only) in
+        if endpoints_changed || selectable old <> selectable cur then
+          c_raise_event t.id id event_text_selection_changed
+      | _ -> ())
     snapshot;
   c_set_focus t.id
     (Option.value (Lui_a11y.focused t.a11y) ~default:(-1));
   c_finish t.id (Array.of_list (Lui_a11y.root_ids t.a11y))
 
-let attach ~frame_of a11y win =
+let attach ?(pressable = fun _ -> false) ~frame_of a11y win =
   let id = c_attach win in
-  let t = { id; a11y; win; frame_of; pushed = Hashtbl.create 64 } in
+  let t = { id; a11y; win; frame_of; pressable; pushed = Hashtbl.create 64;
+            custom_actions = Int_map.empty; text_editor = None } in
   let ids =
     List.map (fun (n : Lui_a11y.node_a11y) -> n.Lui_a11y.id)
       (Lui_a11y.flatten a11y)
@@ -766,8 +894,8 @@ let a11y t = t.a11y
 let window t = t.win
 let bridge_id t = t.id
 
-let sync t =
-  let changed = Lui_a11y.sync t.a11y in
+let sync ?visibility_changed t =
+  let changed = Lui_a11y.sync ?visibility_changed t.a11y in
   push_changed t changed;
   changed
 
@@ -782,12 +910,45 @@ let refresh_frames t =
 let set_focused t id = push_changed t (Lui_a11y.set_focused t.a11y id)
 let clear_focused t = push_changed t (Lui_a11y.clear_focused t.a11y)
 
+let set_custom_actions t actions =
+  let next = List.fold_left (fun actions (id, label) ->
+    if id > 0 && id < Int32.to_int Int32.max_int && label <> ""
+    then Int_map.add id label actions else actions) Int_map.empty actions in
+  let changes = Int_map.merge (fun _ old cur ->
+    if old = cur then None else Some ()) t.custom_actions next in
+  if not (Int_map.is_empty changes) then begin
+    t.custom_actions <- next;
+    push_changed t (List.map fst (Int_map.bindings changes))
+  end
+
+let set_text_editor ?(line_starts = []) ?(bounds = []) t editor =
+  let previous = t.text_editor in
+  let previous_editor = Option.map (fun (id, view) -> id, view.editor) previous in
+  let same_layout = match previous with
+    | Some (_, view) -> view.line_starts = line_starts && view.bounds = bounds
+    | None -> true in
+  if previous_editor <> editor || not same_layout then begin
+    let next = Option.map (fun (id, editor) ->
+      id, { editor; line_starts; bounds; snapshot = text_snapshot editor line_starts bounds }) editor in
+    let editor_change =
+      match previous, next with
+      | Some (old_id, old), Some (id, cur) when old_id = id ->
+        let anchor, caret, _ = cur.snapshot in
+        let old_anchor, old_caret, _ = old.snapshot in
+        Some (id, old.editor.text <> cur.editor.text, old_anchor <> anchor || old_caret <> caret)
+      | _ -> None in
+    t.text_editor <- next;
+    push_changed ?editor_change t (List.sort_uniq Int.compare
+      (List.filter_map (Option.map fst) [previous; next]))
+  end
+
 let wm_getobject win wp lp = c_get_object win wp lp
 
 (* ---------- actions ---------- *)
 
 type action =
   | Press
+  | Custom_action
   | Increment
   | Decrement
   | Focus
@@ -795,6 +956,7 @@ type action =
   | Scroll_to_visible
   | Expand
   | Collapse
+  | Set_text_selection of { source : string; location : int; length : int }
 
 let action_of_code = function
   | 0 -> Press
@@ -807,11 +969,18 @@ let action_of_code = function
   | _ -> Set_value ""
 
 let drain_actions t =
-  List.map
-    (fun (id, code, text) ->
-      (id, (match code with
-           | 4 -> Set_value text
-           | c -> action_of_code c)))
+  List.filter_map
+    (fun (id, code, text, location, length) ->
+      if id < -1 then begin
+        let owner = lnot id in
+        if code = 0 && Option.is_some (custom_button t owner)
+        then Some (owner, Custom_action)
+        else None
+      end else
+        Some (id, (match code with
+          | 4 -> Set_value text
+          | 8 -> Set_text_selection { source = text; location; length }
+          | c -> action_of_code c)))
     (Array.to_list (c_drain t.id))
 
 (* ---------- probes ---------- *)

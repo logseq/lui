@@ -1,5 +1,725 @@
 # LUI API migration guide
 
+### Fitting candidates in the experimental SDL renderer
+
+`ViewThatFits` now lays out the first candidate whose natural size fits
+along its orientation, with the last candidate as the fallback. The other
+candidates stay mounted and are skipped for geometry, painting, pointer
+events, accessibility, and keyboard traversal. If a candidate is hidden
+while it contains keyboard focus, the native window tries the first
+focusable item in the newly selected branch. For example, to supply two
+versions of a toolbar:
+
+```ocaml
+view_that_fits ~orientation:`horizontal [wide_toolbar; compact_toolbar]
+```
+
+Use an `overlay` for simultaneously visible children.
+Vertical fitting uses the height offered by the surrounding layout.
+In the SDL content frame, the window height is a floor and content can
+grow beyond it. Supply a local height or maximum height to switch
+vertical candidates within a bounded area.
+
+`Lui_window.Ui.set_focused` skips nodes whose visibility chain is hidden,
+including inactive candidates and popovers whose anchors are unavailable.
+Request focus once the target and its ancestors are visible.
+To retain the visible keyboard focus cue when activation replaces a
+control, pass `~kbd:(Lui_window.Ui.keyboard_input ui)` when focusing its
+replacement.
+
+Custom layout engines implementing `Lui_host.LAYOUT_ENGINE` provide
+`fit_child_hidden t id`. Return whether the node is a direct, unselected
+candidate from the latest layout, or return `false` if the engine has no
+fitting containers. A custom window host can pass
+`~fit_child_hidden:(Lui_host.fit_child_hidden host)` to
+`Lui_window.Ui.set_presented_rect` and use the same predicate when creating
+its accessibility tree. When selection changes, pass the affected
+candidate IDs to the platform bridge's `sync ~visibility_changed`.
+Hosts using `Lui_window.Assembly` can obtain these IDs by calling
+`Assembly.take_fitting_visibility_changes` after repaint.
+
+Overlay modal and press handling accepts the same visibility predicate as
+`~fit_hidden`; hosts using `Lui_window.Ui` already thread it automatically.
+An inactive fitting candidate that contains a dialog therefore no longer
+traps pointer input or Tab traversal for the visible candidate.
+
+### Bypassing WebView2's HTTP cache
+
+Windows hosts that explicitly retry a failed network resource can call
+`Lui_webview.bypass_http_cache view` and start the retry after its callback
+reports success. The cache setting applies to the controller's top-level page
+and lasts until the controller is destroyed. It does not configure
+out-of-process frames. Other backends report `false` immediately.
+
+```ocaml
+Lui_webview.bypass_http_cache view (fun bypassed ->
+  if bypassed then Lui_webview.eval view "document.querySelector('video').load()")
+```
+
+Hosts must dispatch Win32 messages and drain WebView2 on its owning thread.
+If the host already runs a Win32 message loop, it only needs to add the
+`drain` call. Otherwise use `pump` to dispatch messages before draining.
+The callback runs while draining the view.
+
+```ocaml
+let webview_tick view handle_event =
+  Lui_webview.pump ();
+  List.iter handle_event (Lui_webview.drain view)
+```
+
+### Accessible names for dialogs
+
+A `Dialog` now accepts `AccessibilityLabel`. Use it when the dialog content
+provides a visible heading and the container needs its own accessible name.
+The label does not add a title to the layout. For example, set the label on
+an existing dialog node:
+
+```ocaml
+Lui_ui.string_property context dialog Lui_protocol.AccessibilityLabel title
+```
+
+Existing dialogs can keep using `TextValue` for built-in title chrome.
+Emit the new property only when the host supports it.
+
+### Checkbox decoration in the experimental native renderer
+
+The 16-point indicator uses circular corners and a centered check icon.
+Applications can continue to supply the same checked state and themed
+indicator borders. For example, `checkbox ~checked:true []` draws the
+icon in the theme's primary foreground without using the host text font.
+
+### ClearType coverage in DirectWrite hosts
+
+Windows hosts that paint text onto an opaque display surface can call
+`Lui_text_dwrite.window_subpixel_order hwnd` at window initialization and
+on display changes. Include the resulting coverage mode in glyph cache keys
+and invalidate retained draw commands if it changes.
+
+```ocaml
+let rasterize order ~scale ~dx font glyph =
+  match order with
+  | Some order -> Lui_text_dwrite.rasterize_subpixel ~order ~scale ~dx font glyph
+  | None -> Lui_text_dwrite.rasterize ~scale ~dx font glyph
+```
+
+For the returned bitmap, set `gsubpixel` for a four-byte bitmap from a
+monochrome font and `gcolored` only for a four-byte bitmap from a color
+font. Both use the color atlas. RGB coverage is stored in atlas channel
+order even on BGR displays. Pass `None` for transparent exports.
+
+### Native flex growth under size limits
+
+With only a maximum main-axis size, a native row or column sizes to its
+content up to that cap. Growable children can use any free space guaranteed
+by the container's minimum size. A definite width or height still distributes
+the full available space.
+
+For example, a centered `row ~max_width:320 [label; spacer]` previously
+could stretch a growable `spacer` to the cap during final layout. Use
+`row ~width:320 ~max_width:320 [label; spacer]` when the row should fill
+320 logical pixels. For a responsive fill, have the parent allocate a definite
+width by stretching the row on its cross axis.
+
+### Focus traversal after a control becomes disabled
+
+When the currently focused native control remains mounted but becomes
+disabled, `Lui_focus.step` continues forward or backward from that
+control's document position instead of jumping to the first or last
+control. No host migration is required; pass the existing origin unchanged:
+
+```ocaml
+let next =
+  Lui_focus.step ~hidden:host_hidden store ~scope
+    ~cur:(Lui_focus.focused focus) ~dir:1
+```
+
+Use the same host visibility predicate for the origin and destinations.
+When visibility is entirely store-driven, omit `~hidden`. Custom focus
+drivers should remove any workaround that rewrites `cur` or moves focus
+before calling `step` for this case.
+
+### Focus reveal under sticky headers
+
+Native window assembly scrolls a fully covered focus target below an
+opaque top-sticky header that paints over it in the same scrollport.
+Custom native hosts using the default engine layout hook can opt in:
+
+```ocaml
+Ui.set_presented_rect ui
+  ~frame:(Lui_host.presented_frame host)
+  ~reveal_below_sticky:(Lui_host.reveal_below_sticky host)
+  (Lui_host.presented_rect host)
+```
+
+The optional callback returns the proposed vertical offset unchanged by
+default. The same callback can be passed to `Lui_scroll.scroll_show` by
+custom focus drivers. Caret reveal continues to use the paint clip chain.
+Whole-control reveal skips nested scrollports with zero range on both
+axes when finding a scrollable ancestor. Those scrollports still clip,
+and focus inside a presented overlay cannot scroll its background.
+If stacked sticky headers fully hide a focused control, reveal looks for
+a placement that fits the entire control. If only part can fit, reveal
+can leave the visible portion available for interaction.
+
+`Lui_paint.opaque_background hooks style` reports whether an explicit,
+resolved background has fully opaque color stops. Resolve the style with
+`Lui_paint.resolve_style` first and account for node and ancestor opacity
+separately.
+
+### Host-owned menu visibility in native accessibility
+
+Native layout gives icon-only menu triggers a 32 × 32 logical-pixel size.
+The trigger keeps the same size when its dropdown opens. It paints the
+glyph when the host supplies a decoded image through its `image_of` hook.
+Views can continue to supply the icon and accessible label with
+`menu_trigger ~icon ~label` without passing layout properties to the trigger.
+
+Tab and Shift–Tab skip the contents of closed trigger-owned menus.
+Opening a menu still moves focus to its first item, and Escape returns
+focus to its trigger. Custom focus drivers can pass a host visibility
+predicate through `Lui_focus.step ~hidden`, `Lui_focus.focusables ~hidden`,
+or `Lui_focus.chain_visible ~hidden`.
+
+Custom AppKit hosts can pass a host-hidden predicate to
+`Lui_a11y.of_store`. It excludes the node and its subtree from the
+semantic tree. After presentation changes, pass affected node IDs to
+`Lui_ax.sync ~visibility_changed`. For a menu transition, include the
+previous and current menu panels and their enclosing menu panels so
+submenus keep their open ancestors exposed:
+
+```ocaml
+let hidden id = Lui_overlay.menu_hidden store ~open_menu:(Ui.open_menu ui) id in
+let tree = Lui_a11y.of_store ~hidden store in
+(* Attach the tree to the AppKit bridge. On each menu transition: *)
+let changed = Lui_ax.sync ~visibility_changed:affected_panels bridge
+```
+
+Focus changes update the retained records. If focus moves to an unpublished
+item, the next sync publishes its focus state with the rest of its subtree.
+AppKit posts `AXFocusedUIElementChanged` after linking an already focused
+element on its first publication, including when attaching a pre-focused
+tree. When a native dropdown or context menu becomes visible, the bridge
+posts `AXMenuOpened` on the linked menu before announcing item focus.
+It posts `AXMenuClosed` while the removed menu can still be queried.
+The same visibility sync shown above drives both notifications.
+`Lui_ax.attach` also posts `AXMenuOpened` for dropdown and context menus
+that are already visible in the initial tree.
+
+AT-SPI emits its focus event after registering a newly published
+focused object in the cache. For a target introduced by a pending store
+patch, set focus and then publish the patch:
+
+```ocaml
+Lui_ax_linux.set_focus bridge target_id;
+Lui_ax_linux.sync bridge
+```
+
+When attaching a pre-focused tree, AT-SPI includes its focus state in the
+initial cache snapshot without emitting a separate focus event.
+
+Hosts that omit these optional inputs continue to derive accessibility
+visibility from store props.
+
+### Sticky positioning in native window hosts
+
+Sticky nodes keep their normal flow slot. The host resolves inset
+constraints against the nearest scrollport and limits the offset to the
+containing block. Existing `Lui_window` hosts get the translated geometry
+through the window assembly. Custom hosts can supply live scroll state:
+
+```ocaml
+Lui_host.set_scroll_offsets host ~epoch:(fun () -> Ui.scroll_epoch ui)
+  ~x:(Ui.scroll_offset_x ui) ~y:(Ui.scroll_offset ui);
+Ui.set_presented_rect ui ~frame:(Lui_host.presented_frame host)
+  ~frame_at_scroll:(Lui_host.presented_frame_at_scroll host)
+  (Lui_host.presented_rect host);
+let pointer_rect id = Lui_host.presented_rect host id
+```
+
+Read `Lui_host.layout_rect` for unscrolled content extents. Hosts with a
+custom paint layout hook should feed `presented_rect` into that hook,
+and use the same rectangles for pointer and accessibility geometry.
+Set `z-index` on a sticky header that should cover neighboring rows.
+To phase in sticky placement, pass `~sticky:(fun store id -> ...)` with
+a stable eligibility predicate for the supported nodes. Omit it to
+enable all sticky nodes. Virtual lists still decide which rows to mount
+using flow geometry, so put a sticky header outside their recycled rows.
+Focus reveal preserves the scroll position of a pinned control with any
+visible area. Caret reveal checks each axis independently against the
+paint clip. With frame projection, it can move past a sticky inset to
+reveal a caret that still clips at its normal flow reveal offset.
+
+Direct `Lui_scroll.scroll_show` callers can pass `~presented_rect` and
+`~presented_frame` together to enable sticky-aware visibility checks.
+If either geometry callback is omitted, reveal uses the flow rects.
+Pass `~frame_at_scroll:(Lui_host.presented_frame_at_scroll host)` to
+preview offsets with the default layout hook. Hosts with a custom paint
+layout hook can supply a preview that uses their own paint geometry.
+
+Both host frame queries include the viewport in `f_clip`. Promoted
+popups start a new clip chain at the viewport. In a `Lui_paint.walk`,
+the root and promoted popups start with `f_clip = None` instead.
+Use `Lui_scene.rect_empty frame.f_clipped` to test visibility. A
+presented frame can have an empty intersection on one axis and a
+positive span on the other.
+`Lui_paint.frame_of` accepts `?intersect` for computing the node's
+clipped bounds and its children's inherited clip. Existing callers can
+omit it to keep using `Lui_scene.rect_intersect`. The host frame queries
+supply an intersection that preserves both axes independently.
+Use `Lui_host.viewport host` for the window's device-pixel bounds, with
+origin `(0, 0)`.
+When scroll offsets change, continue to call `Lui_host.note_moved host id`
+for each moved scroll container so retained paint also updates ordinary
+descendants. Window assembly forwards these hints from `Ui.paint_hints`.
+
+Custom AppKit hosts can call `Lui_ax.set_hit_order bridge visible_ids`
+after refreshing frames. Supply the complete list of point-hit candidates
+with nonempty clipped frames, in back-to-front paint order. Omitted
+elements remain in semantic traversal and are excluded from point hits.
+Logseq builds this list from the same clipped paint walk it uses to publish
+AppKit frames. Hosts that never supply an order keep semantic point hits.
+Passing an empty list leaves point hits to AppKit.
+
+### Canceling a Linux file chooser when the host closes
+
+`Lui_shell_linux.open_dialog` and `save_dialog` accept an optional
+`~should_cancel` predicate. Existing calls can continue to omit it. Hosts
+with their own event loop can pump window-system events from the predicate
+and return `true` when shutdown has been requested. For example:
+
+```ocaml
+let selected = Lui_shell_linux.open_dialog ~should_cancel:close_pending ()
+```
+
+Keep close events queued for the host to handle after the chooser returns
+`None`. If the predicate raises, the dialog is dismissed and the same
+exception propagates to the caller.
+
+Portal dismissal depends on GTK. Upstream GTK 3.24.39 fixed sending
+`Close` to the portal request. With an older GTK build that lacks the fix,
+canceling returns `None`, but the portal's window can remain open while
+the host is still running. GTK 3.24 also has a pending-reply race:
+canceling before the portal returns its request handle can crash in GTK
+when the successful reply is dispatched. Applications that use the portal
+should omit the predicate on GTK builds that lack a fix for this race.
+
+### Private fonts for Windows text
+
+Windows hosts can load bundled TrueType and OpenType files on Windows 10
+or later. Call `Lui_text_dwrite.register_font_files` once during startup,
+before resolving or shaping text, with absolute paths to the font files:
+
+```ocaml
+Lui_text_dwrite.register_font_files
+  [| Filename.concat resources "Inter-Regular.ttf"
+   ; Filename.concat resources "Inter-Bold.ttf" |];
+let font = Lui_text_dwrite.create ~families:["Inter"] ~weight:700 ~size:16. () in
+Lui_text_dwrite.shape font "Bundled text"
+```
+
+Named families resolve against the private collection first. Existing calls
+keep their system font behavior when no private collection is configured,
+and system fallback still covers glyphs outside the bundled fonts.
+
+### Focus released by the macOS accessibility bridge
+
+When a host releases an existing LUI focus in a key window with
+`Lui_ax.clear_focused bridge`, the bridge posts one
+`AXFocusedUIElementChanged` on the element AppKit now reports as focused,
+or on the window itself. Repeated clears while focus is absent are silent.
+AppKit focus is updated before the bridge posts per-element change
+notifications. After dismissing an editor, use
+`Lui_ax.set_focused bridge next_id` if another LUI element takes focus, and
+`Lui_ax.clear_focused bridge` if focus returns to AppKit. Hosts that
+already forward these transitions keep the same calls.
+
+### Ordinary spaces near CJK text in the Linux Pango backend
+
+Ordinary spaces (U+0020) next to Han, Hangul, Hiragana, Katakana, or
+Bopomofo text use the requested font when it has a space glyph. This
+also covers the Japanese prolonged sound mark (U+30FC), and applies
+to the base font and to fonts set on spans. Previously, Pango could
+use the space advance of a neighboring fallback font and shift the
+following glyphs.
+
+No API change is required. Text such as `"A 中文 日本語 B"` can now
+wrap at a different width. Hosts that persist measured widths or caret
+positions should recompute them with the updated backend. Other space
+characters, including the ideographic space (U+3000), keep their
+existing behavior.
+
+### Static text states in the Linux accessibility bridge
+
+AT-SPI static text and headings expose the Text interface without the
+Editable state. Hosts can keep exposing a press action for rendered text
+that opens a separate editor. For example, an outline block can expose
+`press` on its rendered text, then publish a writable editor snapshot
+with `Lui_ax_linux.set_text_editor` when editing begins.
+
+### Experimental native toast lifetime and layout
+
+Native retained toasts dispatch `Dismiss` once after their duration in
+milliseconds. The default is 5000 ms. Set `~duration:0` for a persistent
+notification. Entering a toast with the pointer or focusing a descendant
+pauses that card. Its full duration restarts when both have left. Outside
+clicks leave toasts mounted. Escape can dismiss a focused toast when it has
+no menu or modal to close first. Remove the toast in its dismissal callback.
+
+Native window drivers can remove their toast-specific timers. After handling
+input and synchronizing the store, dispatch the actions returned by
+`Lui_window.Ui.tick_toasts ui store ~now_ms`. Include
+`Lui_window.Ui.next_input_deadline ui` in any idle wait. Both use the driver's
+monotonic millisecond clock.
+
+SDL drivers can pass
+`~pointer_in_window:(Lui_sdl3.has_mouse_focus window)` to
+`tick_toasts` so stale hover state cannot pause a toast after the pointer
+exits the window. This option defaults to true.
+
+Unanchored native cards default to 360 logical px, with a smaller width when
+needed to keep the viewport gutters clear. Their height is capped at the
+space below the top inset or previous card. A stack reserves space for
+follow-up cards before sizing longer bodies. Toasts with arbitrary children
+can keep their existing content. For a status icon, scrollable body and close
+control, applications can use the same layout on all backends:
+
+```ocaml
+toast ~duration:0 ~on_dismiss:dismiss
+  [toast_content ~status:status_icon ~close:close_button [body]]
+```
+
+Pass `~body_action:(`After copy_button)` to keep a Copy button below the
+scrolling body and always visible. Use `Before` to place the button above it.
+
+On Web, gestures beginning in the scrollable body are reserved for scrolling.
+The surrounding toast still supports swipe dismissal.
+
+### Clipping native webviews without changing the WKWebView viewport
+
+Hosts that previously passed a visible intersection to
+`Lui_webview.layout_webview` can now pass both rectangles:
+
+```ocaml
+Lui_webview.layout_webview_clipped view ~frame:full_frame ~clip:visible_frame
+```
+
+Pass a nonempty intersection in top-left logical points and use
+`Lui_webview.set_visible view false` when the intersection is empty.
+On macOS the clip bounds the native container while the WKWebView retains its
+full viewport and content offset. On X11 and Windows the intersection remains
+the overlay placement. Wayland hosts still clip the composited frame
+themselves. Existing `layout_webview` and `set_frame` calls continue to place the
+whole view in the supplied rectangle.
+
+### Destroying X11 webviews during host shutdown
+
+Destroy each attached webview before destroying the X11 host window.
+`Lui_webview.destroy` now waits for GTK's separate X11 connection to
+finish destroying the child window. Use explicit teardown to ensure the
+host window remains alive until the child is gone.
+
+```ocaml
+List.iter Lui_webview.destroy views;
+Lui_sdl3.destroy_window window
+```
+
+### Named actions in the Linux accessibility bridge
+
+Use `Lui_ax_linux.set_custom_actions` to publish a snapshot keyed by
+semantic node ID. The bridge appends these actions to the existing AT-SPI
+Action list, preserving an existing default action at index zero. If a
+node has no built-in actions, its first custom action is the default. Enabled nodes
+with a custom action now advertise Action, and interface changes refresh
+the existing accessible object. Built-in action names take precedence.
+
+```ocaml
+Lui_ax_linux.set_custom_actions bridge
+  [ id, [ { action = { name = "edit"; description = translated_edit_description };
+            localized_name = translated_edit_label } ] ]
+```
+
+Handle `"edit"` in the existing `on_action_request` callback.
+`GetName` returns this machine-readable ID. `GetLocalizedName` and
+`GetActions` return the localized label, and `GetDescription` returns the
+supplied description. Omit a node from the next snapshot to withdraw its
+custom actions.
+
+### Pressable inline text on SDL hosts
+
+`Lui_elements.text ~on_press:(fun () -> activate ()) children` now enters
+native Tab traversal and defaults to a button accessibility role. Recognized
+explicit roles still take precedence. Enter and Space dispatch one press per key
+hold, including when the press moves focus to a menu. Text without a press
+handler remains static. A nested focusable control keeps its own pointer
+activation inside pressable text. Text with `data-user-select="text"` can still
+be dragged to select and copy. A selection gesture does not dispatch a press.
+
+To expose a pressable text button's state on SDL hosts, include
+`"aria-pressed", "true"` or `"aria-pressed", "false"` in its
+`data_attrs`. For example:
+
+```ocaml
+text ~on_press:toggle ~data_attrs:[ "aria-pressed", "false" ] children
+```
+
+Update the attribute when the state changes. The native accessibility tree
+exposes a toggle button and reflects `true`, `false`, or `mixed` in its
+state. Keyboard, pointer and accessibility activation still dispatch the
+text's existing Press event. Without a valid value, pressable text keeps its
+button role. Explicit roles other than button keep their existing semantics.
+On Windows, UI Automation clients should use `TogglePattern.Toggle` to
+activate these text toggles and `ToggleState` to read their state. The
+ordinary text button still exposes `InvokePattern`.
+
+### Compositing webviews on Linux Wayland
+
+After SDL initializes video, `Lui_webview.backend_name ()` reports
+`"wpe-webkit"` for Wayland. Embedding requires the WPE WebKit, libwpe and
+WPEBackend-fdo runtime libraries. Obtain the window handle with
+`Lui_webview.host_of_sdl_window (Lui_sdl3.unsafe_ptr_of_window window)`
+and call `Lui_webview.create ~composited:true host frame opts`.
+The opt-in lets the host allocate and present an offscreen view on Wayland.
+Existing overlay-only callers still get a creation error on Wayland, and
+X11 and other overlay backends continue to present their own subviews.
+
+If `Lui_webview.is_composited view` returns true, call `Lui_webview.pump ()`
+and then `Lui_webview.take_rgba_frame view` in the host loop. On
+`Some (w, h, pixels)`, create or update a premultiplied RGBA scene image
+at the view's logical frame, clipped to the visible part of the host.
+`None` leaves the last available frame unchanged. When calling
+`Lui_webview.set_visible view false`, also hide the cached scene image
+and remove the view from hit testing. Use
+`Lui_webview.set_focus view focused` when transferring keyboard focus.
+For a pointer or wheel hit, or a keyboard event targeting the focused view,
+call `Lui_webview.dispatch_sdl_event view (Lui_sdl3.Event.unsafe_ptr event)`
+synchronously and keep the polled event live through the call. A `true`
+result means the backend accepted the event for delivery. Keep routing
+pointer motion, additional button presses and button releases to the
+original press target until all held buttons are released, even if the
+pointer leaves the view.
+Clear this ownership when the view hides or the window loses focus.
+Native overlays keep their existing input ownership.
+
+To enable IME in a composited WPE view, query
+`Lui_webview.text_input_area view` after pumping WebKit while the view
+owns keyboard focus. On `Some ((x, y, w, h), secure)`, set the SDL
+window's input area to that logical rectangle and enable SDL text input
+with the requested password mode. On `None`, release the view's
+text-input claim. Forward both SDL text events through
+`dispatch_sdl_event` alongside the keyboard events. While SDL text
+input is active for the focused editable view, the adapter consumes
+printable raw presses and releases to avoid duplicate text insertion.
+Without enabling SDL text input, the raw keyboard path still works.
+An Enter press while preedit is active is consumed so IME confirmation
+does not submit a web form. Like WebKitGTK, a primary click confirms
+the marked text in the current field before WebKit dispatches the
+pointer event. The backend may stop SDL text input when it finishes or
+cancels a live composition during navigation. Reapply the claim after
+pumping the view if SDL is no longer active, and stop input before
+switching modes.
+
+```ocaml
+let sync_webview_input window ~previous claim =
+  let module Sdl = Lui_sdl3 in
+  let active = Sdl.is_text_input_active window in
+  let mode = Option.map snd claim in
+  if active && previous <> mode then Sdl.stop_text_input window;
+  Option.iter (fun ((x, y, w, h), secure) ->
+    if not (Sdl.is_text_input_active window) then
+      Sdl.start_text_input ~secure window;
+    Sdl.set_text_input_area window (Some (Sdl.Rect.create ~x ~y ~w ~h))
+      ~cursor:0) claim;
+  mode
+```
+
+Keep the returned mode for the next call. If a different host control
+owns SDL text input, release that claim before passing the window to
+this function.
+
+### GTK accessibility for Linux shell dialogs
+
+Linux hosts that publish their own AT-SPI application and use GTK only for
+clipboard and file dialogs can call
+`Lui_shell_linux.scope_gtk_accessibility_to_dialogs ()` before the first
+shell probe. The GTK adaptor registers on the AT-SPI bus when the
+in-process GTK chooser maps. A chooser served by a desktop portal uses
+the portal backend's accessibility support. The main application's
+AT-SPI registration remains active throughout. Hosts that display other
+GTK widgets should keep the default GTK bridge lifetime.
+
+```ocaml
+let init_shell ~log_warning =
+  if not (Lui_shell_linux.scope_gtk_accessibility_to_dialogs ()) then
+    log_warning "GTK accessibility lifetime was set by an earlier shell probe";
+  Lui_shell_linux.gui_available ()
+```
+
+`gui_available ()` is the first shell probe in this example. A false
+result from the opt-in leaves the already-probed GTK behavior in place.
+
+### Linux AT-SPI text for custom editors
+
+Publish the currently focused editor extension with
+`Lui_ax_linux.set_text_editor` after attaching the bridge. The extension keeps
+its object path and gains the multiline Text role and the
+`org.a11y.atspi.Text` interface. An enabled, writable snapshot also gains
+`org.a11y.atspi.EditableText`. Publish `None` when the editor loses focus.
+Password extensions are excluded. Hosts that omit the snapshot keep their
+existing interfaces and caret handler.
+
+```ocaml
+Lui_ax_linux.on_text_edit_request bridge (fun id ~source edit ->
+    apply_to_focused_editor id ~expected_source:source edit);
+Lui_ax_linux.set_text_editor bridge
+  (Some (editor_id, {
+    text = source; anchor; caret; editable;
+    line_starts = visual_line_starts; bounds = visible_text_bounds;
+  }))
+```
+
+Snapshots and edit callbacks use UTF-8 byte offsets. The wire protocol uses
+Unicode character offsets for positions and ranges. `InsertText` takes a
+UTF-8 byte length and accepts `-1` for the complete string. The bridge exposes
+one selection. The host handles clipboard requests and returns the accepted
+editor snapshot, or `None` to reject the request. Subsequent reads observe the
+returned snapshot before the next tree sync.
+
+Removing a focused accessible now emits `object:state-changed:focused`
+with value false before the bridge removes the cache entry. For example,
+closing an inline editor by unmounting it sends the focus-loss event
+without a separate tree update to clear focus first.
+
+The bridge publishes caret, selection, and text-change events from snapshot
+differences. Range edits use the requested start offset to disambiguate the
+change when the text repeats. Whole-content replacements report the changed
+span. Changes to advertised interfaces refresh the existing object's cache
+entry. Visual line starts and clipped glyph bounds drive line ranges,
+character and range extents, and point lookup. An empty line-start list falls
+back to hard breaks when no current layout is available. Bounded-range
+enumeration continues to return an empty list.
+
+Word ranges for AT-SPI Text treat Unicode whitespace, such as the
+nonbreaking space in `café noir`, as a word separator. The focused editor's
+legacy word-start range includes the separator up to the following word.
+
+`Text.GetRangeExtents` now returns four D-Bus integers, as required by AT-SPI.
+Direct D-Bus clients that previously expected a struct should read the four
+return values.
+
+### Host-supplied Linux AT-SPI press actions
+
+`Lui_ax_linux.create ~pressable ()` can expose an AT-SPI `press` action
+and the `Action` interface for enabled semantic nodes with host-defined
+activation, such as block text that opens an editor. The default action
+list is unchanged when the predicate is omitted. Include the host-defined
+action in the dispatcher installed with `Lui_ax_linux.on_action_request`:
+
+```ocaml
+let bridge = Lui_ax_linux.create
+    ~pressable:(fun node -> can_activate node.Lui_a11y.id) () in
+Lui_ax_linux.on_action_request bridge (fun id action ->
+    if action = "press" && can_activate id then activate id
+    else dispatch_existing_action id action)
+```
+
+The bridge reevaluates the predicate when it serves a new node or updates
+an existing node's semantic record. If eligibility changes only in host
+state, call `Lui_ax_linux.update bridge affected_ids` to refresh those nodes.
+When the interface list changes, the bridge emits `Cache.AddAccessible`
+for the existing object path. Clients that keep their own cache should
+replace the cached entry for that path.
+
+### Linux AT-SPI component geometry
+
+Call `Lui_ax_linux.on_component_geometry bridge ~bounds ~window_origin`
+to publish current bounds. Return component rectangles in window
+coordinates and query the current SDL window position with
+`Result.to_option (Lui_sdl3.get_window_position window)`. Convert drawable
+layout units to SDL window units before returning rectangles. An unavailable
+desktop origin, including on Wayland, leaves screen positions unknown and
+window-relative geometry available. Hosts without a bounds provider continue
+to return empty bounds.
+
+`GetPosition` and `GetSize` now return two separate D-Bus integers
+(`ii`), as defined by AT-SPI. `GetExtents` continues to return a rectangle
+struct, with screen, window or parent-relative coordinates. `Contains` tests
+the published rectangle in the requested coordinate space. It returns false
+if that position is unavailable and rejects unsupported coordinate types.
+
+### The Linux accessibility bridge registers at the desktop root
+
+`Lui_ax_linux.connect` sends the AT-SPI Socket `Embed` call to the
+desktop accessible root and reads its returned reference while the
+reply is still alive. Hosts continue to attach their semantic tree
+and pump the bridge as before. On a desktop with an AT-SPI registry,
+callers can use `Lui_ax_linux.desktop_ref bridge` after connecting to
+confirm registration without an API or wire migration.
+
+The bridge advertises fully qualified D-Bus interface names and packs
+state arrays as two 32-bit bit masks in accessible and cache replies.
+`Action.GetActions` lists the available actions and `Action.DoAction`
+returns a boolean. Standard AT-SPI clients can discover the Action,
+Component and Text interfaces directly. Code decoding raw messages can
+test the Visible state with bit 30 of the first word, and should read
+`DoAction`'s boolean before assuming it accepted the request.
+`DoAction` returns `false` for invalid indices, disabled controls, and
+actions the host declines. Use `on_action_request bridge (fun id name ->
+Option.fold ~none:false ~some:dispatch (event_for id name))` if the
+host's event dispatcher returns whether it handled the event. Existing
+`on_action` callbacks accept each action they receive. Linux native
+activation also reaches double-press-only rows and detail-only checkboxes.
+By default, `DoAction` and `GrabFocus` return `false` until their
+respective handlers are registered.
+Native hosts can check `Ui.accepts_accessibility_input ui store id`
+before handling an action, focus or value request. This applies the
+modal input scope. Call `Ui.open_accessible_menu ui store id` after
+that check to activate a menu trigger. To report a refused focus
+request to AT-SPI, register `on_focus_request_checked` with a callback
+returning `false` for blocked nodes.
+Light overlays above a modal, such as a permanent popover layer or
+toast, leave the modal focus scope in place.
+
+`Text.GetStringAtOffset` now uses AT-SPI granularity values. Request
+sentence with 2, line with 3, and paragraph with 4. The bridge uses hard
+line breaks for line and paragraph ranges. The older `GetTextAtOffset`
+continues to use the separate boundary constants.
+
+Standard AT-SPI clients can write `Value.CurrentValue` using
+`Properties.Set` with a double variant. The bridge calls the same
+`on_value_request` callback as `Value.SetCurrentValue`.
+
+The native semantic tree omits the contents of password fields from
+names and values, including names derived from descendant text. Give
+an input an explicit label such as `secure_field ~label:"Password" []`.
+AT-SPI serves empty Text content for these fields and still exposes
+their accessible name and password role.
+
+When a host assigns autofocus before attaching the Linux bridge,
+call `Lui_a11y.set_focused tree id` before `Lui_ax_linux.attach`
+so the first cache snapshot includes that focus.
+
+### Experimental SDL key events carry layout-aware keycodes
+
+`Lui_sdl3.Event.key` now includes `keycode` and `modified_keycode` in addition
+to the positional `scancode`. Use `keycode` for shortcuts whose meaning depends
+on the unmodified key label in the active keyboard layout. SDL normalizes that
+event keycode for some layouts: by default Latin layouts are preferred for
+non-Latin letters, and French number rows prefer digits. Use
+`modified_keycode` for character-like shortcuts where Shift or another modifier
+changes the produced key label (for example plus/minus zoom keys). Continue
+using `scancode` for physical-position shortcuts. Real SDL events fill all
+three fields. Synthetic host events must now pass `~keycode` to
+`push_key_event`; pass `0` when the test only exercises scancode behavior.
+Key records built directly for `Event.make` must also supply both keycode
+fields; use `0` for either field when the test does not exercise it.
+
+```ocaml
+match key.Lui_sdl3.Event.modified_keycode with
+| code when code = Char.code '+' || code = Char.code '=' -> zoom_in ()
+| code when code = Char.code '-' -> zoom_out ()
+| _ -> ()
+```
+
 ### Experimental native textareas can use an external editor model
 
 Register a mounted textarea with `Lui_window.Ui.register_textarea ui store
@@ -41,6 +761,9 @@ Proposals use byte offsets in UTF-8, with the replacement range relative to
 The controller snapshot takes precedence over text patches while the leaf is
 registered, including while unfocused. Existing textarea callbacks and the
 wire schema require no migration.
+
+Cut on a registered read-only textarea copies the selection and keeps its
+text intact.
 
 ### Native grapheme tables follow current Unicode data
 
@@ -89,14 +812,6 @@ model, so no code migration is required; handlers that assumed every Back
 event meant close should perform their own hierarchical back navigation before
 removing the sheet.
 
-### Web popup exits retain inline app icons
-
-Web popup subtrees retained for their exit transition now keep inline `app:`
-SVG icons painted until the transition removes the surface. Store cleanup only
-releases renderer ownership; it no longer strips the icon DOM/styles early.
-This is a rendering bug fix with no constructor, wire-name or application
-migration requirement.
-
 ### iOS window-backed virtual lists use measured row heights
 
 The legacy virtual list window protocol keeps the same row and visible-range
@@ -114,17 +829,6 @@ the estimated position first and requests that row through visible-range
 tracking, even while the row is outside the mounted window. The index must
 be within the source's current logical count. An out-of-bounds request can be
 applied later when a source update makes the index valid.
-
-### Native file dialogs accept SDL-style windows
-
-macOS `open_dialog` and `save_dialog` now treat a process with a visible,
-key-capable `NSWindow` as able to present a modal panel, even when the
-application drives its own event loop and `[NSApp isRunning]` is false. This
-covers SDL-backed native hosts. Running AppKit applications remain eligible
-even without such a window (for example menu-only hosts). Truly headless
-helper processes still have neither capability and continue to return `None`.
-The calling host remains responsible for presenting dialogs on the main
-thread; no application migration is required.
 
 ### Apple flow and box containers resolve their own alignment guides
 
@@ -146,53 +850,6 @@ wall-clock execution time. For example, repeated `--headless 6 --windows 2` runs
 now produce identical checksums even when a window contains an animated drawer.
 Animated headless checksums may change; interactive timing and wire contracts
 are unchanged. No application migration is required.
-
-### Generic native hosts accept shrink and focus-within observation
-
-Generic OCaml native hosts now accept the existing `shrink` property and
-`focus-within-enabled` observation instead of rejecting them as Web-only at
-runtime. SwiftUI and Kotlin hosts continue to ignore these schema Web hints.
-No constructor, wire-name or application migration is required; native hosts
-that already consume the retained properties can enable the behavior by
-updating the runtime dependency.
-
-### Explicit Web popover anchors own return focus
-
-An anchored popover with an explicit target now uses that target as its layer
-trigger, rather than a transient invoking control in a closing menu. This keeps
-a replacement form open when the old menu restores focus to the shared anchor.
-For example, ``popover ~target:(Anchor {source = Target "filter"; ...})`` returns
-focus to `filter`; it does not retain the selected option as its trigger. Parent
-and rectangle anchors retain their existing trigger behavior. No wire changes
-are required.
-
-### Web child replacement preserves surviving sibling order
-
-Web batches that replace keyed siblings now count pending-removal DOM children
-until their removal operation executes. A surviving row keeps its authored
-position when the surrounding rows are replaced. No API or wire migration is
-required.
-
-### Web menu popovers support keyboard navigation through layout wrappers
-
-Popovers authored with ``~role:`menu`` now support ArrowUp/ArrowDown, Home/End,
-typeahead and Enter activation, including menu rows nested in ordinary layout
-containers. Disabled rows and nested popup contents are excluded from the parent
-menu's focus order. Dialog and default popovers retain their existing keyboard
-behavior; Escape remains owned by the topmost popup layer.
-
-Enter is prevented only when the focused target is a navigable menu row that
-the menu activates itself. Plain buttons inside a menu popover retain their
-native Enter activation; no migration is required.
-
-```ocaml
-popover ~role:`menu
-  [column [menu_item ~text:"Rename" ~on_press:(fun _ -> rename ()) []]]
-```
-
-No constructor or wire changes are required. Menu popovers should use the typed
-role above rather than a DOM role attribute; ordinary forms should keep their
-dialog role.
 
 ### Web link URL updates preserve authored targets
 
@@ -3091,6 +3748,23 @@ Historical entries below describing the removed renderer record previous
 releases; they do not promise those APIs remain available. Build and schema
 checks do not establish visual parity or native interaction acceptance.
 
+## Unreleased: Native Windows Fetch transport
+
+`Lui_plugin_fetch.available ()` can now return true on Windows. The same
+`lui.plugin_fetch` library and `plugin:fetch` request and response fields are
+used on every supported desktop platform. Windows uses the system WinHTTP
+trust and proxy configuration, with no additional DLL to ship.
+
+Windows supports HTTP and HTTPS. For example, existing callers can continue
+to use `Lui_plugin_fetch.perform (Lui_plugin_fetch.request image_url)` for
+remote images. Windows follow mode rechecks the URL policy on each redirect,
+blocks HTTPS-to-HTTP downgrades, and drops explicit credentials when the
+redirect changes origin. Windows rejects credentials embedded in HTTP or
+HTTPS URLs. Supply credentials in an explicit `Authorization` header instead.
+The fetch timeout covers the full request, including redirect hops and response
+body reads. Setting `timeout_ms` to zero disables this deadline. Use the
+application's local-file loader for file URLs on Windows.
+
 ## Unreleased: Apple minimum scroll viewport reference
 
 Apple hosts may set the optional `EnvironmentValues.luiMinimumScrollViewport`
@@ -4169,6 +4843,220 @@ Applications can keep `column ~min_height:60 children`: the 60-point empty
 surface remains, and taller content determines the surface height. Use an
 explicit height or maximum height when a bounded surface is intended. No API,
 schema, event or imperative-scroll behavior changes are required.
+
+## Native anchored tooltip visibility and ink
+
+Native SDL hosts now treat anchored `tooltip` nodes as host-owned overlays
+like the web backend: they remain hidden at rest, open after the trigger's
+`tooltip-delay` while hovered (or immediately within the warm handoff window),
+close shortly after pointer leave, and close on press/Escape/store removal.
+`tooltip-delay` remains a property of the tooltip node itself. Unanchored
+static tooltip elements still paint inline. Applications that previously
+relied on anchored tooltip nodes being permanently visible in the retained
+tree must drive visibility through pointer/focus interaction instead; there
+is no wire-contract change.
+
+```ocaml
+(* The trigger owns the tooltip structurally; the tooltip owns its delay. *)
+button ~label:"Settings"
+  [ tooltip ~anchor:`above ~tooltip_delay:500 ~text:"Set query" [] ]
+```
+
+Native `tooltip` chrome now paints the node's own text with inverse-surface
+foreground, matching the web backend. Previously only the bubble background
+painted unless the application nested a text child.
+
+The Windows host loop now ticks the shared UI timer clock as macOS/Linux
+already did. Besides tooltip deadlines, this also allows existing Windows
+scrollbar auto-hide and menu-typeahead expiry deadlines to fire.
+
+## Native store tooltip iteration
+
+`Lui_store.iter_tooltips` is an additive native-store helper for input hit
+paths that need to inspect retained tooltip nodes without walking the full
+tree. Existing tree traversal and child-access APIs are unchanged.
+
+```ocaml
+(* Before: walk every retained node and filter tooltip kinds. *)
+Lui_store.iter_preorder store (fun id ->
+  if Lui_store.kind store id = "tooltip" then visit_tooltip id);
+
+(* After: visit only the incrementally tracked tooltip nodes. *)
+Lui_store.iter_tooltips store visit_tooltip;
+```
+
+Unlike `iter_preorder`, `iter_tooltips` does not promise sibling or tree order;
+callbacks must treat the visit sequence as unordered.
+
+## Linux webview JavaScript evaluation
+
+Linux `Lui_webview.eval` and `call_async` now use WebKitGTK's
+`webkit_web_view_evaluate_javascript` entry point when it is available
+(WebKitGTK 2.40 and later). The legacy `webkit_web_view_run_javascript`
+entry remains only as a runtime fallback for older WebKitGTK 4.0
+installations. Script-message callbacks are connected before the `lui_wv`
+handler is registered, matching WebKitGTK's recommended ordering.
+
+This also fixes the generated `call_async` wrapper's error path, whose
+missing closing quote made the whole injected script a JavaScript syntax
+error before either the success or error path could execute. The OCaml API,
+event tags, result encoding and supported runtime libraries are unchanged;
+no application migration is required.
+
+## Native portal submenu focus restoration
+
+Native SDL menu navigation now remembers the parent menu and anchor target of
+an anchored submenu popover when that submenu opens. This matters for reactive
+submenus mounted through the popup portal: when the submenu is removed, the
+retained tree no longer contains enough ancestry to infer the parent menu.
+Closing such a submenu now restores keyboard highlight to the anchoring menu
+row instead of resetting to the parent menu's first row.
+
+The behavior requires the submenu popover to use an explicit `anchor-target`
+identifier. Structurally nested trigger-owned menus are unchanged, and no
+wire-contract or application migration is required.
+
+## Native fixed inset containing block
+
+Native `position: fixed` elements with explicit `inset`/`inset-*` edges now resolve those edges against the viewport even when their retained parent is a collapsed overlay wrapper. This matches the web containing-block contract and makes bottom/right-pinned shell surfaces visible. Applications that need parent-relative placement should use `position: absolute`; `absolute` keeps the existing parent-containing-block behavior.
+
+The conversion only affects axes with authored inset edges. Anchor-driven popup placement is unchanged when the popup itself does not carry fixed insets.
+
+## macOS host-provided accessibility press actions
+
+`Lui_ax.attach` accepts an optional `~pressable` predicate. An enabled
+element selected by the host exposes `AXPress` with its existing role.
+The predicate runs when a descriptor is published, so any extra host
+metadata it reads must be stable for the element's mounted lifetime.
+
+```ocaml
+let bridge = Lui_ax.attach ~frame_of
+    ~pressable:(fun node -> node.Lui_a11y.role = Static_text
+                           && can_activate_document_text node.id)
+    a11y view
+
+let handle_action (id, action) =
+  match action with
+  | Lui_ax.Press when can_activate_document_text id -> activate_document_text id
+  | _ -> handle_existing_action (id, action)
+```
+
+Consume the action from `Lui_ax.drain_actions` and recheck eligibility at
+dispatch time. Hosts that omit the predicate keep the role-derived actions.
+
+## macOS named secondary accessibility actions
+
+Use `Lui_ax.set_custom_actions` to give an enabled node one additional action
+with a localized name. Pass the current list of node IDs and names whenever
+eligibility changes. VoiceOver lists these actions alongside the existing
+actions. Registrations for newly mounted store nodes take effect when the
+bridge synchronizes them. Hosts that do not publish custom actions retain
+their prior behavior.
+
+```ocaml
+Lui_ax.set_custom_actions bridge
+  (List.map (fun id -> id, localized_edit_name) editable_link_ids)
+
+let handle_action (id, action) =
+  match action with
+  | Lui_ax.Custom_action when can_edit_link_block id -> edit_link_block id
+  | Lui_ax.Custom_action -> ()
+  | _ -> handle_existing_action (id, action)
+```
+
+## Windows host-provided accessibility press actions
+
+`Lui_ax_windows.attach` accepts the same optional `~pressable` predicate as
+`Lui_ax.attach`. Enabled matches expose UI Automation Invoke with their
+existing control type. Consume `Lui_ax_windows.Press` from `drain_actions`
+and recheck eligibility before dispatching. The predicate is evaluated when
+the provider descriptor is published. Hosts that omit it keep the role-derived
+patterns and actions.
+
+```ocaml
+let bridge = Lui_ax_windows.attach ~frame_of
+    ~pressable:(fun node -> node.Lui_a11y.role = Static_text
+                           && can_activate_document_text node.id)
+    a11y hwnd
+```
+
+Hosts with a custom editor can publish its active extension node as a UIA
+Edit control with ValuePattern. Provide its current text and editability,
+use the visible editor bounds in `frame_of`, and publish the editor before
+reporting its focus. Handle `Lui_ax_windows.Set_value` for the active node
+through your editor's normal input path. Clear the projection when the
+editor loses focus.
+
+While a control exposes ValuePattern, changes to its effective read-only
+status raise `ValuePattern.IsReadOnlyProperty` notifications. A retained
+ValuePattern reports the element as unavailable once the projection clears.
+
+### Windows custom editor TextPattern
+
+`Lui_ax_windows.text_editor` now requires `anchor` and `caret` in UTF-8 byte
+offsets. Set `anchor = caret` when there is no selection. Call
+`set_text_editor` with the current editor content and selection. Supply visual
+`line_starts` and clipped `bounds` in client pixels when layout is current.
+For each bounds tuple, pass the source offsets at the visual left and right
+edges in that order, then the rectangle.
+`RangeFromPoint` uses the containing rectangle or the nearest rectangle
+when the point is outside the text, then uses its nearest visual edge.
+With no layout, navigation uses the text's hard line breaks and range geometry
+is unavailable.
+
+The active projection exposes TextPattern and TextPattern2 alongside
+ValuePattern. A range tracks its endpoints across selection and layout changes.
+Clients reacquire ranges after a text edit, and retained ranges report an
+unavailable element after projection withdrawal. Text changes and selection
+changes emit the corresponding UIA text events. Text ranges expose the same
+effective read-only state as ValuePattern, which continues to emit its read-only
+property event for changes on the active projection. During a read-only interval
+the projected editor exposes the caret through TextPattern2 and reports no
+supported text selection. Changes in selection support also emit a UIA
+selection-changed event.
+ScrollItem continues to reveal the editor element. Range-specific
+`ScrollIntoView` is currently unsupported.
+
+After mounting a new editor node, synchronize the bridge before reporting its
+focus. The editor snapshot may be set before synchronization.
+
+```ocaml
+Lui_ax_windows.set_text_editor ~line_starts ~bounds bridge
+  (Some (editor_id, { text; anchor; caret; editable }));
+ignore (Lui_ax_windows.sync bridge);
+Lui_ax_windows.set_focused bridge editor_id
+```
+
+Handle `Set_text_selection { source; location; length }` while draining actions.
+Apply it only to the active editor when `source` still matches and the editor
+accepts selection changes. Convert the UTF-16 endpoints `location` and
+`location + length` to UTF-8 boundaries before updating the selection.
+
+### Windows named secondary accessibility actions
+
+Use `Lui_ax_windows.set_custom_actions bridge [(node_id, label)]` to publish
+a secondary command on an enabled node with a semantic parent. Each command
+appears as a separate Button immediately after the original node in the UIA
+tree. It supports the standard Invoke pattern. The button is nonvisual and
+has no pointer hit target or keyboard focus. The original element keeps its
+own patterns, so a hyperlink's Invoke still opens the link.
+
+The specification replaces the previous one. Call it with an empty list
+when the commands are unavailable. Withdrawing a button discards its pending
+invocations. Handle `Custom_action` from
+`drain_actions` using the original node id and recheck whether the command
+still applies. Existing hosts that do not publish secondary commands can
+ignore the new action.
+
+```ocaml
+Lui_ax_windows.set_custom_actions bridge [(link_id, edit_label)];
+Lui_ax_windows.drain_actions bridge
+|> List.iter (function
+  | id, Lui_ax_windows.Custom_action when can_edit id -> edit id
+  | id, Lui_ax_windows.Press -> activate id
+  | _ -> ())
+```
+
 
 ## ADR 0008: capability-indexed Slot_style
 

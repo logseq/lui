@@ -6,19 +6,82 @@ on:
     # this branch's pushes until it lands on main.
     branches: [main, feat/ml-backend]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Full runs requested by hand get their own group so pushes cannot cancel them.
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref }}
   # feat/ml-backend: cancel stale push runs too — upstream lands commits
   # every few minutes, so a serialized queue just jams behind the oldest.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/feat/ml-backend' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/ml-backend') }}
 
 jobs:
+  macos-coverage:
+    name: Select macOS PR coverage
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      experimental-native: ${{ steps.paths.outputs.experimental-native }}
+      apple: ${{ steps.paths.outputs.apple }}
+      portable: ${{ steps.paths.outputs.portable }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Classify changed paths
+        id: paths
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          experimental_native=true
+          apple=true
+          portable=true
+          paths=$(mktemp)
+          trap 'rm -f "$paths"' EXIT
+          # The PR range starts at the merge base. Count both sides of renames.
+          if git diff --no-ext-diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" > "$paths" && [[ -s "$paths" ]]; then
+            experimental_native=false
+            apple=false
+            portable=false
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                # Build definitions, shared code, tooling and unknown paths
+                # require every macOS job, even alongside platform-only edits.
+                */dune|*/dune.inc|*/dune-project|*/dune-workspace|*.opam|*.opam.locked|*.opam.template)
+                  experimental_native=true; apple=true; portable=true; break ;;
+                platform/apple/*)
+                  apple=true ;;
+                platform/native/*)
+                  # The macOS Dune build exercises some Linux/Windows stubs too.
+                  experimental_native=true ;;
+                platform/services/*)
+                  experimental_native=true; portable=true ;;
+                platform/android/*|platform/web/*|docs/*.md)
+                  ;;
+                *)
+                  experimental_native=true; apple=true; portable=true; break ;;
+              esac
+            done < "$paths"
+          else
+            echo "::notice::No reliable PR diff; running all macOS jobs."
+          fi
+          printf 'experimental-native=%s\napple=%s\nportable=%s\n' \
+            "$experimental_native" "$apple" "$portable" >> "$GITHUB_OUTPUT"
+          printf '### macOS PR coverage\n\n| Job | Run |\n| --- | --- |\n| Experimental native | %s |\n| Apple | %s |\n| Portable services | %s |\n' \
+            "$experimental_native" "$apple" "$portable" >> "$GITHUB_STEP_SUMMARY"
+
+  # Only an explicit false skips a job. Pushes, manual runs and missing
+  # classifier outputs run the original macOS coverage.
   experimental-native-tests:
     name: Experimental native backend (macOS)
+    needs: macos-coverage
+    if: ${{ !cancelled() && needs.macos-coverage.outputs.experimental-native != 'false' }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -76,6 +139,12 @@ jobs:
         run: python3 -m unittest discover -s tooling/test -p test_apple_completion.py
       - name: OCaml tests
         run: make test-ocaml
+      - name: Linux GTK chooser cancellation
+        run: |
+          sudo apt-get install -y libgtk-3-0t64 xauth xvfb
+          LUI_TEST_GTK_DIALOGS=1 NO_AT_BRIDGE=1 GTK_USE_PORTAL=0 \
+            timeout 30s xvfb-run -a opam exec -- dune exec \
+              platform/native/lui_shell_linux/test/lui_shell_linux_real_test.exe -- test dialogs
       - name: Build portable OCaml bounded-row application
         run: bash tooling/test/build_bounded_virtual_fixture.sh "$RUNNER_TEMP/lui-bounded-native-fixture"
       - uses: actions/setup-java@v4
@@ -186,17 +255,28 @@ jobs:
 
   apple-tests:
     # Package.swift requires swift-tools-version 6.2 (Xcode 26).
+    needs: macos-coverage
+    if: ${{ !cancelled() && needs.macos-coverage.outputs.apple != 'false' }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-      - name: Cache SwiftPM build
-        uses: actions/cache@v4
-        with:
-          path: .build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.swift') }}-${{ github.sha }}
-          restore-keys: |
-            swiftpm-${{ runner.os }}-${{ hashFiles('Package.swift') }}-
-      - run: make test-apple
+      - name: Start iOS simulator
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          import subprocess
+          data = json.loads(subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "--json"], text=True))
+          device = next(device for runtime, devices in data["devices"].items()
+              if runtime.rsplit(".", 1)[-1].startswith("iOS-")
+              for device in devices if device["name"].startswith("iPhone"))
+          if device["state"] != "Booted":
+              subprocess.run(["xcrun", "simctl", "boot", device["udid"]], check=True)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print(f'LUI_IOS_SIMULATOR={device["udid"]}', file=env)
+          PYTHON
+      - uses: ./.github/actions/test-apple
       - uses: ./.github/actions/setup-lui-ocaml
         with:
           scope: compiler
@@ -206,6 +286,7 @@ jobs:
         run: bash tooling/test/build_bounded_virtual_fixture.sh "$RUNNER_TEMP/lui-bounded-native-fixture"
       - name: Actual OCaml and SwiftUI bounded-row lifecycle
         env:
+          LUI_SWIFT_INCREMENTAL_FILE_HASHING: '1'
           LUI_APPLE_BOUNDED_LIBRARY: ${{ runner.temp }}/lui-bounded-native-fixture/liblui_bounded_virtual.dylib
         run: python3 tooling/test/run_apple_tests.py --filter LUISparseVirtualNativeTests
       - name: Compile iOS backend and tests
@@ -214,24 +295,17 @@ jobs:
           -destination 'generic/platform=iOS Simulator'
           -derivedDataPath "$RUNNER_TEMP/lui-ios-build"
           build-for-testing
+      - uses: ./.github/actions/setup-uikit-release
       - name: Actual UIKit runtime checks
         run: |
+          xcrun simctl bootstatus "$LUI_IOS_SIMULATOR" -b
           python3 - <<'PYTHON'
-          import json
           import os
           import subprocess
           import sys
-          data = json.loads(subprocess.check_output(
-              ["xcrun", "simctl", "list", "devices", "available", "--json"], text=True))
-          device = next(device for runtime, devices in data["devices"].items()
-              if runtime.rsplit(".", 1)[-1].startswith("iOS-")
-              for device in devices if device["name"].startswith("iPhone"))
-          if device["state"] != "Booted":
-              subprocess.run(["xcrun", "simctl", "boot", device["udid"]], check=True)
-          subprocess.run(["xcrun", "simctl", "bootstatus", device["udid"], "-b"], check=True)
           for check in ("bounded-virtual-rows", "legacy-virtual-scroll", "read-only-field-delegate"):
               subprocess.run([sys.executable, "platform/apple/Tests/RuntimeChecks/run-ios-check.py",
-                  check, "--simulator", device["udid"],
+                  check, "--simulator", os.environ["LUI_IOS_SIMULATOR"], "--reuse-backend-build",
                   "--diagnostics-dir", os.path.join(os.environ["RUNNER_TEMP"], "lui-uikit-diagnostics", check)],
                   check=True)
           PYTHON
@@ -285,7 +359,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -294,9 +368,31 @@ jobs:
         run: opam exec -- dune build platform/services/
       - name: Test portable host services
         run: opam exec -- dune runtest platform/services/ -j 1
+      - uses: actions/setup-python@v6
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.13'
+      - name: Test WinHTTP Fetch against a loopback server
+        if: runner.os == 'Windows'
+        working-directory: platform/services/lui_plugin_fetch/test
+        run: opam exec -- dune exec ./lui_plugin_fetch_test.exe
       - name: Build experimental Win32 native host
         if: runner.os == 'Windows'
         run: opam exec -- dune build platform/native/lui_window_windows/
       - name: Test experimental Win32 native host
         if: runner.os == 'Windows'
         run: opam exec -- dune runtest platform/native/lui_window_windows/ -j 1
+
+  portable-services-macos:
+    # Keep the existing check name visible even when the macOS job is skipped.
+    name: portable-services (macos-latest)
+    needs: macos-coverage
+    if: ${{ !cancelled() && needs.macos-coverage.outputs.portable != 'false' }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-lui-ocaml
+      - name: Build portable host services
+        run: opam exec -- dune build platform/services/
+      - name: Test portable host services
+        run: opam exec -- dune runtest platform/services/ -j 1

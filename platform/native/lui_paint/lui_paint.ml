@@ -95,6 +95,7 @@ let prop_coverage =
     ("press-enabled", Host);
     ("submit-enabled", Host);
     ("navigate-enabled", Host);
+    ("navigation-key-enabled", Host);
     ("double-press-enabled", Host);
     ("appear-enabled", Host);
     ("image", Painted_by_image);
@@ -880,6 +881,11 @@ let paint_of hooks s =
         match color_of_value hooks.color_of s with
         | Some c -> Some (Solid, c, c, (0., 0., 0., 0.))
         | None -> None)))
+
+let opaque_background hooks style =
+  match Option.bind style.rs_background (paint_of hooks) with
+  | Some (_, c1, c2, _) -> c1.a = 255 && c2.a = 255
+  | None -> false
 
 (* One fill op; callers assemble the record fields they need.
    [continuous] draws the radii as squircle corners. *)
@@ -1804,6 +1810,65 @@ let progress_ops ctx store id rs r alpha =
         ~c2:fill_c ~grad:(0., 0., 0., 0.) ~border:(0., 0., 0., 0.)
         ~bcolor:(color 0 0 0 0) ~dashed:false ~alpha ]
 
+(* Reuse the Tabler check bitmap at the current scale and ink color. *)
+let make_checkmark_painter () =
+  let cache = ref None in
+  let bitmap size c =
+    match !cache with
+    | Some (cached_size, cached_color, image)
+      when cached_size = size && cached_color = c ->
+        image
+    | _ ->
+        let distance x y ax ay bx by =
+          let dx = bx -. ax and dy = by -. ay in
+          let t =
+            Float.max 0.
+              (Float.min 1.
+                 ((((x -. ax) *. dx) +. ((y -. ay) *. dy))
+                 /. ((dx *. dx) +. (dy *. dy))))
+          in
+          Float.hypot (x -. ax -. (t *. dx)) (y -. ay -. (t *. dy))
+        in
+        let pixels = Bytes.make (size * size * 4) '\000' in
+        let step = 24. /. float size in
+        for y = 0 to size - 1 do
+          for x = 0 to size - 1 do
+            let coverage = ref 0 in
+            for sy = 0 to 3 do
+              for sx = 0 to 3 do
+                let px = (float x +. ((float sx +. 0.5) /. 4.)) *. step in
+                let py = (float y +. ((float sy +. 0.5) /. 4.)) *. step in
+                if
+                  Float.min
+                    (distance px py 5. 12. 10. 17.)
+                    (distance px py 10. 17. 20. 7.)
+                  <= 1.
+                then incr coverage
+              done
+            done;
+            let alpha = ((c.a * !coverage) + 8) / 16 in
+            let offset = ((y * size) + x) * 4 in
+            Bytes.set pixels offset (Char.chr (((c.r * alpha) + 127) / 255));
+            Bytes.set pixels (offset + 1) (Char.chr (((c.g * alpha) + 127) / 255));
+            Bytes.set pixels (offset + 2) (Char.chr (((c.b * alpha) + 127) / 255));
+            Bytes.set pixels (offset + 3) (Char.chr alpha)
+          done
+        done;
+        let image = new_image ~w:size ~h:size pixels in
+        cache := Some (size, c, image);
+        image
+  in
+  fun bounds alpha color ->
+    let size = max 1 (int_of_float (Float.ceil bounds.w)) in
+    let image = bitmap size color in
+    Image
+      { irect2 = bounds; iradii = (0., 0., 0., 0.); icontinuous = false;
+        iimage = image; isrc = rect 0. 0. (float image.iw) (float image.ih);
+        igrayscale = false; iopacity = alpha }
+
+let checkbox_checkmark = make_checkmark_painter ()
+let menu_checkmark = make_checkmark_painter ()
+
 (* Checkbox uses the same primary indicator and transparent unchecked
    face as the Web component. *)
 let checkbox_ops ctx store id _st rs r alpha =
@@ -1821,14 +1886,13 @@ let checkbox_ops ctx store id _st rs r alpha =
   let rad = chrome_radii ctx store id (4. *. s) in
   let chrome =
     if checked then
-      fill ~continuous:true b (corners b rad false) ~paint:Solid ~c1:accent ~c2:accent
-        ~grad:(0., 0., 0., 0.)
-        ~border:(checked_width, checked_width, checked_width, checked_width)
-        ~bcolor:(Option.value checked_edge ~default:(color 0 0 0 0)) ~dashed:false ~alpha
-      :: scale_ops alpha
-           (ctx.hooks.text_ops id b (col_primary_fg ctx) "\xe2\x9c\x93")
+      [ fill b (corners b rad false) ~paint:Solid ~c1:accent ~c2:accent
+          ~grad:(0., 0., 0., 0.)
+          ~border:(checked_width, checked_width, checked_width, checked_width)
+          ~bcolor:(Option.value checked_edge ~default:(color 0 0 0 0)) ~dashed:false ~alpha;
+        checkbox_checkmark b alpha (col_primary_fg ctx) ]
     else
-      [ fill ~continuous:true b (corners b rad false) ~paint:Solid
+      [ fill b (corners b rad false) ~paint:Solid
           ~c1:(color 0 0 0 0) ~c2:(color 0 0 0 0)
           ~grad:(0., 0., 0., 0.)
           ~border:(1. *. s, 1. *. s, 1. *. s, 1. *. s) ~bcolor:edge
@@ -2011,7 +2075,13 @@ let icon_ops ctx store id rs r alpha =
 (* image rect + source rect from the source-* props and image-fit. *)
 let image_ops ctx store id r alpha radii =
   match ctx.hooks.image_of id with
-  | None -> []
+  | None -> (
+    match Lui_store.kind store id, pstr store id "alt" with
+    | "image", Some alt when alt <> "" ->
+      scale_ops alpha
+        (Push_clip { crect = r; cradii = (0., 0., 0., 0.); ccontinuous = false }
+         :: (ctx.hooks.text_ops id r (text_fg ctx store id) alt @ [ Pop_clip ]))
+    | _ -> [])
   | Some img ->
     let sw, sh = float img.iw, float img.ih in
     let isrc =
@@ -2050,6 +2120,14 @@ let image_ops ctx store id r alpha radii =
    image lookup: [image_of] is the host's decode channel, not an
    "is there an icon" test, so a hook that answers images eagerly
    must not mint a glyph for every unlabeled control. *)
+let icon_only_menu_trigger store id =
+  Lui_store.kind store id = "menu-trigger"
+  && Option.value ~default:"" (pstr store id "text") = ""
+
+(* A menu trigger's dropdown is a separate surface, not trigger content. *)
+let has_control_icon_slot store id =
+  Lui_store.child_ids store id = [] || icon_only_menu_trigger store id
+
 let control_icon_ops ctx store id r alpha =
   match pstr store id "icon" with
   | None -> []
@@ -2057,9 +2135,8 @@ let control_icon_ops ctx store id r alpha =
   match ctx.hooks.image_of id with
   | None -> []
   | Some img -> (
-    match Lui_store.child_ids store id with
-    | _ :: _ when Lui_store.kind store id <> "menu-item" -> []
-    | _ ->
+    if not (has_control_icon_slot store id || Lui_store.kind store id = "menu-item") then []
+    else
       let s = ctx.scale in
       let icon_size = if Lui_store.kind store id = "menu-item" then 16. else 18. in
       let size = Float.min (icon_size *. s) (Float.min r.w r.h) in
@@ -2084,55 +2161,6 @@ let control_icon_ops ctx store id r alpha =
                 { x = 0.; y = 0.; w = float img.iw; h = float img.ih };
               igrayscale = false; iopacity = alpha } ]))
 
-(* A single immutable bitmap is reused across rows and frames. The bounded
-   cache also allows theme or display-scale changes without retaining old sizes. *)
-let menu_check_cache = ref None
-
-let menu_check_image size c =
-  match !menu_check_cache with
-  | Some (cached_size, cached_color, image)
-    when cached_size = size && cached_color = c ->
-      image
-  | _ ->
-      let distance x y ax ay bx by =
-        let dx = bx -. ax and dy = by -. ay in
-        let t =
-          Float.max 0.
-            (Float.min 1.
-               ((((x -. ax) *. dx) +. ((y -. ay) *. dy))
-               /. ((dx *. dx) +. (dy *. dy))))
-        in
-        Float.hypot (x -. ax -. (t *. dx)) (y -. ay -. (t *. dy))
-      in
-      let pixels = Bytes.make (size * size * 4) '\000' in
-      let step = 24. /. float size in
-      for y = 0 to size - 1 do
-        for x = 0 to size - 1 do
-          let coverage = ref 0 in
-          for sy = 0 to 3 do
-            for sx = 0 to 3 do
-              let px = (float x +. ((float sx +. 0.5) /. 4.)) *. step in
-              let py = (float y +. ((float sy +. 0.5) /. 4.)) *. step in
-              if
-                Float.min
-                  (distance px py 5. 12. 10. 17.)
-                  (distance px py 10. 17. 20. 7.)
-                <= 1.
-              then incr coverage
-            done
-          done;
-          let alpha = ((c.a * !coverage) + 8) / 16 in
-          let offset = ((y * size) + x) * 4 in
-          Bytes.set pixels offset (Char.chr (((c.r * alpha) + 127) / 255));
-          Bytes.set pixels (offset + 1) (Char.chr (((c.g * alpha) + 127) / 255));
-          Bytes.set pixels (offset + 2) (Char.chr (((c.b * alpha) + 127) / 255));
-          Bytes.set pixels (offset + 3) (Char.chr alpha)
-        done
-      done;
-      let image = new_image ~w:size ~h:size pixels in
-      menu_check_cache := Some (size, c, image);
-      image
-
 let menu_selection_ops ctx store id r alpha fg =
   if not (pbool store id "selected") then []
   else
@@ -2148,19 +2176,7 @@ let menu_selection_ops ctx store id r alpha fg =
         r.x +. ((tp.tp_pad_left -. 16. -. gap -. icon_zone) *. s)
       else r.x +. r.w -. ((tp.tp_pad_right -. gap) *. s)
     in
-    let image = menu_check_image (max 1 (int_of_float (Float.ceil size))) fg in
-    [
-      Image
-        {
-          irect2 = rect x (r.y +. ((r.h -. size) /. 2.)) size size;
-          iradii = (0., 0., 0., 0.);
-          icontinuous = false;
-          iimage = image;
-          isrc = rect 0. 0. (float image.iw) (float image.ih);
-          igrayscale = false;
-          iopacity = alpha;
-        };
-    ]
+    [ menu_checkmark (rect x (r.y +. ((r.h -. size) /. 2.)) size size) alpha fg ]
 
 (* Labeled chrome carrying an [icon] prop and no children paints the
    glyph in a side slot — on the web the icon is a flex child sitting
@@ -2182,9 +2198,9 @@ let labeled_content_ops ctx store id r alpha ~fg ~placeholder_ok =
     ( (match pstr store id "icon" with
        | Some _ -> ctx.hooks.image_of id
        | None -> None),
-      Lui_store.child_ids store id )
+      has_control_icon_slot store id )
   with
-  | Some img0, [] -> (
+  | Some img0, true -> (
     let has_label =
       (match pstr store id "text" with
        | Some t -> t <> ""
@@ -2312,6 +2328,20 @@ let child_role_of store id kind unstyled =
         | _ -> Role_none)
       | _ -> Role_none)
 
+(* Modal scrims cover the viewport behind the card. They are not part of
+   the card's overflow box: web mounts the backdrop as a sibling of the
+   dialog, so overflow:hidden on the card must not clip the dimmed area. *)
+let modal_scrim_ops ctx store id kind =
+  match kind with
+  | "dialog" | "sheet" | "drawer" | "modal"
+    when not (kind = "drawer" && Lui_store.prop store id "selected" <> None) ->
+      let scrim_c = theme ctx "scrim" in
+      [ fill (rect ctx.viewport.x ctx.viewport.y ctx.viewport.w ctx.viewport.h)
+          (0., 0., 0., 0.) ~paint:Solid ~c1:scrim_c ~c2:scrim_c
+          ~grad:(0., 0., 0., 0.) ~border:(0., 0., 0., 0.)
+          ~bcolor:(color 0 0 0 0) ~dashed:false ~alpha:1. ]
+  | _ -> []
+
 (* Default surface treatment for kinds that arrive unstyled. Every
    aspect (fill, border, radius, shadow) defers to an explicit prop;
    when nothing is set the token palette supplies the whole look. *)
@@ -2427,8 +2457,8 @@ let default_chrome ctx store id st kind r rs alpha =
     let variant = Option.value ~default:"default" (pstr store id "variant") in
     let icon_only =
       pstr store id "icon" <> None
-      && pstr store id "text" = None
-      && Lui_store.child_ids store id = []
+      && (pstr store id "text" = None || icon_only_menu_trigger store id)
+      && has_control_icon_slot store id
     in
     let borderless =
       variant = "ghost" || variant = "text"
@@ -2527,21 +2557,7 @@ let default_chrome ctx store id st kind r rs alpha =
       then (12. *. s, 0., 0., 12. *. s)
       else rad (8. *. s)
     in
-    (* A modal surface dims the content it covers. An in-flow drawer
-       pane (carries [selected]) is not modal and gets no scrim. *)
-    let scrim =
-      if kind = "drawer" && Lui_store.prop store id "selected" <> None
-      then []
-      else
-        let scrim_c = theme ctx "scrim" in
-        [ fill (rect ctx.viewport.x ctx.viewport.y ctx.viewport.w
-                ctx.viewport.h)
-            (0., 0., 0., 0.) ~paint:Solid ~c1:scrim_c ~c2:scrim_c
-            ~grad:(0., 0., 0., 0.) ~border:(0., 0., 0., 0.)
-            ~bcolor:(color 0 0 0 0) ~dashed:false ~alpha:1. ]
-    in
-    scrim
-    @ (* Platform title chrome paints inside the top zone the layout
+    (* Platform title chrome paints inside the top zone the layout
        reserved — title_pad gives a 26pt title lane and a 15pt
        description lane (+12pt grabber lane on sheets), stacked on the
        view's top padding. The ink rects hand the whole width to the
@@ -2846,9 +2862,10 @@ let spatial_env : Lui_spatial.env =
    z-ordered siblings, promoted popups, display:contents pass-through
    and the ancestor clip it sits inside.
 
-   [f_clip] is the clip context applying to the node (None inside the
-   deferred overlay pass — a promoted popup escapes ancestor clips);
-   [f_clipped] its painted area (f_rect ∩ f_clip). Children inherit
+   [f_clip] is the clip context applying to the node. Promoted popups
+   escape ancestor clips. [walk] starts them with None, and [frame_at]
+   starts them with the viewport.
+   [f_clipped] is its painted area (f_rect ∩ f_clip). Children inherit
    [f_clipped] when the node clips, [f_clip] otherwise, and resolve
    their containing block against [f_parent_r]. *)
 type frame = {
@@ -2883,12 +2900,12 @@ let clip_dead ~viewport = function
    with the retained pass so both agree on where a node sits and what
    it clips to. Returns the node's frame and the clip context its
    children inherit. *)
-let frame_of ~scale ~viewport store id kind p parent_r clip =
+let frame_of ?(intersect = rect_intersect) ~scale ~viewport store id kind p parent_r clip =
   let contents = unboxed store id in
   let r = resolve_rect ~scale ~viewport store id kind p parent_r in
   let clipped =
     match clip with
-    | Some cr -> rect_intersect r cr
+    | Some cr -> intersect r cr
     | None -> r
   in
   let clips_own =
@@ -2904,6 +2921,32 @@ let frame_of ~scale ~viewport store id kind p parent_r clip =
       f_clipped = clipped; f_clips = clips_own; f_contents = contents;
       f_parent_r = (if contents then parent_r else r) },
     if clips_own then Some clipped else clip )
+
+(* Resolve one node along its paint ancestry without walking siblings. *)
+let frame_at ~scale ~viewport ~hidden store ~layout id =
+  (* Scroll reveal measures each axis independently, even when there is
+     no visible area. Keep the remaining axis when a clip misses one. *)
+  let intersect r cr =
+    let x = max r.x cr.x and y = max r.y cr.y in
+    let w = max 0. (min (r.x +. r.w) (cr.x +. cr.w) -. x)
+    and h = max 0. (min (r.y +. r.h) (cr.y +. cr.h) -. y) in
+    rect x y w h in
+  let rec step id =
+    if hidden id || not (node_shown store id) then None
+    else
+      let parent =
+        match Lui_store.parent store id with
+        | None -> Some (viewport, Some viewport)
+        | Some pid ->
+            Option.map (fun (f, clip) -> f.f_parent_r, clip) (step pid) in
+      Option.map (fun (parent_r, clip) ->
+        let kind = Lui_store.kind store id in
+        let clip =
+          if popup_kind kind && not (unboxed store id) then Some viewport else clip in
+        frame_of ~intersect ~scale ~viewport store id kind (layout id) parent_r clip)
+        parent in
+  if not (Lui_store.mem store id) then None
+  else Option.map fst (step id)
 
 (* Walk the forest in paint order — z-sorted siblings, popups
    promoted out of their ancestors' clips into a deferred overlay
@@ -3093,7 +3136,8 @@ let paint_own ctx store id st kind r rs alpha =
               ~bcolor:(color 0 0 0 0) ~dashed:false ~alpha ]
           @ scale_ops alpha (ctx.hooks.text_ops id r (color 255 255 255 255) s)
         | _ -> box_ops ctx store id rs r alpha))
-    | "text" | "label" | "heading" | "paragraph" | "link" | "kbd" ->
+    | "text" | "label" | "heading" | "paragraph" | "link" | "kbd"
+    | "tooltip" ->
       box_ops ctx store id rs r alpha
       @ labeled_content_ops ctx store id r alpha ~fg ~placeholder_ok:false
     | "select" | "combobox" -> select_ops ctx store id rs r alpha fg
@@ -3122,7 +3166,13 @@ let paint_own ctx store id st kind r rs alpha =
         match Hashtbl.find_opt extension_renderers identifier with
         | Some renderer -> (
           match Lui_store.find_opt store id with
-          | Some node -> scale_ops alpha (renderer.paint ctx store node r)
+          | Some node ->
+            (* Extension renderers own their content, not the standard
+               box decoration props. Keep explicit background/border/
+               shadow decoration underneath the custom paint, just as on
+               standard labeled kinds. *)
+            box_ops ctx store id rs r alpha
+            @ scale_ops alpha (renderer.paint ctx store node r)
           | None -> box_ops ctx store id rs r alpha)
         | None -> box_ops ctx store id rs r alpha)
       | _ -> box_ops ctx store id rs r alpha))
@@ -3134,7 +3184,9 @@ let paint_own ctx store id st kind r rs alpha =
   @ own
   @
   if
-    st.focused && st.focus_visible && focusable kind
+    st.focused && st.focus_visible
+    && (focusable kind
+        || (kind = "text" && Lui_store.bool_prop store id "press-enabled"))
     && not (prop_set store id "focus-shadow")
   then
     let region, radii = match kind with
@@ -3193,6 +3245,9 @@ let paint_enter ctx store scene alpha f =
     in
     if node_drawn then begin
       let own, down = paint_own ctx store id st kind f.f_rect rs alpha in
+      (* The modal backdrop is outside the card's overflow box even though
+         the native scene emits it from the dialog node. *)
+      emit scene (modal_scrim_ops ctx store id kind);
       if f.f_clips then begin
         (* Outer shadows escape the node's overflow clip, while ancestor
            clips still constrain them. Inset shadows and content stay inside. *)

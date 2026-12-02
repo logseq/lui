@@ -172,6 +172,10 @@ let destroy_window = S.Window.destroy
 let show_window window = require (S.Window.show window)
 let raise_window window = require (S.Window.raise_ window)
 let get_window_id = S.Window.get_id
+let has_mouse_focus window =
+  match S.Mouse.get_focus () with
+  | Ok focused -> get_window_id focused = get_window_id window
+  | Error _ -> false
 type native_handle =
   | Cocoa_window of nativeint
   | X11_window of int
@@ -192,6 +196,12 @@ let native_handle window =
       if xid <> 0 then Some (X11_window xid) else None
 let get_window_size window = require (S.Window.get_size window)
 let get_window_size_in_pixels window = require (S.Window.get_size_in_pixels window)
+let get_window_position window =
+  (* Wayland never reports a desktop origin for an ordinary toplevel.
+     SDL may return the origin of its monitor instead. *)
+  if S.Video.get_current_driver () = "wayland" then
+    Error (`Msg "Wayland does not provide a desktop window origin")
+  else S.Window.get_position window
 let unsafe_ptr_of_window (window : window) = Ctypes.(raw_address_of_ptr (to_voidp window))
 let set_window_minimum_size window ~w ~h = require (S.Window.set_minimum_size window w h)
 let get_window_display_id window =
@@ -262,7 +272,7 @@ module Event = struct
     | Resized | Pixel_size_changed | Display_scale_changed | Display_changed
     | Close_requested | Moved | Hidden | Minimized | Shown | Restored
     | Exposed | Focus_gained | Focus_lost | Other_window of int
-  type key = {scancode : int; keymod : int; repeat : bool}
+  type key = {scancode : int; keycode : int; modified_keycode : int; keymod : int; repeat : bool}
   type motion = {x : float; y : float; xrel : float; yrel : float}
   type button = {x : float; y : float; button : int; clicks : int}
   type kind =
@@ -286,6 +296,7 @@ module Event = struct
   let create () = {raw=S.Event.create (); event=make (Other 0)}
   let of_event event = {raw=S.Event.create (); event}
   let value event = event.event
+  let unsafe_ptr event = Ctypes.(raw_address_of_ptr (to_voidp event.raw))
   let map_pointer f event =
     let e = value event in
     let button (b : button) =
@@ -330,8 +341,12 @@ module Event = struct
       else if typ = S.event_render_targets_reset || typ = S.event_render_device_reset then 0, Render_reset
       else if typ = S.event_key_down || typ = S.event_key_up then
         let key_event = S.Event.(get raw key) in
-        let payload = {scancode=T.KeyboardEvent.(get key_event scancode);
-                       keymod=T.KeyboardEvent.(get key_event mod_); repeat=T.KeyboardEvent.(get key_event repeat)} in
+        let scancode = T.KeyboardEvent.(get key_event scancode) in
+        let keymod = T.KeyboardEvent.(get key_event mod_) in
+        let payload = {scancode;
+                       keycode=T.KeyboardEvent.(get key_event key);
+                       modified_keycode=Sdl3.Categories.Keyboard.Scancode.get_key_from scancode keymod false;
+                       keymod; repeat=T.KeyboardEvent.(get key_event repeat)} in
         T.KeyboardEvent.(get key_event window_id), (if typ = S.event_key_down then Key_down payload else Key_up payload)
       else if typ = S.event_text_input then
         let text_event = S.Event.(get raw text) in
@@ -385,12 +400,13 @@ let wait_event_timeout event timeout =
 let pump_events () =
   S.Event.pumps ();
   check_work_error ()
-let push_key_event window ~down ~scancode ~keymod ~repeat =
+let push_key_event window ~down ~scancode ~keycode ~keymod ~repeat =
   let event = S.Event.create () in
   let key_event = S.Event.(get event key) in
   T.KeyboardEvent.set key_event T.KeyboardEvent.typ (if down then S.event_key_down else S.event_key_up);
   T.KeyboardEvent.set key_event T.KeyboardEvent.window_id (get_window_id window);
   T.KeyboardEvent.set key_event T.KeyboardEvent.scancode scancode;
+  T.KeyboardEvent.set key_event T.KeyboardEvent.key keycode;
   T.KeyboardEvent.set key_event T.KeyboardEvent.mod_ keymod;
   T.KeyboardEvent.set key_event T.KeyboardEvent.down down;
   T.KeyboardEvent.set key_event T.KeyboardEvent.repeat repeat;

@@ -19,7 +19,7 @@
     window procedure expects. *)
 
 type rect = { x : float; y : float; w : float; h : float }
-(** A rect in the host window's client coordinate space (points). *)
+(** A rect in the host window's client coordinate space (pixels). *)
 
 type native_window = nativeint
 (** A raw HWND. *)
@@ -27,12 +27,19 @@ type native_window = nativeint
 type t
 (** An attached bridge: one [Lui_a11y] tree on one window. *)
 
-val attach : frame_of:(int -> rect option) -> Lui_a11y.t ->
+val attach : ?pressable:(Lui_a11y.node_a11y -> bool) ->
+  frame_of:(int -> rect option) -> Lui_a11y.t ->
   native_window -> t
 (** [attach ~frame_of a11y hwnd] creates the provider tree and
     registers [hwnd] so WM_GETOBJECT answers with it. [frame_of id]
-    returns the node's rect in client coordinates (points); the bridge
-    converts it to screen pixels with the window's DPI. *)
+    returns the node's rect in client pixels; the bridge converts it to
+    screen coordinates.
+
+    [pressable node] can opt an enabled element into Invoke without
+    changing its role or pointer and keyboard behavior. The predicate is
+    evaluated when the descriptor is published. Use the node snapshot
+    and metadata stable for its mounted lifetime. Handle the resulting
+    [Press] in [drain_actions] and recheck eligibility before acting. *)
 
 val detach : t -> unit
 (** Disconnects every provider (UIA clients see them die) and frees
@@ -42,7 +49,7 @@ val a11y : t -> Lui_a11y.t
 val window : t -> native_window
 val bridge_id : t -> int
 
-val sync : t -> int list
+val sync : ?visibility_changed:int list -> t -> int list
 (** [sync t] drains the store's dirty set through {!Lui_a11y.sync},
     pushes the changed nodes, and raises the selected UIA events.
     Returns the changed ids. *)
@@ -55,6 +62,28 @@ val set_focused : t -> int -> unit
 val clear_focused : t -> unit
 (** Route focus through {!Lui_a11y} and push the resulting changes. *)
 
+val set_custom_actions : t -> (int * string) list -> unit
+(** Replace the named secondary actions, one per node id. For each enabled
+    node with a parent, the bridge inserts a separate UIA Button after it
+    in the control tree. The button is nonvisual, has no pointer hit target
+    and does not take keyboard focus. Its standard Invoke queues
+    [Custom_action] on the original node id. The original node retains its
+    normal patterns and actions. Pass an empty list to withdraw the buttons. *)
+
+type text_editor = { text : string; anchor : int; caret : int; editable : bool }
+
+val set_text_editor : ?line_starts:int list -> ?bounds:(int * int * rect) list ->
+  t -> (int * text_editor) option -> unit
+(** Publish an active custom editor on its extension node as a UIA Edit
+    control with ValuePattern, TextPattern and TextPattern2. [anchor],
+    [caret], [line_starts] and the bounds endpoints are UTF-8 byte offsets
+    into [text]. Each bounds tuple contains the offsets at the visual left
+    and right edges, followed by the clipped rectangle in client pixels.
+    Supply visual line starts and bounds when layout is current. The host
+    handles [Set_value] and [Set_text_selection] from [drain_actions] and
+    supplies the visible editor frame through [frame_of]. Pass [None] when
+    the editor is no longer active. *)
+
 val wm_getobject : native_window -> nativeint -> nativeint ->
   nativeint
 (** The window procedure's answer to WM_GETOBJECT: returns the LRESULT
@@ -66,6 +95,7 @@ val wm_getobject : native_window -> nativeint -> nativeint ->
 
 type action =
   | Press
+  | Custom_action
   | Increment
   | Decrement
   | Focus
@@ -73,13 +103,15 @@ type action =
   | Scroll_to_visible
   | Expand
   | Collapse
+  | Set_text_selection of { source : string; location : int; length : int }
 
 val drain_actions : t -> (int * action) list
 (** Actions assistive technology performed on the elements since the
-    last call — invoke/toggle presses, range increments and
+    last call — invoke/toggle presses, named secondary invocations, range increments and
     decrements, focus, text set on fields, expand/collapse on tree
-    items and combo boxes, scroll-into-view. Poll each event-loop
-    turn. *)
+    items and combo boxes, scroll-into-view, and selection. The selection's
+    [location] and [length] count UTF-16 code units. Apply it only if the
+    editor is still active and [source] still matches. Poll each event-loop turn. *)
 
 (** {2 Control type mapping} *)
 
@@ -282,7 +314,7 @@ val probe_scroll_into_view : t -> int -> unit
 
 val probe_hit_test : t -> float -> float -> int
 (** [probe_hit_test t x y] asks the fragment root which element sits
-    at the client-space point [(x, y)] (points, like [frame_of]
+    at the client-space point [(x, y)] (pixels, like [frame_of]
     rects). Returns its node id, or [-1]. *)
 
 val probe_focused : t -> int

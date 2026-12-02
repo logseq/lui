@@ -154,7 +154,7 @@ let rec hit_flags_of store id =
    the walk descends only toward subtrees that could contain the
    point instead of visiting every node — O(log n + path) instead of
    O(n) per pointer event. *)
-let hit_path ?spatial store rects ~x ~y =
+let hit_path ?spatial ?hidden store rects ~x ~y =
   let path = ref [] in
   (* Effective pointer flags are cached with their ancestors; the walk
      context carries only the hit ancestry and allocates no flag wrappers. *)
@@ -178,7 +178,7 @@ let hit_path ?spatial store rects ~x ~y =
   (* The walk's "viewport" is the pointer point itself: a clip that
      misses it can contain no hit, so the walk prunes the subtree —
      promoted popups still escape. *)
-  Lui_paint.walk ~scale:1.
+  Lui_paint.walk ~scale:1. ?hidden
     ~viewport:(rect x y 1e-4 1e-4) store
     ~layout:(fun id ->
       let r = Rects.get rects id in
@@ -205,6 +205,39 @@ let is_desc store id anc =
     | None -> false
   in
   go id
+
+let popover_anchor store id =
+  if Lui_store.kind store id = "popover"
+     && Lui_store.string_prop store id "anchor" <> None
+     && Lui_store.prop store id "x" = None
+     && Lui_store.prop store id "y" = None
+  then
+    match Lui_store.string_prop store id "anchor-target" with
+    | Some identifier -> Lui_store.find_identifier store identifier
+    | None -> Lui_store.parent store id
+  else None
+
+(* Walk structural parents first. An anchored popup can also enter the
+   scope through its owner, including through another portaled popup. *)
+let in_scope store ~scope id =
+  let rec within visited id =
+    if id = scope then true
+    else
+      match Lui_store.parent store id with
+      | Some parent when within visited parent -> true
+      | _ ->
+        match
+          if Lui_store.kind store id = "popover" then
+            Option.bind (Lui_store.string_prop store id "anchor-target")
+              (Lui_store.find_identifier store)
+          else None
+        with
+        | Some anchor when Some anchor <> Lui_store.parent store id
+                           && not (List.mem id visited) ->
+          within (id :: visited) anchor
+        | _ -> false
+  in
+  scope = 0 || within [] id
 
 (* ---- props-as-text -------------------------------------------------- *)
 
@@ -300,6 +333,9 @@ let container_navigation_enabled store id =
   && event_supported store id (NavigationKey (id, "ArrowDown", false))
 
 (* Pointer and keyboard focus use the same control eligibility. *)
+let pressable_text store id =
+  kind_name store id = "text" && bool_prop store id "press-enabled"
+
 let focus_candidate store id =
   event_supported store id (ev_text id)
   || match kind_name store id with
@@ -307,6 +343,7 @@ let focus_candidate store id =
      | "radio" | "slider" | "number-stepper" | "select" | "combobox"
      | "menu-item" | "menu-trigger" | "link" | "bottom-tab" -> true
      | "list-item" -> bool_prop store id "press-enabled" || bool_prop store id "toggle-enabled"
+     | "text" -> bool_prop store id "press-enabled"
      | "row" | "box" -> container_navigation_enabled store id
      | _ -> false
 
@@ -328,6 +365,11 @@ let press_target store path =
     select_activation store path
       (fun s id -> Lui_store.bool_prop s id "press-enabled")
   with
+  | Some id when pressable_text store id ->
+    (* Keep an inner link or control as the pointer target even when its
+       activation is handled by the host instead of a typed Press handler. *)
+    select_activation store path
+      (fun s candidate -> candidate = id || focus_candidate s candidate)
   | Some id -> Some id
   | None ->
     select_activation store path

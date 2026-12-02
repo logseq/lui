@@ -349,6 +349,44 @@ let test_select_indicator () =
         [ 1.; 2. ])
     [ Lui_protocol.Select; Combobox ]
 
+let test_image_alt_fallback_paint () =
+  let t = store () in
+  apply t
+    [ Lui_protocol.CreateNode (1, Lui_protocol.Image);
+      SetProp (1, AltValue, StringValue "missing image") ];
+  let painted = ref None in
+  let marker =
+    Hole
+      { hrect = rect 1. 2. 3. 4.; hradii = (0., 0., 0., 0.);
+        hcontinuous = false; hopacity = 1. }
+  in
+  let h =
+    { (hooks ()) with
+      Lui_paint.text_ops =
+        (fun _ _ _ text ->
+          painted := Some text;
+          [ marker ]) }
+  in
+  let scene = paint_with h t () in
+  check (option string) "alt text paints while no bitmap is available"
+    (Some "missing image") !painted;
+  let rec scan depth pushes clip_rect marker_inside = function
+    | [] ->
+        depth = 0 && pushes = 1 && marker_inside
+        && clip_rect = Some (rect 0. 0. 100. 40.)
+    | Lui_scene.Push_clip c :: rest ->
+        scan (depth + 1) (pushes + 1)
+          (if depth = 0 then Some c.crect else clip_rect)
+          marker_inside rest
+    | Lui_scene.Pop_clip :: rest ->
+        scan (depth - 1) pushes clip_rect marker_inside rest
+    | Hole h :: rest when h.hrect = rect 1. 2. 3. 4. ->
+        scan depth pushes clip_rect (marker_inside || depth > 0) rest
+    | _ :: rest -> scan depth pushes clip_rect marker_inside rest
+  in
+  check bool "alt text is clipped to the image bounds" true
+    (scan 0 0 None false scene.ops)
+
 let test_image_fill_crop () =
   List.iter (fun kind -> List.iter (fun scale -> List.iter
     (fun (width, height, expected) ->
@@ -654,6 +692,32 @@ let test_scroll_surface_shadow_clip () =
       check int "one inset shadow" 1 !inside;
       check bool "clip stack is balanced" true (!clips = []))
     [ 1.; 2. ]
+
+let test_modal_scrim_escapes_card_overflow () =
+  let t = store () in
+  apply t
+    [ Lui_protocol.CreateNode (1, Dialog);
+      SetProp (1, Overflow, StringValue "hidden") ];
+  let card = rect 40. 40. 100. 80. in
+  let h = hooks ~layout:(fun _ -> Lui_paint.placement_of_rect card) () in
+  let s = paint_with h t ~width:200 ~height:200 () in
+  let clips = ref [] and scrim_clips = ref None in
+  let scrim_index = ref None and card_index = ref None in
+  List.iteri
+    (fun i -> function
+      | Push_clip c -> clips := c.crect :: !clips
+      | Pop_clip -> clips := List.tl !clips
+      | Fill f when f.frect = rect 0. 0. 200. 200. && f.fcolor.a = 128 ->
+          scrim_clips := Some !clips;
+          scrim_index := Some i
+      | Fill f when f.frect = card && !card_index = None ->
+          card_index := Some i
+      | _ -> ())
+    s.ops;
+  check bool "scrim outside card clip" true (!scrim_clips = Some []);
+  match !scrim_index, !card_index with
+  | Some scrim, Some card -> check bool "scrim paints behind card" true (scrim < card)
+  | _ -> fail "missing modal scrim or card fill"
 
 let test_shadow_op () =
   let t = store () in
@@ -1071,40 +1135,39 @@ let test_progress () =
   | _ -> fail "expected track + fill"
 
 let test_checkbox () =
-  let calls = ref [] in
-  let h =
-    { (hooks ()) with
-      Lui_paint.text_ops = (fun _ _ _ s -> calls := s :: !calls; []) }
-  in
   let t = store () in
   apply t
     [ Lui_protocol.CreateNode (1, Checkbox);
       SetProp (1, Checked, BoolValue true) ];
-  let s = paint_with h t () in
-  (match s.ops with
-   | [ Fill f ] ->
-     (* checked: accent-filled control box *)
-     check int "accent fill" 235 f.fcolor.b
-   | _ -> fail "expected control fill");
-  check bool "check glyph" true (List.mem "\xe2\x9c\x93" !calls)
+  let s = paint_with (hooks ()) t () in
+  match s.ops with
+  | [ Fill face; Image mark ] ->
+    check int "primary fill" 235 face.fcolor.b;
+    check bool "check stays in the indicator" true (mark.irect2 = face.frect)
+  | _ -> fail "expected the filled indicator and its check mark"
 
 let test_checkbox_primary_palette () =
   List.iter (fun checked ->
     let t=store () in
     apply t [Lui_protocol.CreateNode (1,Checkbox);SetProp (1,Checked,BoolValue checked)];
     let primary=color 12 131 67 255 and ink=color 245 241 224 255 in
-    let glyph=ref None in
     let h={(hooks ()) with Lui_paint.color_of=(function
       | "primary" -> Some primary | "primary-foreground" -> Some ink
-      | "accent" -> Some (color 200 20 30 255) | _ -> None);
-      text_ops=(fun _ _ foreground _ -> glyph:=Some foreground;[])} in
+      | "accent" -> Some (color 200 20 30 255) | _ -> None)} in
     let scene=paint_with h t () in
-    match scene.ops with
-    | [Fill face] ->
-      check bool "checkbox chrome uses primary rather than accent" true
-        ((if checked then face.fcolor else face.fborder_color)=primary);
-      if checked then check bool "check mark uses primary foreground" true (!glyph=Some ink)
-    | _ -> fail "expected one checkbox indicator") [false;true]
+    match checked, scene.ops with
+    | false, [Fill face] ->
+      check bool "unchecked border uses primary" true (face.fborder_color = primary)
+    | true, [Fill face; Image mark] ->
+      check bool "checked fill uses primary" true (face.fcolor = primary);
+      let pixels = mark.iimage.ipix in
+      let has_ink i =
+        let channel offset = Char.code (Bytes.get pixels ((4 * i) + offset)) in
+        channel 0 = ink.r && channel 1 = ink.g && channel 2 = ink.b && channel 3 = ink.a
+      in
+      check bool "check mark uses primary foreground" true
+        (Seq.exists has_ink (Seq.ints 0 |> Seq.take (Bytes.length pixels / 4)))
+    | _ -> fail "expected the checkbox indicator") [false;true]
 
 let test_checkbox_indicator_borders () =
   let open Lui_protocol in
@@ -1119,18 +1182,20 @@ let test_checkbox_indicator_borders () =
         let primary = color 3 125 186 255 in
         let h = {(hooks ()) with Lui_paint.color_of = (function
           | "primary" -> Some primary | value -> Lui_paint.color_of_hex value)} in
-        let face = match (paint_with h t ~scale ()).ops with
-          | [Fill face] -> face
+        let face = match checked, (paint_with h t ~scale ()).ops with
+          | false, [Fill face] | true, [Fill face; Image _] -> face
           | _ -> fail "Indicator styling must not add a border to the caption" in
         let expected = Option.get (Lui_paint.color_of_hex (if checked then checked_edge else edge)) in
         check bool "independent state border color" true (face.fborder_color = expected);
         check bool "one logical point in either state" true
           (face.fborder = (scale, scale, scale, scale));
+        check bool "circular indicator corners in either state" false
+          face.fcontinuous;
         check bool "checked fill remains primary; unchecked remains transparent" true
           (if checked then face.fcolor = primary else face.fcolor.a = 0)) [false; true];
       apply t [RemoveProp (1, IndicatorBorderColor); RemoveProp (1, CheckedIndicatorBorderColor)];
       let face = match (paint_with (hooks ()) t ~scale ()).ops with
-        | [Fill face] -> face | _ -> fail "Expected only the indicator" in
+        | [Fill face; Image _] -> face | _ -> fail "Expected only the indicator" in
       check bool "removing checked border restores the default" true
         (face.fborder = (0.,0.,0.,0.)))
       ["#171717", "#ebeaeb"; "#a4b5b6", "#334447"])
@@ -1323,6 +1388,27 @@ let test_extension () =
   let s = paint_with (hooks ()) t () in
   (* unregistered extension falls back to a box fill *)
   check int "fallback" 0 (List.length s.ops)
+
+let test_registered_extension_box_decoration () =
+  Lui_paint.register_extension ~identifier:"test.decorated"
+    { Lui_paint.paint =
+        (fun _ctx _store _node r ->
+          [ Hole
+              { hrect = r; hradii = (0., 0., 0., 0.);
+                hcontinuous = false; hopacity = 1. } ]) };
+  let t = store () in
+  apply t
+    [ Lui_protocol.CreateExtension (1, "test.decorated", "");
+      Lui_protocol.SetExtensionProp
+        (1, "shadow", Lui_protocol.StringValue "0 2px 4px #00000080") ];
+  let s = paint_with (hooks ()) t () in
+  match s.ops with
+  | [ Shadow sh; Hole h ] ->
+    check bool "dy" true (sh.srect.y = 2.);
+    check bool "blur" true (sh.sblur = 4.);
+    check bool "not inset" true (not sh.sinset);
+    check bool "custom paint after decoration" true (h.hrect.w = 100.)
+  | _ -> fail "registered extension lost its box shadow"
 
 (* ---------- secure field ---------- *)
 
@@ -2081,6 +2167,7 @@ let () =
          test_case "button icon gap" `Quick test_button_icon_gap;
          test_case "icon opacity" `Quick test_icon_opacity;
          test_case "image fill crop" `Quick test_image_fill_crop;
+         test_case "image alt fallback paint" `Quick test_image_alt_fallback_paint;
          test_case "edges" `Quick test_edges ]);
       ("ops",
        [ test_case "fill" `Quick test_fill_op;
@@ -2116,7 +2203,9 @@ let () =
          test_case "cull: promoted popup" `Quick test_cull_escape_popup;
          test_case "cull: dead clip" `Quick test_cull_dead_clip;
          test_case "cull: popup escapes dead clip" `Quick
-           test_cull_dead_clip_popup ]);
+           test_cull_dead_clip_popup;
+         test_case "modal scrim escapes card overflow" `Quick
+           test_modal_scrim_escapes_card_overflow ]);
       ("placement",
        [ test_case "absolute" `Quick test_position_absolute;
          test_case "relative" `Quick test_position_relative;
@@ -2144,6 +2233,8 @@ let () =
          test_case "slider" `Quick test_slider;
          test_case "scrollbar" `Quick test_scrollbar;
          test_case "extension" `Quick test_extension;
+         test_case "registered extension decoration" `Quick
+           test_registered_extension_box_decoration;
          test_case "menu item single icon" `Quick test_menu_item_single_icon;
          test_case "menu item icon above state background" `Quick
            test_menu_item_icon_above_state_background;

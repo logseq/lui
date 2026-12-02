@@ -76,6 +76,27 @@ let test_role_prop_override () =
   check role_testable "treeitem" Lui_a11y.Outline_item (find_exn a 2).role;
   check (option bool) "expanded" (Some true) (find_exn a 2).state.expanded
 
+let test_pressable_text_pressed_state () =
+  let store = Lui_store.create () in
+  let attrs value =
+    SetProp (1, DataAttrs, StringValue (data_attrs_encode [ "aria-pressed", value ]))
+  in
+  apply store [ CreateNode (1, Text); SetProp (1, PressEnabled, BoolValue true);
+                attrs "false" ];
+  let a11y = Lui_a11y.of_store store in
+  let check_state label role checked =
+    let node = find_exn a11y 1 in
+    check role_testable label role node.role;
+    check (option check_state_testable) label checked node.state.checked
+  in
+  check_state "unpressed" Toggle_button (Some Unchecked);
+  apply store [ attrs "true" ];
+  ignore (Lui_a11y.sync a11y);
+  check_state "pressed" Toggle_button (Some Checked);
+  apply store [ RemoveProp (1, DataAttrs) ];
+  ignore (Lui_a11y.sync a11y);
+  check_state "attribute removed" Button None
+
 (* ---------- name / description precedence ---------- *)
 
 let test_name_precedence () =
@@ -211,6 +232,24 @@ let test_state_flags () =
   check bool "input-type password" true (st 6).password;
   check bool "focusable prop" true (st 7).focusable;
   check bool "column not focusable default" false (st 8).focusable
+
+let test_password_contents_are_private () =
+  let store = Lui_store.create () in
+  apply store
+    [ CreateNode (1, Button);
+      CreateNode (2, SecureField);
+      CreateNode (3, Input);
+      InsertChild (1, 2, 0);
+      InsertChild (1, 3, 1);
+      SetProp (2, TextValue, StringValue "fixture text");
+      SetProp (2, AccessibilityLabel, StringValue "Password");
+      SetProp (3, InputType, StringValue "password");
+      SetProp (3, TextValue, StringValue "fixture text") ];
+  let tree = Lui_a11y.of_store store in
+  check (list (option string)) "only explicit label is served"
+    [ None; Some "Password"; None ] (List.map (name_of tree) [ 1; 2; 3 ]);
+  check (list bool) "password values are omitted" [ true; true ]
+    (List.map (fun id -> (find_exn tree id).value = None) [ 2; 3 ])
 
 let test_value () =
   let t = Lui_store.create () in
@@ -537,12 +576,30 @@ let test_focus_tracking () =
   check (list int) "clear" [ 3 ] (Lui_a11y.clear_focused a);
   check (option int) "none" None (Lui_a11y.focused a)
 
+let test_menu_focus_before_visibility_sync () =
+  let store = Lui_store.create () in
+  apply store
+    [ CreateNode (1, MenuTrigger); CreateNode (2, DropdownMenu);
+      CreateNode (3, MenuItem); InsertChild (1, 2, 0); InsertChild (2, 3, 0) ];
+  let shown = ref false in
+  let tree = Lui_a11y.of_store ~hidden:(fun id -> id = 2 && not !shown) store in
+  shown := true;
+  ignore (Lui_a11y.set_focused tree 3);
+  check (list int) "opening publishes the trigger, panel and focused item together"
+    [ 1; 2; 3 ] (Lui_a11y.update tree [2]);
+  check bool "menu item receives the pending focus" true (find_exn tree 3).state.focused;
+  shown := false;
+  ignore (Lui_a11y.set_focused tree 1);
+  check (list int) "closing removes the panel and its item together"
+    [ 1; 2; 3 ] (Lui_a11y.update tree [2])
+
 let () =
   run "lui_a11y"
     [ ( "roles",
         [ test_case "table covers all kinds" `Quick test_role_table_complete;
           test_case "fallbacks" `Quick test_role_fallbacks;
-          test_case "role prop override" `Quick test_role_prop_override ] );
+          test_case "role prop override" `Quick test_role_prop_override;
+          test_case "pressable text pressed state" `Quick test_pressable_text_pressed_state ] );
       ( "names",
         [ test_case "precedence" `Quick test_name_precedence;
           test_case "accessibility-label" `Quick test_accessibility_label_prop;
@@ -551,6 +608,7 @@ let () =
       ( "state",
         [ test_case "tri-state checked" `Quick test_checked_states;
           test_case "flags" `Quick test_state_flags;
+          test_case "password contents are private" `Quick test_password_contents_are_private;
           test_case "value" `Quick test_value ] );
       ( "tree",
         [ test_case "inert subtree" `Quick test_inert_subtree;
@@ -565,4 +623,6 @@ let () =
           test_case "incremental insertion allocation" `Quick test_incremental_insert_allocation;
           test_case "shared ancestry allocation" `Quick test_shared_ancestry_allocation;
           test_case "inherited visibility" `Quick test_incremental_visibility;
-          test_case "focus" `Quick test_focus_tracking ] ) ]
+          test_case "focus" `Quick test_focus_tracking;
+          test_case "menu focus before visibility sync" `Quick
+            test_menu_focus_before_visibility_sync ] ) ]

@@ -568,6 +568,8 @@ module Ui = struct
     vh_view : int -> (float * float) option;
   }
 
+  type toast_timer = { duration : int; deadline : float option; fired : bool }
+
   type t = {
     mutable scale : float;
     mutable dirty : bool;
@@ -584,6 +586,12 @@ module Ui = struct
       (Lui_store.t -> int -> string -> lw:float -> lh:float ->
        caret_ops) option;
     mutable content_rect : int -> rect;
+    mutable presented_rect : int -> rect option;
+    mutable presented_frame : int -> Lui_paint.frame option;
+    mutable fit_child_hidden : int -> bool;
+    mutable frame_at_scroll :
+      scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option;
+    mutable reveal_below_sticky : scrollport:int -> x:float -> y:float -> int -> float;
     (* Layout engine forwards for virtual-list math, consumed by the
        scroll machine through {!senv}. *)
     mutable vlist_hook : Lui_scroll.vlist option;
@@ -598,19 +606,36 @@ module Ui = struct
     mutable scroll : Lui_scroll.state;
     mutable scroll_clock_ms : float;
     scrollbar_deadlines : (int, float) Hashtbl.t;
-    toast_deadlines : (int, float) Hashtbl.t;
+    toast_timers : (int, toast_timer) Hashtbl.t;
     mutable toast_rev : int;
     mutable drag : Lui_drag.state;
     mutable overlay : Lui_overlay.state;
+    mutable tooltip_open : int;
+    mutable tooltip_candidate : int;
+    mutable tooltip_show_deadline : float;
+    mutable tooltip_hide_deadline : float;
+    mutable tooltip_warm_until : float;
+    mutable tooltip_origin_focus : bool;
+    mutable tooltip_layout_dirty : bool;
+    tooltip_direct_index : (int, int) Hashtbl.t;
+    tooltip_explicit_index : (int, int) Hashtbl.t;
+    mutable tooltip_scan_rev : int;
     mutable menu_scope : int;
+    mutable menu_lineage : (int * int * int) list;
     mutable menu_typeahead_deadline : float;
     mutable menu_reveal : int; (* Initial highlight waiting for layout geometry. *)
     mutable menu_picker : int;
     mutable pending_picker : (int * Input.key) option;
     mutable keyboard_input : bool;
     mutable overlay_edit : Lui_text_input.state option;
-    (* SDL can deliver a separate text commit after handled Space activation. *)
+    (* Space activation may dispose the menu before its text commit arrives. *)
     mutable suppress_space_commit : bool;
+    (* Shift+Enter navigation may consume the platform newline commit that
+       follows the key event. *)
+    mutable suppress_return_commit : bool;
+    (* A fresh keydown ends the previous hold. Keep the originating keys
+       across focus changes so their repeats cannot activate a new target. *)
+    mutable held_text_activation_keys : Input.key list;
     (* Paint-hint channels for the retained fragment pass: scroll
        containers whose offset moved this frame (their whole subtree
        re-derives — ops embed shifted rects), containers whose
@@ -644,6 +669,11 @@ module Ui = struct
         (fun _store _id s -> (8. *. float (String.length s), 16.));
       hit_text = None; caret_ops = None;
       content_rect = (fun _ -> rect 0. 0. 0. 0.);
+      presented_rect = (fun _ -> None);
+      presented_frame = (fun _ -> None);
+      fit_child_hidden = (fun _ -> false);
+      frame_at_scroll = (fun ~scrollport:_ ~x:_ ~y:_ _ -> None);
+      reveal_below_sticky = (fun ~scrollport:_ ~x:_ ~y _ -> y);
       vlist_hook = None;
       pointer = Lui_pointer.initial;
       focus = Lui_focus.initial;
@@ -655,12 +685,19 @@ module Ui = struct
       scroll = Lui_scroll.initial;
       scroll_clock_ms = 0.;
       scrollbar_deadlines = Hashtbl.create 8;
-      toast_deadlines = Hashtbl.create 8;
+      toast_timers = Hashtbl.create 4;
       toast_rev = -1;
       drag = Lui_drag.initial;
       overlay = Lui_overlay.initial;
-      menu_scope = 0; menu_typeahead_deadline = 0.; menu_reveal = 0; menu_picker = 0; pending_picker = None;
-      suppress_space_commit = false; keyboard_input = true; overlay_edit = None;
+      tooltip_open = 0; tooltip_candidate = 0;
+      tooltip_show_deadline = 0.; tooltip_hide_deadline = 0.;
+      tooltip_warm_until = 0.; tooltip_origin_focus = false;
+      tooltip_layout_dirty = false;
+      tooltip_direct_index = Hashtbl.create 8;
+      tooltip_explicit_index = Hashtbl.create 8; tooltip_scan_rev = -1;
+      menu_scope = 0; menu_lineage = []; menu_typeahead_deadline = 0.; menu_reveal = 0; menu_picker = 0; pending_picker = None;
+      suppress_space_commit = false; suppress_return_commit = false;
+      held_text_activation_keys = []; keyboard_input = true; overlay_edit = None;
       scrolled = Hashtbl.create 8;
       scroll_metrics = Hashtbl.create 8;
       paint_snap =
@@ -675,6 +712,16 @@ module Ui = struct
   let set_caret_ops t f = t.caret_ops <- Some f
   let notify_layout t = t.rects_epoch <- t.rects_epoch + 1
   let set_content_rect t f = t.content_rect <- f
+  let set_presented_rect t ~frame
+      ?(frame_at_scroll = fun ~scrollport:_ ~x:_ ~y:_ _ -> None)
+      ?(reveal_below_sticky = fun ~scrollport:_ ~x:_ ~y _ -> y)
+      ?(fit_child_hidden = fun _ -> false) f =
+    t.presented_rect <- f;
+    t.presented_frame <- frame;
+    t.frame_at_scroll <- frame_at_scroll;
+    t.reveal_below_sticky <- reveal_below_sticky;
+    t.fit_child_hidden <- fit_child_hidden
+
   (* Host-side synchronization for platform-owned editor surfaces: an
      application that owns an authoritative selection can project it into
      the focused editable without manufacturing synthetic key input. This
@@ -700,6 +747,7 @@ module Ui = struct
   let hovered t = Lui_pointer.hovered t.pointer
   let pressed t = Lui_pointer.pressed t.pointer
   let focused t = Lui_focus.focused t.focus
+  let keyboard_input t = t.keyboard_input
   let caret t = Lui_text_input.caret t.session
   let shadow t = Lui_text_input.text t.session
   let ime t = Lui_text_input.ime t.session
@@ -777,7 +825,168 @@ module Ui = struct
   let overlay_top t = Lui_overlay.top t.overlay
   let open_menu t = Lui_overlay.open_menu t.overlay
   let pointer t = Lui_pointer.position t.pointer
-  let hidden t store id = Lui_overlay.hidden store t.overlay id
+
+  (* Anchored tooltips are host-owned overlays: the declarative node stays
+     in the tree, but only the interaction runtime decides when it is
+     visible. The web backend uses the same contract — an anchored tooltip
+     without an open interaction must not paint at all. *)
+  let anchored_tooltip store id =
+    kind_name store id = "tooltip"
+    && Lui_store.string_prop store id "anchor" <> None
+
+  let tooltip_owner store id =
+    match Lui_store.string_prop store id "anchor-target" with
+    | Some identifier -> Lui_store.find_identifier store identifier
+    | None -> Lui_store.parent store id
+
+  let direct_child_before store parent a b =
+    let rec scan = function
+      | [] -> false
+      | id :: _ when id = a -> true
+      | id :: _ when id = b -> false
+      | _ :: rest -> scan rest
+    in
+    scan (Lui_store.child_ids store parent)
+
+  let refresh_tooltip_index t store =
+    let rev = Lui_store.layout_rev store in
+    if t.tooltip_scan_rev <> rev then begin
+      Hashtbl.reset t.tooltip_direct_index;
+      Hashtbl.reset t.tooltip_explicit_index;
+      Lui_store.iter_tooltips store (fun id ->
+        if anchored_tooltip store id then
+          match Lui_store.string_prop store id "anchor-target" with
+          | Some identifier -> (
+            match Lui_store.find_identifier store identifier with
+            | Some owner ->
+              if not (Hashtbl.mem t.tooltip_explicit_index owner) then
+                Hashtbl.replace t.tooltip_explicit_index owner id
+            | None -> ())
+          | None -> (
+            match Lui_store.parent store id with
+            | Some owner -> (
+              match Hashtbl.find_opt t.tooltip_direct_index owner with
+              | None -> Hashtbl.replace t.tooltip_direct_index owner id
+              | Some existing ->
+                if direct_child_before store owner id existing then
+                  Hashtbl.replace t.tooltip_direct_index owner id)
+            | None -> ()));
+      t.tooltip_scan_rev <- rev
+    end
+
+  let tooltip_owner_hit t id =
+    match Hashtbl.find_opt t.tooltip_direct_index id with
+    | Some _ as tip -> tip
+    | None -> Hashtbl.find_opt t.tooltip_explicit_index id
+
+  let tooltip_in_path t store path =
+    refresh_tooltip_index t store;
+    let found = ref None in
+    List.iter
+      (fun id ->
+        if !found = None then
+          match tooltip_owner_hit t id with
+          | Some _ as tip -> found := tip
+          | None -> ())
+      path;
+    !found
+
+  let rec tooltip_at_or_above t store id =
+    if id = 0 then None
+    else begin
+      refresh_tooltip_index t store;
+      match tooltip_owner_hit t id with
+      | Some _ as tip -> tip
+      | None -> tooltip_at_or_above t store
+          (Option.value ~default:0 (Lui_store.parent store id))
+    end
+
+  let tooltip_valid store id =
+    anchored_tooltip store id && tooltip_owner store id <> None
+
+  let set_tooltip_open t id =
+    if t.tooltip_open <> id then begin
+      t.tooltip_open <- id;
+      t.tooltip_layout_dirty <- true;
+      t.dirty <- true
+    end
+
+  let open_tooltip_now t id ~origin_focus =
+    set_tooltip_open t id;
+    t.tooltip_candidate <- 0;
+    t.tooltip_show_deadline <- 0.;
+    t.tooltip_hide_deadline <- 0.;
+    t.tooltip_origin_focus <- origin_focus
+
+  let close_tooltip_now t ~warm =
+    if t.tooltip_open <> 0 then begin
+      set_tooltip_open t 0;
+      if warm then t.tooltip_warm_until <- t.scroll_clock_ms +. 400.
+    end;
+    t.tooltip_candidate <- 0;
+    t.tooltip_show_deadline <- 0.;
+    t.tooltip_hide_deadline <- 0.;
+    t.tooltip_origin_focus <- false
+
+  let note_tooltip_path t store path =
+    let now = t.scroll_clock_ms in
+    match tooltip_in_path t store path with
+    | Some tip ->
+      if tip = t.tooltip_open then begin
+        t.tooltip_hide_deadline <- 0.;
+        t.tooltip_origin_focus <- false
+      end else if tip <> t.tooltip_candidate then begin
+        if t.tooltip_open <> 0 then close_tooltip_now t ~warm:true;
+        t.tooltip_candidate <- tip;
+        let delay =
+          if now < t.tooltip_warm_until then 0
+          else Option.value ~default:600
+            (Lui_store.int_prop store tip "tooltip-delay")
+        in
+        t.tooltip_show_deadline <- now +. float delay;
+        if delay = 0 then open_tooltip_now t tip ~origin_focus:false
+      end
+    | None ->
+      t.tooltip_candidate <- 0;
+      t.tooltip_show_deadline <- 0.;
+      if t.tooltip_open <> 0 && not t.tooltip_origin_focus then begin
+        t.tooltip_hide_deadline <- now +. 50.;
+        if t.tooltip_warm_until < now +. 450. then
+          t.tooltip_warm_until <- now +. 450.
+      end
+
+  let note_tooltip_focus t store id ~kbd =
+    let tip =
+      if kbd && id <> 0 then tooltip_at_or_above t store id else None
+    in
+    match tip with
+    | Some tip -> open_tooltip_now t tip ~origin_focus:true
+    | None ->
+      if t.tooltip_open <> 0 && t.tooltip_origin_focus then begin
+        let owner = tooltip_owner store t.tooltip_open in
+        let pointer_inside =
+          match owner with
+          | Some owner ->
+            let hovered = Lui_pointer.hovered t.pointer in
+            hovered <> 0
+            && (hovered = owner || Lui_query.is_desc store hovered owner)
+          | None -> false
+        in
+        if not pointer_inside then close_tooltip_now t ~warm:false
+      end
+
+  let validate_tooltip_store t store =
+    if t.tooltip_candidate <> 0 && not (tooltip_valid store t.tooltip_candidate) then begin
+      t.tooltip_candidate <- 0;
+      t.tooltip_show_deadline <- 0.
+    end;
+    if t.tooltip_open <> 0 && not (tooltip_valid store t.tooltip_open) then
+      close_tooltip_now t ~warm:false
+
+  let hidden t store id =
+    Lui_overlay.hidden store t.overlay id
+    || (anchored_tooltip store id && id <> t.tooltip_open)
+
   let scrollable = Lui_scroll.scrollable
 
   (* Scroll axes: y is the established vertical path; x adds
@@ -811,6 +1020,12 @@ module Ui = struct
       t.menu_typeahead_deadline <- 0.;
       if t.menu_scope <> 0 then t.gesture <- Lui_gesture.reset_typeahead t.gesture
     end;
+    if t.tooltip_candidate <> 0 && t.tooltip_show_deadline > 0.
+       && now_ms >= t.tooltip_show_deadline then
+      open_tooltip_now t t.tooltip_candidate ~origin_focus:false;
+    if t.tooltip_open <> 0 && t.tooltip_hide_deadline > 0.
+       && now_ms >= t.tooltip_hide_deadline then
+      close_tooltip_now t ~warm:true;
     if Hashtbl.length t.scrollbar_deadlines > 0 then
     Hashtbl.filter_map_inplace (fun id deadline ->
       if deadline > now_ms then Some deadline
@@ -822,15 +1037,61 @@ module Ui = struct
 
   let scrollbar_visible t id = Hashtbl.mem t.scrollbar_deadlines id
 
+  let rec toast_ancestor store id =
+    if id = 0 then None
+    else if kind_name store id = "toast" then Some id
+    else Option.bind (Lui_store.parent store id) (toast_ancestor store)
+
+  let tick_toasts ?(pointer_in_window = true) t store ~now_ms =
+    let active id =
+      kind_name store id = "toast" && Lui_focus.chain_visible store id
+      && not (Lui_store.inert_in_chain store id) in
+    let hovered_toast =
+      if pointer_in_window then toast_ancestor store (hovered t) else None
+    and focused_toast = toast_ancestor store (Lui_focus.focused t.focus) in
+    let duration id =
+      Option.value ~default:5000 (Lui_store.int_prop store id "duration") in
+    Hashtbl.filter_map_inplace (fun id timer ->
+      if active id && duration id = timer.duration then Some timer else None)
+      t.toast_timers;
+    let actions = ref [] in
+    Lui_store.iter_toasts store (fun id ->
+      let duration = duration id in
+      if duration > 0 && active id then begin
+        let timer = Option.value (Hashtbl.find_opt t.toast_timers id)
+            ~default:{ duration; deadline = None; fired = false } in
+        let timer =
+          if timer.fired then timer
+          else if hovered_toast = Some id || focused_toast = Some id then
+            {timer with deadline = None}
+          else match timer.deadline with
+            | None -> {timer with deadline = Some (now_ms +. float duration)}
+            | Some deadline when now_ms >= deadline ->
+                actions := Dispatch (Dismiss id) :: !actions;
+                {timer with deadline = None; fired = true}
+            | Some _ -> timer
+        in
+        Hashtbl.replace t.toast_timers id timer
+      end);
+    List.rev !actions
+
   let next_input_deadline t =
     let initial =
       if t.menu_typeahead_deadline > 0. then t.menu_typeahead_deadline
       else Float.infinity in
     let initial =
-      Hashtbl.fold (fun _ deadline next -> Float.min deadline next)
+      if t.tooltip_candidate <> 0 && t.tooltip_show_deadline > 0. then
+        Float.min initial t.tooltip_show_deadline
+      else initial in
+    let initial =
+      if t.tooltip_open <> 0 && t.tooltip_hide_deadline > 0. then
+        Float.min initial t.tooltip_hide_deadline
+      else initial in
+    let initial = Hashtbl.fold (fun _ deadline next -> Float.min deadline next)
         t.scrollbar_deadlines initial in
-    Hashtbl.fold (fun _ deadline next -> Float.min deadline next)
-      t.toast_deadlines initial
+    Hashtbl.fold (fun _ timer next ->
+      match timer.deadline with None -> next | Some deadline -> Float.min deadline next)
+      t.toast_timers initial
 
   (* Install the next scroll state, recording which containers'
      offsets moved (a moved offset shifts every descendant rect, so
@@ -920,6 +1181,12 @@ module Ui = struct
       rects_epoch = t.rects_epoch;
       vlist = t.vlist_hook }
 
+  let scroll_show_state ?within t store id =
+    Lui_scroll.scroll_show ?within ~presented_rect:t.presented_rect
+      ~presented_frame:t.presented_frame ~frame_at_scroll:t.frame_at_scroll
+      ~reveal_below_sticky:t.reveal_below_sticky
+      (senv t) store t.scroll id
+
   (* The public [Input] vocabulary predates the machines' own event
      types — identical shapes, so the boundary converts. *)
   let conv_key : Input.key -> Lui_input.key = function
@@ -966,6 +1233,7 @@ module Ui = struct
 
   let focus_move ?(kbd = false) t store id =
     let moved = id <> Lui_focus.focused t.focus in
+    let kbd_was = Lui_focus.kbd_visible t.focus in
     let previous = Lui_focus.focused t.focus in
     if moved && bool_prop store previous "submit-on-blur"
        && not (Lui_text_input.composing t.session)
@@ -988,14 +1256,37 @@ module Ui = struct
         sync_textarea t store ~node:id
       end;
       t.dirty <- true
-    end
+    end;
+    if moved || (kbd && not kbd_was) then
+      note_tooltip_focus t store id ~kbd
 
-  let set_focused ?(kbd = false) t store id = focus_move ~kbd t store id
+  let set_focused ?(kbd = false) t store id =
+    if id = 0 || Lui_focus.chain_visible ~hidden:t.fit_child_hidden store id then
+      focus_move ~kbd t store id
+
+  let accepts_accessibility_input t store id =
+    Lui_store.mem store id && Lui_query.chain_enabled store id
+    && Lui_focus.chain_visible ~hidden:t.fit_child_hidden store id
+    && not (Lui_store.inert_in_chain store id)
+    && match Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay with
+       | None -> true
+       | Some scope -> Lui_query.in_scope store ~scope id
+
+  let open_accessible_menu t store id =
+    if kind_name store id <> "menu-trigger" then false
+    else
+      match Lui_overlay.open_owned_menu store t.overlay id with
+      | None -> false
+      | Some overlay ->
+        t.overlay <- overlay;
+        t.dirty <- true;
+        true
 
   (* Perform one machine intent: side effects land on the composer
      state here and the driver-facing [action] list comes back. *)
   let rec perform t store = function
     | `Dispatch e -> [ Dispatch e ]
+    | `Controlled_edit _ -> []
     | `Repaint -> t.dirty <- true; []
     | `Focus (id, kbd) ->
       let moved = id <> Lui_focus.focused t.focus in
@@ -1012,7 +1303,7 @@ module Ui = struct
       []
     | `Ime_rect r -> [ Ime_rect r ]
     | `Scroll_show id ->
-      let s', m = Lui_scroll.scroll_show (senv t) store t.scroll id in
+      let s', m = scroll_show_state t store id in
       set_scroll t s';
       perform_all t store m
     | `Scroll_by (axis, id, d) ->
@@ -1027,17 +1318,20 @@ module Ui = struct
   let apply_text ?(source = `Typing) t store session actions =
     let node = Lui_text_input.node session in
     let previous_text = shadow t in
+    let changed_selection =
+      Lui_text_input.anchor session <> sel_anchor t
+      || Lui_text_input.caret session <> caret t
+      || List.exists (function
+        | `Dispatch (SelectionChanged _) -> true
+        | _ -> false) actions in
     t.session <- session;
     match textarea t store node with
     | None -> perform_all t store actions
     | Some controller ->
       let edit = List.find_map (function
-        | `Dispatch (TextEdit (_, from_, to_, insert)) ->
+        | `Controlled_edit (from_, to_, insert) ->
           Some ({ from_; to_; insert } : Lui_event_payloads.edit)
         | _ -> None) actions in
-      let changed_selection = List.exists (function
-        | `Dispatch (SelectionChanged _) -> true
-        | _ -> false) actions in
       if Option.is_some edit || changed_selection then begin
         let selection = { Lui_event_payloads.anchor = sel_anchor t; head = caret t } in
         Fun.protect
@@ -1049,6 +1343,22 @@ module Ui = struct
          | `Dispatch (TextEdit _ | TextChanged _ | SelectionChanged _)
          | `Mirror_text _ -> false
          | _ -> true) actions)
+
+  let set_selection t store id ~anchor ~caret =
+    if id = 0 || Lui_store.kind store id = "" then []
+    else begin
+      let moved = focused t <> id in
+      if moved then focus_move t store id;
+      if Lui_text_input.node t.session <> id then []
+      else begin
+        let clamp = Lui_query.clamp_boundary (shadow t) in
+        let session = Lui_text_input.set_caret t.session ~off:(clamp anchor) ~extend:false in
+        let session = Lui_text_input.set_caret session ~off:(clamp caret) ~extend:true in
+        let actions =
+          if session == t.session then [] else apply_text t store session [ `Repaint ] in
+        if moved then Focus_changed id :: actions else actions
+      end
+    end
 
   let ime_surrounding t store =
     let id = focused t in
@@ -1128,6 +1438,22 @@ module Ui = struct
            acts := List.rev_append (perform t store m) !acts)
         m_acts
     in
+    let rec visible_focus id target =
+      match Lui_store.parent store id with
+      | None -> target
+      | Some parent ->
+        visible_focus parent (if t.fit_child_hidden id then parent else target)
+    in
+    let next_focus = visible_focus (focused t) (focused t) in
+    if next_focus <> focused t then begin
+      let scope = Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay in
+      let replacement = Lui_focus.focusables
+        ~hidden:(fun id -> Lui_overlay.hidden store t.overlay id || t.fit_child_hidden id)
+        store ~scope
+        |> List.find_opt (fun id -> Lui_query.in_scope store ~scope:next_focus id)
+        |> Option.value ~default:0 in
+      run [`Focus (replacement, Lui_focus.kbd_visible t.focus)]
+    end;
     let rev = Lui_store.revision store in
     if rev <> t.sync_rev
        || Lui_overlay.open_menu t.overlay <> t.sync_menu
@@ -1148,7 +1474,7 @@ module Ui = struct
       (let old_saved = Lui_overlay.saved_focus t.overlay in
        let focused = Lui_focus.focused t.focus in
        let ov', m =
-         Lui_overlay.sync store t.overlay ~focused
+         Lui_overlay.sync ~fit_hidden:t.fit_child_hidden store t.overlay ~focused
            ~kbd:(Lui_focus.kbd_visible t.focus) ~keyboard:t.keyboard_input in
        let saved = Lui_overlay.saved_focus ov' in
        if old_saved = 0 && saved <> 0 then
@@ -1179,10 +1505,73 @@ module Ui = struct
            else if not t.keyboard_input && Lui_overlay.ordinary_row_menu store scope
            then Lui_gesture.menu_state Lui_gesture.initial scope
            else Lui_gesture.menu_open store ~menu:scope;
-         if scope <> 0 && previous_scope <> 0
-            && Lui_query.is_desc store previous_scope scope then
-           t.gesture <- Lui_gesture.menu_hover store t.gesture ~menu:scope
-             [Lui_focus.focused t.focus];
+         let anchor_target menu =
+           match Lui_store.string_prop store menu "anchor-target" with
+           | Some identifier -> Lui_store.find_identifier store identifier
+           | None -> None
+         in
+         let inside_menu target menu =
+           target <> 0 && (target = menu || Lui_query.is_desc store target menu)
+         in
+         let rec owner_menu id =
+           match Lui_store.parent store id with
+           | None -> None
+           | Some parent
+             when Lui_paint.menu_kind store parent (Lui_store.kind store parent) ->
+               Some parent
+           | Some parent -> owner_menu parent
+         in
+         if scope <> 0 then begin
+           let lineage =
+             if previous_scope <> 0 && Lui_query.is_desc store scope previous_scope
+             then Some (previous_scope, scope)
+             else
+               match anchor_target scope with
+               | Some target -> (
+                   match owner_menu target with
+                   | Some parent
+                     when previous_scope = 0 || parent = previous_scope
+                          || inside_menu target previous_scope ->
+                       Some (parent, target)
+                   | _ -> None)
+               | None -> None
+           in
+           match lineage with
+           | Some (parent, target) ->
+               t.menu_lineage <-
+                 (scope, parent, target)
+                 :: List.filter (fun (child, _, _) -> child <> scope) t.menu_lineage
+           | None -> ()
+         end;
+         if scope = 0 then t.menu_lineage <- [];
+         let closing_target =
+           match
+             List.find_opt
+               (fun (child, parent, _) ->
+                 child = previous_scope && parent = scope)
+               t.menu_lineage
+           with
+           | Some (_, _, target) -> Some target
+           | None -> None
+         in
+         let nested_close =
+           scope <> 0 && previous_scope <> 0
+           && (Lui_query.is_desc store previous_scope scope
+               || Option.is_some closing_target)
+         in
+         if nested_close then begin
+           let focused = Lui_focus.focused t.focus in
+           let path =
+             match closing_target with
+             | Some target -> [focused; target]
+             | None -> [focused]
+           in
+           t.gesture <- Lui_gesture.menu_hover store t.gesture ~menu:scope path;
+           t.menu_lineage <-
+             List.filter
+               (fun (child, _, _) -> child <> previous_scope)
+               t.menu_lineage
+         end;
          (match t.pending_picker with
           | Some (picker, Input.Arrow_up) when picker = t.menu_picker
               && not (List.exists (fun id -> bool_prop store id "selected")
@@ -1203,7 +1592,7 @@ module Ui = struct
          t.dirty <- true
        end);
       (let f', cand =
-         Lui_focus.scan_autofocus store t.focus
+         Lui_focus.scan_autofocus ~hidden:t.fit_child_hidden store t.focus
            ~scope:(Lui_overlay.top t.overlay)
        in
        t.focus <- f';
@@ -1241,48 +1630,15 @@ module Ui = struct
     t.sync_rects_epoch <- t.rects_epoch;
     take_blur_actions t store @ List.rev !acts
 
-  let schedule_toasts t store =
-    let live = Hashtbl.create 8 in
-    Lui_store.iter_preorder store (fun id ->
-      if Lui_store.kind store id = "toast" then begin
-        Hashtbl.replace live id ();
-        if not (Hashtbl.mem t.toast_deadlines id) then
-          match Lui_store.int_prop store id "duration" with
-          | Some ms when ms > 0 ->
-            Hashtbl.replace t.toast_deadlines id
-              (t.scroll_clock_ms +. float ms)
-          | _ -> ()
-      end);
-    Hashtbl.filter_map_inplace
-      (fun id deadline -> if Hashtbl.mem live id then Some deadline else None)
-      t.toast_deadlines
-
-  let toast_actions t store =
-    let now = t.scroll_clock_ms in
-    let acts = ref [] in
-    Hashtbl.filter_map_inplace
-      (fun id deadline ->
-        if deadline > now then Some deadline
-        else if
-          Lui_store.mem store id
-          && event_supported store id (Dismiss id)
-        then begin
-          acts := Dispatch (Dismiss id) :: !acts;
-          None
-        end
-        else None)
-      t.toast_deadlines;
-    List.rev !acts
-
   let store_changed t store =
+    validate_tooltip_store t store;
     let acts = sync t store in
+    validate_tooltip_store t store;
     let rev = Lui_store.revision store in
-    if rev <> t.toast_rev then begin
-      schedule_toasts t store;
-      t.toast_rev <- rev
-    end;
-    if Hashtbl.length t.toast_deadlines = 0 then acts
-    else acts @ toast_actions t store
+    if rev <> t.toast_rev || Hashtbl.length t.toast_timers > 0 then begin
+      t.toast_rev <- rev;
+      acts @ tick_toasts t store ~now_ms:t.scroll_clock_ms
+    end else acts
 
   let resizing_split t = Lui_pointer.resizing t.pointer
 
@@ -1333,6 +1689,12 @@ module Ui = struct
     { r with Lui_scene.x = r.x -. x; y = r.y -. y }
 
   let handle ?spatial ?(on_component_input = fun () -> ()) t store rects input =
+    let hit_path = Lui_query.hit_path ~hidden:t.fit_child_hidden in
+    (match input with
+     | Input.Key_down (key, _, false) ->
+         t.held_text_activation_keys <-
+           List.filter ((<>) key) t.held_text_activation_keys
+     | _ -> ());
     (match input with
      | Input.Move _ | Input.Button_down _ | Input.Wheel _ | Input.Wheel_mods _ ->
          t.keyboard_input <- false
@@ -1351,6 +1713,17 @@ module Ui = struct
         pending && s = " "
       | Input.Key_down _ | Input.Button_down _ ->
         t.suppress_space_commit <- false;
+        false
+      | _ -> false
+    in
+    let suppress_return =
+      match input with
+      | Input.Text_input s ->
+        let pending = t.suppress_return_commit in
+        t.suppress_return_commit <- false;
+        pending && (s = "\r" || s = "\n")
+      | Input.Key_down _ | Input.Button_down _ ->
+        t.suppress_return_commit <- false;
         false
       | _ -> false
     in
@@ -1450,10 +1823,12 @@ module Ui = struct
                   t.dirty <- true
                 end
               | None -> ());
-             run m
+             run m;
+             note_tooltip_path t store path
            end
        end
      | Input.Button_down (x, y, btn, clicks, mods) ->
+       close_tooltip_now t ~warm:false;
        t.pointer <- Lui_pointer.note_pos t.pointer ~x ~y;
        (match btn with
         | Input.Left ->
@@ -1470,11 +1845,15 @@ module Ui = struct
           (* overlay press semantics: a modal surface swallows
              outside presses entirely; a light-dismissible one
              emits its Dismiss *)
-          (match Lui_overlay.press store t.overlay path with
-           | ov', `Swallow -> t.overlay <- ov'
+          (match Lui_overlay.press ~fit_hidden:t.fit_child_hidden store t.overlay path with
+           | ov', `Swallow dismiss ->
+             t.overlay <- ov';
+             emit_all (perform_all t store dismiss)
            | ov', `Proceed dismiss ->
              t.overlay <- ov';
              emit_all (perform_all t store dismiss);
+             let modal = Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay in
+             let path = List.filter (Lui_overlay.in_modal_scope store modal) path in
              match split_target t store rects path ~x ~y with
              | Some id ->
                let first,second=match Lui_store.child_ids store id with
@@ -1495,6 +1874,7 @@ module Ui = struct
                | None -> 0
              in
              let moved = focus <> Lui_focus.focused t.focus in
+             let selection = t.selection in
              focus_move t store focus;
              (if moved then emit_all [ Focus_changed focus ]);
              (* Selection: click sets the caret, shift-click
@@ -1512,12 +1892,12 @@ module Ui = struct
                   Lui_selection.arm_drag
                     (Lui_selection.clear t.selection) focus
               end
-              else if focus = 0 &&
+              else if (focus = 0 || Lui_query.pressable_text store focus) &&
                 List.exists
                   (fun i -> Lui_query.selectable_text store i) path
               then begin
                 let s', m =
-                  Lui_selection.press (hooks t) store rects t.selection
+                  Lui_selection.press (hooks t) store rects selection
                     ~path ~clicks ~shift:mods.Input.shift ~x:dx ~y:dy
                 in
                 t.selection <- s';
@@ -1543,12 +1923,17 @@ module Ui = struct
         | Input.Right ->
           let dx, dy = x *. t.scale, y *. t.scale in
           let path = hit_path ?spatial store rects ~x:dx ~y:dy in
-          let p, m =
-            Lui_pointer.down store t.pointer ~path ~x ~y
-              ~button:Lui_input.Right ~clicks ~mods:(conv_mods mods)
-          in
-          t.pointer <- p;
-          run m
+          let modal = Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay in
+          (match path with
+           | id :: _ when Lui_overlay.in_modal_scope store modal id ->
+             let path = List.filter (Lui_overlay.in_modal_scope store modal) path in
+             let p, m =
+               Lui_pointer.down store t.pointer ~path ~x ~y
+                 ~button:Lui_input.Right ~clicks ~mods:(conv_mods mods)
+             in
+             t.pointer <- p;
+             run m
+           | _ -> ())
         | _ -> ())
      | Input.Button_up (x, y, btn, mods) ->
        t.pointer <- Lui_pointer.note_pos t.pointer ~x ~y;
@@ -1568,6 +1953,12 @@ module Ui = struct
           t.selection <- Lui_selection.clear_drag t.selection;
           run m
         | Input.Left ->
+          let selected_by_press =
+            Lui_selection.drag_id t.selection <> 0
+            && match Lui_selection.text t.selection with
+               | Some (anchor, start, head, stop) -> anchor <> head || start <> stop
+               | None -> false
+          in
           t.selection <- Lui_selection.clear_drag t.selection;
           t.drag <- Lui_drag.clear_arm t.drag;
           let p, up_acts =
@@ -1577,14 +1968,22 @@ module Ui = struct
           t.pointer <- p;
           emit_all (perform_all t store up_acts);
           let dx, dy = x *. t.scale, y *. t.scale in
-          let path = hit_path ?spatial store rects ~x:dx ~y:dy in
+          let modal = Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay in
+          let in_scope = Lui_overlay.in_modal_scope store modal in
+          let path =
+            match hit_path ?spatial store rects ~x:dx ~y:dy with
+            | id :: _ as path when in_scope id -> List.filter in_scope path
+            | _ -> []
+          in
           let release =
             match Lui_query.press_target store path with
             | Some id -> id
             | None -> 0
           in
           (let n = Lui_pointer.pressed t.pointer in
-           if n <> 0 && release = n then begin
+           if n <> 0 && release = n
+              && not (selected_by_press && Lui_query.pressable_text store n)
+           then begin
              (* Click detail bubbles through the actual hit's ancestors,
                 preserving its class for delegated container handlers. *)
              (match path with
@@ -1592,7 +1991,7 @@ module Ui = struct
               | target :: _ ->
                 let detail = detail_of store target x y mods 0 in
                 let rec bubble id =
-                  if node_enabled store id then begin
+                  if in_scope id && node_enabled store id then begin
                     if pointer_enabled store id
                        && event_supported store id (PressDetail (id, detail)) then
                       emit_all [Dispatch (PressDetail (id, detail))];
@@ -1636,7 +2035,8 @@ module Ui = struct
           t.pointer <- Lui_pointer.clear_press t.pointer;
           t.dirty <- true
         | _ -> ())
-     | Input.Text_input _ when suppress_space -> on_component_input ()
+     | Input.Text_input _ when suppress_space || suppress_return ->
+       on_component_input ()
      | Input.Text_input s when Option.is_some (active_menu t store)
          && kind_name store (focused t) <> "combobox" ->
        on_component_input ();
@@ -1678,6 +2078,11 @@ module Ui = struct
          let s', m = Lui_text_input.insert store t.session s in
          run_text ~source:`Paste s' m
        end
+     | Input.Key_down (key, _, true)
+       when List.mem key t.held_text_activation_keys ->
+       on_component_input ();
+       t.suppress_space_commit <- key = Input.Space;
+       t.suppress_return_commit <- key = Input.Return
      | Input.Key_down ((Input.Arrow_left | Input.Arrow_right) as key, mods, _)
        when not (mods.Input.ctrl || mods.Input.meta || mods.Input.alt)
          && t.menu_picker = 0 && Option.is_some (active_menu t store) ->
@@ -1725,6 +2130,7 @@ module Ui = struct
      | Input.Key_down (key, mods, repeat)
        when offer_textarea_key key mods ~repeat ->
        t.suppress_space_commit <- key = Input.Space;
+       t.suppress_return_commit <- key = Input.Return;
        on_component_input ()
      | Input.Key_down
          ((Input.Arrow_left | Input.Arrow_right | Input.Arrow_up | Input.Arrow_down
@@ -1745,16 +2151,16 @@ module Ui = struct
          | Input.Return -> "Enter" | Input.Space -> " " | Input.Escape -> "Escape"
          | _ -> assert false in
        let event = NavigationKey (target,name,mods.Input.shift) in
-       let in_scope = match Lui_overlay.modal_scope store t.overlay with
+       let in_scope = match Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay with
          | None -> true
-         | Some scope -> target=scope || Lui_query.is_desc store target scope in
+         | Some scope -> Lui_query.in_scope store ~scope target in
        if in_scope && Lui_focus.chain_visible store target
           && (kind_name store target = "button" || Lui_query.chain_enabled store target)
           && event_supported store target event then begin
          on_component_input ();
          acts:=Dispatch event::!acts
        end
-     | Input.Key_down (key, mods, _repeat) ->
+     | Input.Key_down (key, mods, repeat) ->
        (* While marked text is on screen the keys belong to the
           IME — SDL filters most of them already; this gate is the
           belt. *)
@@ -1765,8 +2171,13 @@ module Ui = struct
             clipboard/undo stay host-side (no wire event exists). *)
          let prim = mods.Input.ctrl || mods.Input.meta in
          (match key with
+          | (Input.Return | Input.Space)
+              when repeat && Lui_query.pressable_text store (focused t) ->
+            on_component_input ();
+            t.suppress_space_commit <- key = Input.Space
           | Input.Escape ->
-            if Lui_drag.active t.drag then begin
+            if t.tooltip_open <> 0 then close_tooltip_now t ~warm:false
+            else if Lui_drag.active t.drag then begin
               (* cancel the drag: no drop, click consumed *)
               let d, m = Lui_drag.cancel t.drag in
               t.drag <- d;
@@ -1775,7 +2186,10 @@ module Ui = struct
               (* Escape peels one layer at a time: the open menu,
                  then a dismissible overlay; a non-dismissible top
                  overlay eats the key. *)
-              let ov', res = Lui_overlay.escape store t.overlay in
+              let ov', res = Lui_overlay.escape ~fit_hidden:t.fit_child_hidden store t.overlay in
+              let res = match res, toast_ancestor store (focused t) with
+                | `Pass, Some id -> `Dismissed id
+                | _ -> res in
               t.overlay <- ov';
               (match res with
                | `Closed_menu -> on_component_input ();t.dirty <- true
@@ -1833,7 +2247,9 @@ module Ui = struct
             let dir = if mods.Input.shift then -1 else 1 in
             let next =
               Lui_focus.step store
-                ~scope:(Lui_overlay.modal_scope store t.overlay)
+                ~hidden:(fun id -> Lui_overlay.hidden store t.overlay id
+                                   || t.fit_child_hidden id)
+                ~scope:(Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay)
                 ~cur:(Lui_focus.focused t.focus) ~dir
             in
             if next <> 0 then on_component_input ();
@@ -1842,7 +2258,7 @@ module Ui = struct
               focus_move ~kbd:true t store next;
               acts := Focus_changed next :: !acts;
               let s', m =
-                Lui_scroll.scroll_show (senv t) store t.scroll next
+                scroll_show_state t store next
               in
               set_scroll t s';
               run m
@@ -1874,24 +2290,40 @@ module Ui = struct
                 Lui_text_input.key (hooks t) store rects t.session
                   ~k:(conv_key key) ~mods:(conv_mods mods) ~prim
               in
+              if List.exists
+                   (function
+                     | `Dispatch (NavigationKey (_, "Enter", true)) -> true
+                     | _ -> false)
+                   m
+                 || (key = Input.Return
+                     && not (mods.Input.ctrl || mods.Input.meta)
+                     && kind_name store (focused t) = "textarea"
+                     && not
+                          (Lui_store.bool_prop store (focused t) "submit-on-enter"
+                           && not mods.Input.shift))
+              then t.suppress_return_commit <- true;
               run_text s' m
             end
             else if Lui_focus.focused t.focus <> 0 && not focused_list then begin
+              let node = Lui_focus.focused t.focus in
               let g', m =
                 Lui_gesture.control_key store t.gesture
-                  ~node:(Lui_focus.focused t.focus)
+                  ~node
                   ~key:(conv_key key) ~mods:(conv_mods mods)
               in
               t.gesture <- g';
               if m <> [] then begin
                 on_component_input ();
-                t.suppress_space_commit <- key = Input.Space
+                t.suppress_space_commit <- key = Input.Space;
+                if (key = Input.Return || key = Input.Space)
+                   && Lui_query.pressable_text store node then
+                  t.held_text_activation_keys <- key :: t.held_text_activation_keys
               end;
               run m
             end else begin
               let scope =
                 Option.value ~default:0
-                  (Lui_overlay.modal_scope store t.overlay)
+                  (Lui_overlay.modal_scope ~fit_hidden:t.fit_child_hidden store t.overlay)
               in
               let g', m =
                 Lui_gesture.list_key store t.gesture ~scope
@@ -2082,7 +2514,7 @@ module Ui = struct
   let drop_accepts = Lui_query.drop_accepts
 
   let scroll_show t store id =
-    let s', m = Lui_scroll.scroll_show (senv t) store t.scroll id in
+    let s', m = scroll_show_state t store id in
     set_scroll t s';
     perform_all t store m
 
@@ -2097,7 +2529,7 @@ module Ui = struct
         let ops = caret_ops store node (shadow t) ~lw:r.w ~lh:r.h in
         let x, y, h = ops.c_rect (caret t) in
         let within = Lui_scene.rect x y 2. (Float.max 2. h) in
-        let scroll, actions = Lui_scroll.scroll_show ~within (senv t) store t.scroll node in
+        let scroll, actions = scroll_show_state ~within t store node in
         set_scroll t scroll;
         perform_all t store actions
     | _ -> []
@@ -2109,6 +2541,11 @@ module Ui = struct
       Lui_host.invalidate_layout host;
       Lui_host.invalidate_paint host;
       t.overlay <- Lui_overlay.menu_laid_out t.overlay
+    end;
+    if t.tooltip_layout_dirty then begin
+      Lui_host.invalidate_layout host;
+      Lui_host.invalidate_paint host;
+      t.tooltip_layout_dirty <- false
     end;
     t.dirty || Lui_host.wants_repaint host
 
@@ -2807,6 +3244,8 @@ end
     management and frame presentation; everything else lives here so
     macOS, Linux and Windows paint and hit-test identically. *)
 module Assembly = struct
+  module Node_ids = Set.Make (Int)
+
   (* The platform text engine reduced to the three callbacks the
      shared wiring needs: glyph measure for layout/caret math,
      glyph-run emission for the paint hook, and layout-accurate point
@@ -2838,6 +3277,7 @@ module Assembly = struct
             drift back into scroll offsets — the VisibleRange
             dispatches those corrections produce come back for the
             driver to apply *)
+    take_fitting_visibility_changes : unit -> int list;
     caret_rect : unit -> rect;
         (** Focused field's caret rect, device px — candidate-window
             anchor while composing. *)
@@ -2854,6 +3294,7 @@ module Assembly = struct
   let scale_cell t = t.scale_cell
   let engine_rect t = t.engine_rect
   let populate t = t.populate ()
+  let take_fitting_visibility_changes t = t.take_fitting_visibility_changes ()
   let caret_rect t = t.caret_rect ()
   let store t = Lui_host.store t.host
   let ime_surrounding t = Ui.ime_surrounding t.ui (store t)
@@ -2914,38 +3355,9 @@ module Assembly = struct
         Option.value ~default:Rects.zero (Lui_host.layout_rect h id)
       | None -> Rects.zero
     in
-    (* [shifted_rect] runs once per painted node and the
-       ancestor-offset sum is otherwise O(depth) each — memoize it
-       for as long as both the store shape and the scroll offsets
-       stand still. *)
-    let shift_memo : (int, float * float) Hashtbl.t = Hashtbl.create 64 in
-    let shift_epoch = ref (-1, -1) in
-    let rec scroll_shift_of id =
-      let epoch =
-        (Lui_store.revision (store_of ()), Ui.scroll_epoch ui)
-      in
-      if epoch <> !shift_epoch then begin
-        Hashtbl.reset shift_memo;
-        shift_epoch := epoch
-      end;
-      match Hashtbl.find_opt shift_memo id with
-      | Some v -> v
-      | None ->
-        let v =
-          match Lui_store.parent (store_of ()) id with
-          | Some p ->
-            let sx, sy = scroll_shift_of p in
-            (sx +. Ui.scroll_offset_x ui p, sy +. Ui.scroll_offset ui p)
-          | None -> (0., 0.)
-        in
-        Hashtbl.replace shift_memo id v;
-        v
-    in
     let shifted_rect id =
-      let r = engine_rect id in
-      let sx, sy = scroll_shift_of id in
-      { r with x = r.x -. sx; y = r.y -. sy }
-    in
+      Option.value ~default:Rects.zero
+        (Option.bind !host_cell (fun h -> Lui_host.presented_rect h id)) in
     let content_box id = content_bounds ~store:(store_of ()) ~rect_of:engine_rect id in
     (* Virtual-list viewport feed: the node's content-space visible
        range — its own scroll offset plus how far the frame clip has
@@ -2955,13 +3367,7 @@ module Assembly = struct
     let vport_of id =
       if Lui_store.kind (store_of ()) id <> "virtual-list" then None
       else begin
-        let er = engine_rect id in
-        let sx, sy = scroll_shift_of id in
-        let shifted =
-          { er with
-            Lui_scene.x = er.Lui_scene.x -. sx;
-            y = er.Lui_scene.y -. sy }
-        in
+        let shifted = shifted_rect id in
         let scn =
           match !host_cell with
           | Some h -> Lui_host.scene h
@@ -2987,8 +3393,6 @@ module Assembly = struct
       Lui_paint.
         { Lui_paint.default_hooks with color_of = Theme.color_of;
           hidden = (fun _ -> false);
-          layout =
-            (fun id -> Lui_paint.placement_of_rect (shifted_rect id));
           state_of =
             (fun id ->
                match !host_cell with
@@ -3099,6 +3503,13 @@ module Assembly = struct
     in
     host_cell := Some host;
     let store = Lui_host.store host in
+    Lui_host.set_scroll_offsets host ~epoch:(fun () -> Ui.scroll_epoch ui)
+      ~x:(Ui.scroll_offset_x ui) ~y:(Ui.scroll_offset ui);
+    Ui.set_presented_rect ui ~frame:(Lui_host.presented_frame host)
+      ~fit_child_hidden:(Lui_host.fit_child_hidden host)
+      ~frame_at_scroll:(Lui_host.presented_frame_at_scroll host)
+      ~reveal_below_sticky:(Lui_host.reveal_below_sticky host)
+      (Lui_host.presented_rect host);
     Lui_host.set_anchor_shift host (Ui.anchor_shift ui store);
     (* Trigger-owned menu panels stay hidden until opened; the
        predicate reads the interaction state's mutable open-menu slot
@@ -3167,42 +3578,37 @@ module Assembly = struct
        re-walk the whole tree on every frame (a 100k-row list has ~3
        scrollables). *)
     let scrollables = ref (-1, []) in
+    let fit_child_hidden = Lui_host.fit_child_hidden host in
+    let hidden_candidates = ref Node_ids.empty in
+    let reported_hidden_candidates = ref Node_ids.empty in
+    let take_fitting_visibility_changes () =
+      let previous = !reported_hidden_candidates in
+      let current = !hidden_candidates in
+      reported_hidden_candidates := current;
+      Node_ids.elements (Node_ids.union (Node_ids.diff previous current)
+        (Node_ids.diff current previous))
+    in
     let populate () =
       Hashtbl.reset rects;
-      (* One preorder pass carrying the ancestors' accumulated scroll
-         offset and clip: the node's own offset shifts only its
-         children, and a scrollable node's already-stored mirror rect
-         becomes its descendants' clip — the same result the old
-         per-node ancestor walk produced, without re-summing the
-         chain for every node. Placement goes through the same
-         [Lui_paint.resolve_rect] the paint pass uses, so
-         position/inset, fixed and popup coordinates hit-test where
-         they paint; [parent_r] is the parent's resolved box (a
-         display:contents node forwards its own containing block). *)
+      let hidden = ref Node_ids.empty in
+      (* Use the same scroll and position resolution as paint. *)
       let scn = Lui_host.scene host in
       let viewport =
         Lui_scene.rect 0. 0. (float scn.Lui_scene.width)
           (float scn.Lui_scene.height)
       in
-      let rec visit id ~sx ~sy ~parent_r =
-        let base = engine_rect id in
-        let shifted =
-          { base with
-            Lui_scene.x = base.Lui_scene.x -. sx;
-            Lui_scene.y = base.Lui_scene.y -. sy }
-        in
+      let rec visit id ~parent_r =
+        if fit_child_hidden id then hidden := Node_ids.add id !hidden;
         let resolved =
           Lui_paint.resolve_rect ~scale:!scale_cell ~viewport store id
             (Lui_store.kind store id)
-            (Lui_paint.placement_of_rect shifted) parent_r
+            (Lui_paint.placement_of_rect (shifted_rect id)) parent_r
         in
         (* Clipping is NOT baked in: the shared hit walk recomputes the
            exact stacking/clip context (clip kinds, promoted popups
            escaping ancestor clips), so each node keeps its full
            resolved box. *)
         Hashtbl.replace rects id resolved;
-        let sx' = sx +. Ui.scroll_offset_x ui id
-        and sy' = sy +. Ui.scroll_offset ui id in
         let child_parent =
           if Lui_paint.unboxed store id then parent_r else resolved
         in
@@ -3213,10 +3619,7 @@ module Assembly = struct
           | Some ids -> ids
           | None -> Lui_store.child_ids store id
         in
-        List.iter
-          (fun c ->
-             visit c ~sx:sx' ~sy:sy' ~parent_r:child_parent)
-          cids
+        List.iter (visit ~parent_r:child_parent) cids
       in
       let srev = Lui_store.revision store in
       let sids =
@@ -3252,8 +3655,9 @@ module Assembly = struct
          mirror only after those clamps, using the same current offsets
          as its geometry stamp and the following paint. *)
       List.iter
-        (fun id -> visit id ~sx:0. ~sy:0. ~parent_r:viewport)
+        (visit ~parent_r:viewport)
         (Lui_store.root_ids store);
+      hidden_candidates := !hidden;
       (* Rects were just rebuilt — visible-range memos key on the
          epoch. *)
       Ui.notify_layout ui;
@@ -3367,7 +3771,8 @@ module Assembly = struct
                  (Lui_host.layout_virtual_item host p ~index:i)
              | None -> r)
            | None -> r);
-    { host; ui; rects; scale_cell; engine_rect; populate; caret_rect; ime_range_rect;
+    { host; ui; rects; scale_cell; engine_rect; populate; take_fitting_visibility_changes;
+      caret_rect; ime_range_rect;
       ime_marked_caret_rect;
       spatial_hit = spatial_for_hit }
 end

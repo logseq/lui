@@ -66,11 +66,19 @@ let a11y_event_of_action store id name =
     in
     ToggleChanged (id, not (bool_prop store id prop))
   in
+  let toggle () =
+    match pick (toggle_event ()) with
+    | None when kind_name store id = "checkbox" ->
+      let checked = bool_prop store id "indeterminate"
+        || not (bool_prop store id "checked") in
+      pick (ToggleChangedDetail (id, checked, 0))
+    | result -> result
+  in
   match name with
   | "press" ->
     (match kind_name store id with
      | "toggle-button" | "toggle" | "checkbox" | "switch" ->
-       pick (toggle_event ())
+       toggle ()
      | "radio" ->
        (* Mirrors the click path: prefer Change, then a set-true
           toggle, then a plain Press — first admitted wins. *)
@@ -80,8 +88,11 @@ let a11y_event_of_action store id name =
           (match pick (ToggleChanged (id, true)) with
            | Some _ as e -> e
            | None -> pick (Press id)))
-     | _ -> pick (Press id))
-  | "toggle" -> pick (toggle_event ())
+     | _ ->
+       (match pick (Press id) with
+        | None -> pick (DoublePress id)
+        | press -> press))
+  | "toggle" -> toggle ()
   | "expand" -> pick (ToggleChanged (id, true))
   | "contract" -> pick (ToggleChanged (id, false))
   | _ -> None

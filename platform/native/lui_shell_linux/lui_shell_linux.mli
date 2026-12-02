@@ -47,6 +47,12 @@ val gui_available : unit -> bool
 (** Whether GTK bound and opened a display — clipboard, dialogs and
     tray menus are possible regardless of the indicator library. *)
 
+val scope_gtk_accessibility_to_dialogs : unit -> bool
+(** For hosts that publish their own AT-SPI application and use GTK for
+    file dialogs and clipboard services. Call before probing the shell
+    to activate the GTK bridge only while an in-process file dialog is visible.
+    Returns false if the shell has already been probed. *)
+
 val pump : ?timeout_ms:int -> unit -> int
 (** [pump ()] services the session once: it lets pending D-Bus traffic
     and GLib main-context work run, then dispatches every queued event
@@ -268,6 +274,18 @@ val clipboard_change_count : unit -> int
     outside changes. [(-1)] when no clipboard exists. External changes
     are observed inside [pump]. *)
 
+
+val clipboard_write_formats : (string * string) list -> bool
+(** Atomically replaces the clipboard with several named MIME targets.
+    Each value must be valid UTF-8. [text/plain] also becomes available
+    through the platform's legacy text targets and must not contain
+    embedded NUL bytes; the whole write returns [false] if it does.
+    Custom formats may contain embedded NUL bytes. *)
+
+val clipboard_read_format : string -> string option
+(** Reads one named MIME target. [None] when the clipboard is absent or
+    does not provide that target. *)
+
 (** {1 Dialogs} *)
 
 val can_present_dialogs : unit -> bool
@@ -275,17 +293,25 @@ val can_present_dialogs : unit -> bool
     dialogs below return [None] immediately instead of blocking. *)
 
 val open_dialog : ?dirs:bool -> ?files:bool -> ?multi:bool ->
-  ?filters:string list -> unit -> string list option
+  ?filters:string list -> ?should_cancel:(unit -> bool) ->
+  unit -> string list option
 (** File/directory picker. [files] defaults to [true], [dirs] and
     [multi] to [false]. [filters] restricts to extensions (["md"]),
     any string when empty. [Some paths] when the user confirms —
     the confirmed selection even if it is empty — [None] on cancel or
     when dialogs cannot run. Uses the native chooser, which the portal
-    serves where it exists. *)
+    serves where it exists. While the chooser runs, [should_cancel],
+    when supplied, runs periodically on the calling thread. Return
+    [true] to dismiss the chooser and return [None]. An exception
+    dismisses the chooser and propagates to the caller. Portal dismissal
+    requires GTK 3.24.39 or a build with its portal Close fix. The callback
+    must not open another chooser. *)
 
-val save_dialog : ?default_name:string -> unit -> string option
+val save_dialog : ?default_name:string -> ?should_cancel:(unit -> bool) ->
+  unit -> string option
 (** Save-as dialog. [Some path] on confirm, [None] on cancel or when
-    dialogs cannot run. *)
+    dialogs cannot run. [should_cancel] has the same behavior as for
+    [open_dialog]. *)
 
 (** {1 Open-url} *)
 

@@ -309,6 +309,7 @@ static double player_position(LuiMediaPlayer *p)
 @property(nonatomic) AVAssetTrack *track;
 @property(nonatomic) AVAssetReader *reader;
 @property(nonatomic) AVAssetReaderTrackOutput *out;
+@property(nonatomic) AVPlayer *audioPlayer;
 @property(nonatomic) double dur;
 @property(nonatomic) int w;
 @property(nonatomic) int h;
@@ -350,11 +351,19 @@ static LuiVideoDec *video_of(value v)
   return (__bridge LuiVideoDec *)LuiVideo_val(v);
 }
 
+static void lui_disable_video_transport_tracks(AVPlayerItem *item)
+{
+  for (AVPlayerItemTrack *itemTrack in item.tracks)
+    if ([itemTrack.assetTrack.mediaType isEqualToString:AVMediaTypeVideo])
+      itemTrack.enabled = NO;
+}
+
 static void lui_video_finalize(value v)
 {
   LuiVideoDec *d = video_of(v);
   if (d) {
     [d.reader cancelReading];
+    [d.audioPlayer pause];
     CFRelease((CFTypeRef)d);
   }
 }
@@ -678,6 +687,14 @@ CAMLprim value lui_media_video_open(value vpath)
     d.w = (int)sz.width;
     d.h = (int)sz.height;
     d.dur = CMTimeGetSeconds(asset.duration);
+    NSArray<AVAssetTrack *> *audioTracks =
+        [asset tracksWithMediaType:AVMediaTypeAudio];
+    if (audioTracks.count > 0) {
+      AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
+      lui_disable_video_transport_tracks(item);
+      d.audioPlayer = [AVPlayer playerWithPlayerItem:item];
+      d.audioPlayer.volume = 1.0f;
+    }
     NSError *e = nil;
     if (![d startReaderAt:0 error:&e]) {
       NSString *m = e ? [e localizedDescription] : @"reader failed";
@@ -697,6 +714,8 @@ CAMLprim value lui_media_video_close(value v)
   [d.reader cancelReading];
   d.reader = nil;
   d.out = nil;
+  [d.audioPlayer pause];
+  d.audioPlayer = nil;
   CAMLreturn(Val_unit);
 }
 
@@ -729,7 +748,48 @@ CAMLprim value lui_media_video_seek(value v, value vt)
     NSString *m = e ? [e localizedDescription] : @"seek failed";
     caml_failwith([m UTF8String]);
   }
+  if (d.audioPlayer)
+    [d.audioPlayer seekToTime:CMTimeMakeWithSeconds(t, 600)
+              toleranceBefore:kCMTimeZero
+               toleranceAfter:kCMTimeZero];
   CAMLreturn(Val_unit);
+}
+
+CAMLprim value lui_media_video_transport_control(value v, value vplaying,
+                                                 value vrate)
+{
+  CAMLparam3(v, vplaying, vrate);
+  LuiVideoDec *d = video_of(v);
+  if (d.audioPlayer) {
+    if (Bool_val(vplaying))
+      d.audioPlayer.rate = (float)Double_val(vrate);
+    else
+      [d.audioPlayer pause];
+  }
+  CAMLreturn(Val_unit);
+}
+
+CAMLprim value lui_media_video_transport_volume(value v, value vvolume)
+{
+  CAMLparam2(v, vvolume);
+  LuiVideoDec *d = video_of(v);
+  if (d.audioPlayer)
+    d.audioPlayer.volume = (float)Double_val(vvolume);
+  CAMLreturn(Val_unit);
+}
+
+CAMLprim value lui_media_video_transport_position(value v)
+{
+  CAMLparam1(v);
+  LuiVideoDec *d = video_of(v);
+  double seconds = -1.0;
+  if (d.audioPlayer) {
+    lui_disable_video_transport_tracks(d.audioPlayer.currentItem);
+    CMTime t = d.audioPlayer.currentTime;
+    if (CMTIME_IS_VALID(t) && !CMTIME_IS_INDEFINITE(t))
+      seconds = CMTimeGetSeconds(t);
+  }
+  CAMLreturn(caml_copy_double(seconds));
 }
 
 CAMLprim value lui_media_video_next(value v)
@@ -1770,6 +1830,25 @@ CAMLprim value lui_media_video_seek(value v, value vt)
   return Val_unit;
 }
 
+CAMLprim value lui_media_video_transport_control(value v, value vplaying,
+                                                 value vrate)
+{
+  CAMLparam3(v, vplaying, vrate);
+  CAMLreturn(Val_unit);
+}
+
+CAMLprim value lui_media_video_transport_volume(value v, value vvolume)
+{
+  CAMLparam2(v, vvolume);
+  CAMLreturn(Val_unit);
+}
+
+CAMLprim value lui_media_video_transport_position(value v)
+{
+  CAMLparam1(v);
+  CAMLreturn(caml_copy_double(-1.0));
+}
+
 CAMLprim value lui_media_video_next(value v)
 {
   (void)v;
@@ -1840,6 +1919,12 @@ CAMLprim value lui_media_video_size(value a)
 { (void)a; return unsupported(); }
 CAMLprim value lui_media_video_seek(value a, value b)
 { (void)a; (void)b; return unsupported(); }
+CAMLprim value lui_media_video_transport_control(value a, value b, value c)
+{ (void)a; (void)b; (void)c; return Val_unit; }
+CAMLprim value lui_media_video_transport_volume(value a, value b)
+{ (void)a; (void)b; return Val_unit; }
+CAMLprim value lui_media_video_transport_position(value a)
+{ (void)a; return caml_copy_double(-1.0); }
 CAMLprim value lui_media_video_next(value a)
 { (void)a; return unsupported(); }
 CAMLprim value lui_media_write_test_video(value a, value b, value c,

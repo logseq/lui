@@ -22,8 +22,30 @@
 #include <string.h>
 #include <math.h>
 #include <ctype.h>
+#include <stdlib.h>
 
 /* ---------------------------------------------------------------- fonts */
+
+static cairo_antialias_t lui_cairo_antialias(void)
+{
+  const char *v = getenv("LUI_TEXT_ANTIALIAS");
+  if (v != NULL) {
+    if (strcmp(v, "gray") == 0) return CAIRO_ANTIALIAS_GRAY;
+    if (strcmp(v, "none") == 0) return CAIRO_ANTIALIAS_NONE;
+  }
+  return CAIRO_ANTIALIAS_SUBPIXEL;
+}
+
+static int lui_font_has_flag(PangoFont *font, const char *flag)
+{
+  if (!PANGO_IS_FC_FONT(font)) return 0;
+  FcPattern *pat = pango_fc_font_get_pattern(PANGO_FC_FONT(font));
+  FcBool b = FcFalse;
+  return pat != NULL &&
+    FcPatternGetBool(pat, flag, 0, &b) == FcResultMatch &&
+    b == FcTrue;
+}
+
 
 /* A font handle keeps the resolved PangoFont plus the font description
    to shape with: the description's family may be a list (requested
@@ -188,11 +210,13 @@ static void lui_ensure(void)
   if (lui_ctx == NULL)
     caml_failwith("lui_text_pango: cannot create a context");
   lui_under_klass_init();
-  /* Grayscale antialiasing (what a coverage mask wants), metrics hinted
-     to whole pixels, and glyph positions kept fractional so shaping and
-     rasterizing can place pens inside a pixel. */
+  /* Match browser text on ordinary RGB LCDs unless the embedder asks
+     for grayscale; metrics are hinted to whole pixels, and glyph
+     positions stay fractional so shaping and rasterizing can place pens
+     inside a pixel. */
   cairo_font_options_t *o = cairo_font_options_create();
-  cairo_font_options_set_antialias(o, CAIRO_ANTIALIAS_GRAY);
+  cairo_font_options_set_antialias(o, lui_cairo_antialias());
+  cairo_font_options_set_subpixel_order(o, CAIRO_SUBPIXEL_ORDER_RGB);
   cairo_font_options_set_hint_metrics(o, CAIRO_HINT_METRICS_ON);
   cairo_font_options_set_hint_style(o, CAIRO_HINT_STYLE_MEDIUM);
   pango_cairo_context_set_font_options(lui_ctx, o);
@@ -671,6 +695,53 @@ static value lui_emit_lines(PangoLayout *layout, int base,
   CAMLreturn(vempty);
 }
 
+static int lui_is_cjk(const char *p)
+{
+  if ((unsigned char)*p < 0x80) return 0;
+  gunichar ch = g_utf8_get_char(p);
+  /* The Japanese prolonged sound mark has Unicode Script=Common. */
+  if (ch == 0x30fc) return 1;
+  switch (g_unichar_get_script(ch)) {
+    case G_UNICODE_SCRIPT_BOPOMOFO:
+    case G_UNICODE_SCRIPT_HAN:
+    case G_UNICODE_SCRIPT_HANGUL:
+    case G_UNICODE_SCRIPT_HIRAGANA:
+    case G_UNICODE_SCRIPT_KATAKANA:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+/* Pango may give an ordinary space to an adjacent CJK fallback run.
+   Keep U+0020 in its styled face, like browser text. Other whitespace
+   and spaces outside CJK runs keep Pango's normal itemization. */
+static PangoAttrList *lui_cjk_space_attrs(PangoAttrList *attrs,
+                                         const char *text, int len,
+                                         guint start, guint end,
+                                         gboolean fallback)
+{
+  const char *p = text + start;
+  const char *stop = text + end;
+  while (p < stop && (p = memchr(p, ' ', (size_t)(stop - p))) != NULL) {
+    const char *first = p;
+    while (first > text && first[-1] == ' ') first--;
+    const char *last = p + 1;
+    while (last < text + len && *last == ' ') last++;
+    const char *before = g_utf8_find_prev_char(text, first);
+    if ((before != NULL && lui_is_cjk(before)) ||
+        (last < text + len && lui_is_cjk(last))) {
+      if (attrs == NULL) attrs = pango_attr_list_new();
+      PangoAttribute *attr = pango_attr_fallback_new(fallback);
+      attr->start_index = (guint)(p - text);
+      attr->end_index = (guint)(MIN(last, stop) - text);
+      pango_attr_list_change(attrs, attr);
+    }
+    p = last;
+  }
+  return attrs;
+}
+
 /* A layout for [text] in the base font's direction at [width] (0 means
    no wrapping): the setup every shaping entry point shares. */
 static PangoLayout *lui_layout_of(struct lui_font *h, const char *text,
@@ -683,6 +754,13 @@ static PangoLayout *lui_layout_of(struct lui_font *h, const char *text,
   pango_layout_set_auto_dir(layout, FALSE);
   pango_layout_set_font_description(layout, h->desc);
   pango_layout_set_text(layout, text, len);
+  if (pango_font_has_char(h->font, ' ')) {
+    PangoAttrList *attrs = lui_cjk_space_attrs(NULL, text, len, 0, len, FALSE);
+    if (attrs != NULL) {
+      pango_layout_set_attributes(layout, attrs);
+      pango_attr_list_unref(attrs);
+    }
+  }
   if (width > 0.) {
     /* Round up to whole Pango units: truncating can make the box a
        thousandth of a point narrower than the text measured within
@@ -750,7 +828,9 @@ CAMLprim value lui_pango_shape_spans(value vfont, value vstr,
 
   /* Per-range attributes: the byte ranges index the segment's UTF-8
      directly, which is what Pango attributes consume. */
-  PangoAttrList *attrs = pango_attr_list_new();
+  PangoAttrList *layout_attrs = pango_layout_get_attributes(layout);
+  PangoAttrList *attrs = layout_attrs != NULL
+    ? pango_attr_list_copy(layout_attrs) : pango_attr_list_new();
   mlsize_t nspans = Wosize_val(vspans);
   for (mlsize_t i = 0; i < nspans; i++) {
     value vspan = Field(vspans, i);
@@ -765,6 +845,8 @@ CAMLprim value lui_pango_shape_spans(value vfont, value vstr,
       at->start_index = a;
       at->end_index = b;
       pango_attr_list_insert(attrs, at);
+      lui_cjk_space_attrs(attrs, text, len, a, b,
+                          !pango_font_has_char(sf->font, ' '));
     }
     value vc = Field(vspan, 3);
     if (vc != Val_int(0)) {
@@ -904,6 +986,27 @@ CAMLprim value lui_pango_truncate(value vfont, value vstr, value vwidth,
 
 /* ---------------------------------------------------------- rasterize */
 
+static int lui_draw_gray_outline(cairo_surface_t *surface,
+                                cairo_scaled_font_t *font,
+                                const cairo_glyph_t *glyph)
+{
+  cairo_t *cr = cairo_create(surface);
+  cairo_set_scaled_font(cr, font);
+  cairo_set_antialias(cr, CAIRO_ANTIALIAS_GRAY);
+  cairo_glyph_path(cr, glyph, 1);
+  /* An outline font can still contain individual bitmap-only glyphs. */
+  double left, top, right, bottom;
+  cairo_path_extents(cr, &left, &top, &right, &bottom);
+  int has_outline = cairo_status(cr) == CAIRO_STATUS_SUCCESS &&
+    right > left && bottom > top;
+  if (has_outline) {
+    cairo_set_source_rgba(cr, 1., 1., 1., 1.);
+    cairo_fill(cr);
+  }
+  cairo_destroy(cr);
+  return has_outline;
+}
+
 /* rasterize : font -> glyph id -> scale -> dx -> shade -> bitmap option
    A bitmap is (left, top, w, h, color, bytes): the pixel box relative to
    the glyph's origin, and coverage (1 byte per pixel) or premultiplied
@@ -944,8 +1047,16 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
   cairo_matrix_init_identity(&identity);
   cairo_font_options_t *opts = cairo_font_options_create();
   cairo_scaled_font_get_font_options(src, opts);
-  /* Masks and bitmaps want grayscale coverage, not LCD filtering. */
-  cairo_font_options_set_antialias(opts, CAIRO_ANTIALIAS_GRAY);
+  cairo_antialias_t aa = lui_cairo_antialias();
+  int color_font = lui_font_has_flag(h->font, FC_COLOR);
+  int gray_outline = aa == CAIRO_ANTIALIAS_GRAY && !color_font &&
+    lui_font_has_flag(h->font, FC_OUTLINE);
+  cairo_font_options_set_antialias(opts, aa);
+  cairo_font_options_set_subpixel_order(opts, CAIRO_SUBPIXEL_ORDER_RGB);
+  /* Pango shapes with fractional advances. Slight hinting reduces
+     horizontal distortion while keeping the glyph aligned vertically. */
+  if (gray_outline)
+    cairo_font_options_set_hint_style(opts, CAIRO_HINT_STYLE_SLIGHT);
   cairo_scaled_font_t *sf =
     cairo_scaled_font_create(cairo_scaled_font_get_font_face(src),
                              &m, &identity, opts);
@@ -963,7 +1074,8 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
     CAMLreturn(Val_int(0));
   }
 
-  int pad = 1;
+  int subpixel = aa == CAIRO_ANTIALIAS_SUBPIXEL && !color_font;
+  int pad = subpixel ? 2 : 1;
   int left = (int)floor(ext.x_bearing + dx) - pad;
   int top = (int)floor(ext.y_bearing) - pad;
   int right = (int)ceil(ext.x_bearing + ext.width + dx) + pad;
@@ -977,13 +1089,17 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
 
   cairo_surface_t *surface =
     cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, hgt);
-  cairo_t *cr = cairo_create(surface);
-  cairo_set_scaled_font(cr, sf);
-  cairo_set_source_rgba(cr, 1., 1., 1., 1.);
   g.x = dx - (double)left;
   g.y = -(double)top;
-  cairo_show_glyphs(cr, &g, 1);
-  cairo_destroy(cr);
+  /* Cairo's cached grayscale masks snap to integer x coordinates.
+     Filling the outline preserves the atlas slot's fractional x. */
+  if (!(gray_outline && lui_draw_gray_outline(surface, sf, &g))) {
+    cairo_t *cr = cairo_create(surface);
+    cairo_set_scaled_font(cr, sf);
+    cairo_set_source_rgba(cr, 1., 1., 1., 1.);
+    cairo_show_glyphs(cr, &g, 1);
+    cairo_destroy(cr);
+  }
   cairo_surface_flush(surface);
   cairo_scaled_font_destroy(sf);
 
@@ -994,9 +1110,11 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
     CAMLreturn(Val_int(0));
   }
 
-  /* White on transparent: a plain font's glyph blends to equal channel
-     values (the alpha is the coverage); anything else is colored. */
-  int color = 0;
+  /* Subpixel masks are per-channel coverage and therefore need the
+     color atlas even though the font is monochrome. Otherwise white on
+     transparent blends a plain font's glyph to equal channel values
+     (the alpha is the coverage); anything else is colored. */
+  int color = subpixel;
   for (int y = 0; y < hgt && !color; y++) {
     unsigned char *row = data + y * stride;
     for (int x = 0; x < w; x++) {
@@ -1011,11 +1129,19 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
 
   vbytes = caml_alloc_string((mlsize_t)(w * hgt * (color ? 4 : 1)));
   if (color) {
-    /* ARGB32 little-endian is already premultiplied BGRA in memory. */
+    /* ARGB32 little-endian is premultiplied BGRA in memory; scene
+       atlases use RGBA bytes. */
     unsigned char *dst = Bytes_val(vbytes);
     for (int y = 0; y < hgt; y++) {
-      memcpy(dst + (size_t)y * 4 * w, data + y * stride,
-             (size_t)(4 * w));
+      unsigned char *row = data + y * stride;
+      for (int x = 0; x < w; x++) {
+        unsigned char *q = row + 4 * x;
+        unsigned char *d = dst + (size_t)(y * w + x) * 4;
+        d[0] = q[2];
+        d[1] = q[1];
+        d[2] = q[0];
+        d[3] = q[3];
+      }
     }
   } else {
     unsigned char *dst = Bytes_val(vbytes);

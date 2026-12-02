@@ -46,6 +46,7 @@ module type LAYOUT_ENGINE = sig
   val layout_hook : t -> int -> Lui_paint.placement
 
   val rect : t -> int -> Lui_scene.rect option
+  val fit_child_hidden : t -> int -> bool
 
   (* Virtual-list surface: engines without virtualization return
      [[]]/[None] everywhere, which reproduces the unwindowed path. *)
@@ -109,6 +110,9 @@ val create :
 
 val store : t -> Lui_store.t
 val scene : t -> Lui_scene.t
+val viewport : t -> Lui_scene.rect
+(** Current host viewport in device pixels, with its origin at [(0, 0)]. *)
+
 val wants_repaint : t -> bool
 
 val set_popup_presenter :
@@ -186,9 +190,40 @@ val repaint : t -> Bytes.t
     returns the frame's premultiplied-BGRA bytes. *)
 
 val layout_rect : t -> int -> Lui_scene.rect option
-(** [layout_rect h id] is the node's rect from the last engine sync —
-    the hit-testing surface for the window driver. [None] when the host
-    has no engine or the mirror skipped the id. *)
+(** The node's flow rect from the last engine sync. Returns [None] when
+    the host has no engine or the layout engine skipped the node. *)
+
+val set_scroll_offsets : ?sticky:(Lui_store.t -> int -> bool) -> t -> epoch:(unit -> int) ->
+  x:(int -> float) -> y:(int -> float) -> unit
+(** Install the live scroll offsets in device pixels. Advance [epoch] on
+    every offset change. [sticky] can limit sticky placement to selected
+    nodes during adoption. By default every sticky node is eligible.
+    The eligibility predicate should be stable for a layout revision. *)
+
+val presented_rect : t -> int -> Lui_scene.rect option
+(** Content-space layout translated by the live ancestor scroll offsets
+    and sticky constraints. Clipping and popup presentation are applied
+    by the paint walk. Use {!layout_rect} when computing scroll extents. *)
+
+val presented_frame : t -> int -> Lui_paint.frame option
+
+val fit_child_hidden : t -> int -> bool
+(** Resolve the node's paint geometry and clip against its paint
+    ancestors and the window viewport, using the last synced layout.
+    The clip is bounded by the viewport. Promoted popups start a fresh
+    clip at the viewport. Use [Lui_scene.rect_empty] to test for an empty rect since
+    clipping preserves the intersection on each axis independently. *)
+
+val presented_frame_at_scroll :
+  t -> scrollport:int -> x:float -> y:float -> int -> Lui_paint.frame option
+(** Project the frame at absolute device-pixel offsets in one scrollport,
+    using the last synced layout and the same clip rules as
+    {!presented_frame}. Available with the default layout hook. *)
+
+val reveal_below_sticky : t -> scrollport:int -> x:float -> y:float -> int -> float
+(** Adjust a proposed vertical focus-reveal offset in device pixels if a
+    later-painted, opaque top-sticky box in the scrollport fully covers the
+    target's visible frame. Available with the default layout hook. *)
 
 val set_vport : t -> (int -> (float * float) option) -> unit
 (** Install the virtual-list viewport feed: [f id] reports the node's

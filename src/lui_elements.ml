@@ -124,6 +124,7 @@ type anchor_source =
 type popover_target =
   | Cover
   | At of float * float
+  | At_target of { x : float; y : float; owner : string }
   | Anchor of {
       side : anchor;
       source : anchor_source;
@@ -805,9 +806,11 @@ let register_navigate context node handler =
   on_event context node is_navigate (typed_handler "on_navigate" Lui_event_payloads.on_navigate handler)
 
 let register_navigation_key context node handler =
-  enable context node NavigateEnabled;
+  let textarea = Lui_ui.node_kind context node = Textarea in
+  enable context node (if textarea then NavigationKeyEnabled else NavigateEnabled);
+  let probe = if textarea then "Enter" else "ArrowRight" in
   require_event_supported context node
-    (NavigationKey (node, "ArrowRight", false)) "navigation-key";
+    (NavigationKey (node, probe, false)) "navigation-key";
   ignore (on_event context node
     (function NavigationKey _ -> true | _ -> false)
     (typed_handler "on_navigation_key" Lui_event_payloads.on_navigation_key handler))
@@ -1585,6 +1588,10 @@ let make_popover_target_applier context node =
     (match !previous, target with
      | Some (At _), (Cover | Anchor _) ->
        remove_properties context node [PopupX; PopupY]
+     | Some (At_target _), (Cover | Anchor _) ->
+       remove_properties context node [PopupX; PopupY; AnchorTarget]
+     | Some (At_target _), At _ ->
+       remove_properties context node [AnchorTarget]
      | Some (Anchor {source; _}), (Cover | At _) ->
        remove_properties context node
          ([AnchorValue; AnchorAlignmentValue; AnchorOffset; AnchorAlignmentOffset]
@@ -1602,6 +1609,10 @@ let make_popover_target_applier context node =
      | At (x, y) ->
        Lui_ui.float_property context node PopupX x;
        Lui_ui.float_property context node PopupY y
+     | At_target { x; y; owner } ->
+       Lui_ui.float_property context node PopupX x;
+       Lui_ui.float_property context node PopupY y;
+       Lui_ui.string_property context node AnchorTarget owner
      | Anchor {side; source; align; offset; align_offset} ->
        Lui_ui.string_property context node AnchorValue (anchor_value side);
        (match source with
@@ -2242,7 +2253,7 @@ let search_field ?style ?key ?grow ?padding ?padding_horizontal ?padding_vertica
   mount_children context node children;
   node
 
-let textarea ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?placeholder ?placeholder_signal ?label ?autofocus ?submit_on_enter ?submit_on_blur ?read_only ?read_only_signal ?disabled ?disabled_signal ?on_input ?on_selection_change ?on_edit ?on_submit ?on_navigate ?on_context_menu ?transition (children : t list) : t =
+let textarea ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?placeholder ?placeholder_signal ?label ?autofocus ?submit_on_enter ?submit_on_blur ?read_only ?read_only_signal ?disabled ?disabled_signal ?on_input ?on_selection_change ?on_edit ?on_submit ?on_navigate ?on_navigation_key ?on_context_menu ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.textarea context in
   apply_universal ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -2271,6 +2282,7 @@ let textarea ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?
      register_submit context node handler
    | None -> ());
   Option.iter (register_navigate context node) on_navigate;
+  Option.iter (register_navigation_key context node) on_navigation_key;
   apply_pointer_events context node ?on_context_menu ();
   attach context parent node;
   mount_children context node children;
@@ -2463,6 +2475,25 @@ let toast ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_ho
   attach context parent node;
   mount_children context node children;
   node
+
+let toast_content ?status ~close ?(max_height = 320) ?body_action children context parent =
+  let fixed child = column ~shrink:0. [child] in
+  let body =
+    scroll ~max_height ~style_class:"lui-toast-body"
+      ~data_attrs:["data-lui-swipe-ignore", ""]
+      [column ~min_width:0 children] in
+  let body_children =
+    match body_action with
+    | None -> [body]
+    | Some (`Before action) -> [fixed action; body]
+    | Some (`After action) -> [body; fixed action] in
+  (* Web places the row inside a flex row. Native toasts already stretch
+     their children, and SwiftUI frames resolve against the enclosing window. *)
+  let frame = if Lui_ui.host context = WebHost then Some `horizontal else None in
+  row ?container_relative_frame:frame ~min_width:0 ~cross:`start ~gap:8
+    (Option.to_list (Option.map fixed status)
+     @ [ column ~grow:1. ~min_width:0 ~gap:12 body_children
+       ; fixed close ]) context parent
 
 let file_picker ?key ?accessibility_identifier ?accessibility_identifier_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?source ?request ?request_signal ?types ?types_signal ?multiple ?multiple_signal ?disabled ?disabled_signal ?completion ?completion_signal ?on_picked ?on_dismiss ?accept ?accept_signal ?directory ?directory_signal (children : t list) : t =
  fun context parent ->

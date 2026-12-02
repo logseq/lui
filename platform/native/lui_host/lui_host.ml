@@ -40,6 +40,7 @@ module type LAYOUT_ENGINE = sig
   val layout_hook : t -> int -> Lui_paint.placement
 
   val rect : t -> int -> Lui_scene.rect option
+  val fit_child_hidden : t -> int -> bool
 
   (* Virtual-list surface: engines without virtualization return
      [[]]/[None] everywhere, which reproduces the unwindowed path. *)
@@ -70,6 +71,7 @@ type layout_state = {
   linvalidate : unit -> unit;
   lhook : int -> Lui_paint.placement;
   lrect : int -> rect option;
+  lfit_hidden : int -> bool;
   llists : unit -> int list;
   lrange : int -> (int * int) option;
   lchildren : int -> int list option;
@@ -89,6 +91,11 @@ type transition = {
   started : float;
   duration : float;
   easing : string;
+}
+
+type scroll_placement = {
+  current : int -> rect option;
+  at_scroll : scrollport:int -> x:float -> y:float -> int -> rect option;
 }
 
 type t = {
@@ -123,6 +130,13 @@ type t = {
      [set_hidden], [set_ctx_anchor]. Epoch keys mixing it in stay
      honest across external measure/visibility changes. *)
   mutable inv_count : int;
+  mutable layout_epoch : int;
+  mutable scroll_placement : scroll_placement option;
+  mutable sticky_shift : int -> float * float;
+  mutable sticky_enabled : Lui_store.t -> int -> bool;
+  mutable sticky_ids : int list;
+  mutable sticky_revision : int;
+  sticky_previous : (int, rect option) Hashtbl.t;
   (* Virtual-list viewport feed: node id → content-space visible range
      (start, extent) evaluated during every layout sync. *)
   mutable vport : int -> (float * float) option;
@@ -150,6 +164,7 @@ let create ~hooks ?layout ?(measure = no_measure) ~renderer ~width ~height ~scal
           linvalidate = (fun () -> L.invalidate engine);
           lhook = L.layout_hook engine;
           lrect = L.rect engine;
+          lfit_hidden = L.fit_child_hidden engine;
           llists = (fun () -> L.vlists engine);
           lrange = (fun id -> L.mounted_range engine id);
           lchildren = (fun id -> L.mounted_children engine id);
@@ -171,12 +186,216 @@ let create ~hooks ?layout ?(measure = no_measure) ~renderer ~width ~height ~scal
     paint_hints = Hashtbl.create 16;
     moved_hints = Hashtbl.create 16;
     hidden = (fun _ -> false);
-    ctx_anchor = (fun () -> None); inv_count = 0;
+    ctx_anchor = (fun () -> None); inv_count = 0; layout_epoch = 0;
+    scroll_placement = None; sticky_shift = (fun _ -> (0., 0.));
+    sticky_enabled = (fun _ _ -> true); sticky_ids = []; sticky_revision = -1;
+    sticky_previous = Hashtbl.create 4;
     vport = (fun _ -> None); anchor_shift = (fun _ -> (0.,0.));
     present_popup = None }
 
+module Scroll_placement = struct
+  (* Native layout rects are in unscrolled content coordinates. Sticky
+     offsets are a second layout step and must never feed scroll extents
+     or change the space a node takes in flex layout. *)
+  let sticky store id = Lui_store.string_prop store id "position" = Some "sticky"
+
+  let is_scrollport store id =
+    Lui_paint.scrollable (Lui_store.kind store id) store id
+    || Lui_store.string_prop store id "overflow" = Some "hidden"
+
+  let inset store id name =
+    match Lui_store.float_prop store id name with
+    | Some _ as value -> value
+    | None -> Lui_store.float_prop store id "inset"
+
+  let axis ~scale ~start ~finish ~size ~position ~port_start ~port_end
+      ~containing_start ~containing_end =
+    let offset =
+      match start with
+      | Some start when position < port_start +. start *. scale ->
+          port_start +. start *. scale -. position
+      | _ ->
+          match finish with
+          | Some finish ->
+              let limit = port_end -. finish *. scale -. size in
+              let limit =
+                max limit (port_start +. Option.value ~default:0. start *. scale) in
+              min 0. (limit -. position)
+          | None -> 0. in
+    if offset > 0. then
+      min offset (max 0. (containing_end -. size -. position))
+    else
+      max offset (min 0. (containing_start -. position))
+
+  type placement = {
+    dx : float;
+    dy : float;
+    sticky_dx : float;
+    sticky_dy : float;
+    containing : int option;
+    scrollport : int option;
+  }
+
+  let create ~store ~enabled ~base ~viewport ~scale ~layout_epoch ~scroll_epoch ~scroll_x
+      ~scroll_y =
+    let cache = Hashtbl.create 256 in
+    let stamps = ref (-1, -1, -1) in
+    let root = { dx = 0.; dy = 0.; sticky_dx = 0.; sticky_dy = 0.;
+      containing = None; scrollport = None } in
+    let translate (box : rect) dx dy =
+      if dx = 0. && dy = 0. then box
+      else { box with x = box.x +. dx; y = box.y +. dy } in
+    let rec placement cache scroll_x scroll_y store id =
+      match Hashtbl.find_opt cache id with
+      | Some result -> result
+      | None ->
+          let inherited =
+            match Lui_store.parent store id with
+            | None -> root
+            | Some parent ->
+                let above = placement cache scroll_x scroll_y store parent in
+                let boxed = not (Lui_paint.unboxed store parent) in
+                { above with dx = above.dx -. scroll_x parent;
+                  dy = above.dy -. scroll_y parent;
+                  containing = (if boxed then Some parent else above.containing);
+                  scrollport =
+                    (if boxed && is_scrollport store parent
+                     then Some parent else above.scrollport) } in
+          let result =
+            match base id with
+            | Some box when sticky store id && enabled store id ->
+                let box = translate box inherited.dx inherited.dy in
+                let scale = scale () and viewport = viewport () in
+                let rec bounds = function
+                  | None -> viewport
+                  | Some ancestor ->
+                      let p = placement cache scroll_x scroll_y store ancestor in
+                      match base ancestor with
+                      | Some r ->
+                          let raw = translate r p.dx p.dy in
+                          Lui_paint.resolve_rect ~scale ~viewport store ancestor
+                            (Lui_store.kind store ancestor)
+                            (Lui_paint.placement_of_rect raw) (bounds p.containing)
+                      | None -> viewport in
+                let containing = bounds inherited.containing
+                and port = bounds inherited.scrollport in
+                let dx = axis ~scale ~start:(inset store id "inset-left")
+                    ~finish:(inset store id "inset-right") ~size:box.w
+                    ~position:box.x ~port_start:port.x ~port_end:(port.x +. port.w)
+                    ~containing_start:containing.x ~containing_end:(containing.x +. containing.w) in
+                let dy = axis ~scale ~start:(inset store id "inset-top")
+                    ~finish:(inset store id "inset-bottom") ~size:box.h
+                    ~position:box.y ~port_start:port.y ~port_end:(port.y +. port.h)
+                    ~containing_start:containing.y ~containing_end:(containing.y +. containing.h) in
+                { inherited with dx = inherited.dx +. dx; dy = inherited.dy +. dy;
+                  sticky_dx = inherited.sticky_dx +. dx;
+                  sticky_dy = inherited.sticky_dy +. dy }
+            | _ -> inherited in
+          Hashtbl.replace cache id result;
+          result in
+    let lookup id =
+      let store = store () in
+      let stamp = Lui_store.layout_rev store, layout_epoch (), scroll_epoch () in
+      if stamp <> !stamps then begin
+        Hashtbl.reset cache;
+        stamps := stamp
+      end;
+      placement cache scroll_x scroll_y store id in
+    let rect_of lookup id =
+      let p = lookup id in
+      Option.map (fun box -> translate box p.dx p.dy) (base id) in
+    let at_scroll ~scrollport ~x ~y =
+      let override value offset id = if id = scrollport then value else offset id in
+      let lookup =
+        placement (Hashtbl.create 16) (override x scroll_x) (override y scroll_y)
+          (store ()) in
+      rect_of lookup in
+    { current = rect_of lookup; at_scroll },
+    (fun id -> let p = lookup id in p.sticky_dx, p.sticky_dy)
+end
+
 let store h = h.store
 let scene h = h.scene
+let viewport h = rect 0. 0. (float h.width) (float h.height)
+
+let layout_rect h id =
+  match h.layout with
+  | Some l -> l.lrect id
+  | None -> None
+
+let fit_child_hidden h id =
+  match h.layout with
+  | Some l -> l.lfit_hidden id
+  | None -> false
+
+let hidden h id = h.hidden id || fit_child_hidden h id
+
+let set_scroll_offsets ?(sticky = fun _ _ -> true) h ~epoch ~x ~y =
+  let placement, sticky_shift = Scroll_placement.create
+    ~store:(fun () -> h.store) ~enabled:sticky ~base:(layout_rect h) ~viewport:(fun () -> viewport h)
+    ~scale:(fun () -> h.scale) ~layout_epoch:(fun () -> h.layout_epoch)
+    ~scroll_epoch:epoch ~scroll_x:x ~scroll_y:y in
+  h.scroll_placement <- Some placement;
+  h.sticky_shift <- sticky_shift;
+  h.sticky_enabled <- sticky;
+  h.sticky_revision <- -1;
+  Lui_retained.invalidate h.retained;
+  Hashtbl.clear h.sticky_previous;
+  h.dirty <- true
+
+let presented_rect h id =
+  match h.scroll_placement with
+  | Some p -> p.current id
+  | None -> layout_rect h id
+
+let layout_with_rects l rect_of id =
+  match rect_of id with
+  | Some r -> Lui_paint.placement_of_rect r
+  | None -> l.lhook id
+
+(* An explicit paint hook takes precedence over the engine layout. *)
+let paint_layout h =
+  match h.layout with
+  | Some l when h.hooks.layout == Lui_paint.default_hooks.layout ->
+      (match h.scroll_placement with
+       | None -> l.lhook
+       | Some p -> layout_with_rects l p.current)
+  | _ -> h.hooks.layout
+
+let frame_with_layout h layout id =
+  Lui_paint.frame_at ~scale:h.scale ~viewport:(viewport h) ~hidden:(hidden h)
+    h.store ~layout id
+
+let presented_frame h id = frame_with_layout h (paint_layout h) id
+
+let presented_frame_at_scroll h ~scrollport ~x ~y id =
+  match h.layout, h.scroll_placement with
+  | Some l, Some p when h.hooks.layout == Lui_paint.default_hooks.layout ->
+      frame_with_layout h (layout_with_rects l (p.at_scroll ~scrollport ~x ~y)) id
+  | _ -> None
+
+let sticky_ids h =
+  let store = h.store in
+  let revision = Lui_store.layout_rev store in
+  if h.sticky_revision <> revision then begin
+    h.sticky_revision <- revision;
+    h.sticky_ids <- List.filter
+        (fun id -> Scroll_placement.sticky store id && h.sticky_enabled store id)
+        (Lui_store.preorder store);
+    Hashtbl.filter_map_inplace (fun id rect ->
+      if Lui_store.mem store id && Scroll_placement.sticky store id
+      then Some rect else None) h.sticky_previous
+  end;
+  h.sticky_ids
+
+let add_sticky_moves h moved =
+  List.iter (fun id ->
+    let rect = presented_rect h id in
+    if Hashtbl.find_opt h.sticky_previous id <> Some rect then begin
+      Hashtbl.replace h.sticky_previous id rect;
+      Lui_store.iter_preorder ~root:id h.store (fun child ->
+        Hashtbl.replace moved child ())
+    end) (sticky_ids h)
 let wants_repaint h = h.dirty || Hashtbl.length h.transitions > 0
   || Lui_retained.animating h.retained
 
@@ -218,6 +437,130 @@ let layout_mounted_range h id =
 
 let layout_mounted_children h id =
   match h.layout with Some l -> l.lchildren id | None -> None
+
+let reveal_below_sticky h ~scrollport ~x ~y id =
+  match h.layout, h.scroll_placement with
+  | Some l, Some p when h.hooks.layout == Lui_paint.default_hooks.layout ->
+      let store = h.store in
+      let rec path id =
+        id :: (match Lui_store.parent store id with
+               | Some parent -> path parent | None -> []) in
+      let target_path = path id in
+      let sticky = Hashtbl.create 8 in
+      List.iter (fun node ->
+        if not (List.mem node target_path)
+           && Option.is_some (Scroll_placement.inset store node "inset-top") then
+          let parents = List.tl (path node) in
+          let nearest = List.find_opt (fun parent ->
+            not (Lui_paint.unboxed store parent)
+            && Scroll_placement.is_scrollport store parent) parents in
+          if nearest = Some scrollport then Hashtbl.replace sticky node parents)
+        (sticky_ids h);
+      if Hashtbl.length sticky = 0 then y else
+      let relevant = Hashtbl.create 16 in
+      List.iter (fun id -> Hashtbl.replace relevant id ()) target_path;
+      Hashtbl.iter (fun id parents ->
+        List.iter (fun ancestor -> Hashtbl.replace relevant ancestor ()) (id :: parents))
+        sticky;
+      let rec follows_scroll = function
+        | node :: _ when node = scrollport -> true
+        | node :: parents ->
+            Option.is_some (l.lrect node)
+            && not (Lui_paint.popup_kind (Lui_store.kind store node))
+            && Lui_store.float_prop store node "y" = None
+            && (match Lui_store.string_prop store node "position" with
+                | None | Some ("static" | "relative") -> true
+                | _ -> false)
+            && follows_scroll parents
+        | [] -> false in
+      let moving_target = follows_scroll target_path in
+      let viewport = viewport h in
+      let probe y =
+        let layout = layout_with_rects l (p.at_scroll ~scrollport ~x ~y) in
+        let target = ref None and cover = ref [] in
+        let covers_whole = ref [] in
+        let style node =
+          let state = Lui_paint.effective_state h.hooks store node in
+          state, Lui_paint.resolve_style store node state in
+        let opacity alpha node state style =
+          alpha *. style.Lui_paint.rs_opacity *. Lui_paint.disabled_alpha store node state in
+        Lui_paint.walk ~scale:h.scale ~viewport store ~layout
+          ~mounted:(layout_mounted_children h)
+          ~hidden:(fun id -> hidden h id || not (Hashtbl.mem relevant id))
+          ~enter:(fun alpha (frame : Lui_paint.frame) ->
+            let node = frame.f_id in
+            let state, style = style node in
+            let alpha =
+              if frame.f_contents then alpha
+              else opacity alpha node state style in
+            let visible = rect_intersect frame.f_clipped viewport in
+            if node = id then target := Some (frame.f_rect, visible)
+            else if alpha = 1. && not frame.f_contents && Hashtbl.mem sticky node
+                    && Lui_paint.opaque_background h.hooks style then
+              Option.iter (fun ((box : rect), (area : rect)) ->
+                let bottom = visible.y +. visible.h in
+                if not (rect_empty area) && visible.x <= area.x
+                   && visible.x +. visible.w >= area.x +. area.w
+                   && visible.y < area.y +. area.h && bottom > area.y then begin
+                  cover := (visible.y, bottom) :: !cover;
+                  if moving_target && area = box
+                     && visible.y <= box.y && bottom >= box.y +. box.h
+                     && Option.is_some (l.lrect node)
+                     && not (Lui_paint.popup_kind (Lui_store.kind store node))
+                     && Lui_store.float_prop store node "y" = None
+                     && follows_scroll (Hashtbl.find sticky node) then
+                    covers_whole := node :: !covers_whole
+                end) !target;
+            { Lui_paint.b_emit = false; b_down = true; b_ctx = alpha })
+          ~ghost_enter:(fun alpha node contents ->
+            if contents then alpha
+            else let state, style = style node in opacity alpha node state style)
+          ~leave:(fun _ _ -> ()) 1.;
+        match !target with
+        | Some ((box : rect), area) when not (rect_empty area) ->
+            let bottom = area.y +. area.h in
+            let last, uncovered =
+              List.fold_left (fun (y, uncovered) (top, bottom) ->
+                max y bottom, uncovered +. max 0. (top -. y))
+                (area.y, 0.) (List.sort compare !cover) in
+            let uncovered = uncovered +. max 0. (bottom -. last) in
+            let next = if !cover = [] then y else max 0. (y -. (last -. box.y)) in
+            Some (uncovered, area = box && !cover = [], next, !covers_whole)
+        | _ -> None in
+      (match probe y with
+      | None -> y
+      | Some (revealed, _, _, _) when revealed > 0. -> y
+      | Some (_, _, next, cover) ->
+        (* Use the projected clearance unless a single header covers
+           the whole flowing row across a longer interval. The header
+           can move with the row or stay pinned. At whole-pixel steps
+           its edges relative to the row therefore remain monotone. *)
+        let rec search offset next cover best pixels step floor =
+          if offset -. next < 0.001 then best else
+          let expanded = max floor (offset -. step *. 2.) in
+          let next, result =
+            if cover = [] || expanded >= next
+               || offset -. expanded <> Float.floor (offset -. expanded) then
+              next, probe next
+            else match probe expanded with
+              | Some (_, _, _, later) as covered
+                when List.exists (fun node -> List.mem node later) cover ->
+                  expanded, covered
+              | _ -> next, probe next in
+          match result with
+          | None ->
+              (* The clearance can exit the clip if the whole row does
+                 not fit. Bracket its edge to recover a partial reveal. *)
+              search offset ((next +. offset) /. 2.) [] best pixels 0. next
+          | Some (_, true, _, _) -> next
+          | Some (uncovered, _, after, later) ->
+              let best, pixels =
+                if uncovered > pixels then next, uncovered else best, pixels in
+              if after >= next then best
+              else
+                search next (max floor after) later best pixels (offset -. next) floor in
+        search y next cover y 0. 0. 0.)
+  | _ -> y
 
 let layout_virtual_extent h id =
   match h.layout with Some l -> l.lextent id | None -> None
@@ -374,6 +717,7 @@ let resize h ~width ~height ~scale =
   h.height <- height;
   h.scale <- scale;
   h.inv_count <- h.inv_count + 1;
+  h.layout_epoch <- h.layout_epoch + 1;
   h.dirty <- true
 
 let prof_t0 = Sys.time ()
@@ -381,35 +725,65 @@ let prof msg =
   if Sys.getenv_opt "LUI_HOST_PROF" <> None then
     Printf.eprintf "[host +%.3f] %s\n%!" (Sys.time () -. prof_t0) msg
 
+let sync_layout h l =
+  let sticky_anchors () =
+    let shifts = Hashtbl.create 4 in
+    if Option.is_some h.scroll_placement then
+      Lui_store.iter_anchor_targets h.store (fun popup ->
+        match Lui_store.string_prop h.store popup "anchor-target" with
+        | Some target ->
+            Option.iter (fun id ->
+              Hashtbl.replace shifts id (h.sticky_shift id);
+              Hashtbl.replace shifts popup (h.sticky_shift popup))
+              (Lui_store.find_identifier h.store target)
+        | None -> ());
+    shifts in
+  let sync shifts =
+    let anchor_shift id =
+      let x, y = h.anchor_shift id in
+      match Hashtbl.find_opt shifts id with
+      | Some (dx, dy) -> x +. dx, y +. dy
+      | None -> x, y in
+    l.lsync ~scale:h.scale ~measure:h.measure ~hidden:h.hidden
+      ~ctx_anchor:(h.ctx_anchor ()) ~vport:h.vport ~anchor_shift
+      ~width:(float h.width) ~height:(float h.height) h.store;
+    let moved = l.lchanges () in
+    if Hashtbl.length moved > 0 then h.layout_epoch <- h.layout_epoch + 1;
+    moved in
+  let before = sticky_anchors () in
+  let moved = sync before in
+  if Hashtbl.length before = 0 || Hashtbl.length moved = 0 then moved
+  else begin
+    (* Resize or reflow can change sticky translation while the engine
+       solves the flow boxes. Refresh the dependent popup placements. *)
+    let after = sticky_anchors () in
+    if Hashtbl.fold (fun id shift changed ->
+         changed || Hashtbl.find_opt before id <> Some shift) after false then
+      let popup_moves = sync after in
+      Hashtbl.iter (fun id () -> Hashtbl.replace popup_moves id ()) moved;
+      popup_moves
+    else moved
+  end
+
 (* Paint the current tree and render; returns pixel bytes. *)
 let repaint h =
   prof "repaint begin";
-  let hooks, moved =
+  let moved =
     match h.layout with
-    | None -> (h.hooks, None)
+    | None -> None
     | Some l ->
       (* Rebuilt every repaint, never per batch: the engine must see
          the store as it is NOW (several batches may land between
          paints) and the current frame size — layout is the single
          place that resolves both. *)
-      l.lsync ~scale:h.scale ~measure:h.measure ~hidden:h.hidden
-        ~ctx_anchor:(h.ctx_anchor ()) ~vport:h.vport ~anchor_shift:h.anchor_shift
-        ~width:(float_of_int h.width) ~height:(float_of_int h.height)
-        h.store;
-      (* The engine hook yields to an explicitly supplied
-         hooks.layout; the zero-rect default does. *)
-      let hooks =
-        if h.hooks.layout == Lui_paint.default_hooks.layout
-        then { h.hooks with layout = l.lhook }
-        else h.hooks
-      in
-      let mv = l.lchanges () in
+      let mv = sync_layout h l in
+      if Option.is_some h.scroll_placement then add_sticky_moves h mv;
       Hashtbl.iter
         (fun id () -> Hashtbl.replace mv id ())
         h.moved_hints;
-      (hooks, Some mv)
+      Some mv
   in
-  let hooks = { hooks with Lui_paint.hidden = h.hidden } in
+  let hooks = { h.hooks with layout = paint_layout h; hidden = hidden h } in
   prof "layout done";
   (* The window clear follows the app theme's "background" token —
      what the web paints on <body>. Regions the tree does not cover
@@ -433,11 +807,6 @@ let repaint h =
   let bytes = h.renderer.render h.scene in
   prof "render done";
   bytes
-
-let layout_rect h id =
-  match h.layout with
-  | Some l -> l.lrect id
-  | None -> None
 
 (* The backend record Lui_app.create consumes. *)
 let backend h (profile : Lui_protocol.platform_profile) : Lui_protocol.backend =

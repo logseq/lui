@@ -466,6 +466,39 @@ let test_modal_pointer_scope () =
       click 230. 80.)
     [ 1.; 2. ]
 
+let test_set_selection_programmatic () =
+  let s, rects = ui_store_fresh () in
+  let ui = Ui.create () in
+  ignore
+    (Ui.handle ui s rects
+       (Input.Button_down (5., 40., Input.Left, 1, Input.mods_none)));
+  ignore (Ui.handle ui s rects (Input.Text_input "abcdef"));
+  (* mid-range selection: typing replaces the middle instead of
+     appending at the caret *)
+  ignore (Ui.set_selection ui s 4 ~anchor:2 ~caret:4);
+  Alcotest.(check int) "caret lands on the range end" 4 (Ui.caret ui);
+  Alcotest.(check int) "anchor lands on the range start" 2 (Ui.sel_anchor ui);
+  (match press_actions (Ui.handle ui s rects (Input.Text_input "X")) with
+   | [ TextChanged (4, "abXef") ] -> ()
+   | _ -> Alcotest.fail "expected typing to replace the selected middle");
+  (* selecting an unfocused field focuses it and reports the move *)
+  Ui.set_focused ui s 0;
+  (match Ui.set_selection ui s 4 ~anchor:0 ~caret:1 with
+   | [ Focus_changed 4 ] -> ()
+   | _ -> Alcotest.fail "expected Focus_changed when selection focuses");
+  (* backwards and out-of-range offsets clamp like the browser's *)
+  ignore (Ui.set_selection ui s 4 ~anchor:1000 ~caret:1);
+  Alcotest.(check int) "caret clamps into the text" 1 (Ui.caret ui);
+  Alcotest.(check int) "anchor clamps to the text length" 5 (Ui.sel_anchor ui);
+  (* offsets inside a multi-byte sequence round back to its start *)
+  Lui_store.apply_op s (SetProp (4, TextValue, StringValue "a字z"));
+  ignore (Ui.store_changed ui s);
+  (match Ui.set_selection ui s 4 ~anchor:2 ~caret:3 with
+   | [] -> ()
+   | _ -> Alcotest.fail "re-selecting the focused node emits no actions");
+  Alcotest.(check int) "anchor rounds back to a UTF-8 boundary" 1 (Ui.sel_anchor ui);
+  Alcotest.(check int) "caret rounds back to a UTF-8 boundary" 1 (Ui.caret ui)
+
 let test_click_focus () =
   let s, rects = ui_store_fresh () in
   let ui = Ui.create () in
@@ -760,6 +793,98 @@ let test_hover_ancestors () =
   let dirty,_ = Ui.paint_hints ui store in
   Alcotest.(check bool) "switching controls invalidates both backgrounds" true
     (Hashtbl.mem dirty 2 && Hashtbl.mem dirty 5)
+
+let test_anchor_tooltip_lifecycle () =
+  let s =
+    store_of
+      [ CreateNode (1, Root); CreateNode (2, Button); CreateNode (3, Tooltip);
+        CreateNode (4, Tooltip);
+        InsertChild (1, 4, 0); InsertChild (1, 2, 1); InsertChild (2, 3, 0);
+        SetProp (2, PointerEnabled, BoolValue true);
+        SetProp (2, AccessibilityIdentifier, StringValue "trigger");
+        SetProp (3, AnchorValue, StringValue "above");
+        SetProp (3, TooltipDelay, IntValue 20);
+        SetProp (3, TextValue, StringValue "tip");
+        SetProp (4, AnchorValue, StringValue "above");
+        SetProp (4, AnchorTarget, StringValue "trigger") ]
+  in
+  let rects =
+    rects_of
+      [ (1, rect 0. 0. 100. 100.); (2, rect 0. 0. 40. 20.);
+        (3, rect 0. 24. 50. 20.) ]
+  in
+  let ui = Ui.create () in
+  Ui.tick_scrollbars ui ~now_ms:100.;
+  Alcotest.(check bool) "anchored tooltip hidden at rest" true
+    (Ui.hidden ui s 3);
+  ignore (Ui.handle ui s rects (Input.Move (10., 10.)));
+  Ui.tick_scrollbars ui ~now_ms:110.;
+  Alcotest.(check bool) "hover delay keeps tooltip hidden" true
+    (Ui.hidden ui s 3);
+  Ui.tick_scrollbars ui ~now_ms:121.;
+  Alcotest.(check bool) "hover delay opens tooltip" false
+    (Ui.hidden ui s 3);
+  Alcotest.(check bool) "direct tooltip wins over an explicit raw anchor" true
+    (Ui.hidden ui s 4);
+  ignore (Ui.handle ui s rects (Input.Move (90., 10.)));
+  Ui.tick_scrollbars ui ~now_ms:130.;
+  Alcotest.(check bool) "pointer leave hides after a short delay" false
+    (Ui.hidden ui s 3);
+  Ui.tick_scrollbars ui ~now_ms:172.;
+  Alcotest.(check bool) "pointer leave hides tooltip" true
+    (Ui.hidden ui s 3);
+  Ui.set_focused ~kbd:true ui s 2;
+  Alcotest.(check bool) "keyboard focus opens tooltip" false
+    (Ui.hidden ui s 3);
+  ignore
+    (Ui.handle ui s rects
+       (Input.Key_down (Input.Escape, Input.mods_none, false)));
+  Alcotest.(check bool) "escape closes focus tooltip" true
+    (Ui.hidden ui s 3);
+  ignore
+    (Ui.handle ui s rects
+       (Input.Key_down (Input.Escape, Input.mods_none, false)));
+  Alcotest.(check bool) "escape does not reopen focus tooltip" true
+    (Ui.hidden ui s 3);
+  Alcotest.(check int) "second escape reaches focus dismissal" 0
+    (Ui.focused ui)
+
+let test_anchor_tooltip_child_order () =
+  let s =
+    store_of
+      [ CreateNode (1, Root); CreateNode (2, Button);
+        CreateNode (3, Tooltip); CreateNode (4, Tooltip);
+        InsertChild (1, 2, 0);
+        InsertChild (2, 3, 0); InsertChild (2, 4, 1);
+        SetProp (2, PointerEnabled, BoolValue true);
+        SetProp (3, AnchorValue, StringValue "above");
+        SetProp (4, AnchorValue, StringValue "above");
+        SetProp (3, TooltipDelay, IntValue 20);
+        SetProp (4, TooltipDelay, IntValue 20) ]
+  in
+  let rects =
+    rects_of
+      [ (1, rect 0. 0. 100. 100.); (2, rect 0. 0. 40. 20.) ]
+  in
+  let ui = Ui.create () in
+  let hover now =
+    Ui.tick_scrollbars ui ~now_ms:now;
+    ignore (Ui.handle ui s rects (Input.Move (10., 10.)));
+    Ui.tick_scrollbars ui ~now_ms:(now +. 21.)
+  in
+  hover 100.;
+  Alcotest.(check bool) "first direct tooltip opens" false (Ui.hidden ui s 3);
+  Alcotest.(check bool) "second direct tooltip stays hidden" true (Ui.hidden ui s 4);
+  ignore (Ui.handle ui s rects (Input.Move (90., 10.)));
+  Ui.tick_scrollbars ui ~now_ms:180.;
+  Alcotest.(check bool) "initial tooltip closes before reordering" true
+    (Ui.hidden ui s 3);
+  Lui_store.apply_op s (MoveChild (2, 4, 0));
+  ignore (Ui.store_changed ui s);
+  hover 200.;
+  Alcotest.(check bool) "reordered direct tooltip opens from refreshed index" false
+    (Ui.hidden ui s 4);
+  Alcotest.(check bool) "moved direct tooltip stays hidden" true (Ui.hidden ui s 3)
 
 let test_context_menu () =
   let s, rects = ui_store_fresh () in
@@ -2322,6 +2447,30 @@ let test_static_select () =
        (String.length t > 5 && String.sub t 0 5 = "hello")
    | _ -> Alcotest.fail "expected copy of selection")
 
+let test_pressable_text_selection () =
+  let store = sel_text_store () in
+  Lui_store.apply_batch store
+    { generation = 2; ops = [ SetProp (3, PressEnabled, BoolValue true) ] };
+  let rects = Rects.create () in
+  Layout.refresh store rects ~width:200 ~height:100 ~scale:1.
+    ~measure:Layout.default_measure;
+  let ui = Ui.create () in
+  let handle = Ui.handle ui store rects in
+  let r = Rects.get rects 3 in
+  let y = r.y +. 2. and left = r.x +. 2. and right = r.x +. 27. in
+  ignore (handle (Input.Button_down (left, y, Input.Left, 1, Input.mods_none)));
+  ignore (handle (Input.Move (right, y)));
+  let release = handle (Input.Button_up (right, y, Input.Left, Input.mods_none)) in
+  (match handle (key ~mods:meta (Input.Other 6)) with
+   | [ Clipboard_write text ] when String.starts_with ~prefix:"hel" text -> ()
+   | _ -> Alcotest.fail "dragging pressable text should leave a copyable selection");
+  Alcotest.(check bool) "a selection drag does not activate the text" false
+    (List.mem (Press 3) (press_actions release));
+  ignore (handle (Input.Button_down (left, y, Input.Left, 1, Input.mods_none)));
+  let click = handle (Input.Button_up (left, y, Input.Left, Input.mods_none)) in
+  Alcotest.(check bool) "a click still activates the text" true
+    (List.mem (Press 3) (press_actions click))
+
 (* Column with three selectable text siblings (3, 5, 6) separated by
    a non-selectable line (4) — the bound the cross-node selection
    tests below exercise. *)
@@ -2433,6 +2582,44 @@ let test_tab_activation () =
   (* pointer focus does not show the ring *)
   press_field s rects ui 5. 40.;
   Alcotest.(check bool) "ptr focus" false (Ui.focus_visible ui)
+
+let test_pressable_text_activation () =
+  let store =
+    store_of
+      [ CreateNode (1, Root); CreateNode (2, Text); CreateNode (3, Text);
+        CreateNode (4, Link); InsertChild (1, 2, 0); InsertChild (1, 3, 1);
+        InsertChild (3, 4, 0); SetProp (3, PressEnabled, BoolValue true);
+        SetProp (4, TextValue, StringValue "Reference");
+        SetProp (4, UrlValue, StringValue "https://example.com/reference") ]
+  in
+  let rects = Rects.create () in
+  Layout.refresh store rects ~width:200 ~height:100 ~scale:1.
+    ~measure:Layout.default_measure;
+  let ui = Ui.create () in
+  let handle = Ui.handle ui store rects in
+  ignore (handle (key Input.Tab));
+  Alcotest.(check int) "tab skips static text and reaches the inline control"
+    3 (Ui.focused ui);
+  List.iter (fun k ->
+    (match handle (key k) with
+     | [ Dispatch (Press 3) ] -> ()
+     | _ -> Alcotest.fail "the focused inline control should activate");
+    (match handle (Input.Key_down (k, Input.mods_none, true)) with
+     | [] -> ()
+     | _ -> Alcotest.fail "holding the key should not activate again"))
+    [ Input.Return; Input.Space ];
+  ignore (handle (key Input.Tab));
+  Alcotest.(check int) "tab reaches the nested link" 4 (Ui.focused ui);
+  ignore (handle (key ~mods:shift Input.Tab));
+  Alcotest.(check int) "reverse tab returns to the inline control" 3 (Ui.focused ui);
+  let r = Rects.get rects 4 in
+  let x = r.x +. 1. and y = r.y +. 1. in
+  ignore (handle (Input.Button_down (x, y, Input.Left, 1, Input.mods_none)));
+  Alcotest.(check int) "the pointer press belongs to the URL-only link"
+    4 (Ui.pressed ui);
+  let release = handle (Input.Button_up (x, y, Input.Left, Input.mods_none)) in
+  Alcotest.(check bool) "the nested click does not activate the outer text" false
+    (List.mem (Press 3) (press_actions release))
 
 let test_input_time_kind () =
   Alcotest.(check bool) "time is admitted by the typed input contract" true
@@ -3063,13 +3250,16 @@ let test_overlay_close () =
         InsertChild (1, 2, 0);
         InsertChild (2, 3, 0); InsertChild (2, 4, 1);
         InsertChild (4, 5, 0); InsertChild (2, 6, 2);
+        SetProp (5, AccessibilityIdentifier, StringValue "dialog-trigger");
+        SetProp (6, AnchorValue, StringValue "below");
+        SetProp (6, AnchorTarget, StringValue "dialog-trigger");
         SetProp (3, TextValue, StringValue "") ]
   in
   let rects = Rects.create () in
   Layout.refresh s rects ~width:200 ~height:200 ~scale:1.
     ~measure:Layout.default_measure;
   let ui = Ui.create () in
-  (* popover is topmost (later in paint order): Escape dismisses it *)
+  (* An owned popover is above the modal: Escape dismisses it first. *)
   (match Ui.handle ui s rects (key Input.Escape) with
    | [ Dispatch (Dismiss 6) ] -> ()
    | a -> Alcotest.failf "esc popover: %d" (List.length a));
@@ -3208,6 +3398,40 @@ let test_light_dismiss () =
    | Dispatch (Dismiss 4) :: _ -> ()
    | _ -> Alcotest.fail "expected Dismiss on click outside")
 
+let test_toast_lifecycle () =
+  let store = store_of
+      [ CreateNode (1, Root); CreateNode (2, Button);
+        CreateNode (3, Toast); CreateNode (4, Toast); CreateNode (5, Button);
+        InsertChild (1, 2, 0);
+        InsertChild (1, 3, 1); InsertChild (1, 4, 2); InsertChild (4, 5, 0);
+        SetProp (3, DurationValue, IntValue 0);
+        SetProp (4, DurationValue, IntValue 100);
+        SetProp (5, TextValue, StringValue "Close") ] in
+  let rects = Rects.create () in
+  Layout.refresh store rects ~width:400 ~height:240 ~scale:1.
+    ~measure:Layout.default_measure;
+  let ui = Ui.create () in
+  let handle input = Ui.handle ui store rects input in
+  let check_dismiss label expected actions =
+    Alcotest.(check (list int)) label expected
+      (List.filter_map (function Dispatch (Dismiss id) -> Some id | _ -> None) actions) in
+  let tick ?pointer_in_window at = Ui.tick_toasts ?pointer_in_window ui store ~now_ms:at in
+  check_dismiss "outside press" []
+    (handle (Input.Button_down (5., 5., Input.Left, 1, Input.mods_none)));
+  ignore (handle (Input.Button_up (5., 5., Input.Left, Input.mods_none)));
+  ignore (tick 0.);
+  let card = Rects.get rects 4 in
+  ignore (handle (Input.Move (card.x +. 1., card.y +. 1.)));
+  check_dismiss "hover pauses" [] (tick 120.);
+  Ui.set_focused ~kbd:true ui store 5;
+  let tick_outside = tick ~pointer_in_window:false in
+  check_dismiss "focus still pauses after pointer leaves the window" [] (tick_outside 240.);
+  Ui.set_focused ui store 2;
+  ignore (tick_outside 250.);
+  check_dismiss "duration restarts after blur" [] (tick_outside 349.);
+  check_dismiss "only the timed card expires" [4] (tick_outside 350.);
+  check_dismiss "expiration fires once" [] (tick_outside 500.)
+
 let test_autofocus () =
   let s =
     store_of
@@ -3345,6 +3569,52 @@ let test_modal_focus_scope () =
    | [ TextChanged (3, _) ] -> ()
    | _ -> Alcotest.fail "expected TextChanged back on field 3")
 
+let test_portaled_modal_scope () =
+  let s =
+    store_of
+      [ CreateNode (1, Root); CreateNode (2, TextField);
+        CreateNode (3, Dialog); CreateNode (4, Button);
+        CreateNode (5, Popover); CreateNode (6, Button);
+        CreateNode (7, Popover); CreateNode (8, Button);
+        InsertChild (1, 2, 0); InsertChild (1, 3, 1);
+        InsertChild (3, 4, 0); InsertChild (1, 5, 2);
+        InsertChild (5, 6, 0); InsertChild (1, 7, 3);
+        InsertChild (7, 8, 0);
+        SetProp (2, AccessibilityIdentifier, StringValue "background");
+        SetProp (4, AccessibilityIdentifier, StringValue "modal-anchor");
+        SetProp (4, PressEnabled, BoolValue true);
+        SetProp (5, PopupX, FloatValue 20.);
+        SetProp (5, PopupY, FloatValue 25.);
+        SetProp (5, AnchorTarget, StringValue "modal-anchor");
+        SetProp (6, PressEnabled, BoolValue true);
+        SetProp (7, AnchorValue, StringValue "below");
+        SetProp (7, AnchorTarget, StringValue "background");
+        SetProp (8, PressEnabled, BoolValue true) ]
+  in
+  let ui = Ui.create () and rects = Rects.create () in
+  Ui.set_focused ui s 2;
+  ignore (Ui.store_changed ui s);
+  Alcotest.(check int) "opening both surfaces clears background focus" 0
+    (Ui.focused ui);
+  ignore (Ui.handle ui s rects (key Input.Tab));
+  Alcotest.(check int) "first Tab reaches the modal anchor" 4 (Ui.focused ui);
+  ignore (Ui.handle ui s rects (key Input.Tab));
+  Alcotest.(check int) "Tab reaches the portaled button" 6 (Ui.focused ui);
+  ignore (Ui.handle ui s rects (key Input.Tab));
+  Alcotest.(check int) "Tab wraps past the unrelated portal" 4 (Ui.focused ui);
+  Alcotest.(check (list bool)) "assistive input shares the modal scope"
+    [false; true; false]
+    (List.map (Ui.accepts_accessibility_input ui s) [2; 6; 8]);
+  (match Lui_overlay.escape s Lui_overlay.initial with
+   | _, `Dismissed 5 -> ()
+   | _ -> Alcotest.fail "Escape dismisses the owned portal first");
+  (match Lui_overlay.press s Lui_overlay.initial [6; 5; 1] with
+   | _, `Proceed [] -> ()
+   | _ -> Alcotest.fail "press within the owned portal must succeed");
+  (match Lui_overlay.press s Lui_overlay.initial [8; 7; 1] with
+   | _, `Swallow [`Dispatch (Dismiss 5)] -> ()
+   | _ -> Alcotest.fail "an outside press only dismisses the owned portal")
+
 let test_appear_once () =
   let s =
     store_of
@@ -3408,6 +3678,7 @@ module Fake_layout = struct
       (Option.value ~default:Rects.zero (Hashtbl.find_opt t id))
 
   let rect t id = Hashtbl.find_opt t id
+  let fit_child_hidden _ _ = false
 
   (* No virtualization — the empty surface every non-virtualizing
      engine answers. *)
@@ -3452,9 +3723,9 @@ let assembly_renderer =
       (fun (s : Lui_scene.t) ->
          Bytes.create (s.Lui_scene.width * s.Lui_scene.height * 4)) }
 
-let assembly_of store =
+let assembly_of ?(layout = (module Fake_layout : Lui_host.LAYOUT_ENGINE)) store =
   let asm =
-    Assembly.create ~layout:(module Fake_layout)
+    Assembly.create ~layout
       ~scale_cell:(ref 1.) ~text:assembly_text
       ~renderer:assembly_renderer ~width:200 ~height:200 ()
   in
@@ -3508,6 +3779,364 @@ let test_assembly_scroll_caps () =
      scroll now hits item 4 where it slid in *)
   Alcotest.(check (option int)) "scrolled hit" (Some 4)
     (hit (Assembly.store asm) (Assembly.rects asm) ~x:10. ~y:90.)
+
+let test_assembly_sticky_scroll () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll);
+      CreateNode (3, Box); CreateNode (4, Column); CreateNode (5, Button);
+      CreateNode (6, Button); CreateNode (7, Button);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+      InsertChild (2, 4, 1); InsertChild (2, 7, 2);
+      InsertChild (4, 5, 0); InsertChild (4, 6, 1);
+      SetProp (2, HeightValue, IntValue 100);
+      SetProp (3, HeightValue, IntValue 30);
+      SetProp (4, HeightValue, IntValue 130);
+      SetProp (5, HeightValue, IntValue 20);
+      SetProp (5, Position, StringValue "sticky");
+      SetProp (5, InsetTop, FloatValue (-4.));
+      SetProp (5, ZIndex, IntValue 2);
+      SetProp (5, BackgroundValue, StringValue "#c11729");
+      SetProp (6, HeightValue, IntValue 110);
+      SetProp (7, HeightValue, IntValue 140) ] in
+  let rects = Assembly.rects asm and store = Assembly.store asm in
+  let header_y () = (Rects.get rects 5).y in
+  let scroll delta =
+    ignore (Assembly.handle asm (Input.Wheel (0., delta)));
+    ignore (Assembly.repaint asm) in
+  let check_y = Alcotest.(check (float 0.001)) in
+  check_y "header begins in flow" 30. (header_y ());
+  ignore (Assembly.handle asm (Input.Move (10., 10.)));
+  scroll (-1.);
+  check_y "header sticks at the inset" (-4.) (header_y ());
+  check_y "row keeps its flow slot" 6. (Rects.get rects 6).y;
+  let scene = Lui_host.scene (Assembly.host asm) in
+  Alcotest.(check bool) "retained header paint uses the pinned position" true
+    (List.exists (function
+      | Fill f -> f.fcolor = Lui_scene.color 193 23 41 255 && f.frect.y = -4.
+      | _ -> false) scene.ops);
+  Alcotest.(check (option int)) "header wins the overlap" (Some 5)
+    (hit store rects ~x:10. ~y:10.);
+  ignore (Assembly.handle asm (key Input.Tab));
+  let ui = Assembly.ui asm in
+  Alcotest.(check int) "Tab focuses the pinned header" 5 (Ui.focused ui);
+  check_y "focus does not scroll to the header's flow slot" 44.
+    (Ui.scroll_offset ui 2);
+  let move_scrollport generation ops =
+    Lui_store.apply_batch store { generation; ops };
+    ignore (Assembly.repaint asm) in
+  move_scrollport 2
+    [ SetProp (2, Position, StringValue "relative");
+      SetProp (2, InsetTop, FloatValue 12.) ];
+  check_y "header follows the shifted scrollport edge" 8. (header_y ());
+  Alcotest.(check (option int)) "shifted clip keeps the pinned header hittable"
+    (Some 5) (hit store rects ~x:10. ~y:21.);
+  move_scrollport 3 [ RemoveProp (2, Position); RemoveProp (2, InsetTop) ];
+  scroll (-2.5);
+  check_y "header releases at the end of its group" (-14.) (header_y ());
+  Alcotest.(check (option int)) "next section wins below the released header" (Some 7)
+    (hit store rects ~x:10. ~y:10.)
+
+let test_assembly_focus_under_sticky_header () =
+  let check_reveal ~stacked =
+    let extra =
+      if stacked then
+        [ CreateNode (8, Box); InsertChild (4, 8, 1);
+          SetProp (8, HeightValue, IntValue 20);
+          SetProp (8, Position, StringValue "sticky");
+          SetProp (8, InsetTop, FloatValue 14.);
+          SetProp (8, ZIndex, IntValue 2);
+          SetProp (8, BackgroundValue, StringValue "#c11729") ]
+      else [] in
+    let asm = assembly_of
+      ([ CreateNode (1, Root); CreateNode (2, Scroll);
+      CreateNode (3, Box); CreateNode (4, Column); CreateNode (5, Button);
+      CreateNode (6, Button); CreateNode (7, Box); CreateNode (9, Scroll);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+      InsertChild (2, 4, 1); InsertChild (2, 7, 2);
+      InsertChild (4, 5, 0); InsertChild (4, 9, 1); InsertChild (9, 6, 0);
+      SetProp (2, HeightValue, IntValue 100);
+      SetProp (3, HeightValue, IntValue 30);
+      SetProp (4, HeightValue, IntValue 130);
+      SetProp (5, HeightValue, IntValue 20);
+      SetProp (5, Position, StringValue "sticky");
+      SetProp (5, InsetTop, FloatValue (-4.));
+      SetProp (5, ZIndex, IntValue 2);
+      SetProp (5, BackgroundValue, StringValue "#c11729");
+      SetProp (9, HeightValue, IntValue 20);
+      SetProp (6, HeightValue, IntValue 20);
+      SetProp (7, HeightValue, IntValue 140) ] @ extra) in
+    let rects = Assembly.rects asm and ui = Assembly.ui asm in
+    let store = Assembly.store asm in
+    ignore (Ui.scroll_to ui store 2 66.);
+    ignore (Assembly.repaint asm);
+    Alcotest.(check (option int)) "header covers the visible part of the row"
+      (Some 5) (hit store rects ~x:10. ~y:6.);
+    if stacked then
+      Alcotest.(check (option int)) "second header covers the rest of the row"
+        (Some 8) (hit store rects ~x:10. ~y:23.);
+    Ui.set_focused ui store 5;
+    ignore (Assembly.handle asm (key Input.Tab));
+    Alcotest.(check int) "Tab focuses the row" 6 (Ui.focused ui);
+    ignore (Assembly.repaint asm);
+    let row = Rects.get rects 6 in
+    Alcotest.(check (option int)) "top of the focused row is below the headers"
+      (Some 6) (hit store rects ~x:10. ~y:(row.y +. 1.)) in
+  check_reveal ~stacked:false;
+  check_reveal ~stacked:true
+
+let test_assembly_sticky_focus_full_reveal () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
+      CreateNode (4, Button); CreateNode (5, Box); CreateNode (6, Box);
+      CreateNode (7, Button); CreateNode (8, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 8, 1);
+      InsertChild (3, 4, 0); InsertChild (3, 5, 1);
+      InsertChild (3, 6, 2); InsertChild (3, 7, 3);
+      SetProp (2, HeightValue, IntValue 24);
+      SetProp (3, HeightValue, IntValue 48);
+      SetProp (4, HeightValue, IntValue 12);
+      SetProp (4, Position, StringValue "sticky");
+      SetProp (4, InsetTop, FloatValue 0.);
+      SetProp (4, ZIndex, IntValue 2);
+      SetProp (4, BackgroundValue, StringValue "#c11729");
+      SetProp (5, HeightValue, IntValue 12);
+      SetProp (5, Position, StringValue "sticky");
+      SetProp (5, InsetTop, FloatValue 4.);
+      SetProp (5, ZIndex, IntValue 2);
+      SetProp (5, BackgroundValue, StringValue "#c11729");
+      SetProp (6, HeightValue, IntValue 16);
+      SetProp (7, HeightValue, IntValue 4);
+      SetProp (8, HeightValue, IntValue 140) ] in
+  let rects = Assembly.rects asm and ui = Assembly.ui asm in
+  let store = Assembly.store asm in
+  let row_hit () =
+    let row = Rects.get rects 7 in
+    List.init 4 (fun pixel -> hit store rects ~x:10. ~y:(row.y +. float pixel +. 0.5)) in
+  let scroll_to y =
+    ignore (Ui.scroll_to ui store 2 y);
+    ignore (Assembly.repaint asm) in
+  let check_hit = Alcotest.(check (list (option int))) in
+  check_hit "a full reveal exists" (List.init 4 (fun _ -> Some 7))
+    (scroll_to 24.; row_hit ());
+  check_hit "the same releasing header still covers the row at the first adjustment"
+    [Some 5; Some 5; Some 5; Some 5] (scroll_to 35.; row_hit ());
+  scroll_to 43.;
+  Alcotest.(check (option int)) "sticky header covers the in-view pixel"
+    (Some 5) (hit store rects ~x:10. ~y:0.5);
+  Ui.set_focused ui store 4;
+  ignore (Assembly.handle asm (key Input.Tab));
+  Alcotest.(check int) "Tab focuses the row" 7 (Ui.focused ui);
+  ignore (Assembly.repaint asm);
+  check_hit "Tab exposes the whole row" (List.init 4 (fun _ -> Some 7)) (row_hit ())
+
+let test_assembly_sticky_focus_after_partial_reveal () =
+  let sticky id kind index height inset =
+    [ CreateNode (id, kind); InsertChild (3, id, index);
+      SetProp (id, HeightValue, IntValue height);
+      SetProp (id, Position, StringValue "sticky");
+      SetProp (id, InsetTop, FloatValue inset);
+      SetProp (id, ZIndex, IntValue 2);
+      SetProp (id, BackgroundValue, StringValue "#c11729") ] in
+  let asm = assembly_of
+    ([ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
+       InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+       SetProp (2, HeightValue, IntValue 75);
+       SetProp (3, HeightValue, IntValue 149) ]
+     @ sticky 4 Button 0 14 46.
+     @ sticky 5 Box 1 21 (-5.)
+     @ sticky 6 Box 2 19 24.
+     @ [ CreateNode (7, Box); CreateNode (8, Button); CreateNode (9, Box);
+         InsertChild (3, 7, 3); InsertChild (3, 8, 4); InsertChild (2, 9, 1);
+         SetProp (7, HeightValue, IntValue 36);
+         SetProp (8, HeightValue, IntValue 13);
+         SetProp (9, HeightValue, IntValue 140) ]) in
+  let rects = Assembly.rects asm and ui = Assembly.ui asm in
+  let store = Assembly.store asm in
+  let scroll_to y =
+    ignore (Ui.scroll_to ui store 2 y);
+    ignore (Assembly.repaint asm) in
+  let row_hits () =
+    let row = Rects.get rects 8 in
+    let rec count pixel =
+      if pixel >= 13 then 0
+      else
+        let picked = hit store rects ~x:10. ~y:(row.y +. float pixel +. 0.5) in
+        (if picked = Some 8 then 1 else 0) + count (pixel + 1) in
+    count 0 in
+  let check_hits = Alcotest.(check int) in
+  (* From 94 the covering edges project to 74, then 47. The second
+     exposes less of the row. Doubling that step would skip 30. *)
+  scroll_to 74.;
+  check_hits "first adjustment partly exposes the row" 8 (row_hits ());
+  scroll_to 47.;
+  check_hits "second adjustment exposes less of the row" 3 (row_hits ());
+  scroll_to 30.;
+  check_hits "the next clearance exposes the entire row" 13 (row_hits ());
+  scroll_to 94.;
+  check_hits "the row starts fully hidden" 0 (row_hits ());
+  Ui.set_focused ui store 4;
+  ignore (Assembly.handle asm (key Input.Tab));
+  check_hits "Tab focuses the row" 8 (Ui.focused ui);
+  ignore (Assembly.repaint asm);
+  check_hits "Tab exposes the entire row" 13 (row_hits ())
+
+let test_assembly_sticky_focus_short_scrollport () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
+      CreateNode (4, Button); CreateNode (5, Box); CreateNode (6, Button);
+      CreateNode (7, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 7, 1);
+      InsertChild (3, 4, 0); InsertChild (3, 5, 1); InsertChild (3, 6, 2);
+      SetProp (2, HeightValue, IntValue 33);
+      SetProp (3, HeightValue, IntValue 100);
+      SetProp (4, HeightValue, IntValue 32);
+      SetProp (4, Position, StringValue "sticky");
+      SetProp (4, InsetTop, FloatValue 0.);
+      SetProp (4, ZIndex, IntValue 2);
+      SetProp (4, BackgroundValue, StringValue "#c11729");
+      SetProp (5, HeightValue, IntValue 58);
+      SetProp (6, HeightValue, IntValue 4);
+      SetProp (7, HeightValue, IntValue 140) ] in
+  let rects = Assembly.rects asm and ui = Assembly.ui asm in
+  let store = Assembly.store asm in
+  ignore (Ui.scroll_to ui store 2 87.);
+  ignore (Assembly.repaint asm);
+  (* The releasing header stays over the row on the first probe.
+     The only exposed strip is below the 32px header in a 33px port. *)
+  Alcotest.(check (option int)) "releasing header covers the row"
+    (Some 4) (hit store rects ~x:10. ~y:5.);
+  Ui.set_focused ui store 4;
+  ignore (Assembly.handle asm (key Input.Tab));
+  Alcotest.(check int) "Tab focuses the row" 6 (Ui.focused ui);
+  ignore (Assembly.repaint asm);
+  Alcotest.(check (option int)) "the revealed strip hits the focused row"
+    (Some 6) (hit store rects ~x:10. ~y:32.5)
+
+let test_assembly_sticky_focus_clip () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Split);
+      CreateNode (4, Column); CreateNode (5, Column); CreateNode (6, Box);
+      CreateNode (7, Button); CreateNode (8, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 8, 1);
+      InsertChild (3, 4, 0); InsertChild (4, 5, 0);
+      InsertChild (5, 6, 0); InsertChild (5, 7, 1);
+      SetProp (2, HeightValue, IntValue 100);
+      SetProp (3, HeightValue, IntValue 50);
+      SetProp (4, HeightValue, IntValue 50);
+      SetProp (5, HeightValue, IntValue 130);
+      SetProp (6, HeightValue, IntValue 30);
+      SetProp (7, HeightValue, IntValue 20);
+      SetProp (7, Position, StringValue "sticky");
+      SetProp (7, InsetTop, FloatValue (-4.));
+      SetProp (8, HeightValue, IntValue 250) ] in
+  let store = Assembly.store asm and ui = Assembly.ui asm in
+  let rects = Assembly.rects asm in
+  let check_y = Alcotest.(check (float 0.001)) in
+  ignore (Assembly.handle asm (Input.Move (10., 10.)));
+  ignore (Assembly.handle asm (Input.Wheel (0., -1.5)));
+  ignore (Assembly.repaint asm);
+  check_y "header is pinned to the outer scrollport" (-4.) (Rects.get rects 7).y;
+  Alcotest.(check bool) "pane clips the pinned header" true
+    (hit store rects ~x:10. ~y:10. <> Some 7);
+  ignore (Assembly.handle asm (key Input.Tab));
+  Alcotest.(check int) "Tab focuses the header" 7 (Ui.focused ui);
+  check_y "focus reveals the clipped header" 30. (Ui.scroll_offset ui 2);
+  ignore (Assembly.repaint asm);
+  Alcotest.(check (option int)) "revealed header can be hit" (Some 7)
+    (hit store rects ~x:10. ~y:10.)
+
+let test_assembly_sticky_caret_reveal () =
+  let asm = assembly_of
+    [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
+      CreateNode (4, Box); CreateNode (5, Textarea); CreateNode (6, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+      InsertChild (3, 4, 0); InsertChild (3, 5, 1); InsertChild (3, 6, 2);
+      SetProp (2, HeightValue, IntValue 100);
+      SetProp (3, HeightValue, IntValue 320);
+      SetProp (4, HeightValue, IntValue 30);
+      SetProp (5, HeightValue, IntValue 40);
+      SetProp (5, Position, StringValue "sticky");
+      SetProp (5, InsetTop, FloatValue (-4.));
+      SetProp (6, HeightValue, IntValue 250) ] in
+  let store = Assembly.store asm and ui = Assembly.ui asm in
+  let cancel =
+    Ui.register_textarea ui store ~node:5
+      { snapshot = (fun () -> { text = "a"; selection = { anchor = 0; head = 0 } });
+        propose = ignore; focus_changed = ignore; key_down = (fun _ _ ~repeat:_ -> false) }
+  in
+  Ui.set_caret_ops ui (fun _ _ _ ~lw:_ ~lh:_ ->
+    { c_before = Fun.id; c_after = Fun.id; c_up = Fun.id; c_down = Fun.id;
+      c_rect = (fun _ -> 5., 0., 16.) });
+  Ui.set_focused ui store 5;
+  ignore (Ui.scroll_to ui store 2 66.);
+  ignore (Assembly.repaint asm);
+  let check_y = Alcotest.(check (float 0.001)) in
+  let rects = Assembly.rects asm in
+  check_y "the first caret line starts above the clip" (-4.) (Rects.get rects 5).y;
+  ignore (Ui.reveal_textarea_caret ui store);
+  ignore (Assembly.repaint asm);
+  check_y "the first caret line is fully visible" 0. (Rects.get rects 5).y;
+  cancel ();
+  let verify_caret ~x ~y ~offset_x ~section_x ~label =
+    let module Caret_layout = struct
+      include Fake_layout
+      let sync ?scale ?measure ?text_flow ?image_measure ?hidden ?ctx_anchor
+          ?vport ?anchor_shift ~width ~height t store =
+        Fake_layout.sync ?scale ?measure ?text_flow ?image_measure ?hidden
+          ?ctx_anchor ?vport ?anchor_shift ~width ~height t store;
+        let place id x w = Hashtbl.replace t id { (Hashtbl.find t id) with x; w } in
+        place 2 0. 100.;
+        place 3 section_x 240.;
+        place 4 section_x 240.;
+        place 5 section_x 240.
+    end in
+    let asm = assembly_of ~layout:(module Caret_layout)
+      [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, Column);
+        CreateNode (4, Box); CreateNode (5, Textarea); CreateNode (6, Box);
+        InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+        InsertChild (3, 4, 0); InsertChild (3, 5, 1); InsertChild (2, 6, 1);
+        SetProp (2, HeightValue, IntValue 100);
+        SetProp (3, HeightValue, IntValue 320);
+        SetProp (3, Overflow, StringValue "clip");
+        SetProp (4, HeightValue, IntValue 30);
+        SetProp (5, HeightValue, IntValue 120);
+        SetProp (5, Position, StringValue "sticky");
+        SetProp (5, InsetTop, FloatValue 0.);
+        SetProp (6, HeightValue, IntValue 250) ] in
+    let store = Assembly.store asm and ui = Assembly.ui asm in
+    let cancel =
+      Ui.register_textarea ui store ~node:5
+        { snapshot = (fun () -> { text = "a"; selection = { anchor = 0; head = 0 } });
+          propose = ignore; focus_changed = ignore; key_down = (fun _ _ ~repeat:_ -> false) } in
+    Ui.set_caret_ops ui (fun _ _ _ ~lw:_ ~lh:_ ->
+      { c_before = Fun.id; c_after = Fun.id; c_up = Fun.id; c_down = Fun.id;
+        c_rect = (fun _ -> x, y, 16.) });
+    Ui.set_focused ui store 5;
+    ignore (Ui.scroll_to ui store 2 66.);
+    ignore (Ui.scroll_to ~axis:X ui store 2 offset_x);
+    ignore (Assembly.repaint asm);
+    let visible () =
+      match Lui_host.presented_frame (Assembly.host asm) 5 with
+      | None -> false
+      | Some { f_rect = r; f_clipped = clip; _ } ->
+          let caret = Lui_scene.rect (r.x +. x) (r.y +. y) 2. 16. in
+          Lui_scene.rect_intersect caret clip = caret in
+    Alcotest.(check bool) (label ^ " initially clipped") false (visible ());
+    ignore (Ui.reveal_textarea_caret ui store);
+    ignore (Assembly.repaint asm);
+    Alcotest.(check bool) (label ^ " caret revealed") true (visible ());
+    let scroll = Ui.scroll_offset ui 2 in
+    cancel ();
+    scroll in
+  let section_end = verify_caret ~x:5. ~y:90. ~offset_x:0. ~section_x:0.
+      ~label:"sticky section end" in
+  Alcotest.(check bool) "section advanced far enough to release the inset"
+    true (section_end > 200.);
+  let horizontal = verify_caret ~x:5. ~y:5. ~offset_x:20. ~section_x:0.
+      ~label:"horizontal-only clip" in
+  check_y "horizontal reveal preserves vertical scroll" 66. horizontal;
+  ignore (verify_caret ~x:5. ~y:90. ~offset_x:0. ~section_x:120.
+    ~label:"sticky section with a horizontally offscreen clip")
 
 let ordinary_menu_ops selected =
   [
@@ -3908,6 +4537,38 @@ let test_async_popover_focus_return () =
     Alcotest.(check int) "async popover returns focus without overriding outside focus"
       (if outside_focus then 3 else 2) (Ui.focused ui)) [false;true]
 
+let test_textarea_shift_enter_commit_suppression () =
+  let store = store_of
+    [ CreateNode (1, Root);
+      CreateNode (2, Textarea);
+      InsertChild (1, 2, 0);
+      SetProp (2, TextValue, StringValue "abc");
+      SetProp (2, NavigationKeyEnabled, BoolValue true);
+      SetProp (2, SubmitEnabled, BoolValue true) ]
+  in
+  let rects = Rects.create () in
+  Layout.refresh store rects ~width:200 ~height:100 ~scale:1.
+    ~measure:Layout.default_measure;
+  let ui = Ui.create () in
+  Ui.set_focused ui store 2;
+  let shift = { Input.mods_none with Input.shift = true } in
+  let acts = Ui.handle ui store rects (Input.Key_down (Input.Return, shift, false)) in
+  Alcotest.(check bool) "shift enter reaches the opt-in navigation channel" true
+    (press_actions acts = [ NavigationKey (2, "Enter", true) ]);
+  let acts = Ui.handle ui store rects (Input.Text_input "\r") in
+  Alcotest.(check bool) "the paired newline commit is consumed" true (acts = []);
+  Alcotest.(check string) "shift enter does not alter the text" "abc" (Ui.shadow ui);
+  let acts = Ui.handle ui store rects (Input.Key_down (Input.Return, Input.mods_none, false)) in
+  Alcotest.(check bool) "plain enter inserts its newline on keydown" true
+    (press_actions acts = [ TextChanged (2, "abc\n") ]);
+  let acts = Ui.handle ui store rects (Input.Text_input "\r") in
+  Alcotest.(check bool) "the paired plain-enter commit is consumed" true (acts = []);
+  Alcotest.(check string) "plain enter does not insert twice" "abc\n" (Ui.shadow ui);
+  let ctrl = { Input.mods_none with Input.ctrl = true } in
+  let acts = Ui.handle ui store rects (Input.Key_down (Input.Return, ctrl, false)) in
+  Alcotest.(check bool) "ctrl enter still submits" true
+    (press_actions acts = [ Submit 2 ])
+
 let test_control_keyboard_ownership () =
   let store=store_of
     [CreateNode (1,Root);CreateNode (2,SearchField);InsertChild (1,2,0);
@@ -4251,6 +4912,32 @@ let test_assembly_menu_keyboard () =
       (Popover, [ SetProp (2, RoleValue, StringValue "menu") ]);
     ]
 
+let test_pressable_text_menu_hold () =
+  List.iter (fun activation_key ->
+    let asm = assembly_of
+        [ CreateNode (1, Root); CreateNode (2, Text); InsertChild (1, 2, 0);
+          SetProp (2, PressEnabled, BoolValue true) ] in
+    let ui = Assembly.ui asm and store = Assembly.store asm in
+    Ui.set_focused ui store 2;
+    let press () = Assembly.handle asm (key activation_key) |> press_actions in
+    Alcotest.(check bool) "initial key activates the text" true
+      (List.mem (Press 2) (press ()));
+    Lui_store.apply_batch store
+      { generation = 2;
+        ops = [ CreateNode (3, DropdownMenu); InsertChild (1, 3, 1);
+                CreateNode (4, MenuItem); InsertChild (3, 4, 0);
+                SetProp (4, TextValue, StringValue "Item") ] };
+    ignore (Assembly.store_changed asm);
+    let repeated =
+      Assembly.handle asm (Input.Key_down (activation_key, Input.mods_none, true))
+      |> press_actions
+    in
+    Alcotest.(check bool) "a held key does not activate the new menu item" false
+      (List.mem (Press 4) repeated);
+    Alcotest.(check bool) "a fresh key press activates the menu item" true
+      (List.mem (Press 4) (press ())))
+    [ Input.Return; Input.Space ]
+
 let test_menu_open_selection () =
   List.iter
     (fun (selected, navigate_early) ->
@@ -4391,13 +5078,19 @@ let test_select_keyboard_lifecycle () =
 let test_menu_trigger_keyboard_lifecycle () =
   let store = store_of [
     CreateNode (1, Root);
-    CreateNode (2, MenuTrigger); InsertChild (1, 2, 0);
+    CreateNode (5, Scroll); InsertChild (1, 5, 0);
+    CreateNode (2, MenuTrigger); InsertChild (5, 2, 0);
     SetProp (2, TextValue, StringValue "Options");
     CreateNode (3, DropdownMenu); InsertChild (2, 3, 0);
     CreateNode (4, MenuItem); InsertChild (3, 4, 0);
     SetProp (4, TextValue, StringValue "First");
   ] in
   let ui = Ui.create () and rects = Rects.create () in
+  Ui.set_scroll_cap_x ui 5 100.;
+  Ui.set_content_rect ui (function
+    | 2 -> rect 20. 0. 32. 32.
+    | 3 | 4 -> rect 100. 32. 40. 32.
+    | _ -> rect 0. 0. 80. 100.);
   let handle input =
     ignore (Ui.handle ui store rects input);
     ignore (Ui.store_changed ui store)
@@ -4407,6 +5100,8 @@ let test_menu_trigger_keyboard_lifecycle () =
   handle (key Input.Return);
   Alcotest.(check int) "Enter opens the menu" 3 (Ui.open_menu ui);
   Alcotest.(check int) "Open moves focus to the first item" 4 (Ui.focused ui);
+  Alcotest.(check (float 0.001)) "Menu focus leaves background scroll unchanged"
+    0. (Ui.scroll_offset_x ui 5);
   handle (key Input.Escape);
   Alcotest.(check int) "Escape returns focus to the trigger" 2 (Ui.focused ui);
   handle (key Input.Space);
@@ -4450,6 +5145,48 @@ let test_submenu_keyboard_and_typeahead () =
   Ui.tick_scrollbars ui ~now_ms:1201.;
   handle (Input.Text_input "l");
   Alcotest.(check int) "Prefix expires between inputs" 7 (Ui.focused ui)
+
+let test_portal_submenu_close_restores_trigger_highlight () =
+  let store =
+    store_of
+      [ CreateNode (1, Root);
+        CreateNode (2, Popover); InsertChild (1, 2, 0);
+        SetProp (2, RoleValue, StringValue "menu");
+        CreateNode (3, MenuItem); InsertChild (2, 3, 0);
+        SetProp (3, TextValue, StringValue "First");
+        CreateNode (4, MenuItem); InsertChild (2, 4, 1);
+        SetProp (4, TextValue, StringValue "Type");
+        SetProp (4, AccessibilityIdentifier, StringValue "type-trigger") ]
+  in
+  let ui = Ui.create () and rects = Rects.create () in
+  let sync () = ignore (Ui.store_changed ui store) in
+  let handle input =
+    ignore (Ui.handle ui store rects input);
+    sync ()
+  in
+  sync ();
+  handle (key Input.Arrow_down);
+  Alcotest.(check int) "parent menu reaches the trigger" 4 (Ui.hl_item ui);
+  Lui_store.apply_batch store
+    { generation = 2;
+      ops =
+        [ CreateNode (5, Popover); InsertChild (1, 5, 1);
+          SetProp (5, RoleValue, StringValue "menu");
+          SetProp (5, AnchorTarget, StringValue "type-trigger") ] };
+  sync ();
+  Lui_store.apply_batch store
+    { generation = 3;
+      ops =
+        [ CreateNode (6, MenuItem); InsertChild (5, 6, 0);
+          SetProp (6, TextValue, StringValue "Number") ] };
+  sync ();
+  Alcotest.(check int) "loading portal submenu owns its first row" 6 (Ui.hl_item ui);
+  Lui_store.apply_batch store { generation = 4; ops = [ DropNode 5 ] };
+  sync ();
+  Alcotest.(check int)
+    "closing the portal submenu restores its anchor row" 4 (Ui.hl_item ui);
+  Alcotest.(check int)
+    "closing the portal submenu restores anchor focus" 4 (Ui.focused ui)
 
 let test_menu_keyboard_scope () =
   let store =
@@ -5183,6 +5920,8 @@ let () =
             test_click_release_elsewhere;
           Alcotest.test_case "focus" `Quick test_click_focus;
           Alcotest.test_case "text+keys" `Quick test_text_input_and_keys;
+          Alcotest.test_case "programmatic set_selection" `Quick
+            test_set_selection_programmatic;
           Alcotest.test_case "caret ops" `Quick test_caret_ops_wiring;
           Alcotest.test_case "text revisions" `Quick
             test_text_revisions;
@@ -5236,6 +5975,7 @@ let () =
       ( "selection",
         [ Alcotest.test_case "shift+all" `Quick test_sel_shift_and_all;
           Alcotest.test_case "static text" `Quick test_static_select;
+          Alcotest.test_case "pressable static text" `Quick test_pressable_text_selection;
           Alcotest.test_case "siblings" `Quick test_sel_siblings ] );
       ( "clipboard",
         [ Alcotest.test_case "cut/copy/paste" `Quick test_clipboard_cycle;
@@ -5252,6 +5992,7 @@ let () =
       ( "keys",
         [ Alcotest.test_case "focus ring modality" `Quick test_focus_ring_modality;
           Alcotest.test_case "tab activation" `Quick test_tab_activation;
+          Alcotest.test_case "pressable text activation" `Quick test_pressable_text_activation;
           Alcotest.test_case "button navigation keys" `Quick test_button_navigation_keys;
           Alcotest.test_case "negative tabindex" `Quick test_negative_tabindex;
           Alcotest.test_case "time input kind" `Quick test_input_time_kind;
@@ -5276,22 +6017,30 @@ let () =
           Alcotest.test_case "picker input ownership" `Quick test_picker_menu_input_ownership;
           Alcotest.test_case "menu row focus chrome" `Quick test_menu_row_focus_chrome;
           Alcotest.test_case "pointer scope" `Quick test_modal_pointer_scope;
+          Alcotest.test_case "anchored tooltip lifecycle" `Quick
+            test_anchor_tooltip_lifecycle;
+          Alcotest.test_case "anchored tooltip child order" `Quick
+            test_anchor_tooltip_child_order;
           Alcotest.test_case "toast duration dismiss" `Quick
             test_toast_duration_dismiss;
           Alcotest.test_case "modal+esc" `Quick test_overlay_close;
           Alcotest.test_case "retained anchor scroll shift" `Quick test_retained_anchor_scroll_shift;
           Alcotest.test_case "retained popover input" `Quick test_retained_popover_input;
           Alcotest.test_case "light dismiss" `Quick test_light_dismiss;
+          Alcotest.test_case "toast lifecycle" `Quick test_toast_lifecycle;
           Alcotest.test_case "action menu focus" `Quick test_action_menu_focus;
           Alcotest.test_case "nested popover focus return" `Quick test_nested_popover_focus_return;
           Alcotest.test_case "async popover focus return" `Quick test_async_popover_focus_return;
           Alcotest.test_case "control keyboard ownership" `Quick test_control_keyboard_ownership;
+          Alcotest.test_case "textarea shift-enter commit suppression" `Quick test_textarea_shift_enter_commit_suppression;
           Alcotest.test_case "anchored popover handoff" `Quick test_anchored_popover_handoff;
           Alcotest.test_case "focus within paint" `Quick test_focus_within_paint;
           Alcotest.test_case "appear once" `Quick test_appear_once;
           Alcotest.test_case "autofocus" `Quick test_autofocus;
           Alcotest.test_case "modal focus scope" `Quick
-            test_modal_focus_scope ] );
+            test_modal_focus_scope;
+          Alcotest.test_case "portaled modal scope" `Quick
+            test_portaled_modal_scope ] );
       ( "multi-window",
         [ Alcotest.test_case "registry" `Quick test_multi_registry;
           Alcotest.test_case "dispatch" `Quick
@@ -5314,14 +6063,27 @@ let () =
           Alcotest.test_case "native IME marked position" `Quick test_native_ime_marked_position;
           Alcotest.test_case "scroll caps" `Quick
             test_assembly_scroll_caps;
+          Alcotest.test_case "sticky scroll" `Quick test_assembly_sticky_scroll;
+          Alcotest.test_case "focus under sticky header" `Quick
+            test_assembly_focus_under_sticky_header;
+          Alcotest.test_case "sticky focus fully revealed after release" `Quick
+            test_assembly_sticky_focus_full_reveal;
+          Alcotest.test_case "sticky focus fully revealed after a worse partial reveal" `Quick
+            test_assembly_sticky_focus_after_partial_reveal;
+          Alcotest.test_case "sticky focus in a short scrollport" `Quick
+            test_assembly_sticky_focus_short_scrollport;
+          Alcotest.test_case "sticky focus clip" `Quick test_assembly_sticky_focus_clip;
+          Alcotest.test_case "sticky caret reveal" `Quick test_assembly_sticky_caret_reveal;
           Alcotest.test_case "inset scroll caps" `Quick test_assembly_inset_scroll_caps;
           Alcotest.test_case "nested clip scroll caps" `Quick test_assembly_nested_clip_caps;
           Alcotest.test_case "intrinsic menu scroll" `Quick test_assembly_menu_scroll;
           Alcotest.test_case "intrinsic menu keyboard" `Quick test_assembly_menu_keyboard;
           Alcotest.test_case "menu initial selection" `Quick test_menu_open_selection;
+          Alcotest.test_case "pressable text menu hold" `Quick test_pressable_text_menu_hold;
           Alcotest.test_case "select keyboard lifecycle" `Quick test_select_keyboard_lifecycle;
           Alcotest.test_case "menu trigger keyboard lifecycle" `Quick test_menu_trigger_keyboard_lifecycle;
           Alcotest.test_case "submenu keyboard and typeahead" `Quick test_submenu_keyboard_and_typeahead;
+          Alcotest.test_case "portal submenu close focus" `Quick test_portal_submenu_close_restores_trigger_highlight;
           Alcotest.test_case "nested menu keyboard scope" `Quick test_menu_keyboard_scope;
           Alcotest.test_case "menu activation text commit" `Quick test_menu_activation_text_commit;
           Alcotest.test_case "scrollbar paint" `Quick
