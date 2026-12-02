@@ -690,8 +690,9 @@ let bind_state r s =
   blend_func r false;
   Gl.enable Gl.scissor_test
 
-let draw_batch r s fb pack bi (b : Lui_gpu.batch) bound program hole =
+let draw_batch r s fb pack bi (b : Lui_gpu.batch) bound program hole ~skip_first =
   let start, count = pack.Lui_gpu.spans.(bi) in
+  let start, count = if skip_first then start + 1, count - 1 else start, count in
   let sc = clamp_scissor b.Lui_gpu.scissor ~w:s.width ~h:s.height in
   if count > 0 && not (Lui_gpu.scissor_empty sc) then (
     let want =
@@ -770,6 +771,41 @@ let gc_images r =
         Hashtbl.remove r.images k)
       dead
 
+(* When the first visible op is an opaque fill covering the frame, the
+   framebuffer clear already produces every pixel it would draw. Clear
+   with its color instead of rasterizing the fullscreen quad. *)
+let fullscreen_clear_fill batches ~w ~h =
+  let zero4 (x, y, z, w) = x = 0. && y = 0. && z = 0. && w = 0. in
+  let covers (x, y, rw, rh) =
+    x <= 0. && y <= 0. && x +. rw >= float w && y +. rh >= float h
+  in
+  let rec find index = function
+    | [] -> None
+    | b :: rest ->
+      match b.Lui_gpu.instances with
+      | [] -> find (index + 1) rest
+      | inst :: _ ->
+        let kind, _flag, paint, opacity = inst.params in
+        let _, _, _, color_alpha = inst.color in
+        let rectangular_coverage =
+          zero4 inst.clip_radii && zero4 inst.clip2_radii
+          && zero4 inst.clip3_radii && covers inst.clip && covers inst.clip2
+          && covers inst.clip3
+        in
+        let scissor_covers =
+          b.Lui_gpu.scissor.left <= 0 && b.Lui_gpu.scissor.top <= 0
+          && b.Lui_gpu.scissor.right >= w && b.Lui_gpu.scissor.bottom >= h
+        in
+        if not b.Lui_gpu.hole && b.Lui_gpu.fx = None
+           && b.Lui_gpu.backdrop = None && kind = Lui_gpu.kind_fill
+           && paint = 0. && opacity = 1. && color_alpha = 1.
+           && zero4 inst.uv && zero4 inst.radii && covers inst.rect
+           && rectangular_coverage && scissor_covers
+        then Some (index, inst.color)
+        else None
+  in
+  find 0 batches
+
 let render r s =
   let w, h = s.width, s.height in
   if w > 0 && h > 0 then (
@@ -784,7 +820,12 @@ let render r s =
     let fb = get_integer Gl.framebuffer_binding in
     Gl.viewport 0 0 w h;
     Gl.disable Gl.scissor_test;
-    let cr, cg, cb, ca = premul s.clear 1. in
+    let clear_fill = fullscreen_clear_fill batches ~w ~h in
+    let cr, cg, cb, ca =
+      match clear_fill with
+      | Some (_, color) -> color
+      | None -> premul s.clear 1.
+    in
     Gl.clear_color cr cg cb ca;
     Gl.clear Gl.color_buffer_bit;
     if pack.Lui_gpu.floats > 0 then (
@@ -800,7 +841,13 @@ let render r s =
       and program = ref r.program
       and hole = ref false in
       List.iteri
-        (fun bi b -> draw_batch r s fb pack bi b bound program hole)
+        (fun bi b ->
+          let skip_first =
+            match clear_fill with
+            | Some (first, _) -> first = bi
+            | None -> false
+          in
+          draw_batch r s fb pack bi b bound program hole ~skip_first)
         batches;
       teardown ();
       gc_images r);
