@@ -111,6 +111,7 @@ type table = {
 }
 
 type t = {
+  fit_hidden_snapshot : (int, unit) Hashtbl.t;
   mutable root : Lui_flex.node option;
   (* The mirror is persistent: maps below live across syncs and the
      journal replays store ops onto them. *)
@@ -171,7 +172,8 @@ type t = {
 }
 
 let create () =
-  { root = None;
+  { fit_hidden_snapshot = Hashtbl.create 4;
+    root = None;
     nodes = Hashtbl.create 64;
     applied = Hashtbl.create 64;
     rects = Hashtbl.create 64;
@@ -203,6 +205,35 @@ let create () =
     stat_steps = 0 }
 
 let invalidate (t : t) = t.synced_rev <- -1
+let discard_mirror (t : t) =
+  if Option.is_some t.root then begin
+    let remember_hidden id node =
+      if Lui_flex.fit_child_hidden node then Hashtbl.replace t.fit_hidden_snapshot id ()
+    in
+    Hashtbl.iter remember_hidden t.nodes;
+    Hashtbl.iter (fun _ (v : vlist) ->
+      Hashtbl.iter remember_hidden v.nodes;
+      Hashtbl.reset v.rows;
+      Hashtbl.reset v.nodes;
+      v.mounted_ids <- []) t.vlists;
+    t.root <- None;
+    t.vctx <- None;
+    t.grids := [];
+    t.popups := [];
+    Hashtbl.reset t.nodes;
+    Hashtbl.reset t.applied;
+    Hashtbl.reset t.pkids;
+    Hashtbl.reset t.sparent;
+    Hashtbl.reset t.owner;
+    Hashtbl.reset t.tables;
+    Hashtbl.reset t.flow_roots;
+    Hashtbl.reset t.flow_owners;
+    Hashtbl.reset t.rect_dirty;
+    (* The saved rects answer paint-only frames. Virtual list viewport changes
+       need the row forests even when the store layout revision is unchanged. *)
+    if Hashtbl.length t.vlists > 0 then invalidate t
+  end
+
 let stat_syncs (t : t) = t.stat_syncs
 let stat_steps (t : t) = t.stat_steps
 
@@ -3220,6 +3251,7 @@ let ctx_of t store ~scale ~measure ~text_flow ~image_measure ~hidden ctx_anchor 
 (* Wipe the mirror and re-expand the frame: first sync, invalidate, or
    a journal that no longer reaches our cursor. *)
 let rebuild ctx (t : t) ~width ~height =
+  Hashtbl.reset t.fit_hidden_snapshot;
   Hashtbl.reset t.nodes;
   Hashtbl.reset t.applied;
   (* Rects reset with the mirror: entries for dropped ids would
@@ -3563,7 +3595,8 @@ let layout_hook (t : t) id =
 let rect (t : t) id = Hashtbl.find_opt t.rects id
 
 let fit_child_hidden (t : t) id =
-  match Hashtbl.find_opt t.nodes id with
+  if Option.is_none t.root then Hashtbl.mem t.fit_hidden_snapshot id
+  else match Hashtbl.find_opt t.nodes id with
   | Some node -> Lui_flex.fit_child_hidden node
   | None when Hashtbl.length t.vlists = 0 -> false
   | None ->

@@ -5447,3 +5447,10 @@ still reads the frame back and uploads damaged rows through
 Terminal `pump` retries short PTY writes; `flush_pending` is the
 testable helper. Incoming chunks enqueue in O(1). `Terminal_pty.close`
 is idempotent.
+
+## Discard an idle native layout mirror
+
+An idle native host can call `Lui_layout.discard_mirror layout` before a
+heap collection. The host can keep presenting and hit-testing the resolved
+layout until its next `Lui_layout.sync` rebuilds the flex tree. Existing
+layout integrations continue to use the same synchronization contract.
