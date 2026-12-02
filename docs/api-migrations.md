@@ -56,6 +56,19 @@ Continue passing the inline placement to `Lui_webview.layout_webview_clipped`
 while fullscreen is active. WebKit owns the presentation frame until the
 content returns to the inline view.
 
+### Dismiss native menus on host-owned pointer presses
+
+Custom window hosts handling a primary pointer press outside
+`Lui_window.Ui.handle` can apply the same menu dismissal with the current
+hit path before processing the press.
+
+```ocaml
+Lui_window.Ui.dismiss_menu_on_outside_press ui store path;
+handle_host_press ()
+```
+
+Hosts that pass primary presses to `Ui.handle` already get this behavior.
+
 ### WebKitGTK overlay clipping on X11
 
 On X11 servers with window shaping, `Lui_webview.layout_webview_clipped`
