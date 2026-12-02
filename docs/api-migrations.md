@@ -1,5 +1,21 @@
 # LUI API migration guide
 
+### Application zoom shortcuts in WebView2
+
+Register a host callback if Ctrl+Plus/Equals, Ctrl+Minus and Ctrl+0 should
+change application zoom while a Windows WebView2 has focus:
+
+```ocaml
+let registered = Lui_webview.set_on_zoom_shortcut view (Some apply_zoom)
+```
+
+`apply_zoom` receives one of the `In`, `Out`, or `Reset` variants when the host
+drains the view. WebView2 reserves these keys for the host while registered
+and retains keyboard focus. Other keys continue through the normal input
+path. Registration is opt-in. Pass `None` to restore default behavior.
+Check the registration result if the feature is required. Other backends
+return `false` and their input routing is unaffected.
+
 ### Fitting candidates in the experimental SDL renderer
 
 `ViewThatFits` now lays out the first candidate whose natural size fits

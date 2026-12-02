@@ -108,6 +108,15 @@ val take_rgba_frame : t -> (int * int * bytes) option
 val set_focus : t -> bool -> unit
 (** Notify a composited view that the host transferred keyboard focus. *)
 
+type zoom_shortcut = [ `In | `Out | `Reset ]
+
+val set_on_zoom_shortcut : t -> (zoom_shortcut -> unit) option -> bool
+(** On WebView2, [set_on_zoom_shortcut t (Some f)] reserves Ctrl+Plus/Equals,
+    Ctrl+Minus and Ctrl+0 for the host while the webview owns keyboard focus.
+    [f] runs on {!drain} for the initial key press. [None] restores normal
+    WebView2 handling. Returns [false] if unsupported or registration fails.
+    Other backends continue to use their usual input routing. *)
+
 val text_input_area : t -> ((int * int * int * int) * bool) option
 (** [Some ((x, y, width, height), secure)] if a focused Wayland view requests text
     input. The caret rectangle uses logical SDL window coordinates.
