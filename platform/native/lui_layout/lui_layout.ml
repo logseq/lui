@@ -2125,9 +2125,9 @@ let refine_popups ctx =
               position =
                 { Lui_flex.edges_auto with
                   left = (if x_fixed then Pt left else left_len);
-                  right = (if x_fixed then Unset else right_len);
+                  right = (if x_fixed then (if defined left_len && defined right_len then right_len else Unset) else right_len);
                   top = (if y_fixed then Pt top else top_len);
-                  bottom = (if y_fixed then Unset else bottom_len) } }
+                  bottom = (if y_fixed then (if defined top_len && defined bottom_len then bottom_len else Unset) else bottom_len) } }
       | _ -> ())
       fixed
   in
