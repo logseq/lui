@@ -1052,6 +1052,35 @@ let test_pacing () =
        { generation = 2; ops = [ DropNode 9 ] });
   Alcotest.(check bool) "host dirty" true (Ui.want_frame ui host)
 
+let test_click_invalidates_visual_state () =
+  let store, rects = ui_store_fresh () in
+  let ui = Ui.create () and host = host_stub () in
+  let expect_frame label expected =
+    Alcotest.(check bool) label expected (Ui.want_frame ui host);
+    Ui.frame_done ui
+  in
+  let press x y =
+    ignore (Ui.handle ui store rects (Input.Button_down (x, y, Input.Left, 1, Input.mods_none)))
+  and release x y =
+    ignore (Ui.handle ui store rects (Input.Button_up (x, y, Input.Left, Input.mods_none)))
+  in
+  Ui.frame_done ui;
+  press 190. 190.;
+  expect_frame "Blank press leaves the scene clean" false;
+  release 190. 190.;
+  expect_frame "Blank release leaves the scene clean" false;
+  press 5. 10.;
+  expect_frame "Button press repaints" true;
+  release 5. 10.;
+  expect_frame "Button release repaints" true;
+  press 5. 10.;
+  release 5. 10.;
+  expect_frame "A press and release between frames coalesce" false;
+  Ui.set_focused ~kbd:true ui store 3;
+  Ui.frame_done ui;
+  press 190. 190.;
+  expect_frame "Blank press repaints when it clears focus" true
+
 (* ---------- checksum ---------- *)
 
 let test_checksum () =
@@ -5941,7 +5970,9 @@ let () =
       ( "resize",
         [ Alcotest.test_case "scale" `Quick test_resize_scale ] );
       ( "pacing",
-        [ Alcotest.test_case "dirty" `Quick test_pacing ] );
+        [ Alcotest.test_case "dirty" `Quick test_pacing;
+          Alcotest.test_case "click invalidates visual state" `Quick
+            test_click_invalidates_visual_state ] );
       ( "frame scheduler",
         [ Alcotest.test_case "dirty cycle" `Quick test_frame_dirty_cycle;
           Alcotest.test_case "pacing" `Quick test_frame_pacing;

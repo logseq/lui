@@ -1875,6 +1875,7 @@ module Ui = struct
              in
              let moved = focus <> Lui_focus.focused t.focus in
              let selection = t.selection in
+             let previous_highlight = hl_item t in
              focus_move t store focus;
              (if moved then emit_all [ Focus_changed focus ]);
              (* Selection: click sets the caret, shift-click
@@ -1918,7 +1919,9 @@ module Ui = struct
                 pressed list-item becomes the highlight *)
              t.gesture <-
                Lui_gesture.note_list_context store t.gesture ~path;
-             t.dirty <- true;
+             if Lui_selection.text selection <> Lui_selection.text t.selection
+                || previous_highlight <> hl_item t
+             then t.dirty <- true;
              run m)
         | Input.Right ->
           let dx, dy = x *. t.scale, y *. t.scale in
@@ -2032,8 +2035,7 @@ module Ui = struct
                   :: !acts
               | None -> ())
            end);
-          t.pointer <- Lui_pointer.clear_press t.pointer;
-          t.dirty <- true
+          t.pointer <- Lui_pointer.clear_press t.pointer
         | _ -> ())
      | Input.Text_input _ when suppress_space || suppress_return ->
        on_component_input ()
@@ -2547,9 +2549,15 @@ module Ui = struct
       Lui_host.invalidate_paint host;
       t.tooltip_layout_dirty <- false
     end;
-    t.dirty || Lui_host.wants_repaint host
+    (* A press and release can arrive before the next frame. Compare
+       the final state with what was painted to coalesce that click. *)
+    t.dirty || t.paint_snap.ps_pressed <> pressed t || Lui_host.wants_repaint host
 
-  let frame_done t = t.dirty <- false
+  let frame_done t =
+    t.dirty <- false;
+    let pressed = pressed t in
+    if t.paint_snap.ps_pressed <> pressed then
+      t.paint_snap <- { t.paint_snap with ps_pressed = pressed }
 end
 
 module Theme = struct
