@@ -8,6 +8,9 @@ The renderer releases background workers and their scratch images while
 preserving damage history. Resume with the same renderer and `render`
 call. Continue to use `release` when discarding the renderer.
 
+Tiles now use 32 framebuffer rows. Size presentation buffers using
+`Lui_raster.Tile_renderer.band_height` and the rectangle passed to `emit`.
+
 ### Application zoom shortcuts in WebView2
 
 Register a host callback if Ctrl+Plus/Equals, Ctrl+Minus and Ctrl+0 should

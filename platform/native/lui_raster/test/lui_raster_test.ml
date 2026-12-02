@@ -652,7 +652,9 @@ let test_caller_rendering_domain () =
         Alcotest.(check int) "caller work avoids an extra resident domain" (workers-1)
           (Lui_raster.Tile_renderer.background_domains renderer)
       done;
-      Alcotest.(check int) "each complete band uploads exactly once" 20 !bands;
+      let rows = Lui_raster.Tile_renderer.band_height in
+      let expected_bands = 2 * ((s.height + rows - 1) / rows) in
+      Alcotest.(check int) "each complete band uploads exactly once" expected_bands !bands;
       Alcotest.(check bool) "uploads remain on the caller domain" true !on_caller);
     Alcotest.(check int) "release removes resident domains" 0
       (Lui_raster.Tile_renderer.background_domains renderer)
