@@ -118,25 +118,24 @@ let tab_strip ?key ?tab_width ?editing ?on_tab_selected ?on_tab_closed
             Signal.set drag_state (Some { drag with target_index })
       | _ -> ()
     in
-    let release detail id =
-      let drag = Signal.get_state drag_state in
-      let dragged =
-        match drag with
-        | Some drag when drag.drag_id = id ->
-            Float.abs (detail.Lui_protocol.x -. drag.start_x) > click_slop_px
-        | _ -> false
-      in
-      finish_drag drag true;
-      if not dragged then begin
-        Option.iter (fun f -> f id) on_tab_selected;
-        let now = Lui_clock.now (Lui_ui.clock context) in
-        let previous_id, previous_at = !last_click in
-        last_click := (id, now);
-        if previous_id = id && now -. previous_at <= double_click_ms then begin
-          last_click := ("", -.double_click_ms);
-          Option.iter (fun f -> f id) on_tab_rename_requested
+    let release detail _id =
+      match Signal.get_state drag_state with
+      | None -> ()   (* already released through a sibling or ancestor *)
+      | Some drag ->
+        let dragged =
+          Float.abs (detail.Lui_protocol.x -. drag.start_x) > click_slop_px
+        in
+        finish_drag (Some drag) true;
+        if not dragged then begin
+          Option.iter (fun f -> f drag.drag_id) on_tab_selected;
+          let now = Lui_clock.now (Lui_ui.clock context) in
+          let previous_id, previous_at = !last_click in
+          last_click := (drag.drag_id, now);
+          if previous_id = drag.drag_id && now -. previous_at <= double_click_ms then begin
+            last_click := ("", -.double_click_ms);
+            Option.iter (fun f -> f drag.drag_id) on_tab_rename_requested
+          end
         end
-      end
     in
     let cancel_drag id =
       match Signal.get_state drag_state with
@@ -197,13 +196,21 @@ let tab_strip ?key ?tab_width ?editing ?on_tab_selected ?on_tab_closed
         ~background:
           (if selected_here then Tokens.color_value `surface_raised
            else Tokens.color_value `transparent)
-        ~pointer_capture:reorderable
         ~accessibility_identifier:("tab-" ^ item.id)
         ~data_attrs:[ "role", "tab" ]
         ~on_pointer_down:(fun detail -> press detail item.id index (float width))
-        ~on_pointer_move:(fun detail -> drag_move detail item.id)
-        ~on_pointer_up:(fun detail -> release detail item.id)
-        ~on_pointer_cancel:(fun _ -> cancel_drag item.id)
+        ~on_pointer_move:(fun detail ->
+          match Signal.get_state drag_state with
+          | Some drag -> drag_move detail drag.drag_id
+          | None -> ())
+        ~on_pointer_up:(fun detail ->
+          match Signal.get_state drag_state with
+          | Some drag -> release detail drag.drag_id
+          | None -> ())
+        ~on_pointer_cancel:(fun _ ->
+          match Signal.get_state drag_state with
+          | Some drag -> cancel_drag drag.drag_id
+          | None -> ())
         [ content ]
     in
     let strip =
@@ -224,6 +231,27 @@ let tab_strip ?key ?tab_width ?editing ?on_tab_selected ?on_tab_closed
               ~accessibility_identifier:"tab-strip-new"
               ~label:"New tab" ~on_press:handler [] ]
     in
+    let strip_move detail =
+      match Signal.get_state drag_state with
+      | Some drag -> drag_move detail drag.drag_id
+      | None -> ()
+    in
+    let strip_up detail =
+      match Signal.get_state drag_state with
+      | Some drag -> release detail drag.drag_id
+      | None -> ()
+    in
+    let strip_cancel _ =
+      match Signal.get_state drag_state with
+      | Some drag -> cancel_drag drag.drag_id
+      | None -> ()
+    in
     scroll ~orientation:`horizontal ?key ?accessibility_identifier
       [ row ~cross:`center ~gap:(Tokens.space_value (`px 1))
+          ~on_pointer_move:strip_move ~on_pointer_up:strip_up
+          ~on_pointer_cancel:strip_cancel
+          ~on_pointer_leave:(fun () ->
+            match Signal.get_state drag_state with
+            | Some drag -> cancel_drag drag.drag_id
+            | None -> ())
           ([ strip ] @ new_tab_button) ])
