@@ -500,8 +500,12 @@ let test_gradient () =
     [ Lui_protocol.CreateNode (1, Column);
       SetProp
         (1, BackgroundValue,
-          StringValue "linear-gradient(90deg, #ff0000, #0000ff)") ];
-  let s = paint_with (hooks ()) t () in
+          StringValue "linear-gradient(45deg, #ff0000, #0000ff)") ];
+  let placement = Lui_paint.placement_of_rect (rect 16. 24. 200. 80.) in
+  let s =
+    paint_with (hooks ~layout:(fun _ -> placement) ()) t
+      ~width:400 ~height:400 ~scale:2. ()
+  in
   match s.ops with
   | [ Fill f ] ->
     check bool "linear" true (f.fpaint = Linear);
@@ -510,8 +514,8 @@ let test_gradient () =
     (match f.fgradient with
      | (x0, y0, x1, y1) ->
        let near a b = Float.abs (a -. b) < 0.001 in
-       check bool "direction" true
-         (near x0 0. && near y0 0.5 && near x1 1. && near y1 0.5))
+       check bool "device endpoints span the diagonal of an offset box" true
+         (near x0 46. && near y0 134. && near x1 186. && near y1 (-6.)))
   | _ -> fail "expected one Fill op"
 
 let test_gradient_variants () =

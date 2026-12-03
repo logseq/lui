@@ -1,5 +1,15 @@
 # LUI API migration guide
 
+### Native background gradient endpoints
+
+The experimental SDL renderer resolves gradient backgrounds against the
+device-pixel box and moves the endpoints with the box in retained paint.
+Existing view code needs no changes. For example,
+`~background:"linear-gradient(0deg, #f7f7f7, #eaeaea)"` now places the
+first color at the bottom and the second at the top. Code constructing
+`Lui_scene.Fill` directly continues to supply absolute device-pixel
+endpoints for `Linear` and `Oklab` paints.
+
 ### macOS video track orientation
 
 `Lui_media.video_natural_size` and `Lui_media.current_frame` now include
