@@ -1315,6 +1315,11 @@ module Ui = struct
   and perform_all t store m_acts =
     List.concat_map (perform t store) m_acts
 
+  let dismiss_menu_on_outside_press t store path =
+    let overlay, actions = Lui_overlay.close_on_outside_press store t.overlay path in
+    t.overlay <- overlay;
+    ignore (perform_all t store actions)
+
   let apply_text ?(source = `Typing) t store session actions =
     let node = Lui_text_input.node session in
     let previous_text = shadow t in
@@ -1836,12 +1841,7 @@ module Ui = struct
           let path = hit_path ?spatial store rects ~x:dx ~y:dy in
           t.drag <- Lui_drag.note_down t.drag ~x ~y;
           t.gesture <- Lui_gesture.reset_typeahead t.gesture;
-          (* a press outside the open menu closes it host-side *)
-          (let ov', m =
-             Lui_overlay.close_on_outside_press store t.overlay path
-           in
-           t.overlay <- ov';
-           run m);
+          dismiss_menu_on_outside_press t store path;
           (* overlay press semantics: a modal surface swallows
              outside presses entirely; a light-dismissible one
              emits its Dismiss *)

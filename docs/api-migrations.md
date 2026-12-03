@@ -235,6 +235,19 @@ resolved background has fully opaque color stops. Resolve the style with
 `Lui_paint.resolve_style` first and account for node and ancestor opacity
 separately.
 
+### Dismiss native menus on host-owned pointer presses
+
+Custom window hosts handling a primary pointer press outside
+`Lui_window.Ui.handle` can apply the same menu dismissal with the current
+hit path before processing the press.
+
+```ocaml
+Lui_window.Ui.dismiss_menu_on_outside_press ui store path;
+handle_host_press ()
+```
+
+Hosts that pass primary presses to `Ui.handle` already get this behavior.
+
 ### Host-owned menu visibility in native accessibility
 
 Native layout gives icon-only menu triggers a 32 × 32 logical-pixel size.
