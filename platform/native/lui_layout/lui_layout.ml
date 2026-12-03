@@ -3018,15 +3018,20 @@ let attach_child ctx ~parent:p ~child:c =
   mark_affected ctx o
 
 let detach_child ctx ~parent:p ~child:c =
-  Hashtbl.remove ctx.sparent c;
-  (* Replay this unlink against the mirror, rather than the final store
-     state: later subtree drops still need their recorded descendants. *)
-  Hashtbl.replace ctx.pkids p (List.filter (fun e -> e.raw <> c) (pkids_of ctx p));
-  commit ctx p;
-  let o = children_owner ctx p in
-  restyle_content_owner ctx o;
-  (if index_sensitive (kind_of ctx o) then restyle_children_of ctx o);
-  mark_affected ctx o
+  match Hashtbl.find_opt ctx.pkids p with
+  | Some entries ->
+    (* A reveal can already have built the child under its new parent. *)
+    if Hashtbl.find_opt ctx.sparent c = Some p then Hashtbl.remove ctx.sparent c;
+    (* Replay against the mirror so later drops can still find their
+       descendants. An unmounted parent must not get a shadow entry:
+       a later attachment would mistake it for a mounted parent. *)
+    Hashtbl.replace ctx.pkids p (List.filter (fun e -> e.raw <> c) entries);
+    commit ctx p;
+    let o = children_owner ctx p in
+    restyle_content_owner ctx o;
+    (if index_sensitive (kind_of ctx o) then restyle_children_of ctx o);
+    mark_affected ctx o
+  | None -> ()
 
 (* The store link is already gone (drop/recreate): find the old raw
    parent in the shadow, drop the entry, keep the subtree for reuse. *)
@@ -3075,13 +3080,15 @@ let restyle_self ctx id =
    children's styles and possibly their order — restyle them all
    against the current parent inputs. *)
 let restyle_children ctx id =
-  let o = children_owner ctx id in
-  sync_entries ctx id;
-  commit ctx id;
-  iter_produced_indices ctx o (pkids_of ctx id) (fun g index ->
-    Hashtbl.replace ctx.owner g o;
-    restyle_gen_at ctx o g index);
-  mark_affected ctx o
+  if Hashtbl.mem ctx.pkids id then begin
+    let o = children_owner ctx id in
+    sync_entries ctx id;
+    commit ctx id;
+    iter_produced_indices ctx o (pkids_of ctx id) (fun g index ->
+      Hashtbl.replace ctx.owner g o;
+      restyle_gen_at ctx o g index);
+    mark_affected ctx o
+  end
 
 (* A journal op landed on a live virtual list or inside one: rows
    index a logical model that may have changed and row subtrees are
