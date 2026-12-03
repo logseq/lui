@@ -1,17 +1,14 @@
 # LUI API migration guide
 
-### Dismiss native menus on host-owned pointer presses
+### Native background gradient endpoints
 
-Custom window hosts handling a primary pointer press outside
-`Lui_window.Ui.handle` can apply the same menu dismissal with the current
-hit path before processing the press.
-
-```ocaml
-Lui_window.Ui.dismiss_menu_on_outside_press ui store path;
-handle_host_press ()
-```
-
-Hosts that pass primary presses to `Ui.handle` already get this behavior.
+The experimental SDL renderer resolves gradient backgrounds against the
+device-pixel box and moves the endpoints with the box in retained paint.
+Existing view code needs no changes. For example,
+`~background:"linear-gradient(0deg, #f7f7f7, #eaeaea)"` now places the
+first color at the bottom and the second at the top. Code constructing
+`Lui_scene.Fill` directly continues to supply absolute device-pixel
+endpoints for `Linear` and `Oklab` paints.
 
 ### macOS video track orientation
 
@@ -227,6 +224,19 @@ can leave the visible portion available for interaction.
 resolved background has fully opaque color stops. Resolve the style with
 `Lui_paint.resolve_style` first and account for node and ancestor opacity
 separately.
+
+### Dismiss native menus on host-owned pointer presses
+
+Custom window hosts handling a primary pointer press outside
+`Lui_window.Ui.handle` can apply the same menu dismissal with the current
+hit path before processing the press.
+
+```ocaml
+Lui_window.Ui.dismiss_menu_on_outside_press ui store path;
+handle_host_press ()
+```
+
+Hosts that pass primary presses to `Ui.handle` already get this behavior.
 
 ### Host-owned menu visibility in native accessibility
 
