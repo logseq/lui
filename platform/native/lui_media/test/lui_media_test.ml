@@ -315,6 +315,20 @@ let test_video_seek () =
       checkb "pts >= 0.9 after seek" (video_frame_pts v >= 0.9);
       video_close v)
 
+let test_video_seek_end_and_replay () =
+  with_clip ~w:96 ~h:64 ~secs:2.0 (fun path ->
+      let v = must_video path in
+      Fun.protect ~finally:(fun () -> video_close v) (fun () ->
+          let duration = video_duration v in
+          video_seek v duration;
+          checkf "position at end" duration (video_position v);
+          (match current_frame v with
+           | Some (Ok _) -> ()
+           | _ -> failf "no image after seeking to the end");
+          checkb "final frame after seek" (video_frame_pts v > duration -. 0.1);
+          video_play v;
+          checkb "first Play restarts from the beginning" (video_position v < 1.)))
+
 let test_video_ended () =
   with_clip ~w:64 ~h:48 ~secs:0.3 (fun path ->
       let v = must_video path in
@@ -473,6 +487,7 @@ let () =
           Alcotest.test_case "frames change" `Slow
             test_video_frames_change;
           Alcotest.test_case "seek" `Slow test_video_seek;
+          Alcotest.test_case "seek to end and replay" `Slow test_video_seek_end_and_replay;
           Alcotest.test_case "ended" `Slow test_video_ended ] );
       ( "node",
         [ Alcotest.test_case "video_node render" `Slow test_video_node;

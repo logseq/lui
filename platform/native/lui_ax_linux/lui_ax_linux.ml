@@ -811,13 +811,17 @@ let action_profile t (n : Lui_a11y.node_a11y) =
 let node_profile t (n : Lui_a11y.node_a11y) =
   let interfaces, actions = action_profile t n in
   match t.text_editor with
-  | Some (id, editor) when id = n.id && n.role = Extension && not n.state.password ->
-    let editable = editor.editable && not n.state.disabled in
+  | Some (id, editor)
+    when id = n.id && (n.role = Extension || n.role = Text_area) && not n.state.password ->
+    let editable =
+      editor.editable && not n.state.disabled
+      && not (n.role = Text_area && n.state.read_only) in
     let state = { n.state with focusable = true; read_only = not editable } in
     let text_node = { n with role = Text_area; state } in
     let states = List.sort_uniq compare
         (state_selectable_text :: stateset_of (parent_role_of t n) text_node) in
-    let interfaces = interfaces @ (if editable then ["Text"; "EditableText"] else ["Text"]) in
+    let interfaces = if List.mem "Text" interfaces then interfaces else interfaces @ ["Text"] in
+    let interfaces = if editable then interfaces @ ["EditableText"] else interfaces in
     role_text, states, interfaces, actions, Some editor, Some editor.text
   | _ ->
     served_role n, stateset_of (parent_role_of t n) n, interfaces, actions, None, text_of n
@@ -1058,6 +1062,10 @@ let diff_served t s ?edit_start (n : Lui_a11y.node_a11y) =
     (List.sort_uniq compare (s.states @ new_states));
   (match s.editor, editor, s.text, new_text with
    | Some _, Some _, Some a, Some b when a <> b -> editor_text_change t s ?edit_start a b
+   | Some _, None, Some a, Some b
+   | None, Some _, Some a, Some b
+     when o.role = Text_area && n.role = Text_area && a <> b ->
+       editor_text_change t s a b
    | None, None, Some a, Some b when a <> b -> text_change t s ~old:a ~new_:b ()
    | None, None, None, Some b -> text_change t s ~old:"" ~new_:b ()
    | None, None, Some a, None -> text_change t s ~old:a ~new_:"" ()

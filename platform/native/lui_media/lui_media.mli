@@ -132,9 +132,13 @@ val video_close : video -> unit
     raise [Invalid_argument]. *)
 
 val video_play : video -> unit
+(** Start playback. At the end, including after seeking to the duration,
+    playback restarts at the beginning. *)
+
 val video_pause : video -> unit
 val video_seek : video -> float -> unit
-(** Seek to [t] seconds (clamped). The next pull decodes from there. *)
+(** Seek to [t] seconds (clamped). On macOS, seeking to the duration
+    keeps the position at the end and displays the last video frame. *)
 
 val video_set_rate : video -> float -> unit
 val video_rate : video -> float
@@ -152,8 +156,8 @@ val video_duration : video -> float
 val video_position : video -> float
 val video_status : video -> player_state
 val video_natural_size : video -> int * int
-(** Decoded frame size (pixels), before any rotation metadata — the
-    frames are delivered unrotated at v1. *)
+(** Displayed frame size in pixels. On macOS, quarter turns and mirroring in
+    the video track metadata are applied to both the size and frame pixels. *)
 
 val video_on_ended : video -> (video -> unit) -> unit
 val video_has_new_frame : video -> bool
