@@ -287,6 +287,10 @@ let test_gl_render () =
       Alcotest.(check bool) "same scene, same pixels" true
         (Bytes.equal f1 f2);
       Alcotest.(check int) "frame size" (4 * dw * dh) (Bytes.length f1);
+      if dw > 2 && dh > 2 then
+        let d = 4 * (2 * dw + 2) in
+        Alcotest.(check int) "fullscreen fill background" 200
+          (Char.code (Bytes.get f1 d));
       (* A pixel inside the red fill at (8,8)+(32,32), outside the
          clip's green: red is byte 2 of premultiplied BGRA. *)
       let cx = 10 and cy = 10 in
