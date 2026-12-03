@@ -95,20 +95,19 @@ let tab_strip ?key ?tab_width ?editing ?on_tab_selected ?on_tab_closed
       match detail_drag with
       | Some { drag_id; origin_index; target_index; _ } ->
           Signal.set drag_state None;
-          if commit && target_index <> origin_index then
+          if commit && reorderable && target_index <> origin_index then
             Option.iter (fun f -> f drag_id target_index) on_tab_moved
       | None -> ()
     in
     let press detail id index width =
-      if reorderable then
-        Signal.set drag_state
-          (Some
-             { drag_id = id; start_x = detail.Lui_protocol.x;
-               origin_index = index; target_index = index; width })
+      Signal.set drag_state
+        (Some
+           { drag_id = id; start_x = detail.Lui_protocol.x;
+             origin_index = index; target_index = index; width })
     in
     let drag_move detail id =
       match Signal.get_state drag_state with
-      | Some drag when drag.drag_id = id ->
+      | Some drag when drag.drag_id = id && reorderable && drag.width > 0. ->
           let slots =
             int_of_float
               (Float.round ((detail.Lui_protocol.x -. drag.start_x) /. drag.width))
