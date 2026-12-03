@@ -6413,6 +6413,87 @@ let tests =
     Alcotest.test_case "native bridge entry" `Quick test_native_bridge ]
 end
 
+
+(* ---- tab strip (ADR 0008) ---- *)
+
+let strip_fixture events =
+  let view _context _model_source _send =
+    Lui_tab_strip.tab_strip
+      ~tabs:
+        [ Lui_tab_strip.tab ~id:"a" ~title:"Alpha" ();
+          Lui_tab_strip.tab ~id:"b" ~title:"Beta" ();
+          Lui_tab_strip.tab ~id:"c" ~title:"Gamma" () ]
+      ~selected:"a" ~tab_width:100
+      ~on_tab_selected:(fun id -> events := `Selected id :: !events)
+      ~on_tab_closed:(fun id -> events := `Closed id :: !events)
+      ~on_tab_moved:(fun id index -> events := `Moved (id, index) :: !events)
+      ()
+  in
+  let app =
+    Lui_app.create (recording_backend ()) ()
+      (fun model _action -> model)
+      (fun ctx model send -> view ctx model send)
+  in
+  ignore (Lui_app.start app);
+  flush_app app;
+  app
+
+let node_with_identifier identifier =
+  List.find_map
+    (function
+     | Lui_protocol.SetProp (id, Lui_protocol.AccessibilityIdentifier,
+                             Lui_protocol.StringValue value)
+       when String.equal value identifier -> Some id
+     | _ -> None)
+    (all_ops ())
+
+let detail x = { Lui_protocol.x; y = 4.; modifiers = 0; button = 0; target_class = "" }
+
+let test_tab_strip_mount () =
+  let events = ref [] in
+  ignore (strip_fixture events);
+  Alcotest.(check bool) "tab a mounted" true (node_with_identifier "tab-a" <> None);
+  Alcotest.(check bool) "tab b mounted" true (node_with_identifier "tab-b" <> None);
+  Alcotest.(check bool) "tab c mounted" true (node_with_identifier "tab-c" <> None)
+
+let test_tab_strip_select_on_click () =
+  let events = ref [] in
+  let app = strip_fixture events in
+  let node = Option.get (node_with_identifier "tab-b") in
+  ignore (Lui_app.dispatch_event app (Lui_protocol.PointerDown (node, detail 10.)));
+  flush_app app;
+  ignore (Lui_app.dispatch_event app (Lui_protocol.PointerUp (node, detail 12.)));
+  flush_app app;
+  Alcotest.(check bool) "click selects" true
+    (List.exists (function `Selected "b" -> true | _ -> false) !events)
+
+let test_tab_strip_drag_reorder () =
+  let events = ref [] in
+  let app = strip_fixture events in
+  let node = Option.get (node_with_identifier "tab-a") in
+  ignore (Lui_app.dispatch_event app (Lui_protocol.PointerDown (node, detail 10.)));
+  flush_app app;
+  ignore (Lui_app.dispatch_event app (Lui_protocol.PointerMove (node, detail 260.)));
+  flush_app app;
+  ignore (Lui_app.dispatch_event app (Lui_protocol.PointerUp (node, detail 260.)));
+  flush_app app;
+  Alcotest.(check bool) "drag beyond two slots moves the tab" true
+    (List.exists (function `Moved ("a", 2) -> true | _ -> false) !events);
+  Alcotest.(check bool) "a drag is not a click" false
+    (List.exists (function `Selected _ -> true | _ -> false) !events)
+
+let test_tab_strip_drag_cancel () =
+  let events = ref [] in
+  let app = strip_fixture events in
+  let node = Option.get (node_with_identifier "tab-a") in
+  ignore (Lui_app.dispatch_event app (Lui_protocol.PointerDown (node, detail 10.)));
+  flush_app app;
+  ignore (Lui_app.dispatch_event app (Lui_protocol.PointerMove (node, detail 260.)));
+  flush_app app;
+  ignore (Lui_app.dispatch_event app (Lui_protocol.PointerCancel (node, detail 260.)));
+  flush_app app;
+  Alcotest.(check bool) "cancelled drag commits nothing" true (!events = [])
+
 let () =
   Alcotest.run "lui"
     [
@@ -6633,4 +6714,9 @@ let () =
           Alcotest.test_case "event decoders" `Quick test_split_event_decoders;
           Alcotest.test_case "model reduce" `Quick test_split_model;
         ] );
+      ( "tab_strip",
+        [ Alcotest.test_case "mount renders tab rows" `Quick test_tab_strip_mount;
+          Alcotest.test_case "click selects" `Quick test_tab_strip_select_on_click;
+          Alcotest.test_case "drag reorders" `Quick test_tab_strip_drag_reorder;
+          Alcotest.test_case "cancel commits nothing" `Quick test_tab_strip_drag_cancel ] );
     ]

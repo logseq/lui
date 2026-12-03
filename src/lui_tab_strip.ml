@@ -198,7 +198,7 @@ let tab_strip ?key ?tab_width ?editing ?on_tab_selected ?on_tab_closed
            else Tokens.color_value `transparent)
         ~pointer_capture:reorderable
         ~accessibility_identifier:("tab-" ^ item.id)
-        ~data_attrs:[ "tab-id", item.id; "role", "tab" ]
+        ~data_attrs:[ "role", "tab" ]
         ~on_pointer_down:(fun detail -> press detail item.id index (float width))
         ~on_pointer_move:(fun detail -> drag_move detail item.id)
         ~on_pointer_up:(fun detail -> release detail item.id)
