@@ -233,6 +233,48 @@ let test_split_reduced_motion_and_drag () =
     SetProp (1, ProgressValue, FloatValue 0.4)]));
   check (float 0.00001) "zero duration updates immediately" 0.4 (split_value h)
 
+let spring_split () =
+  let h = make () in
+  Lui_host.tick h ~now:0.;
+  ignore (Lui_host.apply_batch h (batch
+    [CreateNode (1, Split); SetProp (1, ResizeDuration, IntValue 250);
+     SetProp (1, ResizeEasing, StringValue "spring");
+     SetProp (1, ProgressValue, FloatValue 0.2)]));
+  ignore (Lui_host.repaint h);
+  h
+
+let test_split_spring_transition () =
+  let h = spring_split () in
+  Lui_host.tick h ~now:1.;
+  ignore (Lui_host.apply_batch h (batch [SetProp (1, ProgressValue, FloatValue 0.8)]));
+  check (float 0.00001) "spring starts at current geometry" 0.2 (split_value h);
+  Lui_host.tick h ~now:1.1;
+  let value = split_value h in
+  check bool "spring geometry advances toward the target" true (value > 0.2 && value < 0.9);
+  ignore (Lui_host.repaint h);
+  check bool "spring animation requests another frame" true (Lui_host.wants_repaint h);
+  (* The ADR spring (response 0.28, damping 0.8) settles within a second. *)
+  Lui_host.tick h ~now:3.;
+  ignore (Lui_host.repaint h);
+  check (float 0.00001) "spring settles at the exact target" 0.8 (split_value h);
+  check bool "settled spring leaves the host idle" false (Lui_host.wants_repaint h)
+
+let test_split_spring_retarget_keeps_moving () =
+  let h = spring_split () in
+  Lui_host.tick h ~now:1.;
+  ignore (Lui_host.apply_batch h (batch [SetProp (1, ProgressValue, FloatValue 0.8)]));
+  Lui_host.tick h ~now:1.2;
+  let displayed = split_value h in
+  check bool "spring is in flight" true (displayed <> 0.8);
+  (* Retarget mid-flight: the channel continues from the displayed value
+     rather than restarting or snapping. *)
+  ignore (Lui_host.apply_batch h (batch [SetProp (1, ProgressValue, FloatValue 0.4)]));
+  check (float 0.00001) "retarget starts from the displayed value" displayed (split_value h);
+  Lui_host.tick h ~now:3.;
+  ignore (Lui_host.repaint h);
+  check (float 0.00001) "retargeted spring settles at the new target" 0.4 (split_value h);
+  check bool "retargeted spring leaves the host idle" false (Lui_host.wants_repaint h)
+
 let popup_fill h =
   List.find_map
     (function
@@ -611,7 +653,9 @@ let () =
                     test_case "split transition" `Quick test_split_transition;
                     test_case "pixel split transition" `Quick test_split_pixel_transition;
                     test_case "split reversal and removal" `Quick test_split_reversal_and_removal;
-                    test_case "reduced motion and drag" `Quick test_split_reduced_motion_and_drag]);
+                    test_case "reduced motion and drag" `Quick test_split_reduced_motion_and_drag;
+                    test_case "split spring transition" `Quick test_split_spring_transition;
+                    test_case "split spring retarget" `Quick test_split_spring_retarget_keeps_moving]);
       ( "dirty",
         [ test_case "create clean" `Quick test_create_clean;
           test_case "apply marks dirty" `Quick test_apply_marks_dirty;

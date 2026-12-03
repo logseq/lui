@@ -1,5 +1,48 @@
 # LUI API migration guide
 
+### Motion vocabulary, spring transitions, and the tab strip (ADR 0008)
+
+Three additions, all backward compatible:
+
+- `Lui_motion` is the typed motion vocabulary: a `motion` record of
+  animatable `channels` (`Colors`/`Opacity`/`Frame`/`Scale`), a
+  `duration_ms` for timed curves, an `easing` (`Linear`/`Standard`/
+  `Emphasized`) and an optional `spring` of `response`/`damping`.
+  `Lui_motion.Spring` is the physics: fixed-dt substep integration plus
+  an exact value-at-time evaluator. Element-level `~motion` plumbing
+  through the wire schema is a follow-up; today the vocabulary backs the
+  native host's transition engine and is the shared reference for
+  backend implementations.
+- The native backend's `split` transitions with `resize-easing` of
+  `"spring"` are now physically simulated (previously a cubic-Bézier
+  approximation). Response and damping default to the ADR values
+  (response 0.28, damping 0.8 — the 250–300 ms class); elements may
+  override them through the `spring-response`/`spring-damping` float
+  properties once the schema admits them. Retargeting a resize
+  mid-flight now carries the channel's velocity instead of restarting,
+  so hover/drag interruptions stay smooth. Applications that preferred
+  the old timed curve should use `standard` or `emphasized`.
+- `Lui_tab_strip` is the first-class tab strip: an application-owned
+  list of tabs with stable ids, selection, close buttons, dirty/
+  activity/attention badges, inline rename, and — with `~tab_width` —
+  pointer drag reordering. Its callbacks mirror the split extension's
+  wire events (`tab-selected`, `tab-closed`, `tab-moved`, `tab-renamed`,
+  `new-tab-requested`), so a tab strip and a split pane can host the
+  same tab model:
+
+```ocaml
+Lui_tab_strip.tab_strip ~tabs:model.tabs ~selected:model.selected
+  ~tab_width:160
+  ~on_tab_selected:(fun id -> send (Select_tab id))
+  ~on_tab_closed:(fun id -> send (Close_tab id))
+  ~on_tab_moved:(fun id index -> send (Move_tab (id, index)))
+  ~on_tab_renamed:(fun id title -> send (Rename_tab (id, title)))
+  ~on_tab_rename_requested:(fun id -> send (Begin_rename id))
+  ~on_new_tab:(fun () -> send New_tab)
+  ()
+```
+
+
 ### SDL menu trigger icon opacity
 
 `MenuTrigger` accepts the float properties `IconOpacity`,
