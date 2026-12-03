@@ -2746,6 +2746,7 @@
       "pressed-icon-opacity",
       "accessibility-label",
       "enabled",
+      "background",
       "foreground",
       "style-class",
       "data-attrs",

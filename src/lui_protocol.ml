@@ -1406,7 +1406,7 @@ let property_supported kind property =
       || property = PressedIconOpacity
       || property = TextAlignment
       || property = AccessibilityLabel || property = Enabled
-      || property = ForegroundValue || property = StyleClass
+      || property = BackgroundValue || property = ForegroundValue || property = StyleClass
       || property = PointerEnabled || property = DataAttrs
     | FilePicker ->
       property = PickerRequest || property = PickerTypes
