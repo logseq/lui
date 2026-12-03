@@ -84,6 +84,11 @@ type layout_state = {
   lchanges : unit -> (int, unit) Hashtbl.t;
 }
 
+(* An in-flight property transition. Timed easings interpolate from
+   [from_value] over [duration]; springs advance physics instead —
+   [x]/[v]/[advanced] carry the live channel state so a retargeted
+   animation continues from the current value *and velocity* instead of
+   restarting (ADR 0008: interruption is the common case). *)
 type transition = {
   property : Lui_protocol.property;
   from_value : float;
@@ -91,6 +96,10 @@ type transition = {
   started : float;
   duration : float;
   easing : string;
+  spring : Lui_motion.spring option;
+  mutable x : float;
+  mutable v : float;
+  mutable advanced : float;
 }
 
 type scroll_placement = {
@@ -645,14 +654,39 @@ let tick h ~now =
     Hashtbl.filter_map_inplace (fun id motion ->
       if not (Lui_store.mem h.store id) then None
       else begin
-        let progress = min 1. ((now -. motion.started) /. motion.duration) in
-        let value = if progress >= 1. then motion.target
-          else motion.from_value +.
-            (motion.target -. motion.from_value) *. eased motion.easing progress in
-        let value = if motion.property = Lui_protocol.ProgressValue
+        let clamped value =
+          if motion.property = Lui_protocol.ProgressValue
           then max 0. (min 1. value) else max 0. value in
-        set_transition_value h id motion.property value;
-        if progress >= 1. then None else Some motion
+        match motion.spring with
+        | Some spring ->
+            (* Physics channels advance in fixed-dt substeps from the
+               last integration timestamp — correct under any frame
+               cadence, and retargeting continues from the live
+               velocity. *)
+            let dt = now -. motion.advanced in
+            if dt < 0. then Some motion
+            else begin
+              let state = Lui_motion.Spring.step spring ~target:motion.target ~dt
+                (Lui_motion.Spring.state ~x:motion.x ~v:motion.v) in
+              motion.x <- state.x;
+              motion.v <- state.v;
+              motion.advanced <- now;
+              if Lui_motion.Spring.settled spring ~target:motion.target state then begin
+                set_transition_value h id motion.property (clamped motion.target);
+                None
+              end
+              else begin
+                set_transition_value h id motion.property (clamped motion.x);
+                Some motion
+              end
+            end
+        | None ->
+            let progress = min 1. ((now -. motion.started) /. motion.duration) in
+            let value = if progress >= 1. then motion.target
+              else motion.from_value +.
+                (motion.target -. motion.from_value) *. eased motion.easing progress in
+            set_transition_value h id motion.property (clamped value);
+            if progress >= 1. then None else Some motion
       end) h.transitions
 
 let set_reduced_motion h enabled =
@@ -702,10 +736,34 @@ let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
           if duration > 0 then begin
             let easing = Option.value ~default:"standard"
               (Lui_store.string_prop h.store id "resize-easing") in
+            (* [spring] easing means physics on this host: response and
+               damping read from the element's props, defaulting to the
+               ADR 0008 split values (response 0.28, damping 0.8 — the
+               250–300 ms class). The duration prop stays the opt-in. *)
+            let spring =
+              if easing <> "spring" then None
+              else
+                let response = Option.value ~default:0.28
+                  (Lui_store.float_prop h.store id "spring-response")
+                and damping = Option.value ~default:0.8
+                  (Lui_store.float_prop h.store id "spring-damping") in
+                if response > 0. && damping > 0.
+                then Some Lui_motion.{ response; damping }
+                else None in
             (match Hashtbl.find_opt h.transitions id with
              | Some motion when motion.property = property && motion.target = target -> ()
-             | _ -> Hashtbl.replace h.transitions id
-                 {property;from_value;target;started;duration=float duration /. 1000.;easing});
+             | previous_motion ->
+                 (* Retarget smoothly: the new channel starts at the
+                    current value and — for springs — carries the
+                    in-flight velocity instead of restarting. *)
+                 let v =
+                   match previous_motion, spring with
+                   | Some motion, Some _ when motion.property = property -> motion.v
+                   | _ -> 0. in
+                 Hashtbl.replace h.transitions id
+                   { property; from_value; target; started;
+                     duration = float duration /. 1000.; easing; spring;
+                     x = from_value; v; advanced = started });
             set_transition_value h id property from_value
           end else Hashtbl.remove h.transitions id
       | _ -> Hashtbl.remove h.transitions id) previous;
