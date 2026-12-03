@@ -822,6 +822,8 @@ let rec apply_property renderer queue_split node kind dom_node property
   | (MarginValue | MarginHorizontal | MarginVertical | MarginTop
     | MarginRight | MarginBottom | MarginLeft), IntValue _ ->
       refresh_spacing renderer node dom_node ~margin:true
+  | BackgroundValue, StringValue background when kind = MenuTrigger ->
+      set_style dom_node "--lui-menu-trigger-bg" (Util.web_color_value background)
   | BackgroundValue, StringValue background ->
       set_style dom_node "background"
         ("var(--lui-current-focus-within-bg, var(--lui-current-selected-bg, var(--lui-current-pressed-bg, var(--lui-current-hover-bg, "
@@ -1302,6 +1304,8 @@ let remove_property renderer queue_split node kind dom_node property =
        | MarginValue | MarginHorizontal | MarginVertical | MarginTop
        | MarginRight | MarginBottom | MarginLeft ->
            refresh_spacing renderer node dom_node ~margin:true
+       | BackgroundValue when kind = MenuTrigger ->
+           set_style dom_node "--lui-menu-trigger-bg" ""
        | BackgroundValue -> set_style dom_node "background" ""
        | ForegroundValue -> set_style dom_node "color" ""
        | BorderColorValue -> set_style dom_node "border-color" ""

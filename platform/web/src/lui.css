@@ -1360,6 +1360,11 @@ body {
     border-radius: 0;
   }
 
+  /* Keep the authored resting fill below the menu's highlight styles. */
+  .lui-menu-item[style*="--lui-menu-trigger-bg"] {
+    background: var(--lui-menu-trigger-bg);
+  }
+
   .lui-menu-item[data-selected]:not([data-highlighted]) {
     background-color: var(--color-accent);
     color: var(--color-accent-foreground);
