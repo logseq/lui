@@ -596,16 +596,23 @@ let build_kids rt store (f : frag) id =
   List.iter (fun (k, _) -> Hashtbl.replace rt.fparent k id) f.kids;
   f.rekids <- false
 
-(* Uniform-translation re-derivation: only these fields carry
-   absolute coordinates — gradient vectors are unit-space, [isrc] is
-   texture-space, radii/borders/shadow-offsets are relative, and the
-   [fx] buffer's shader params are opaque (its presence disables the
-   fast path). *)
+(* Uniform-translation re-derivation shifts device-space coordinates.
+   Stripe parameters, radii, borders and shadow offsets are relative,
+   and [isrc] is texture-space. The opaque shader params in the [fx]
+   buffer disable the fast path. *)
 let shift r dx dy = { r with x = r.x +. dx; y = r.y +. dy }
 
 let translate_op dx dy (op : op) : op =
   match op with
-  | Fill fl -> Fill { fl with frect = shift fl.frect dx dy }
+  | Fill fl ->
+    let fgradient =
+      match fl.fpaint with
+      | Solid | Stripes -> fl.fgradient
+      | Linear | Oklab ->
+        let x0, y0, x1, y1 = fl.fgradient in
+        (x0 +. dx, y0 +. dy, x1 +. dx, y1 +. dy)
+    in
+    Fill { fl with frect = shift fl.frect dx dy; fgradient }
   | Shadow s ->
     Shadow
       { s with srect = shift s.srect dx dy;
