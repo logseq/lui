@@ -173,9 +173,10 @@ let tab_strip ?key ?tab_width ?editing ?on_tab_selected ?on_tab_closed
                   ~accessibility_identifier:"tab-rename"
                   ~on_input:(fun value -> Signal.set rename_text value)
                   ~on_submit:(fun () ->
-                    Option.iter
-                      (fun f -> f item.id (Signal.get_state rename_text))
-                      on_tab_renamed)
+                    (* an untouched field submits empty: keep the title *)
+                    let value = Signal.get_state rename_text in
+                    let value = if value = "" then item.title else value in
+                    Option.iter (fun f -> f item.id value) on_tab_renamed)
                   [] ]
             else
               [ text ~value:item.title ~role:`subheadline
