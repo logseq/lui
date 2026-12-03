@@ -285,14 +285,13 @@ let video_close v =
 
 let video_play v =
   if v.vclosed then invalid_arg "Lui_media: video closed";
-  (match v.vstate with
-   | Ended ->
-     v.eof <- false;
-     v.pend <- None;
-     c_video_seek v.vh 0.;
-     ignore (prime v);
-     v.base <- 0.
-   | _ -> ());
+  if v.vstate = Ended || (v.vdur > 0. && v.base >= v.vdur) then begin
+    v.eof <- false;
+    v.pend <- None;
+    c_video_seek v.vh 0.;
+    prime v;
+    v.base <- 0.
+  end;
   v.t0 <- now ();
   v.vstate <- Playing;
   c_video_transport_control v.vh true v.rate_f
