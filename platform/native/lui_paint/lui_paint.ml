@@ -213,6 +213,9 @@ let prop_coverage =
     ("shadow", Painted);
     ("hover-background", Painted);
     ("hover-opacity", Painted);
+    ("icon-opacity", Painted);
+    ("hover-icon-opacity", Painted);
+    ("pressed-icon-opacity", Painted);
     ("hover-shadow", Painted);
     ("pressed-background", Painted);
     ("pressed-opacity", Painted);
@@ -2204,7 +2207,7 @@ let menu_selection_ops ctx store id r alpha fg =
    rect, keeping the same visual gap. Icon-only nodes keep the
    centered slot from [control_icon_ops]. Like there, the [icon]
    prop gates the image lookup. *)
-let labeled_content_ops ctx store id r alpha ~fg ~placeholder_ok =
+let labeled_content_ops ?icon_alpha ctx store id r alpha ~fg ~placeholder_ok =
   (* menu-item owns a fixed leading icon slot: its box branch paints the
      glyph through [control_icon_ops] and [text_placement_of] already
      reserves the slot in the label pad. Painting the side-slot icon here
@@ -2219,6 +2222,7 @@ let labeled_content_ops ctx store id r alpha ~fg ~placeholder_ok =
       has_control_icon_slot store id )
   with
   | Some img0, true -> (
+    let icon_alpha = Option.value ~default:alpha icon_alpha in
     let has_label =
       (match pstr store id "text" with
        | Some t -> t <> ""
@@ -2228,7 +2232,8 @@ let labeled_content_ops ctx store id r alpha ~fg ~placeholder_ok =
       | Some t -> t <> ""
       | None -> false
     in
-    if not has_label then control_icon_ops ctx store id r alpha
+    if not has_label then
+      if icon_alpha <= 0. then [] else control_icon_ops ctx store id r icon_alpha
     else
       let s = ctx.scale in
       let size = Float.min (16. *. s) (Float.max 0. (r.h -. 2.)) in
@@ -2250,23 +2255,28 @@ let labeled_content_ops ctx store id r alpha ~fg ~placeholder_ok =
               x = r.x +. size +. gap;
               w = Float.max 0. (r.w -. size -. gap) }
         in
-        (* rasterize at the slot size when the host can — [image_of]
-           answers at the node's own rect, which squishes an icon
-           glyph on a wide list/button row. The rect is logical px. *)
-        let img =
-          match
-            ctx.hooks.image_in id (rect 0. 0. (size /. s) (size /. s))
-          with
-          | Some i -> i
-          | None -> img0
-        in
-        Image
-          { irect2 = dst; iradii = (0., 0., 0., 0.);
-            icontinuous = false; iimage = img;
-            isrc =
-              { x = 0.; y = 0.; w = float img.iw; h = float img.ih };
-            igrayscale = false; iopacity = alpha }
-        :: text_ops ~fg ctx store id text_r alpha ~placeholder_ok)
+        let text = text_ops ~fg ctx store id text_r alpha ~placeholder_ok in
+        (* Image ops use zero alpha as an opaque sentinel. Preserve the
+           label's slot geometry when the authored opacity hides the glyph. *)
+        if icon_alpha <= 0. then text
+        else
+          (* rasterize at the slot size when the host can — [image_of]
+             answers at the node's own rect, which squishes an icon
+             glyph on a wide list/button row. The rect is logical px. *)
+          let img =
+            match
+              ctx.hooks.image_in id (rect 0. 0. (size /. s) (size /. s))
+            with
+            | Some i -> i
+            | None -> img0
+          in
+          Image
+            { irect2 = dst; iradii = (0., 0., 0., 0.);
+              icontinuous = false; iimage = img;
+              isrc =
+                { x = 0.; y = 0.; w = float img.iw; h = float img.ih };
+              igrayscale = false; iopacity = icon_alpha }
+          :: text)
   | _ -> text_ops ~fg ctx store id r alpha ~placeholder_ok
 
 (* vertical scrollbar thumb inside a scroll container's clip. *)
@@ -3170,7 +3180,30 @@ let paint_own ctx store id st kind r rs alpha =
     | "number-stepper" ->
       box_ops ctx store id rs r alpha
       @ control_icon_ops ctx store id r alpha
-    | "button" | "toggle-button" | "toggle" | "menu-trigger"
+    | "menu-trigger" ->
+      let opacity = Option.value ~default:1. (pnum store id "icon-opacity") in
+      let opacity =
+        if st.hovered then
+          Option.value ~default:opacity (pnum store id "hover-icon-opacity")
+        else opacity
+      in
+      let opacity =
+        if st.pressed then
+          Option.value ~default:opacity (pnum store id "pressed-icon-opacity")
+        else opacity
+      in
+      let icon_alpha =
+        if opacity = 1. || st.focus_visible
+           || List.exists (fun child ->
+                Lui_store.kind store child = "dropdown-menu"
+                && not (ctx.hooks.hidden child))
+                (Lui_store.child_ids store id)
+        then alpha
+        else alpha *. clamp01 opacity
+      in
+      box_ops ctx store id rs r alpha
+      @ labeled_content_ops ~icon_alpha ctx store id r alpha ~fg ~placeholder_ok:false
+    | "button" | "toggle-button" | "toggle"
     | "bottom-tab" | "list-item" | "swipe-action" | "file-picker" | "step"
     | "list-section-header" | "list-section-footer" | "tab" | "table-cell" ->
       (* labeled chrome: box decoration plus the label through the text

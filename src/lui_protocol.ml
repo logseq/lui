@@ -320,6 +320,9 @@ type property =
   | VirtualRetentionReleases
   | SelectionEnabled
   | EditEnabled
+  | IconOpacity
+  | HoverIconOpacity
+  | PressedIconOpacity
 
 module Property_map =
   Map.Make
@@ -1276,6 +1279,7 @@ let common_property_supported kind property =
   | TargetValue -> kind = Link
   | Opacity ->
     can_contain_children kind || kind = Checkbox || kind = Radio || kind = Icon
+  | IconOpacity | HoverIconOpacity | PressedIconOpacity -> false
   | IndicatorBorderColor | CheckedIndicatorBorderColor -> kind = Checkbox
   | LabelOpacity -> kind = Checkbox || kind = Radio
   | DisplayValue ->
@@ -1398,6 +1402,8 @@ let property_supported kind property =
       || property = PointerEnabled
     | MenuTrigger ->
       property = TextValue || property = InlineIconName
+      || property = IconOpacity || property = HoverIconOpacity
+      || property = PressedIconOpacity
       || property = TextAlignment
       || property = AccessibilityLabel || property = Enabled
       || property = BackgroundValue || property = ForegroundValue || property = StyleClass
@@ -1654,11 +1660,14 @@ let normalize_property_value property value =
       IntValue (max 0 number)
   | TreeLevel, IntValue number ->
       IntValue (max 1 number)
-  | (Opacity | LabelOpacity | HoverOpacity | PressedOpacity | DisabledOpacity), FloatValue number ->
+  | (Opacity | LabelOpacity | HoverOpacity | PressedOpacity | DisabledOpacity
+    | IconOpacity | HoverIconOpacity | PressedIconOpacity), FloatValue number ->
       let number = if is_finite number then number else begin
         let name = match property with
           | Opacity -> "opacity" | LabelOpacity -> "label-opacity"
           | HoverOpacity -> "hover-opacity" | PressedOpacity -> "pressed-opacity"
+          | IconOpacity -> "icon-opacity" | HoverIconOpacity -> "hover-icon-opacity"
+          | PressedIconOpacity -> "pressed-icon-opacity"
           | _ -> "disabled-opacity" in
         Printf.eprintf "LUI numeric normalization: property=%s reason=non-finite fallback=1\n%!" name;
         1.
@@ -1844,7 +1853,8 @@ let property_value_supported property value =
     || value = "strict-origin-when-cross-origin"
     || value = "unsafe-url"
   | TargetValue, StringValue value -> value = "_self" || value = "_blank"
-  | (Opacity | LabelOpacity), FloatValue value ->
+  | (Opacity | LabelOpacity | IconOpacity | HoverIconOpacity
+    | PressedIconOpacity), FloatValue value ->
     is_finite value && value >= 0.0 && value <= 1.0
   | DisplayValue, StringValue value ->
     List.mem value

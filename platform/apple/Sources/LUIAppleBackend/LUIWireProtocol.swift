@@ -337,7 +337,7 @@ enum LUIWireValue: Decodable, Equatable {
         case .target:
             guard let value = stringValue else { return false }
             return value == "_self" || value == "_blank"
-        case .opacity, .labelOpacity:
+        case .opacity, .labelOpacity, .iconOpacity, .hoverIconOpacity, .pressedIconOpacity:
             guard let value = doubleValue else { return false }
             return value.isFinite && value >= 0 && value <= 1
         case .display:
@@ -1719,7 +1719,8 @@ struct LUIRetainedTree {
 
 extension LUIWireValue {
     func normalized(for property: LUIProperty) -> LUIWireValue {
-        if [.opacity, .labelOpacity, .hoverOpacity, .pressedOpacity, .disabledOpacity].contains(property),
+        if [.opacity, .labelOpacity, .hoverOpacity, .pressedOpacity, .disabledOpacity,
+            .iconOpacity, .hoverIconOpacity, .pressedIconOpacity].contains(property),
            let number = doubleValue ?? intValue.map(Double.init) {
             guard number.isFinite else {
                 FileHandle.standardError.write(Data("LUI numeric normalization: property=\(property) reason=non-finite fallback=1\n".utf8))
