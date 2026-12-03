@@ -463,6 +463,8 @@ and fill_op = {
   fpaint : paint;
   fcolor2 : color;
   fgradient : float * float * float * float;
+    (* Linear and Oklab use absolute device-pixel endpoints.
+       Stripes uses a direction, band width and period relative to [frect]. *)
   fborder : float * float * float * float;
   fborder_color : color;
   fdashed : bool;

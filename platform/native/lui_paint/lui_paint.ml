@@ -890,6 +890,17 @@ let opaque_background hooks style =
   | Some (_, c1, c2, _) -> c1.a = 255 && c2.a = 255
   | None -> false
 
+let background_gradient r paint ((x0, y0, x1, y1) as grad) =
+  match paint with
+  | Solid | Stripes -> grad
+  | Linear | Oklab ->
+    let dx = x1 -. x0 and dy = y1 -. y0 in
+    (* Project the box's corners onto the gradient axis, as CSS does. *)
+    let half = (Float.abs (r.w *. dx) +. Float.abs (r.h *. dy)) /. 2. in
+    let cx = r.x +. r.w /. 2. and cy = r.y +. r.h /. 2. in
+    (cx -. dx *. half, cy -. dy *. half,
+     cx +. dx *. half, cy +. dy *. half)
+
 (* One fill op; callers assemble the record fields they need.
    [continuous] draws the radii as squircle corners. *)
 let fill ?(continuous = false) frect fradii ~paint ~c1 ~c2 ~grad ~border ~bcolor ~dashed ~alpha =
@@ -1034,13 +1045,15 @@ let box_ops ctx store id rs r alpha =
         let (p, c1, c2, g) =
           match bg with Some p -> p | None -> transparent_paint
         in
-        [ fill r (corners r radii false) ~paint:p ~c1 ~c2 ~grad:g
+        [ fill r (corners r radii false) ~paint:p ~c1 ~c2
+            ~grad:(background_gradient r p g)
             ~border:bw ~bcolor:bc ~dashed ~alpha ])
     | cs ->
       let base =
         match bg with
         | Some (p, c1, c2, g) ->
-          [ fill r (corners r radii false) ~paint:p ~c1 ~c2 ~grad:g
+          [ fill r (corners r radii false) ~paint:p ~c1 ~c2
+              ~grad:(background_gradient r p g)
               ~border:(0., 0., 0., 0.) ~bcolor:(color 0 0 0 0) ~dashed ~alpha ]
         | None -> []
       in
