@@ -10,6 +10,14 @@ first color at the bottom and the second at the top. Code constructing
 `Lui_scene.Fill` directly continues to supply absolute device-pixel
 endpoints for `Linear` and `Oklab` paints.
 
+### macOS video track orientation
+
+`Lui_media.video_natural_size` and `Lui_media.current_frame` now include
+quarter-turn and mirror transforms from the video track on macOS. Size
+player surfaces from the returned frame dimensions and remove any separate
+rotation for these transforms. For example, a 480 × 270 track with a
+90° display rotation now returns a 270 × 480 frame.
+
 ### WebKitGTK overlay clipping on X11
 
 On X11 servers with window shaping, `Lui_webview.layout_webview_clipped`
@@ -23,6 +31,13 @@ Lui_webview.layout_webview_clipped view ~frame:embed_rect ~clip:visible_rect
 
 Hide the view with `Lui_webview.set_visible view false` when the intersection
 is empty. X11 servers without window shaping keep sizing the view to `clip`.
+
+### Replay after a seek to the end
+
+`Lui_media.video_seek video (Lui_media.video_duration video)` now displays the
+last frame on macOS. The reported position stays at the duration. Call
+`Lui_media.video_play video` once to replay from the beginning. Callers can
+remove their explicit rewind when handling Play at the end.
 
 ### Native menu-item icons use the Web glyph size
 
@@ -619,6 +634,14 @@ its object path and gains the multiline Text role and the
 `org.a11y.atspi.EditableText`. Publish `None` when the editor loses focus.
 Password extensions are excluded. Hosts that omit the snapshot keep their
 existing interfaces and caret handler.
+
+Hosts with a model-backed native textarea can supply the same snapshot
+using the textarea's existing node ID. The node keeps its Text interface
+and object path. For example, publish its current model selection as UTF-8
+byte offsets and route `on_text_edit_request` to that model. A read-only
+textarea exposes the selection through Text and omits EditableText.
+If publishing or clearing the snapshot changes the exposed text, the bridge
+emits `TextChanged` with the changed range in character offsets.
 
 ```ocaml
 Lui_ax_linux.on_text_edit_request bridge (fun id ~source edit ->
