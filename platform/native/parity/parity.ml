@@ -333,7 +333,11 @@ let authored : (string * (unit -> Lui_scene.t) * expect) list =
             Pop_clip;
             Tk.ifill (rect 0. 0. 96. 64.) (color 16 185 129 110);
             Pop_clip ]),
-      Within (1, j_round) );
+      Loose
+        ( 1,
+          150,
+          1024,
+          "the nested rounded-clip coverage band flips whole edge pixels            across the two contrasting fills, and shader compilers differ            in the rounded-corner coverage math along the entire perimeter            (not just corner pixels) — " ^ j_boundary ) );
     ( "image_interior",
       (fun () ->
         Tk.scene ~w:96 ~h:64
