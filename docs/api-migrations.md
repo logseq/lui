@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+### macOS video track orientation
+
+`Lui_media.video_natural_size` and `Lui_media.current_frame` now include
+quarter-turn and mirror transforms from the video track on macOS. Size
+player surfaces from the returned frame dimensions and remove any separate
+rotation for these transforms. For example, a 480 × 270 track with a
+90° display rotation now returns a 270 × 480 frame.
+
 ### WebKitGTK overlay clipping on X11
 
 On X11 servers with window shaping, `Lui_webview.layout_webview_clipped`

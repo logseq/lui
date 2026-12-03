@@ -21,6 +21,8 @@
    playerTime read becomes the reference; the file frame then is
    origin + (sampleTime - ref), wrapped by duration when looping. */
 
+#include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -304,12 +306,82 @@ static double player_position(LuiMediaPlayer *p)
 
 /* ---------------------------- video decoder ----------------------- */
 
+typedef struct {
+  int a, b, c, d;
+} LuiVideoOrientation;
+
+static LuiVideoOrientation video_orientation(CGAffineTransform transform)
+{
+  /* The track matrix maps encoded to displayed coordinates. Quarter turns
+     and mirrors are exact pixel permutations, even with a translated origin. */
+  if ((transform.b == 0 && transform.c == 0 &&
+       (transform.a == 1 || transform.a == -1) &&
+       (transform.d == 1 || transform.d == -1)) ||
+      (transform.a == 0 && transform.d == 0 &&
+       (transform.b == 1 || transform.b == -1) &&
+       (transform.c == 1 || transform.c == -1)))
+    return (LuiVideoOrientation){ transform.a, transform.b, transform.c,
+                                  transform.d };
+  return (LuiVideoOrientation){ 1, 0, 0, 1 };
+}
+
+static inline void video_pixel_to_rgba(const unsigned char *src,
+                                       unsigned char *dst)
+{
+  unsigned alpha = src[3];
+  dst[0] = (unsigned char)((src[2] * alpha + 127) / 255);
+  dst[1] = (unsigned char)((src[1] * alpha + 127) / 255);
+  dst[2] = (unsigned char)((src[0] * alpha + 127) / 255);
+  dst[3] = (unsigned char)alpha;
+}
+
+static void video_copy_pixels(const unsigned char *src, size_t stride,
+                              size_t width, size_t height,
+                              LuiVideoOrientation orientation,
+                              unsigned char *dst)
+{
+  if (orientation.a == 1 && orientation.d == 1) {
+    for (size_t y = 0; y < height; y++) {
+      const unsigned char *src_row = src + y * stride;
+      unsigned char *dst_row = dst + y * width * 4;
+      for (size_t x = 0; x < width; x++)
+        video_pixel_to_rgba(src_row + x * 4, dst_row + x * 4);
+    }
+    return;
+  }
+
+  bool swap_axes = orientation.a == 0;
+  size_t out_width = swap_axes ? height : width;
+  size_t out_height = swap_axes ? width : height;
+  /* Reverse-map each output row into the encoded buffer. The inverse of the
+     signed permutation is its transpose. Rebase the origin to the first
+     displayed pixel, regardless of the track matrix's translation. */
+  ptrdiff_t row_stride = (ptrdiff_t)stride;
+  ptrdiff_t x_step = orientation.a * 4 + orientation.c * row_stride;
+  ptrdiff_t y_step = orientation.b * 4 + orientation.d * row_stride;
+  ptrdiff_t row_start = 0;
+  if (orientation.a < 0 || orientation.b < 0)
+    row_start += (ptrdiff_t)(width - 1) * 4;
+  if (orientation.c < 0 || orientation.d < 0)
+    row_start += (ptrdiff_t)(height - 1) * row_stride;
+  for (size_t y = 0; y < out_height; y++) {
+    ptrdiff_t offset = row_start;
+    for (size_t x = 0; x < out_width; x++) {
+      video_pixel_to_rgba(src + offset, dst);
+      offset += x_step;
+      dst += 4;
+    }
+    row_start += y_step;
+  }
+}
+
 @interface LuiVideoDec : NSObject
 @property(nonatomic) AVURLAsset *asset;
 @property(nonatomic) AVAssetTrack *track;
 @property(nonatomic) AVAssetReader *reader;
 @property(nonatomic) AVAssetReaderTrackOutput *out;
 @property(nonatomic) AVPlayer *audioPlayer;
+@property(nonatomic) LuiVideoOrientation orientation;
 @property(nonatomic) double dur;
 @property(nonatomic) int w;
 @property(nonatomic) int h;
@@ -683,9 +755,11 @@ CAMLprim value lui_media_video_open(value vpath)
     LuiVideoDec *d = [[LuiVideoDec alloc] init];
     d.asset = asset;
     d.track = track;
+    LuiVideoOrientation orientation = video_orientation(track.preferredTransform);
+    d.orientation = orientation;
     CGSize sz = track.naturalSize;
-    d.w = (int)sz.width;
-    d.h = (int)sz.height;
+    d.w = (int)(orientation.a == 0 ? sz.height : sz.width);
+    d.h = (int)(orientation.a == 0 ? sz.width : sz.height);
     d.dur = CMTimeGetSeconds(asset.duration);
     NSArray<AVAssetTrack *> *audioTracks =
         [asset tracksWithMediaType:AVMediaTypeAudio];
@@ -822,20 +896,8 @@ CAMLprim value lui_media_video_next(value v)
     const unsigned char *src =
         (const unsigned char *)CVPixelBufferGetBaseAddress(img);
     unsigned char *dst = (unsigned char *)malloc(w * h * 4);
-    if (dst) {
-      for (size_t y = 0; y < h; y++) {
-        const unsigned char *sr = src + y * stride;
-        unsigned char *dr = dst + y * w * 4;
-        for (size_t x = 0; x < w; x++) {
-          unsigned b = sr[x * 4], g = sr[x * 4 + 1], r = sr[x * 4 + 2],
-                   a = sr[x * 4 + 3];
-          dr[x * 4] = (unsigned char)((r * a + 127) / 255);
-          dr[x * 4 + 1] = (unsigned char)((g * a + 127) / 255);
-          dr[x * 4 + 2] = (unsigned char)((b * a + 127) / 255);
-          dr[x * 4 + 3] = (unsigned char)a;
-        }
-      }
-    }
+    LuiVideoOrientation orientation = d.orientation;
+    if (dst) video_copy_pixels(src, stride, w, h, orientation, dst);
     CVPixelBufferUnlockBaseAddress(img, kCVPixelBufferLock_ReadOnly);
     CFRelease(s);
     vbytes = dst ? caml_alloc_initialized_string((mlsize_t)(w * h * 4),
@@ -845,8 +907,8 @@ CAMLprim value lui_media_video_next(value v)
     vout = caml_alloc_tuple(6);
     Store_field(vout, 0, Val_bool(dst != NULL));
     Store_field(vout, 1, caml_copy_double(secs));
-    Store_field(vout, 2, Val_int((int)w));
-    Store_field(vout, 3, Val_int((int)h));
+    Store_field(vout, 2, Val_int((int)(orientation.a == 0 ? h : w)));
+    Store_field(vout, 3, Val_int((int)(orientation.a == 0 ? w : h)));
     Store_field(vout, 4, vbytes);
     Store_field(vout, 5, caml_copy_string(""));
     CAMLreturn(vout);

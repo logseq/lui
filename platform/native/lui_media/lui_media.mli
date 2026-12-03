@@ -152,8 +152,8 @@ val video_duration : video -> float
 val video_position : video -> float
 val video_status : video -> player_state
 val video_natural_size : video -> int * int
-(** Decoded frame size (pixels), before any rotation metadata — the
-    frames are delivered unrotated at v1. *)
+(** Displayed frame size in pixels. On macOS, quarter turns and mirroring in
+    the video track metadata are applied to both the size and frame pixels. *)
 
 val video_on_ended : video -> (video -> unit) -> unit
 val video_has_new_frame : video -> bool
