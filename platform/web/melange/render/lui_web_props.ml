@@ -1139,10 +1139,13 @@ and apply_secondary_property renderer queue_split node kind dom_node
       W.Element.setAttribute "data-accept" value dom_node
   | PickerDirectory, BoolValue value ->
       Util.set_state_attribute dom_node "data-directory" value
-  | (PopupX | PopupY), FloatValue value when not (popup_kind kind) ->
-      let axis = if property = PopupX then "x" else "y" in
-      W.Element.setAttribute ("data-overlay-" ^ axis) "" dom_node;
-      set_style dom_node ("--lui-overlay-" ^ axis) (Js.Float.toString value ^ "px")
+  | (PopupX | PopupY), FloatValue value ->
+      (* Popup positioners read the retained coordinates after the batch. *)
+      if not (popup_kind kind) then begin
+        let axis = if property = PopupX then "x" else "y" in
+        W.Element.setAttribute ("data-overlay-" ^ axis) "" dom_node;
+        set_style dom_node ("--lui-overlay-" ^ axis) (Js.Float.toString value ^ "px")
+      end
   | Layer, IntValue layer ->
       W.Element.setAttribute "data-overlay-layer" "" dom_node;
       set_style dom_node "--lui-overlay-layer" (string_of_int layer)
@@ -1457,9 +1460,11 @@ let remove_property renderer queue_split node kind dom_node property =
        | PositionDuration | PositionEasing | SpringResponse | SpringDamping ->
            overlay_motion renderer node dom_node
        | PopupX | PopupY ->
-           let axis = if property = PopupX then "x" else "y" in
-           W.Element.removeAttribute ("data-overlay-" ^ axis) dom_node;
-           set_style dom_node ("--lui-overlay-" ^ axis) ""
+           if not (popup_kind kind) then begin
+             let axis = if property = PopupX then "x" else "y" in
+             W.Element.removeAttribute ("data-overlay-" ^ axis) dom_node;
+             set_style dom_node ("--lui-overlay-" ^ axis) ""
+           end
        | Layer ->
            W.Element.removeAttribute "data-overlay-layer" dom_node;
            set_style dom_node "--lui-overlay-layer" ""
