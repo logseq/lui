@@ -15,6 +15,7 @@ public enum LUIEvent: Equatable, Sendable {
     case dismiss(node: Int)
     case doublePress(node: Int)
     case appear(node: Int)
+    case frameChanged(node: Int, x: Double, y: Double, width: Double, height: Double)
     case scrollCompleted(node: Int, token: Int, outcome: String)
     case visibleRange(node: Int, first: Int, last: Int)
     case virtualWindow(node: Int, generation: Int, first: Int, last: Int, pins: [Int])

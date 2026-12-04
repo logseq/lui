@@ -330,6 +330,7 @@ type property =
   | SpringResponse
   | SpringDamping
   | PointerDownEnabled
+  | FrameEnabled
 
 module Property_map : Map.S with type key = property
 
@@ -391,6 +392,7 @@ type event =
   | VirtualRetention of int * int * string
   | SelectionChanged of int * int * int
   | TextEdit of int * int * int * string
+  | FrameChanged of int * float * float * float * float
 
 type patch_op =
   | CreateNode of int * node_kind

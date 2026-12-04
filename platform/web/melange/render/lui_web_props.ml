@@ -1085,6 +1085,7 @@ and apply_secondary_property renderer queue_split node kind dom_node
       apply_selected renderer node kind dom_node selected
   | Autofocus, BoolValue autofocus -> apply_autofocus dom_node autofocus
   | AppearEnabled, BoolValue _ -> Lui_web_events.update_appear renderer node
+  | FrameEnabled, BoolValue _ -> Lui_web_events.update_frame renderer node dom_node
   | SubmitOnEnter, BoolValue enabled ->
       Util.set_state_attribute dom_node "data-submit-on-enter" enabled
   | LongPressEnabled, BoolValue enabled ->
@@ -1395,6 +1396,7 @@ let remove_property renderer queue_split node kind dom_node property =
                  set_style icon "--lui-icon-image" "")
                (inline_icon_node renderer node kind dom_node)
        | AppearEnabled -> Lui_web_events.release_appear renderer node
+       | FrameEnabled -> Lui_web_events.release_frame renderer node
        | StyleValue -> W.Element.removeAttribute "data-list-style" dom_node
        | SizeValue -> W.Element.removeAttribute "data-size" dom_node
        | Selected when kind = ListItem ->

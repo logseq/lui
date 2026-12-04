@@ -190,6 +190,27 @@ static int32_t lui_dispatch_pointer(const char *name, int64_t node, double x,
   CAMLreturnT(int32_t, accepted);
 }
 
+
+static int32_t lui_dispatch_frame(const char *name, int64_t node, double x,
+                                  double y, double width, double height,
+                                  lui_deliver_fn deliver) {
+  CAMLparam0();
+  CAMLlocal1(result);
+  CAMLlocalN(arguments, 5);
+  int32_t accepted = 0;
+  const value *callback = caml_named_value(name);
+  if (callback != NULL) {
+    arguments[0] = Val_long(node);
+    arguments[1] = caml_copy_double(x);
+    arguments[2] = caml_copy_double(y);
+    arguments[3] = caml_copy_double(width);
+    arguments[4] = caml_copy_double(height);
+    result = caml_callbackN_exn(*callback, 5, arguments);
+    accepted = lui_emit_value(result, deliver);
+  }
+  CAMLreturnT(int32_t, accepted);
+}
+
 static int32_t lui_dispatch_extension(const char *name, int64_t node,
                                       const char *identifier, int32_t id_len,
                                       const char *event_name, int32_t name_len,

@@ -318,6 +318,7 @@ enum class LuiProperty(val wireName: String) {
     springResponse("spring-response"),
     springDamping("spring-damping"),
     pointerDownEnabled("pointer-down-enabled"),
+    frameEnabled("frame-enabled"),
     ;
 
     companion object {

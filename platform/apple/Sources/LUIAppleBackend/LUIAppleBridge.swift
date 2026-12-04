@@ -91,6 +91,11 @@ private final class LUIAppleBridge {
                 "".withCString { callback(8, Self.nodeArg(node), $0) }
             case let .appear(node):
                 "".withCString { callback(10, Self.nodeArg(node), $0) }
+            case let .frameChanged(node, x, y, width, height):
+                let payload: [String: Any] = ["x": x, "y": y, "width": width, "height": height]
+                guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                      let json = String(data: data, encoding: .utf8) else { return }
+                json.withCString { callback(22, Self.nodeArg(node), $0) }
             case let .scrollCompleted(node, token, outcome):
                 let payload: [String: Any] = [
                     "token": token,

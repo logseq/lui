@@ -68,6 +68,7 @@ let cleanup_node ?(preserve_icons=false) renderer node =
   else Lui_web_widgets.release_app_icon renderer node;
   Hashtbl.remove renderer.web_portal_nodes node;
   Lui_web_events.release_appear renderer node;
+  Lui_web_events.release_frame renderer node;
   (match Hashtbl.find_opt renderer.web_virtual_lists node with
    | Some state -> state.dispose_virtual ()
    | None -> ());
@@ -1124,6 +1125,8 @@ let recover_dom renderer =
   Hashtbl.clear renderer.web_cleanups;
   Hashtbl.clear renderer.web_pointer_cleanups;
   Hashtbl.clear renderer.web_focus_within_observers;
+  Hashtbl.clear renderer.web_frame_observers;
+  Hashtbl.clear renderer.web_frame_last;
   Hashtbl.clear renderer.web_context_hosts;
   Hashtbl.clear renderer.web_menu_highlights;
   Hashtbl.clear renderer.web_virtual_lists;

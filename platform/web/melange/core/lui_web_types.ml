@@ -154,6 +154,9 @@ type web_renderer = {
   web_appear_pending : (int, unit) Hashtbl.t;
   web_appear_seen : (int, unit) Hashtbl.t;
   web_appear_timer : Js.Global.timeoutId option ref;
+  web_frame_observers : (int, unit -> unit) Hashtbl.t;
+  web_frame_last : (int, float * float * float * float) Hashtbl.t;
+  web_frame_timer : Js.Global.timeoutId option ref;
   web_extension_registry : Lui_extension.extension_registry;
   web_extension_adapters : (string, web_extension_adapter) Hashtbl.t;
 }

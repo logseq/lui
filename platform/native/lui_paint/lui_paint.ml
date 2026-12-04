@@ -99,6 +99,7 @@ let prop_coverage =
     ("navigation-key-enabled", Host);
     ("double-press-enabled", Host);
     ("appear-enabled", Host);
+    ("frame-enabled", Host);
     ("image", Painted_by_image);
     ("surface", Painted_by_image);
     ("active", Host);

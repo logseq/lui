@@ -64,6 +64,9 @@ let create_with_extensions ?(resolve_app_icon = fun _ -> None) host app_icons re
     web_appear_pending = Hashtbl.create 4;
     web_appear_seen = Hashtbl.create 4;
     web_appear_timer = ref None;
+    web_frame_observers = Hashtbl.create 8;
+    web_frame_last = Hashtbl.create 8;
+    web_frame_timer = ref None;
     web_extension_registry = registry;
     web_extension_adapters }
   in
@@ -138,7 +141,7 @@ let backend renderer =
                   invalid_arg
                     ("DOM recovery failed after " ^ Printexc.to_string original_error
                      ^ ": " ^ Printexc.to_string recovery_error)));
-          if applied then Lui_web_events.schedule_appear renderer;
+          if applied then begin Lui_web_events.schedule_appear renderer; Lui_web_events.schedule_frames renderer end;
           true
         with Js.Exn.Error error ->
           (* DOM calls and platform node creation throw JS exceptions, not
@@ -161,7 +164,8 @@ let mount renderer root host =
   Lui_web_split.update_splits_under renderer root;
   Hashtbl.iter (fun _ state -> state.refresh_virtual ()) renderer.web_virtual_lists;
   Hashtbl.iter (fun _ refresh -> refresh false) renderer.web_lists;
-  Lui_web_events.schedule_appear renderer
+  Lui_web_events.schedule_appear renderer;
+  Lui_web_events.schedule_frames renderer
 
 let rec first_section_title renderer node =
   match Store.node renderer.web_store node with

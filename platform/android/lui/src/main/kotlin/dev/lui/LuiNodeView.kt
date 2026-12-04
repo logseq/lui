@@ -228,6 +228,7 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
     if (contextMenuId == null) {
         val modifier = retainedVisibility
             .luiInspection(backend, id)
+            .luiFrameReport(backend, node, id)
             .luiChrome(node)
             .luiGestures(backend, node, id) {}
         if (node.kind == LuiNodeKind.popover) {
@@ -243,6 +244,7 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
     var contextMenuOpen by remember(id) { mutableStateOf(false) }
     val modifier = retainedVisibility
         .luiInspection(backend, id)
+        .luiFrameReport(backend, node, id)
         .luiChrome(node)
         .luiGestures(backend, node, id) { offset ->
             contextMenuAt = offset

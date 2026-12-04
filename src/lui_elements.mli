@@ -28,6 +28,7 @@ type scroll_edges = Lui_event_payloads.scroll_edges = { at_start : bool; at_end 
 type navigation = Lui_event_payloads.navigation = Previous | Next | Key of navigation_key
 type selection = Lui_event_payloads.selection = { anchor : int; head : int }
 type edit = Lui_event_payloads.edit = { from_ : int; to_ : int; insert : string }
+type frame = Lui_event_payloads.frame = { x : float; y : float; width : float; height : float }
 type visible_range = Lui_event_payloads.visible_range = Range of range | Edges of scroll_edges
 
 (** Closed vocabularies from the wire schema: every parameter that only
@@ -521,6 +522,7 @@ val row :
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_focus_within:(bool -> unit) ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?pointer_capture:bool ->
@@ -577,6 +579,7 @@ val column :
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_focus_within:(bool -> unit) ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?on_press_detail:(pointer_detail -> unit) ->
@@ -626,6 +629,7 @@ val grid :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?opacity:float ->
@@ -665,6 +669,7 @@ val stack :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?opacity:float ->
@@ -713,6 +718,7 @@ val edge_inset :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   edge:edge ->
@@ -760,6 +766,7 @@ val overlay :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?alignment:alignment ->
@@ -820,6 +827,7 @@ val view_that_fits :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?orientation:orientation ->
@@ -863,6 +871,7 @@ val panel :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?opacity:float ->
@@ -905,6 +914,7 @@ val card :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?opacity:float ->
@@ -944,6 +954,7 @@ val alert :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -986,6 +997,7 @@ val bubble :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -1036,6 +1048,7 @@ val box :
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_focus_within:(bool -> unit) ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?pointer_capture:bool ->
@@ -1087,6 +1100,7 @@ val scroll :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?orientation:orientation ->
@@ -1128,6 +1142,7 @@ val list :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?style:list_style ->
@@ -1197,6 +1212,7 @@ val virtual_list :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?scroll_target:string ->
@@ -1251,6 +1267,7 @@ val tabs :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?label:string -> ?orientation:orientation ->
@@ -1270,6 +1287,7 @@ val bottom_tabs :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   label:string -> bottom_tab_el list -> t
@@ -1278,6 +1296,7 @@ val bottom_tab :
   ?accessibility_identifier:string ->
   ?accessibility_identifier_signal:string Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   title:string ->
@@ -1327,6 +1346,7 @@ val button_group :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> ?label:string ->
   ?transition:string -> t list -> [< `general | `toolbar_item ] el
@@ -1366,6 +1386,7 @@ val toggle_group :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> ?label:string ->
   ?transition:string -> t list -> [< `general | `toolbar_item ] el
@@ -1404,6 +1425,7 @@ val breadcrumb :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> ?label:string ->
   ?transition:string -> t list -> t
@@ -1442,6 +1464,7 @@ val pagination :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> ?label:string ->
   ?transition:string -> t list -> t
@@ -1477,6 +1500,7 @@ val table :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?transition:string -> table_row_el list -> t
@@ -1513,6 +1537,7 @@ val table_row :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?selected:bool -> ?selected_signal:bool Signal.signal ->
@@ -1551,6 +1576,7 @@ val table_cell :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -1599,6 +1625,7 @@ val tree :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   label:string ->
@@ -1637,6 +1664,7 @@ val resizable :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?label:string -> ?resizable_width:int ->
@@ -1689,6 +1717,7 @@ val split :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?sizing:split_sizing ->
@@ -1720,6 +1749,7 @@ val drawer :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?selected:bool ->
@@ -1762,6 +1792,7 @@ val status_bar :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?value:string ->
@@ -1799,6 +1830,7 @@ val spacer :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?transition:string -> nothing list -> [< `general | `toolbar_item ] el
@@ -1836,6 +1868,7 @@ val spinner :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> ?size:control_size ->
   ?transition:string -> nothing list -> t
@@ -1873,6 +1906,7 @@ val icon :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   name:icon ->
@@ -1921,6 +1955,7 @@ val text :
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?as_:phrasing_tag ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?value:string ->
@@ -1979,6 +2014,7 @@ val heading :
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?as_:heading_tag ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?level:heading_level ->
@@ -2032,6 +2068,7 @@ val paragraph :
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?as_:paragraph_tag ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?value:string -> ?value_signal:string Signal.signal ->
@@ -2084,6 +2121,7 @@ val label :
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?as_:label_tag ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?value:string -> ?value_signal:string Signal.signal ->
@@ -2123,6 +2161,7 @@ val kbd :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?value:string -> ?value_signal:string Signal.signal ->
@@ -2168,6 +2207,7 @@ val button :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   text:string ->
@@ -2237,6 +2277,7 @@ val icon_button :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?variant:variant ->
@@ -2298,6 +2339,7 @@ val toggle_button :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -2357,6 +2399,7 @@ val checkbox :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -2407,6 +2450,7 @@ val switch_ :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -2454,6 +2498,7 @@ val toggle :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -2499,6 +2544,7 @@ val radio_group :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> label:string ->
   ?transition:string -> radio_el list -> [< `general | `toolbar_item ] el
@@ -2539,6 +2585,7 @@ val radio :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -2591,6 +2638,7 @@ val slider :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   value:float ->
@@ -2635,6 +2683,7 @@ val number_stepper :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?value:float ->
@@ -2682,6 +2731,7 @@ val paint :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ops:paint_operation list ->
@@ -2720,6 +2770,7 @@ val progress :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   value:float -> ?value_signal:float Signal.signal ->
@@ -2756,6 +2807,7 @@ val divider :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?orientation:orientation ->
@@ -2792,6 +2844,7 @@ val separator :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?orientation:orientation ->
@@ -2834,6 +2887,7 @@ val text_field :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -2887,6 +2941,7 @@ val secure_field :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -2940,6 +2995,7 @@ val input :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -2994,6 +3050,7 @@ val search_field :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -3046,6 +3103,7 @@ val textarea :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -3077,6 +3135,7 @@ val input_group :
   ?accessibility_identifier:string ->
   ?accessibility_identifier_signal:string Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> ?label:string -> ?actions:input_group_actions_el -> t -> t
 val input_group_actions :
@@ -3085,6 +3144,7 @@ val input_group_actions :
   ?accessibility_identifier:string ->
   ?accessibility_identifier_signal:string Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> t list -> input_group_actions_el
 val select :
@@ -3123,6 +3183,7 @@ val select :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?label:string ->
@@ -3175,6 +3236,7 @@ val combobox :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -3237,6 +3299,7 @@ val dropdown_menu :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?target:dropdown_target ->
@@ -3248,6 +3311,7 @@ val context_menu :
   ?accessibility_identifier:string ->
   ?accessibility_identifier_signal:string Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?on_dismiss:(unit -> unit) -> context_menu_item_el list -> t
@@ -3324,6 +3388,7 @@ val dialog :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -3352,6 +3417,7 @@ val sheet :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   title:string ->
@@ -3369,6 +3435,7 @@ val tooltip :
   ?accessibility_identifier:string ->
   ?accessibility_identifier_signal:string Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -3394,6 +3461,7 @@ val toast :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?duration:int ->
@@ -3422,6 +3490,7 @@ val file_picker :
   ?accessibility_identifier:string ->
   ?accessibility_identifier_signal:string Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?source:file_picker_source ->
@@ -3515,6 +3584,7 @@ val popover :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?opacity:float ->
@@ -3541,6 +3611,7 @@ val toolbar :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?orientation:orientation ->
@@ -3552,6 +3623,7 @@ val accordion :
   ?accessibility_identifier_signal:string Signal.signal ->
   ?style_class:string ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   title:string ->
@@ -3599,6 +3671,7 @@ val menu_item :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -3660,6 +3733,7 @@ val list_item :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -3738,6 +3812,7 @@ val avatar :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -3780,6 +3855,7 @@ val image :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?image:int ->
@@ -3826,6 +3902,7 @@ val media_surface :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?surface:int ->
@@ -3870,6 +3947,7 @@ val link :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?url:string ->
@@ -3921,6 +3999,7 @@ val file_image :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?path:string ->
@@ -3945,6 +4024,7 @@ val stepper :
   ?accessibility_identifier:string ->
   ?accessibility_identifier_signal:string Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   active:int ->
@@ -3954,6 +4034,7 @@ val step :
   ?accessibility_identifier:string ->
   ?accessibility_identifier_signal:string Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   text:string -> ?text_signal:string Signal.signal -> nothing list -> step_el
@@ -3964,6 +4045,7 @@ val timeline :
   ?accessibility_identifier:string ->
   ?accessibility_identifier_signal:string Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> ?label:string -> timeline_item_el list -> t
 val timeline_item :
@@ -3971,6 +4053,7 @@ val timeline_item :
   ?accessibility_identifier:string ->
   ?accessibility_identifier_signal:string Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   title:string ->
@@ -4035,6 +4118,7 @@ val toolbar_button :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   text:string ->
@@ -4104,6 +4188,7 @@ val toolbar_icon_button :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?variant:variant ->
@@ -4165,6 +4250,7 @@ val toolbar_toggle_button :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -4222,6 +4308,7 @@ val toolbar_button_group :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> ?label:string ->
   ?transition:string -> t list -> toolbar_el
@@ -4261,6 +4348,7 @@ val toolbar_toggle_group :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> ?label:string ->
   ?transition:string -> t list -> toolbar_el
@@ -4302,6 +4390,7 @@ val toolbar_checkbox :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -4352,6 +4441,7 @@ val toolbar_switch :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -4399,6 +4489,7 @@ val toolbar_toggle :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -4444,6 +4535,7 @@ val toolbar_radio_group :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> label:string ->
   ?transition:string -> radio_el list -> toolbar_el
@@ -4483,6 +4575,7 @@ val toolbar_select :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?label:string ->
@@ -4535,6 +4628,7 @@ val toolbar_combobox :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -4596,6 +4690,7 @@ val toolbar_text_field :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -4649,6 +4744,7 @@ val toolbar_secure_field :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -4702,6 +4798,7 @@ val toolbar_input :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -4756,6 +4853,7 @@ val toolbar_search_field :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -4812,6 +4910,7 @@ val toolbar_menu_item :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -4885,6 +4984,7 @@ val toolbar_spacer :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?transition:string -> nothing list -> toolbar_el
@@ -4920,6 +5020,7 @@ val toolbar_divider :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?orientation:orientation ->
@@ -4962,6 +5063,7 @@ val toolbar_text :
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?as_:phrasing_tag ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?value:string ->
@@ -5031,6 +5133,7 @@ val toolbar_separator :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?orientation:orientation ->
@@ -5076,6 +5179,7 @@ val dropdown_menu_item :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -5158,6 +5262,7 @@ val dropdown_menu_separator :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?orientation:orientation ->
@@ -5197,6 +5302,7 @@ val dropdown_menu_divider :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?orientation:orientation ->
@@ -5237,6 +5343,7 @@ val list_section_item :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -5311,6 +5418,7 @@ val tree_row :
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_focus_within:(bool -> unit) ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?pointer_capture:bool ->
@@ -5367,6 +5475,7 @@ val tree_column :
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_focus_within:(bool -> unit) ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?on_press_detail:(pointer_detail -> unit) ->
@@ -5415,6 +5524,7 @@ val tree_panel :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?opacity:float ->
@@ -5457,6 +5567,7 @@ val tree_card :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?opacity:float ->
@@ -5501,6 +5612,7 @@ val tree_box :
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_focus_within:(bool -> unit) ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?pointer_capture:bool ->
@@ -5552,6 +5664,7 @@ val tree_list_item :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?text:string ->
@@ -5620,6 +5733,7 @@ val tree_virtual_list :
   ?data_attrs:(string * string) list ->
   ?data_attrs_signal:(string * string) list Signal.signal ->
   ?on_appear:(unit -> unit) ->
+  ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?scroll_target:string ->

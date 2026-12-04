@@ -272,6 +272,10 @@ object LuiBridge {
 
     fun appear(node: Long) = dispatch { nativeAppear(node) }
 
+    fun frameChanged(node: Long, x: Double, y: Double, width: Double, height: Double) = dispatch {
+        nativeFrameChanged(node, x, y, width, height)
+    }
+
     fun press(node: Long) = dispatch { nativePress(node) }
 
     fun pressModifiers(node: Long, modifiers: Int) = dispatch {
@@ -428,6 +432,14 @@ object LuiBridge {
 
     private external fun nativeAppear(node: Long): Int
 
+    private external fun nativeFrameChanged(
+        node: Long,
+        x: Double,
+        y: Double,
+        width: Double,
+        height: Double,
+    ): Int
+
     private external fun nativePress(node: Long): Int
 
     private external fun nativeLongPress(node: Long): Int
@@ -543,6 +555,7 @@ fun LuiEvent.dispatchToBridge() {
         is LuiEvent.Dismiss -> bridge.dismiss(node)
         is LuiEvent.DoublePress -> bridge.doublePress(node)
         is LuiEvent.Appear -> bridge.appear(node)
+        is LuiEvent.FrameChanged -> bridge.frameChanged(node, x, y, width, height)
         is LuiEvent.Picked -> bridge.picked(node, payload)
         is LuiEvent.PressDetail -> bridge.pressDetail(node, detail)
         is LuiEvent.PointerDown -> bridge.pointerDown(node, detail)

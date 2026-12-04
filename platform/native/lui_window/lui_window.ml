@@ -3631,9 +3631,12 @@ module Assembly = struct
       Node_ids.elements (Node_ids.union (Node_ids.diff previous current)
         (Node_ids.diff current previous))
     in
+    let reported_frames = Hashtbl.create 8 in
     let populate () =
       Hashtbl.reset rects;
       let hidden = ref Node_ids.empty in
+      let frame_actions = ref [] in
+      let live_frame_nodes = ref Node_ids.empty in
       (* Use the same scroll and position resolution as paint. *)
       let scn = Lui_host.scene host in
       let viewport =
@@ -3652,6 +3655,23 @@ module Assembly = struct
            escaping ancestor clips), so each node keeps its full
            resolved box. *)
         Hashtbl.replace rects id resolved;
+        if bool_prop store id "frame-enabled" then begin
+          live_frame_nodes := Node_ids.add id !live_frame_nodes;
+          let logical v = v /. !scale_cell in
+          let x = logical (resolved.Lui_scene.x -. parent_r.Lui_scene.x)
+          and y = logical (resolved.Lui_scene.y -. parent_r.Lui_scene.y)
+          and width = logical resolved.Lui_scene.w
+          and height = logical resolved.Lui_scene.h in
+          let candidate = FrameChanged (id, x, y, width, height) in
+          if event_supported store id candidate then begin
+            let frame = (x, y, width, height) in
+            match Hashtbl.find_opt reported_frames id with
+            | Some previous when previous = frame -> ()
+            | _ ->
+                Hashtbl.replace reported_frames id frame;
+                frame_actions := Dispatch candidate :: !frame_actions
+          end
+        end;
         let child_parent =
           if Lui_paint.unboxed store id then parent_r else resolved
         in
@@ -3710,13 +3730,22 @@ module Assembly = struct
       (* Anchor correction: rows that measured off-estimate above the
          viewport shifted everything below — fold the drift back into
          the scroll offset so the top row does not visibly jump. *)
-      List.concat_map
-        (fun id ->
-           let d = Lui_host.layout_take_drift host id in
-           if Float.abs d > 0.001 then
-             Ui.scroll_to ui store id (Ui.scroll_offset ui id +. d)
-           else [])
-        (Lui_host.layout_vlists host)
+      let drift_actions =
+        List.concat_map
+          (fun id ->
+             let d = Lui_host.layout_take_drift host id in
+             if Float.abs d > 0.001 then
+               Ui.scroll_to ui store id (Ui.scroll_offset ui id +. d)
+             else [])
+          (Lui_host.layout_vlists host)
+      in
+      let stale =
+        Hashtbl.fold
+          (fun id _ stale -> if Node_ids.mem id !live_frame_nodes then stale else id :: stale)
+          reported_frames []
+      in
+      List.iter (Hashtbl.remove reported_frames) stale;
+      List.rev !frame_actions @ drift_actions
     in
     (* Caret rect of the focused field, device px: the node's layout
        rect shifted to the caret's real position inside the laid-out

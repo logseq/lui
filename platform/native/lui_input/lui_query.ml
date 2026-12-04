@@ -62,7 +62,7 @@ let string_prop store id name =
 
 let event_supported store id event =
   let lifecycle = match event with
-    | Appear _ | Load _ | Picked _ | ScrollCompleted _ | VisibleRange _ -> true
+    | Appear _ | Load _ | Picked _ | ScrollCompleted _ | VisibleRange _ | FrameChanged _ -> true
     | _ -> false in
   match kind_of store id with
   | None -> false

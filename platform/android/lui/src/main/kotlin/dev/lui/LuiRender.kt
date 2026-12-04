@@ -51,6 +51,8 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -344,6 +346,30 @@ internal fun Modifier.luiGestures(
         }
     }
     return modifier
+}
+
+
+/** Emits the node's laid-out frame in dp relative to its Compose parent. */
+@Composable
+internal fun Modifier.luiFrameReport(backend: LuiBackend, node: LuiNodeLike, id: Long): Modifier {
+    if (!node.propBool("frame-enabled")) return this
+    val density = LocalDensity.current
+    val last = remember(id) { object { var value: LuiEvent.FrameChanged? = null } }
+    return onGloballyPositioned { coordinates ->
+        val position = coordinates.positionInParent()
+        val scale = density.density
+        val event = LuiEvent.FrameChanged(
+            id,
+            (position.x / scale).toDouble(),
+            (position.y / scale).toDouble(),
+            (coordinates.size.width / scale).toDouble(),
+            (coordinates.size.height / scale).toDouble(),
+        )
+        if (last.value != event) {
+            last.value = event
+            backend.emit(event)
+        }
+    }
 }
 
 /** Emits `Appear` once when an `appear-enabled` node first composes. */

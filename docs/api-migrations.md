@@ -5704,3 +5704,37 @@ geometry without a backend-specific curve approximation. This is additive for
 applications: the `paint-ops` wire contract is unchanged, but native embedders
 that pattern-match exhaustively on `Lui_scene.op` must handle `Vector`.
 
+
+## Element frame reporting events
+
+Elements can now opt into layout measurement feedback with the `frame-enabled`
+wire property. Typed constructors expose it as `?on_frame`; registering the
+callback sets `frame-enabled=true` automatically. When the element's laid-out
+frame first becomes available, and whenever it later changes, hosts dispatch
+`FrameChanged (node, x, y, width, height)`. `Lui_event_payloads.on_frame`
+decodes the event as `{ x; y; width; height }` and rejects non-finite values.
+
+Coordinates use the host's logical units (CSS px on web, points on Apple,
+dp on Android, logical px in native hosts). `x`/`y` are relative to the
+element's parent frame; `width`/`height` are the element border-box size. The
+initial layout reports once even when the initial frame is zero-sized. Web uses
+a `ResizeObserver` plus a post-batch measurement pass: size changes are
+observer-driven, while parent-relative position changes caused by LUI patches
+are measured after the batch. Android uses `onGloballyPositioned`, native hosts
+scan frames after layout, and Apple reuses its ownership-fenced SwiftUI frame
+reporter. Removed or disabled `frame-enabled` properties stop future reports;
+there is no removal event.
+
+```ocaml
+(* New API *)
+column
+  ~on_frame:(fun frame ->
+   Printf.printf "child at %.1f,%.1f sized %.1fx%.1f\n"
+      frame.x frame.y frame.width frame.height)
+  [ child ]
+```
+
+Existing applications are source-compatible. Applications that pattern-match
+exhaustively on `Lui_protocol.event` must handle `FrameChanged`; embedders
+using raw wire patches may set `frame-enabled` explicitly but should prefer
+the typed callback.

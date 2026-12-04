@@ -1738,6 +1738,26 @@ let test_pointer_events () =
     (property_value_supported PointerEnabled (BoolValue true));
   Alcotest.(check bool) "pointer-enabled rejects int" false
     (property_value_supported PointerEnabled (IntValue 1))
+;
+  let frame_on = props [ (FrameEnabled, BoolValue true) ] in
+  Alcotest.(check bool) "frame event gated" false
+    (event_supported_for_properties Column Property_map.empty
+       (FrameChanged (0, 0., 0., 1., 1.)));
+  Alcotest.(check bool) "frame event admitted" true
+    (event_supported_for_properties Column frame_on
+       (FrameChanged (0, 0., 0., 1., 1.)));
+  Alcotest.(check bool) "frame event root denied" false
+    (event_supported_for_properties Root frame_on
+       (FrameChanged (0, 0., 0., 1., 1.)));
+  Alcotest.(check bool) "frame-enabled bool value" true
+    (property_value_supported FrameEnabled (BoolValue true));
+  Alcotest.(check bool) "frame-enabled rejects int" false
+    (property_value_supported FrameEnabled (IntValue 1));
+  Alcotest.(check bool) "frame payload extracts" true
+    (Lui_event_payloads.on_frame (FrameChanged (0, 1., 2., 3., 4.))
+     = Some { x = 1.; y = 2.; width = 3.; height = 4. });
+  Alcotest.(check bool) "frame payload rejects nan" true
+    (Lui_event_payloads.on_frame (FrameChanged (0, nan, 2., 3., 4.)) = None)
 
 let test_pointer_dispatch () =
   let details = ref 0 in

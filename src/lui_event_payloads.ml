@@ -8,6 +8,7 @@ type range = { first : int; last : int }
 type scroll_edges = { at_start : bool; at_end : bool }
 type selection = { anchor : int; head : int }
 type edit = { from_ : int; to_ : int; insert : string }
+type frame = { x : float; y : float; width : float; height : float }
 type navigation = Previous | Next | Key of navigation_key
 type visible_range = Range of range | Edges of scroll_edges
 
@@ -129,4 +130,8 @@ let on_selection_change : Lui_protocol.event -> selection option = function
 
 let on_edit : Lui_protocol.event -> edit option = function
   | Lui_protocol.TextEdit (_, from_, to_, insert) -> Some ({ from_; to_; insert })
+  | _ -> None
+
+let on_frame : Lui_protocol.event -> frame option = function
+  | Lui_protocol.FrameChanged (_, x, y, width, height) when Float.is_finite x && Float.is_finite y && Float.is_finite width && Float.is_finite height -> Some ({ x; y; width; height })
   | _ -> None
