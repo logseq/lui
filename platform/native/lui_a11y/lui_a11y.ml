@@ -133,7 +133,7 @@ let kind_role_table =
     ("menu-item", Menu_item);
     ("select", Combo_box); ("combobox", Combo_box);
     ("link", Link);
-    ("image", Image); ("icon", Image); ("avatar", Image);
+    ("image", Image); ("icon", Image); ("avatar", Image); ("paint", Image);
     ("file-image", Image);
     ("media-surface", Group); ("file-preview", Group);
     ("spacer", Group); ("button-group", Group); ("toggle-group", Group);
@@ -336,6 +336,7 @@ let compute_checked store id role =
   | Some (BoolValue false) -> Some Unchecked
   | Some (IntValue i) -> Some (if i <> 0 then Checked else Unchecked)
   | Some (FloatValue f) -> Some (if f <> 0.0 then Checked else Unchecked)
+  | Some (PaintOpsValue _) -> None
   | Some (StringValue s) ->
     (match String.lowercase_ascii s with
      | "true" | "checked" | "on" -> Some Checked

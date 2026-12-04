@@ -1057,6 +1057,8 @@ private struct LUINodeView: View {
                     .tint(foregroundTint)
                     .accessibilityValue(Text(progressAccessibilityValue))
             )
+        case .paint:
+            return AnyView(LUIPaintCanvas(operations: model.property(.paintOps)?.paintOperations ?? []))
         case .divider:
             return AnyView(LUISeparatorView(model: model))
         case .scroll:

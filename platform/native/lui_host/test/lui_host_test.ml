@@ -331,6 +331,7 @@ let test_popup_motion () =
           | Image image -> image.iopacity = 0.
           | Effect shader -> shader.edopacity = 0.
           | Hole hole -> hole.hopacity = 0.
+          | Vector vector -> vector.vopacity = 0.
           | Glyphs _ | Push_clip _ | Pop_clip -> false)
           (Lui_host.scene h).Lui_scene.ops);
       check bool "transparent entrance does not emit its surface fill" true

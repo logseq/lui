@@ -168,6 +168,7 @@ let wire_value_token value =
   | BoolValue enabled -> if enabled then "b1" else "b0"
   | IntValue number -> "i" ^ string_of_int number
   | FloatValue number -> "f" ^ string_of_float number
+  | PaintOpsValue _ -> invalid_arg "extension values do not support paint operations"
 
 let option_value_token value =
   match value with

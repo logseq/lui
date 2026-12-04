@@ -338,6 +338,15 @@ let authored : (string * (unit -> Lui_scene.t) * expect) list =
           150,
           1024,
           "the nested rounded-clip coverage band flips whole edge pixels            across the two contrasting fills, and shader compilers differ            in the rounded-corner coverage math along the entire perimeter            (not just corner pixels) — " ^ j_boundary ) );
+    ( "vector_spans",
+      (fun () ->
+        Tk.scene ~w:32 ~h:16
+          [ Tk.ivector
+              [ { vsrect = rect 4. 4. 12. 1.; vsalpha = 1. };
+                { vsrect = rect 4. 5. 10. 1.; vsalpha = 0.75 };
+                { vsrect = rect 4. 6. 8. 1.; vsalpha = 0.5 } ]
+              (rect 4. 4. 12. 3.) (color 220 38 38 255) ]),
+      Within (1, j_round) );
     ( "image_interior",
       (fun () ->
         Tk.scene ~w:96 ~h:64

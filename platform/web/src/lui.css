@@ -1601,7 +1601,21 @@ body {
     @apply pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border bg-secondary px-1.5 font-mono text-[10px] font-medium text-muted-foreground;
   }
 
-  .lui-progress {
+  .lui-paint {
+  position: relative;
+  overflow: hidden;
+}
+
+.lui-paint > svg {
+  /* in-flow, not absolute: the svg fills the content box so authored
+     coordinates start at the content-box origin and padding insets the
+     drawing area, matching the native backends */
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.lui-progress {
     @apply h-2 w-full overflow-hidden rounded-full bg-secondary;
   }
 

@@ -454,6 +454,7 @@ type op =
   | Pop_clip
   | Effect of effect_draw
   | Hole of hole_op
+  | Vector of vector_op
 
 and fill_op = {
   frect : rect;
@@ -515,6 +516,19 @@ and clip_op = {
 and effect_draw = { edrect : rect; edradii : float * float * float * float; edcontinuous : bool; edindex : int; edopacity : float }
 
 and hole_op = { hrect : rect; hradii : float * float * float * float; hcontinuous : bool; hopacity : float }
+
+(* Vector artwork is scan-converted at paint time into pixel-aligned
+   rectangles whose alpha carries their coverage. Keeping that shared
+   representation in the scene lets the CPU evaluator blend the spans
+   directly while GPU compilers reuse the ordinary rectangle pipeline. *)
+and vector_span = { vsrect : rect; vsalpha : float }
+
+and vector_op = {
+  vbounds : rect;
+  vspans : vector_span array;
+  vcolor : color;
+  vopacity : float;
+}
 
 (* Scene: one frame's display list. [rev] identifies its contents:
    {!reset} bumps it, and a writer mutating the buffers outside a

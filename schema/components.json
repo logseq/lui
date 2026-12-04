@@ -255,6 +255,9 @@
     }
   },
   "mandatoryParameters": {
+    "paint": [
+      "ops"
+    ],
     "button": [
       "text"
     ],
@@ -754,6 +757,10 @@
       "status": "supported"
     },
     {
+      "name": "paint",
+      "status": "supported"
+    },
+    {
       "name": "text-field",
       "status": "supported"
     },
@@ -1033,6 +1040,12 @@
       "lg": "Progress",
       "wire": "progress",
       "swift": "progress",
+      "container": false
+    },
+    {
+      "lg": "Paint",
+      "wire": "paint",
+      "swift": "paint",
       "container": false
     },
     {
@@ -1571,6 +1584,11 @@
       "lg": "ProgressValue",
       "wire": "value",
       "swift": "progressValue"
+    },
+    {
+      "lg": "PaintOps",
+      "wire": "paint-ops",
+      "swift": "paintOps"
     },
     {
       "lg": "OrientationValue",
@@ -2873,6 +2891,9 @@
     ]
   },
   "kindExtraProperties": {
+    "paint": [
+      "paint-ops"
+    ],
     "image": [
       "image-fit"
     ],

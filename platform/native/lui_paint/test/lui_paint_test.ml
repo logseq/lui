@@ -41,6 +41,100 @@ let paint_with h t ?(width = 200) ?(height = 200) ?(scale = 1.)
     ~clear:(color 0 0 0 0);
   s
 
+let test_paint_fill_vector () =
+  let t = store () in
+  let path =
+    [ Lui_paint_ops.Move_to (0., 0.);
+      Lui_paint_ops.Line_to (20., 0.);
+      Lui_paint_ops.Line_to (20., 10.);
+      Lui_paint_ops.Line_to (0., 10.);
+      Lui_paint_ops.Close ]
+  in
+  apply t
+    [ Lui_protocol.CreateNode (1, Paint);
+      SetProp (1, PaintOps,
+        PaintOpsValue [ Lui_paint_ops.Fill_path {
+          Lui_paint_ops.fill_commands = path; fill_color = "#ff0000" } ]) ];
+  let painted = paint_with (hooks ()) t () in
+  let vectors =
+    List.filter_map (function Lui_scene.Vector v -> Some v | _ -> None) painted.ops
+  in
+  match vectors with
+  | [ v ] ->
+    check bool "fill color" true (v.vcolor = color 255 0 0 255);
+    check bool "fill bounds" true (v.vbounds = rect 0. 0. 20. 10.);
+    check int "one full-coverage span per row" 10 (Array.length v.vspans);
+    check bool "first span" true
+      (v.vspans.(0).vsrect = rect 0. 0. 20. 1. && v.vspans.(0).vsalpha = 1.);
+    check bool "vector is clipped to the paint viewport" true
+      (List.exists (function Lui_scene.Push_clip _ -> true | _ -> false) painted.ops
+       && List.exists (function Lui_scene.Pop_clip -> true | _ -> false) painted.ops)
+  | _ -> fail "expected one vector op"
+
+let test_paint_stroke_and_cubic () =
+  let t = store () in
+  let stroke =
+    Lui_paint_ops.Stroke_path {
+      Lui_paint_ops.stroke_commands =
+        [ Lui_paint_ops.Move_to (5., 5.); Lui_paint_ops.Line_to (35., 5.) ];
+      stroke_color = "accent";
+      stroke_width = 10.;
+      stroke_cap = `butt;
+      stroke_join = `miter;
+    }
+  in
+  let cubic =
+    Lui_paint_ops.Fill_path {
+      Lui_paint_ops.fill_commands =
+        [ Lui_paint_ops.Move_to (40., 20.);
+          Lui_paint_ops.Cubic_to (45., 5., 55., 5., 60., 20.);
+          Lui_paint_ops.Close ];
+      fill_color = "#0000ff";
+    }
+  in
+  apply t
+    [ Lui_protocol.CreateNode (1, Paint);
+      SetProp (1, PaintOps, PaintOpsValue [ stroke; cubic ]) ];
+  let accent = color 1 2 3 255 in
+  let h =
+    { (hooks ()) with
+      Lui_paint.color_of = (function "accent" -> Some accent | _ -> None) }
+  in
+  let vectors =
+    List.filter_map (function Lui_scene.Vector v -> Some v | _ -> None)
+      (paint_with h t ()).ops
+  in
+  match vectors with
+  | [ stroked; filled ] ->
+    check bool "semantic stroke color resolves" true (stroked.vcolor = accent);
+    check bool "butt stroke bounds" true (stroked.vbounds = rect 5. 0. 30. 10.);
+    check int "stroke rows" 10 (Array.length stroked.vspans);
+    check bool "cubic flattening emits coverage" true (Array.length filled.vspans > 0);
+    check bool "cubic color" true (filled.vcolor = color 0 0 255 255)
+  | _ -> fail "expected stroke and fill vector ops"
+
+
+let test_paint_round_cap_bounds () =
+  let t = store () in
+  apply t
+    [ Lui_protocol.CreateNode (1, Paint);
+      SetProp (1, PaintOps,
+        PaintOpsValue
+          [ Lui_paint_ops.Stroke_path {
+              Lui_paint_ops.stroke_commands =
+                [ Lui_paint_ops.Move_to (5., 5.); Lui_paint_ops.Line_to (35., 5.) ];
+              stroke_color = "#ff0000"; stroke_width = 10.;
+              stroke_cap = `round; stroke_join = `round } ]) ];
+  let vectors =
+    List.filter_map (function Lui_scene.Vector v -> Some v | _ -> None)
+      (paint_with (hooks ()) t ()).ops
+  in
+  match vectors with
+  | [ v ] ->
+    check bool "round caps extend stroke bounds" true
+      (v.vbounds = rect 0. 0. 40. 10.)
+  | _ -> fail "expected round-cap stroke vector"
+
 let test_table_hover_requires_interaction () =
   let t = store () in
   apply t [Lui_protocol.CreateNode (1, Table);
@@ -2268,6 +2362,9 @@ let () =
          test_case "link theme" `Quick test_link_theme;
          test_case "divider" `Quick test_divider;
          test_case "spacer" `Quick test_spacer;
+         test_case "paint fill vector" `Quick test_paint_fill_vector;
+         test_case "paint stroke and cubic" `Quick test_paint_stroke_and_cubic;
+         test_case "paint round cap bounds" `Quick test_paint_round_cap_bounds;
          test_case "progress" `Quick test_progress;
          test_case "checkbox" `Quick test_checkbox;
          test_case "checkbox unchecked" `Quick test_checkbox_unchecked;

@@ -76,7 +76,7 @@ let child_props =
    kept deliberately narrow; anything unlisted falls through to the
    conservative layout|paint default. *)
 let paint_prop_names =
-  [ "background"; "foreground"; "opacity"; "shadow"; "corner-radius";
+  [ "background"; "foreground"; "opacity"; "shadow"; "corner-radius"; "paint-ops";
     "border-color"; "border-style"; "z-index"; "layer";
     "position-duration"; "position-easing"; "spring-response"; "spring-damping";
     "cursor"; "caret-color"; "tint"; "image"; "name"; "src"; "fit";
@@ -794,7 +794,7 @@ let prop t id name =
 let bool_prop t id name =
   match find_prop t id name with
   | BoolValue b -> b
-  | StringValue _ | FloatValue _ | IntValue _ -> false
+  | StringValue _ | FloatValue _ | IntValue _ | PaintOpsValue _ -> false
   | exception Not_found -> false
 let rec inert_in_chain t id =
   bool_prop t id "inert"
@@ -805,7 +805,7 @@ let rec inert_in_chain t id =
 let string_prop t id name =
   match find_prop t id name with
   | StringValue s -> Some s
-  | BoolValue _ | FloatValue _ | IntValue _ -> None
+  | BoolValue _ | FloatValue _ | IntValue _ | PaintOpsValue _ -> None
   | exception Not_found -> None
 let anchor_available t id =
   if kind t id <> "popover" then true
@@ -826,12 +826,12 @@ let anchor_available t id =
 let float_prop t id name =
   match find_prop t id name with
   | FloatValue f -> Some f
-  | StringValue _ | BoolValue _ | IntValue _ -> None
+  | StringValue _ | BoolValue _ | IntValue _ | PaintOpsValue _ -> None
   | exception Not_found -> None
 let int_prop t id name =
   match find_prop t id name with
   | IntValue i -> Some i
-  | StringValue _ | FloatValue _ | BoolValue _ -> None
+  | StringValue _ | FloatValue _ | BoolValue _ | PaintOpsValue _ -> None
   | exception Not_found -> None
 
 let rec depth t id =

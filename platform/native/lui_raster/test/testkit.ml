@@ -57,6 +57,10 @@ let ieffect ?(radii = no4) ?(cont = false) ?(opacity = 0.) rc index =
     { edrect = rc; edradii = radii; edcontinuous = cont; edindex = index;
       edopacity = opacity }
 
+let ivector ?(opacity = 0.) spans bounds c =
+  Vector { vbounds = bounds; vspans = Array.of_list spans; vcolor = c;
+           vopacity = opacity }
+
 let iglyphs ?(paint = Solid) ?(c = black) ?(c2 = black) ?(g = no4)
     ?(opacity = 1.) a b =
   Glyphs

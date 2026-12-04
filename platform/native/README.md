@@ -54,7 +54,7 @@ Core pipeline:
 
 | dir | role |
 |---|---|
-| `lui_scene` | display-list IR: ops, atlas, coverage + blur math |
+| `lui_scene` | display-list IR: ops, vector coverage spans, atlas, coverage + blur math |
 | `lui_store` | retained mirror of `patch_batch` + dirty tracking |
 | `lui_paint` | LUI node → scene ops; standard kinds + extension renderer registry |
 | `lui_flex` / `lui_layout` | flexbox engine + store→flex mirror + wire-prop styles |

@@ -73,6 +73,7 @@ let show_op = function
   | Pop_clip -> "Pop_clip"
   | Effect _ -> "Effect"
   | Hole _ -> "Hole"
+  | Vector v -> Printf.sprintf "Vector(%d spans)" (Array.length v.vspans)
 
 let check_scene (a : Lui_scene.t) (b : Lui_scene.t) =
   (if not (list_eq op_eq a.ops b.ops) then begin

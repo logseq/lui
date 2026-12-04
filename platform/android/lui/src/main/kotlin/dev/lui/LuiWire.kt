@@ -2,6 +2,7 @@ package dev.lui
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -16,6 +17,102 @@ import kotlinx.serialization.json.longOrNull
 
 class LuiBackendException(message: String) : Exception(message)
 
+
+/** Typed vector paint command decoded from the canonical structured wire payload. */
+sealed class LuiPaintCommand {
+    data class MoveTo(val x: Double, val y: Double) : LuiPaintCommand()
+    data class LineTo(val x: Double, val y: Double) : LuiPaintCommand()
+    data class CubicTo(
+        val x1: Double, val y1: Double,
+        val x2: Double, val y2: Double,
+        val x: Double, val y: Double,
+    ) : LuiPaintCommand()
+    object Close : LuiPaintCommand()
+
+    val finite: Boolean
+        get() = when (this) {
+            is MoveTo -> x.isFinite() && y.isFinite()
+            is LineTo -> x.isFinite() && y.isFinite()
+            is CubicTo -> listOf(x1, y1, x2, y2, x, y).all { it.isFinite() }
+            Close -> true
+        }
+}
+
+sealed class LuiPaintOperation {
+    abstract val commands: List<LuiPaintCommand>
+    abstract val color: String
+
+    data class StrokePath(
+        override val commands: List<LuiPaintCommand>,
+        override val color: String,
+        val width: Double,
+        val cap: String,
+        val join: String,
+    ) : LuiPaintOperation()
+
+    data class FillPath(
+        override val commands: List<LuiPaintCommand>,
+        override val color: String,
+    ) : LuiPaintOperation()
+
+    val valid: Boolean
+        get() = color.isNotBlank() && commands.all { it.finite } && when (this) {
+            is StrokePath -> width.isFinite() && width > 0.0 &&
+                cap in setOf("butt", "round", "square") &&
+                join in setOf("miter", "round", "bevel")
+            is FillPath -> true
+        }
+
+    companion object {
+        private fun number(obj: JsonObject, key: String): Double =
+            obj[key]?.jsonPrimitive?.doubleOrNull
+                ?: throw LuiBackendException("missing or invalid paint number '$key'")
+
+        private fun string(obj: JsonObject, key: String): String =
+            obj[key]?.jsonPrimitive?.takeIf { it.isString }?.content
+                ?: throw LuiBackendException("missing or invalid paint string '$key'")
+
+        private fun commandOf(element: JsonElement): LuiPaintCommand {
+            val obj = element as? JsonObject
+                ?: throw LuiBackendException("paint command must be an object")
+            return when (string(obj, "op")) {
+                "move-to" -> LuiPaintCommand.MoveTo(number(obj, "x"), number(obj, "y"))
+                "line-to" -> LuiPaintCommand.LineTo(number(obj, "x"), number(obj, "y"))
+                "cubic-to" -> LuiPaintCommand.CubicTo(
+                    number(obj, "x1"), number(obj, "y1"),
+                    number(obj, "x2"), number(obj, "y2"),
+                    number(obj, "x"), number(obj, "y"),
+                )
+                "close" -> LuiPaintCommand.Close
+                else -> throw LuiBackendException("unknown paint path command")
+            }
+        }
+
+        fun listOf(element: JsonElement): List<LuiPaintOperation> {
+            val array = element as? JsonArray
+                ?: throw LuiBackendException("paint operations must be an array")
+            return array.map { operationElement ->
+                val obj = operationElement as? JsonObject
+                    ?: throw LuiBackendException("paint operation must be an object")
+                val commands = (obj["commands"] as? JsonArray)
+                    ?: throw LuiBackendException("paint operation is missing commands")
+                val decodedCommands = commands.map(::commandOf)
+                when (string(obj, "op")) {
+                    "stroke-path" -> StrokePath(
+                        decodedCommands,
+                        string(obj, "color"),
+                        number(obj, "width"),
+                        string(obj, "cap"),
+                        string(obj, "join"),
+                    )
+                    "fill-path" -> FillPath(decodedCommands, string(obj, "color"))
+                    else -> throw LuiBackendException("unknown paint operation")
+                }
+            }
+        }
+    }
+}
+
 /** Wire-level property value, mirroring OCaml `wire_value`. */
 sealed class LuiWireValue {
     data class Str(val value: String) : LuiWireValue()
@@ -24,6 +121,7 @@ sealed class LuiWireValue {
         constructor(value: Int) : this(value.toLong())
     }
     data class DoubleValue(val value: Double) : LuiWireValue()
+    data class PaintOps(val operations: List<LuiPaintOperation>) : LuiWireValue()
 
     val stringValue: String? get() = (this as? Str)?.value
     val boolValue: Boolean? get() = (this as? Bool)?.value
@@ -70,6 +168,7 @@ sealed class LuiWireValue {
         is Bool -> value.toString()
         is IntValue -> value.toString()
         is DoubleValue -> value.toString()
+        is PaintOps -> throw LuiBackendException("paint operations are not extension values")
     }
 
     /** Platform-neutral scalar form (String/Int/Double/Boolean). */
@@ -79,10 +178,12 @@ sealed class LuiWireValue {
             is Bool -> value
             is IntValue -> value
             is DoubleValue -> value
+            is PaintOps -> throw LuiBackendException("paint operations are not scalar extension values")
         }
 
     companion object {
         fun of(element: JsonElement): LuiWireValue {
+            if (element is JsonArray) return PaintOps(LuiPaintOperation.listOf(element))
             val primitive = element.jsonPrimitive
             if (primitive.isString) return Str(primitive.content)
             primitive.booleanOrNull?.let { return Bool(it) }
@@ -96,6 +197,7 @@ sealed class LuiWireValue {
             is Bool -> value.value
             is IntValue -> value.value
             is DoubleValue -> value.value
+            is PaintOps -> throw LuiBackendException("paint operations are not extension values")
         }
     }
 }

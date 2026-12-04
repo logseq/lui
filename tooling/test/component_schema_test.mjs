@@ -41,6 +41,7 @@ test('element constructors expose only admitted properties and events', () => {
     resizable_width: ['width'], accordion_height: ['height'],
     toolbar_gap: ['gap'], toolbar_class: ['style-class'], toast_class: ['style-class'],
     list_marker: ['list-style'], at: ['x', 'y'], level: ['heading-level'],
+    ops: ['paint-ops'],
   };
   const eventAliases = {
     input: 'TextChanged', toggle: 'ToggleChanged', toggle_detail: 'ToggleChangedDetail',

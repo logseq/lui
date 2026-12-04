@@ -114,6 +114,23 @@ type input_kind = [ `text | `color | `time ]
 type popover_role = [ `dialog | `menu ]
 type swipe_edge = [ `leading | `trailing ]
 
+type paint_path_command = Lui_paint_ops.path_command
+type paint_stroke_cap = Lui_paint_ops.stroke_cap
+type paint_stroke_join = Lui_paint_ops.stroke_join
+type paint_stroke_path = Lui_paint_ops.stroke_path
+type paint_fill_path = Lui_paint_ops.fill_path
+type paint_operation = Lui_paint_ops.operation
+
+val stroke_path :
+  commands:paint_path_command list ->
+  color:string ->
+  width:float ->
+  cap:paint_stroke_cap ->
+  join:paint_stroke_join -> paint_operation
+
+val fill_path :
+  commands:paint_path_command list -> color:string -> paint_operation
+
 (** [~as_] semantic element-tag overrides on web. Textual kinds admit
     phrasing-appropriate tags; columns admit [div], [ul], [ol], and rows
     admit [div], [li]. Layout and child contracts remain unchanged. See
@@ -2633,6 +2650,44 @@ val number_stepper :
   ?on_value_changed:(float -> unit) ->
   ?on_context_menu:(pointer_detail -> unit) ->
   ?transition:string -> t list -> t
+val paint :
+  ?key:string ->
+  ?grow:float ->
+  ?padding:int ->
+  ?padding_horizontal:int ->
+  ?padding_vertical:int ->
+  ?margin:int ->
+  ?margin_horizontal:int ->
+  ?margin_vertical:int ->
+  ?margin_top:int ->
+  ?margin_right:int ->
+  ?margin_bottom:int ->
+  ?margin_left:int ->
+  ?background:string ->
+  ?border_color:string ->
+  ?border_width:int ->
+  ?corner_radius:int ->
+  ?width:int ->
+  ?height:int ->
+  ?min_width:int ->
+  ?max_width:int ->
+  ?min_height:int ->
+  ?max_height:int ->
+  ?container_relative_frame:frame_axes ->
+  ?container_relative_frame_inset:int ->
+  ?accessibility_identifier:string ->
+  ?accessibility_identifier_signal:string Signal.signal ->
+  ?background_signal:string Signal.signal ->
+  ?style_class:string ->
+  ?data_attrs:(string * string) list ->
+  ?data_attrs_signal:(string * string) list Signal.signal ->
+  ?on_appear:(unit -> unit) ->
+  ?on_pointer_enter:(unit -> unit) ->
+  ?on_pointer_leave:(unit -> unit) ->
+  ops:paint_operation list ->
+  ?ops_signal:paint_operation list Signal.signal ->
+  ?transition:string -> nothing list -> t
+
 val progress :
   ?key:string ->
   ?grow:float ->

@@ -2879,6 +2879,16 @@ module Checksum = struct
       add_radii t o.hradii;
       add_bool t o.hcontinuous;
       add_float t o.hopacity
+    | Vector o ->
+      add_int t 60;
+      add_rect t o.vbounds;
+      add_color t o.vcolor;
+      add_float t o.vopacity;
+      Array.iter
+        (fun span ->
+          add_rect t span.vsrect;
+          add_float t span.vsalpha)
+        o.vspans
 
   let add_scene t (s : Lui_scene.t) =
     add_int t s.width;

@@ -381,6 +381,7 @@ struct LUIFilePickerView: View {
         case let .int(value): NSNumber(value: value)
         case let .bool(value): NSNumber(value: value)
         case let .double(value): NSNumber(value: value)
+        case .paintOps: preconditionFailure("paint operations are not file-picker tokens")
         }
         let entries = files.map { file -> [String: Any] in
             [

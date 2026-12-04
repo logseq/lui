@@ -111,6 +111,7 @@ let op_name = function
   | Pop_clip -> "pop_clip"
   | Effect _ -> "effect"
   | Hole _ -> "hole"
+  | Vector _ -> "vector"
 
 let op_names ops = List.map op_name ops
 

@@ -1,0 +1,1543 @@
+lib: [
+  "_build/install/default/lib/lui/META"
+  "_build/install/default/lib/lui/a11y/lui_a11y.a" {"a11y/lui_a11y.a"}
+  "_build/install/default/lib/lui/a11y/lui_a11y.cma" {"a11y/lui_a11y.cma"}
+  "_build/install/default/lib/lui/a11y/lui_a11y.cmi" {"a11y/lui_a11y.cmi"}
+  "_build/install/default/lib/lui/a11y/lui_a11y.cmt" {"a11y/lui_a11y.cmt"}
+  "_build/install/default/lib/lui/a11y/lui_a11y.cmti" {"a11y/lui_a11y.cmti"}
+  "_build/install/default/lib/lui/a11y/lui_a11y.cmx" {"a11y/lui_a11y.cmx"}
+  "_build/install/default/lib/lui/a11y/lui_a11y.cmxa" {"a11y/lui_a11y.cmxa"}
+  "_build/install/default/lib/lui/a11y/lui_a11y.ml" {"a11y/lui_a11y.ml"}
+  "_build/install/default/lib/lui/a11y/lui_a11y.mli" {"a11y/lui_a11y.mli"}
+  "_build/install/default/lib/lui/ai/attachment.ml" {"ai/attachment.ml"}
+  "_build/install/default/lib/lui/ai/attachment.mli" {"ai/attachment.mli"}
+  "_build/install/default/lib/lui/ai/composer.ml" {"ai/composer.ml"}
+  "_build/install/default/lib/lui/ai/composer.mli" {"ai/composer.mli"}
+  "_build/install/default/lib/lui/ai/lui_ai.a" {"ai/lui_ai.a"}
+  "_build/install/default/lib/lui/ai/lui_ai.cma" {"ai/lui_ai.cma"}
+  "_build/install/default/lib/lui/ai/lui_ai.cmi" {"ai/lui_ai.cmi"}
+  "_build/install/default/lib/lui/ai/lui_ai.cmt" {"ai/lui_ai.cmt"}
+  "_build/install/default/lib/lui/ai/lui_ai.cmti" {"ai/lui_ai.cmti"}
+  "_build/install/default/lib/lui/ai/lui_ai.cmx" {"ai/lui_ai.cmx"}
+  "_build/install/default/lib/lui/ai/lui_ai.cmxa" {"ai/lui_ai.cmxa"}
+  "_build/install/default/lib/lui/ai/lui_ai.ml" {"ai/lui_ai.ml"}
+  "_build/install/default/lib/lui/ai/lui_ai.mli" {"ai/lui_ai.mli"}
+  "_build/install/default/lib/lui/ai/lui_ai__.cmi" {"ai/lui_ai__.cmi"}
+  "_build/install/default/lib/lui/ai/lui_ai__.cmt" {"ai/lui_ai__.cmt"}
+  "_build/install/default/lib/lui/ai/lui_ai__.cmx" {"ai/lui_ai__.cmx"}
+  "_build/install/default/lib/lui/ai/lui_ai__.ml" {"ai/lui_ai__.ml"}
+  "_build/install/default/lib/lui/ai/lui_ai__Attachment.cmi" {"ai/lui_ai__Attachment.cmi"}
+  "_build/install/default/lib/lui/ai/lui_ai__Attachment.cmt" {"ai/lui_ai__Attachment.cmt"}
+  "_build/install/default/lib/lui/ai/lui_ai__Attachment.cmti" {"ai/lui_ai__Attachment.cmti"}
+  "_build/install/default/lib/lui/ai/lui_ai__Attachment.cmx" {"ai/lui_ai__Attachment.cmx"}
+  "_build/install/default/lib/lui/ai/lui_ai__Composer.cmi" {"ai/lui_ai__Composer.cmi"}
+  "_build/install/default/lib/lui/ai/lui_ai__Composer.cmt" {"ai/lui_ai__Composer.cmt"}
+  "_build/install/default/lib/lui/ai/lui_ai__Composer.cmti" {"ai/lui_ai__Composer.cmti"}
+  "_build/install/default/lib/lui/ai/lui_ai__Composer.cmx" {"ai/lui_ai__Composer.cmx"}
+  "_build/install/default/lib/lui/ai/lui_ai__Model.cmi" {"ai/lui_ai__Model.cmi"}
+  "_build/install/default/lib/lui/ai/lui_ai__Model.cmt" {"ai/lui_ai__Model.cmt"}
+  "_build/install/default/lib/lui/ai/lui_ai__Model.cmti" {"ai/lui_ai__Model.cmti"}
+  "_build/install/default/lib/lui/ai/lui_ai__Model.cmx" {"ai/lui_ai__Model.cmx"}
+  "_build/install/default/lib/lui/ai/lui_ai__Transcript.cmi" {"ai/lui_ai__Transcript.cmi"}
+  "_build/install/default/lib/lui/ai/lui_ai__Transcript.cmt" {"ai/lui_ai__Transcript.cmt"}
+  "_build/install/default/lib/lui/ai/lui_ai__Transcript.cmti" {"ai/lui_ai__Transcript.cmti"}
+  "_build/install/default/lib/lui/ai/lui_ai__Transcript.cmx" {"ai/lui_ai__Transcript.cmx"}
+  "_build/install/default/lib/lui/ai/melange/attachment.ml" {"ai/melange/attachment.ml"}
+  "_build/install/default/lib/lui/ai/melange/attachment.mli" {"ai/melange/attachment.mli"}
+  "_build/install/default/lib/lui/ai/melange/composer.ml" {"ai/melange/composer.ml"}
+  "_build/install/default/lib/lui/ai/melange/composer.mli" {"ai/melange/composer.mli"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai.cmi" {"ai/melange/lui_ai.cmi"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai.cmj" {"ai/melange/lui_ai.cmj"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai.cmt" {"ai/melange/lui_ai.cmt"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai.cmti" {"ai/melange/lui_ai.cmti"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai.ml" {"ai/melange/lui_ai.ml"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai.mli" {"ai/melange/lui_ai.mli"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__.cmi" {"ai/melange/lui_ai__.cmi"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__.cmj" {"ai/melange/lui_ai__.cmj"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__.cmt" {"ai/melange/lui_ai__.cmt"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__.ml" {"ai/melange/lui_ai__.ml"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Attachment.cmi" {"ai/melange/lui_ai__Attachment.cmi"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Attachment.cmj" {"ai/melange/lui_ai__Attachment.cmj"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Attachment.cmt" {"ai/melange/lui_ai__Attachment.cmt"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Attachment.cmti" {"ai/melange/lui_ai__Attachment.cmti"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Composer.cmi" {"ai/melange/lui_ai__Composer.cmi"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Composer.cmj" {"ai/melange/lui_ai__Composer.cmj"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Composer.cmt" {"ai/melange/lui_ai__Composer.cmt"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Composer.cmti" {"ai/melange/lui_ai__Composer.cmti"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Model.cmi" {"ai/melange/lui_ai__Model.cmi"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Model.cmj" {"ai/melange/lui_ai__Model.cmj"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Model.cmt" {"ai/melange/lui_ai__Model.cmt"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Model.cmti" {"ai/melange/lui_ai__Model.cmti"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Transcript.cmi" {"ai/melange/lui_ai__Transcript.cmi"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Transcript.cmj" {"ai/melange/lui_ai__Transcript.cmj"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Transcript.cmt" {"ai/melange/lui_ai__Transcript.cmt"}
+  "_build/install/default/lib/lui/ai/melange/lui_ai__Transcript.cmti" {"ai/melange/lui_ai__Transcript.cmti"}
+  "_build/install/default/lib/lui/ai/melange/model.ml" {"ai/melange/model.ml"}
+  "_build/install/default/lib/lui/ai/melange/model.mli" {"ai/melange/model.mli"}
+  "_build/install/default/lib/lui/ai/melange/transcript.ml" {"ai/melange/transcript.ml"}
+  "_build/install/default/lib/lui/ai/melange/transcript.mli" {"ai/melange/transcript.mli"}
+  "_build/install/default/lib/lui/ai/model.ml" {"ai/model.ml"}
+  "_build/install/default/lib/lui/ai/model.mli" {"ai/model.mli"}
+  "_build/install/default/lib/lui/ai/transcript.ml" {"ai/transcript.ml"}
+  "_build/install/default/lib/lui/ai/transcript.mli" {"ai/transcript.mli"}
+  "_build/install/default/lib/lui/ax/liblui_ax_stubs.a" {"ax/liblui_ax_stubs.a"}
+  "_build/install/default/lib/lui/ax/lui_ax.a" {"ax/lui_ax.a"}
+  "_build/install/default/lib/lui/ax/lui_ax.cma" {"ax/lui_ax.cma"}
+  "_build/install/default/lib/lui/ax/lui_ax.cmi" {"ax/lui_ax.cmi"}
+  "_build/install/default/lib/lui/ax/lui_ax.cmt" {"ax/lui_ax.cmt"}
+  "_build/install/default/lib/lui/ax/lui_ax.cmti" {"ax/lui_ax.cmti"}
+  "_build/install/default/lib/lui/ax/lui_ax.cmx" {"ax/lui_ax.cmx"}
+  "_build/install/default/lib/lui/ax/lui_ax.cmxa" {"ax/lui_ax.cmxa"}
+  "_build/install/default/lib/lui/ax/lui_ax.ml" {"ax/lui_ax.ml"}
+  "_build/install/default/lib/lui/ax/lui_ax.mli" {"ax/lui_ax.mli"}
+  "_build/install/default/lib/lui/ax_linux/liblui_ax_linux_stubs.a" {"ax_linux/liblui_ax_linux_stubs.a"}
+  "_build/install/default/lib/lui/ax_linux/lui_ax_linux.a" {"ax_linux/lui_ax_linux.a"}
+  "_build/install/default/lib/lui/ax_linux/lui_ax_linux.cma" {"ax_linux/lui_ax_linux.cma"}
+  "_build/install/default/lib/lui/ax_linux/lui_ax_linux.cmi" {"ax_linux/lui_ax_linux.cmi"}
+  "_build/install/default/lib/lui/ax_linux/lui_ax_linux.cmt" {"ax_linux/lui_ax_linux.cmt"}
+  "_build/install/default/lib/lui/ax_linux/lui_ax_linux.cmti" {"ax_linux/lui_ax_linux.cmti"}
+  "_build/install/default/lib/lui/ax_linux/lui_ax_linux.cmx" {"ax_linux/lui_ax_linux.cmx"}
+  "_build/install/default/lib/lui/ax_linux/lui_ax_linux.cmxa" {"ax_linux/lui_ax_linux.cmxa"}
+  "_build/install/default/lib/lui/ax_linux/lui_ax_linux.ml" {"ax_linux/lui_ax_linux.ml"}
+  "_build/install/default/lib/lui/ax_linux/lui_ax_linux.mli" {"ax_linux/lui_ax_linux.mli"}
+  "_build/install/default/lib/lui/ax_windows/liblui_ax_windows_stubs.a" {"ax_windows/liblui_ax_windows_stubs.a"}
+  "_build/install/default/lib/lui/ax_windows/lui_ax_windows.a" {"ax_windows/lui_ax_windows.a"}
+  "_build/install/default/lib/lui/ax_windows/lui_ax_windows.cma" {"ax_windows/lui_ax_windows.cma"}
+  "_build/install/default/lib/lui/ax_windows/lui_ax_windows.cmi" {"ax_windows/lui_ax_windows.cmi"}
+  "_build/install/default/lib/lui/ax_windows/lui_ax_windows.cmt" {"ax_windows/lui_ax_windows.cmt"}
+  "_build/install/default/lib/lui/ax_windows/lui_ax_windows.cmti" {"ax_windows/lui_ax_windows.cmti"}
+  "_build/install/default/lib/lui/ax_windows/lui_ax_windows.cmx" {"ax_windows/lui_ax_windows.cmx"}
+  "_build/install/default/lib/lui/ax_windows/lui_ax_windows.cmxa" {"ax_windows/lui_ax_windows.cmxa"}
+  "_build/install/default/lib/lui/ax_windows/lui_ax_windows.ml" {"ax_windows/lui_ax_windows.ml"}
+  "_build/install/default/lib/lui/ax_windows/lui_ax_windows.mli" {"ax_windows/lui_ax_windows.mli"}
+  "_build/install/default/lib/lui/backend/lui_backend.a" {"backend/lui_backend.a"}
+  "_build/install/default/lib/lui/backend/lui_backend.cma" {"backend/lui_backend.cma"}
+  "_build/install/default/lib/lui/backend/lui_backend.cmi" {"backend/lui_backend.cmi"}
+  "_build/install/default/lib/lui/backend/lui_backend.cmt" {"backend/lui_backend.cmt"}
+  "_build/install/default/lib/lui/backend/lui_backend.cmti" {"backend/lui_backend.cmti"}
+  "_build/install/default/lib/lui/backend/lui_backend.cmx" {"backend/lui_backend.cmx"}
+  "_build/install/default/lib/lui/backend/lui_backend.cmxa" {"backend/lui_backend.cmxa"}
+  "_build/install/default/lib/lui/backend/lui_backend.ml" {"backend/lui_backend.ml"}
+  "_build/install/default/lib/lui/backend/lui_backend.mli" {"backend/lui_backend.mli"}
+  "_build/install/default/lib/lui/blit/lui_blit.a" {"blit/lui_blit.a"}
+  "_build/install/default/lib/lui/blit/lui_blit.cma" {"blit/lui_blit.cma"}
+  "_build/install/default/lib/lui/blit/lui_blit.cmi" {"blit/lui_blit.cmi"}
+  "_build/install/default/lib/lui/blit/lui_blit.cmt" {"blit/lui_blit.cmt"}
+  "_build/install/default/lib/lui/blit/lui_blit.cmti" {"blit/lui_blit.cmti"}
+  "_build/install/default/lib/lui/blit/lui_blit.cmx" {"blit/lui_blit.cmx"}
+  "_build/install/default/lib/lui/blit/lui_blit.cmxa" {"blit/lui_blit.cmxa"}
+  "_build/install/default/lib/lui/blit/lui_blit.ml" {"blit/lui_blit.ml"}
+  "_build/install/default/lib/lui/blit/lui_blit.mli" {"blit/lui_blit.mli"}
+  "_build/install/default/lib/lui/cli/lui_cli.a" {"cli/lui_cli.a"}
+  "_build/install/default/lib/lui/cli/lui_cli.cma" {"cli/lui_cli.cma"}
+  "_build/install/default/lib/lui/cli/lui_cli.cmi" {"cli/lui_cli.cmi"}
+  "_build/install/default/lib/lui/cli/lui_cli.cmt" {"cli/lui_cli.cmt"}
+  "_build/install/default/lib/lui/cli/lui_cli.cmti" {"cli/lui_cli.cmti"}
+  "_build/install/default/lib/lui/cli/lui_cli.cmx" {"cli/lui_cli.cmx"}
+  "_build/install/default/lib/lui/cli/lui_cli.cmxa" {"cli/lui_cli.cmxa"}
+  "_build/install/default/lib/lui/cli/lui_cli.ml" {"cli/lui_cli.ml"}
+  "_build/install/default/lib/lui/cli/lui_cli.mli" {"cli/lui_cli.mli"}
+  "_build/install/default/lib/lui/d3d11/hlsl_source.ml" {"d3d11/hlsl_source.ml"}
+  "_build/install/default/lib/lui/d3d11/liblui_d3d11_stubs.a" {"d3d11/liblui_d3d11_stubs.a"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11.a" {"d3d11/lui_d3d11.a"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11.cma" {"d3d11/lui_d3d11.cma"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11.cmi" {"d3d11/lui_d3d11.cmi"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11.cmt" {"d3d11/lui_d3d11.cmt"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11.cmti" {"d3d11/lui_d3d11.cmti"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11.cmx" {"d3d11/lui_d3d11.cmx"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11.cmxa" {"d3d11/lui_d3d11.cmxa"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11.ml" {"d3d11/lui_d3d11.ml"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11.mli" {"d3d11/lui_d3d11.mli"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11__.cmi" {"d3d11/lui_d3d11__.cmi"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11__.cmt" {"d3d11/lui_d3d11__.cmt"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11__.cmx" {"d3d11/lui_d3d11__.cmx"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11__.ml" {"d3d11/lui_d3d11__.ml"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11__Hlsl_source.cmi" {"d3d11/lui_d3d11__Hlsl_source.cmi"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11__Hlsl_source.cmt" {"d3d11/lui_d3d11__Hlsl_source.cmt"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11__Hlsl_source.cmx" {"d3d11/lui_d3d11__Hlsl_source.cmx"}
+  "_build/install/default/lib/lui/dune-package"
+  "_build/install/default/lib/lui/e2e/e2e_app.ml" {"e2e/e2e_app.ml"}
+  "_build/install/default/lib/lui/e2e/e2e_harness.ml" {"e2e/e2e_harness.ml"}
+  "_build/install/default/lib/lui/e2e/lui_e2e.a" {"e2e/lui_e2e.a"}
+  "_build/install/default/lib/lui/e2e/lui_e2e.cma" {"e2e/lui_e2e.cma"}
+  "_build/install/default/lib/lui/e2e/lui_e2e.cmi" {"e2e/lui_e2e.cmi"}
+  "_build/install/default/lib/lui/e2e/lui_e2e.cmt" {"e2e/lui_e2e.cmt"}
+  "_build/install/default/lib/lui/e2e/lui_e2e.cmx" {"e2e/lui_e2e.cmx"}
+  "_build/install/default/lib/lui/e2e/lui_e2e.cmxa" {"e2e/lui_e2e.cmxa"}
+  "_build/install/default/lib/lui/e2e/lui_e2e.ml" {"e2e/lui_e2e.ml"}
+  "_build/install/default/lib/lui/e2e/lui_e2e__E2e_app.cmi" {"e2e/lui_e2e__E2e_app.cmi"}
+  "_build/install/default/lib/lui/e2e/lui_e2e__E2e_app.cmt" {"e2e/lui_e2e__E2e_app.cmt"}
+  "_build/install/default/lib/lui/e2e/lui_e2e__E2e_app.cmx" {"e2e/lui_e2e__E2e_app.cmx"}
+  "_build/install/default/lib/lui/e2e/lui_e2e__E2e_harness.cmi" {"e2e/lui_e2e__E2e_harness.cmi"}
+  "_build/install/default/lib/lui/e2e/lui_e2e__E2e_harness.cmt" {"e2e/lui_e2e__E2e_harness.cmt"}
+  "_build/install/default/lib/lui/e2e/lui_e2e__E2e_harness.cmx" {"e2e/lui_e2e__E2e_harness.cmx"}
+  "_build/install/default/lib/lui/e2e_json/e2e_json_apps.ml" {"e2e_json/e2e_json_apps.ml"}
+  "_build/install/default/lib/lui/e2e_json/e2e_json_scenario.ml" {"e2e_json/e2e_json_scenario.ml"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json.a" {"e2e_json/lui_e2e_json.a"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json.cma" {"e2e_json/lui_e2e_json.cma"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json.cmi" {"e2e_json/lui_e2e_json.cmi"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json.cmt" {"e2e_json/lui_e2e_json.cmt"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json.cmx" {"e2e_json/lui_e2e_json.cmx"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json.cmxa" {"e2e_json/lui_e2e_json.cmxa"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json.ml" {"e2e_json/lui_e2e_json.ml"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json__E2e_json_apps.cmi" {"e2e_json/lui_e2e_json__E2e_json_apps.cmi"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json__E2e_json_apps.cmt" {"e2e_json/lui_e2e_json__E2e_json_apps.cmt"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json__E2e_json_apps.cmx" {"e2e_json/lui_e2e_json__E2e_json_apps.cmx"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json__E2e_json_scenario.cmi" {"e2e_json/lui_e2e_json__E2e_json_scenario.cmi"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json__E2e_json_scenario.cmt" {"e2e_json/lui_e2e_json__E2e_json_scenario.cmt"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json__E2e_json_scenario.cmx" {"e2e_json/lui_e2e_json__E2e_json_scenario.cmx"}
+  "_build/install/default/lib/lui/ed25519/lui_ed25519.a" {"ed25519/lui_ed25519.a"}
+  "_build/install/default/lib/lui/ed25519/lui_ed25519.cma" {"ed25519/lui_ed25519.cma"}
+  "_build/install/default/lib/lui/ed25519/lui_ed25519.cmi" {"ed25519/lui_ed25519.cmi"}
+  "_build/install/default/lib/lui/ed25519/lui_ed25519.cmt" {"ed25519/lui_ed25519.cmt"}
+  "_build/install/default/lib/lui/ed25519/lui_ed25519.cmti" {"ed25519/lui_ed25519.cmti"}
+  "_build/install/default/lib/lui/ed25519/lui_ed25519.cmx" {"ed25519/lui_ed25519.cmx"}
+  "_build/install/default/lib/lui/ed25519/lui_ed25519.cmxa" {"ed25519/lui_ed25519.cmxa"}
+  "_build/install/default/lib/lui/ed25519/lui_ed25519.ml" {"ed25519/lui_ed25519.ml"}
+  "_build/install/default/lib/lui/ed25519/lui_ed25519.mli" {"ed25519/lui_ed25519.mli"}
+  "_build/install/default/lib/lui/flex/lui_flex.a" {"flex/lui_flex.a"}
+  "_build/install/default/lib/lui/flex/lui_flex.cma" {"flex/lui_flex.cma"}
+  "_build/install/default/lib/lui/flex/lui_flex.cmi" {"flex/lui_flex.cmi"}
+  "_build/install/default/lib/lui/flex/lui_flex.cmt" {"flex/lui_flex.cmt"}
+  "_build/install/default/lib/lui/flex/lui_flex.cmti" {"flex/lui_flex.cmti"}
+  "_build/install/default/lib/lui/flex/lui_flex.cmx" {"flex/lui_flex.cmx"}
+  "_build/install/default/lib/lui/flex/lui_flex.cmxa" {"flex/lui_flex.cmxa"}
+  "_build/install/default/lib/lui/flex/lui_flex.ml" {"flex/lui_flex.ml"}
+  "_build/install/default/lib/lui/flex/lui_flex.mli" {"flex/lui_flex.mli"}
+  "_build/install/default/lib/lui/gamepad/liblui_gamepad_stubs.a" {"gamepad/liblui_gamepad_stubs.a"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad.a" {"gamepad/lui_gamepad.a"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad.cma" {"gamepad/lui_gamepad.cma"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad.cmi" {"gamepad/lui_gamepad.cmi"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad.cmt" {"gamepad/lui_gamepad.cmt"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad.cmti" {"gamepad/lui_gamepad.cmti"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad.cmx" {"gamepad/lui_gamepad.cmx"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad.cmxa" {"gamepad/lui_gamepad.cmxa"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad.ml" {"gamepad/lui_gamepad.ml"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad.mli" {"gamepad/lui_gamepad.mli"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__.cmi" {"gamepad/lui_gamepad__.cmi"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__.cmt" {"gamepad/lui_gamepad__.cmt"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__.cmx" {"gamepad/lui_gamepad__.cmx"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__.ml" {"gamepad/lui_gamepad__.ml"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__Lui_gamepad_core.cmi" {"gamepad/lui_gamepad__Lui_gamepad_core.cmi"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__Lui_gamepad_core.cmt" {"gamepad/lui_gamepad__Lui_gamepad_core.cmt"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__Lui_gamepad_core.cmti" {"gamepad/lui_gamepad__Lui_gamepad_core.cmti"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__Lui_gamepad_core.cmx" {"gamepad/lui_gamepad__Lui_gamepad_core.cmx"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__Lui_gamepad_sdl.cmi" {"gamepad/lui_gamepad__Lui_gamepad_sdl.cmi"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__Lui_gamepad_sdl.cmt" {"gamepad/lui_gamepad__Lui_gamepad_sdl.cmt"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__Lui_gamepad_sdl.cmx" {"gamepad/lui_gamepad__Lui_gamepad_sdl.cmx"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__Lui_gamepad_xinput.cmi" {"gamepad/lui_gamepad__Lui_gamepad_xinput.cmi"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__Lui_gamepad_xinput.cmt" {"gamepad/lui_gamepad__Lui_gamepad_xinput.cmt"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad__Lui_gamepad_xinput.cmx" {"gamepad/lui_gamepad__Lui_gamepad_xinput.cmx"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad_core.ml" {"gamepad/lui_gamepad_core.ml"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad_core.mli" {"gamepad/lui_gamepad_core.mli"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad_sdl.ml" {"gamepad/lui_gamepad_sdl.ml"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad_xinput.ml" {"gamepad/lui_gamepad_xinput.ml"}
+  "_build/install/default/lib/lui/gl/liblui_gl_stubs.a" {"gl/liblui_gl_stubs.a"}
+  "_build/install/default/lib/lui/gl/lui_gl.a" {"gl/lui_gl.a"}
+  "_build/install/default/lib/lui/gl/lui_gl.cma" {"gl/lui_gl.cma"}
+  "_build/install/default/lib/lui/gl/lui_gl.cmi" {"gl/lui_gl.cmi"}
+  "_build/install/default/lib/lui/gl/lui_gl.cmt" {"gl/lui_gl.cmt"}
+  "_build/install/default/lib/lui/gl/lui_gl.cmti" {"gl/lui_gl.cmti"}
+  "_build/install/default/lib/lui/gl/lui_gl.cmx" {"gl/lui_gl.cmx"}
+  "_build/install/default/lib/lui/gl/lui_gl.cmxa" {"gl/lui_gl.cmxa"}
+  "_build/install/default/lib/lui/gl/lui_gl.ml" {"gl/lui_gl.ml"}
+  "_build/install/default/lib/lui/gl/lui_gl.mli" {"gl/lui_gl.mli"}
+  "_build/install/default/lib/lui/gpu/lui_gpu.a" {"gpu/lui_gpu.a"}
+  "_build/install/default/lib/lui/gpu/lui_gpu.cma" {"gpu/lui_gpu.cma"}
+  "_build/install/default/lib/lui/gpu/lui_gpu.cmi" {"gpu/lui_gpu.cmi"}
+  "_build/install/default/lib/lui/gpu/lui_gpu.cmt" {"gpu/lui_gpu.cmt"}
+  "_build/install/default/lib/lui/gpu/lui_gpu.cmti" {"gpu/lui_gpu.cmti"}
+  "_build/install/default/lib/lui/gpu/lui_gpu.cmx" {"gpu/lui_gpu.cmx"}
+  "_build/install/default/lib/lui/gpu/lui_gpu.cmxa" {"gpu/lui_gpu.cmxa"}
+  "_build/install/default/lib/lui/gpu/lui_gpu.ml" {"gpu/lui_gpu.ml"}
+  "_build/install/default/lib/lui/gpu/lui_gpu.mli" {"gpu/lui_gpu.mli"}
+  "_build/install/default/lib/lui/gpu/lui_gpu__.cmi" {"gpu/lui_gpu__.cmi"}
+  "_build/install/default/lib/lui/gpu/lui_gpu__.cmt" {"gpu/lui_gpu__.cmt"}
+  "_build/install/default/lib/lui/gpu/lui_gpu__.cmx" {"gpu/lui_gpu__.cmx"}
+  "_build/install/default/lib/lui/gpu/lui_gpu__.ml" {"gpu/lui_gpu__.ml"}
+  "_build/install/default/lib/lui/gpu/lui_gpu__Shader_source.cmi" {"gpu/lui_gpu__Shader_source.cmi"}
+  "_build/install/default/lib/lui/gpu/lui_gpu__Shader_source.cmt" {"gpu/lui_gpu__Shader_source.cmt"}
+  "_build/install/default/lib/lui/gpu/lui_gpu__Shader_source.cmx" {"gpu/lui_gpu__Shader_source.cmx"}
+  "_build/install/default/lib/lui/gpu/shader_source.ml" {"gpu/shader_source.ml"}
+  "_build/install/default/lib/lui/host/lui_host.a" {"host/lui_host.a"}
+  "_build/install/default/lib/lui/host/lui_host.cma" {"host/lui_host.cma"}
+  "_build/install/default/lib/lui/host/lui_host.cmi" {"host/lui_host.cmi"}
+  "_build/install/default/lib/lui/host/lui_host.cmt" {"host/lui_host.cmt"}
+  "_build/install/default/lib/lui/host/lui_host.cmti" {"host/lui_host.cmti"}
+  "_build/install/default/lib/lui/host/lui_host.cmx" {"host/lui_host.cmx"}
+  "_build/install/default/lib/lui/host/lui_host.cmxa" {"host/lui_host.cmxa"}
+  "_build/install/default/lib/lui/host/lui_host.ml" {"host/lui_host.ml"}
+  "_build/install/default/lib/lui/host/lui_host.mli" {"host/lui_host.mli"}
+  "_build/install/default/lib/lui/image/lui_image.a" {"image/lui_image.a"}
+  "_build/install/default/lib/lui/image/lui_image.cma" {"image/lui_image.cma"}
+  "_build/install/default/lib/lui/image/lui_image.cmi" {"image/lui_image.cmi"}
+  "_build/install/default/lib/lui/image/lui_image.cmt" {"image/lui_image.cmt"}
+  "_build/install/default/lib/lui/image/lui_image.cmti" {"image/lui_image.cmti"}
+  "_build/install/default/lib/lui/image/lui_image.cmx" {"image/lui_image.cmx"}
+  "_build/install/default/lib/lui/image/lui_image.cmxa" {"image/lui_image.cmxa"}
+  "_build/install/default/lib/lui/image/lui_image.ml" {"image/lui_image.ml"}
+  "_build/install/default/lib/lui/image/lui_image.mli" {"image/lui_image.mli"}
+  "_build/install/default/lib/lui/ime/lui_ime.a" {"ime/lui_ime.a"}
+  "_build/install/default/lib/lui/ime/lui_ime.cma" {"ime/lui_ime.cma"}
+  "_build/install/default/lib/lui/ime/lui_ime.cmi" {"ime/lui_ime.cmi"}
+  "_build/install/default/lib/lui/ime/lui_ime.cmt" {"ime/lui_ime.cmt"}
+  "_build/install/default/lib/lui/ime/lui_ime.cmti" {"ime/lui_ime.cmti"}
+  "_build/install/default/lib/lui/ime/lui_ime.cmx" {"ime/lui_ime.cmx"}
+  "_build/install/default/lib/lui/ime/lui_ime.cmxa" {"ime/lui_ime.cmxa"}
+  "_build/install/default/lib/lui/ime/lui_ime.ml" {"ime/lui_ime.ml"}
+  "_build/install/default/lib/lui/ime/lui_ime.mli" {"ime/lui_ime.mli"}
+  "_build/install/default/lib/lui/input/lui_drag.cmi" {"input/lui_drag.cmi"}
+  "_build/install/default/lib/lui/input/lui_drag.cmt" {"input/lui_drag.cmt"}
+  "_build/install/default/lib/lui/input/lui_drag.cmx" {"input/lui_drag.cmx"}
+  "_build/install/default/lib/lui/input/lui_drag.ml" {"input/lui_drag.ml"}
+  "_build/install/default/lib/lui/input/lui_focus.cmi" {"input/lui_focus.cmi"}
+  "_build/install/default/lib/lui/input/lui_focus.cmt" {"input/lui_focus.cmt"}
+  "_build/install/default/lib/lui/input/lui_focus.cmx" {"input/lui_focus.cmx"}
+  "_build/install/default/lib/lui/input/lui_focus.ml" {"input/lui_focus.ml"}
+  "_build/install/default/lib/lui/input/lui_gesture.cmi" {"input/lui_gesture.cmi"}
+  "_build/install/default/lib/lui/input/lui_gesture.cmt" {"input/lui_gesture.cmt"}
+  "_build/install/default/lib/lui/input/lui_gesture.cmx" {"input/lui_gesture.cmx"}
+  "_build/install/default/lib/lui/input/lui_gesture.ml" {"input/lui_gesture.ml"}
+  "_build/install/default/lib/lui/input/lui_input.a" {"input/lui_input.a"}
+  "_build/install/default/lib/lui/input/lui_input.cma" {"input/lui_input.cma"}
+  "_build/install/default/lib/lui/input/lui_input.cmi" {"input/lui_input.cmi"}
+  "_build/install/default/lib/lui/input/lui_input.cmt" {"input/lui_input.cmt"}
+  "_build/install/default/lib/lui/input/lui_input.cmti" {"input/lui_input.cmti"}
+  "_build/install/default/lib/lui/input/lui_input.cmx" {"input/lui_input.cmx"}
+  "_build/install/default/lib/lui/input/lui_input.cmxa" {"input/lui_input.cmxa"}
+  "_build/install/default/lib/lui/input/lui_input.ml" {"input/lui_input.ml"}
+  "_build/install/default/lib/lui/input/lui_input.mli" {"input/lui_input.mli"}
+  "_build/install/default/lib/lui/input/lui_overlay.cmi" {"input/lui_overlay.cmi"}
+  "_build/install/default/lib/lui/input/lui_overlay.cmt" {"input/lui_overlay.cmt"}
+  "_build/install/default/lib/lui/input/lui_overlay.cmx" {"input/lui_overlay.cmx"}
+  "_build/install/default/lib/lui/input/lui_overlay.ml" {"input/lui_overlay.ml"}
+  "_build/install/default/lib/lui/input/lui_pointer.cmi" {"input/lui_pointer.cmi"}
+  "_build/install/default/lib/lui/input/lui_pointer.cmt" {"input/lui_pointer.cmt"}
+  "_build/install/default/lib/lui/input/lui_pointer.cmx" {"input/lui_pointer.cmx"}
+  "_build/install/default/lib/lui/input/lui_pointer.ml" {"input/lui_pointer.ml"}
+  "_build/install/default/lib/lui/input/lui_query.cmi" {"input/lui_query.cmi"}
+  "_build/install/default/lib/lui/input/lui_query.cmt" {"input/lui_query.cmt"}
+  "_build/install/default/lib/lui/input/lui_query.cmx" {"input/lui_query.cmx"}
+  "_build/install/default/lib/lui/input/lui_query.ml" {"input/lui_query.ml"}
+  "_build/install/default/lib/lui/input/lui_scroll.cmi" {"input/lui_scroll.cmi"}
+  "_build/install/default/lib/lui/input/lui_scroll.cmt" {"input/lui_scroll.cmt"}
+  "_build/install/default/lib/lui/input/lui_scroll.cmx" {"input/lui_scroll.cmx"}
+  "_build/install/default/lib/lui/input/lui_scroll.ml" {"input/lui_scroll.ml"}
+  "_build/install/default/lib/lui/input/lui_selection.cmi" {"input/lui_selection.cmi"}
+  "_build/install/default/lib/lui/input/lui_selection.cmt" {"input/lui_selection.cmt"}
+  "_build/install/default/lib/lui/input/lui_selection.cmx" {"input/lui_selection.cmx"}
+  "_build/install/default/lib/lui/input/lui_selection.ml" {"input/lui_selection.ml"}
+  "_build/install/default/lib/lui/input/lui_text_input.cmi" {"input/lui_text_input.cmi"}
+  "_build/install/default/lib/lui/input/lui_text_input.cmt" {"input/lui_text_input.cmt"}
+  "_build/install/default/lib/lui/input/lui_text_input.cmx" {"input/lui_text_input.cmx"}
+  "_build/install/default/lib/lui/input/lui_text_input.ml" {"input/lui_text_input.ml"}
+  "_build/install/default/lib/lui/json_view_parse/lui_json_view_parse.a" {"json_view_parse/lui_json_view_parse.a"}
+  "_build/install/default/lib/lui/json_view_parse/lui_json_view_parse.cma" {"json_view_parse/lui_json_view_parse.cma"}
+  "_build/install/default/lib/lui/json_view_parse/lui_json_view_parse.cmi" {"json_view_parse/lui_json_view_parse.cmi"}
+  "_build/install/default/lib/lui/json_view_parse/lui_json_view_parse.cmt" {"json_view_parse/lui_json_view_parse.cmt"}
+  "_build/install/default/lib/lui/json_view_parse/lui_json_view_parse.cmx" {"json_view_parse/lui_json_view_parse.cmx"}
+  "_build/install/default/lib/lui/json_view_parse/lui_json_view_parse.cmxa" {"json_view_parse/lui_json_view_parse.cmxa"}
+  "_build/install/default/lib/lui/json_view_parse/lui_json_view_parse.ml" {"json_view_parse/lui_json_view_parse.ml"}
+  "_build/install/default/lib/lui/layout/lui_layout.a" {"layout/lui_layout.a"}
+  "_build/install/default/lib/lui/layout/lui_layout.cma" {"layout/lui_layout.cma"}
+  "_build/install/default/lib/lui/layout/lui_layout.cmi" {"layout/lui_layout.cmi"}
+  "_build/install/default/lib/lui/layout/lui_layout.cmt" {"layout/lui_layout.cmt"}
+  "_build/install/default/lib/lui/layout/lui_layout.cmti" {"layout/lui_layout.cmti"}
+  "_build/install/default/lib/lui/layout/lui_layout.cmx" {"layout/lui_layout.cmx"}
+  "_build/install/default/lib/lui/layout/lui_layout.cmxa" {"layout/lui_layout.cmxa"}
+  "_build/install/default/lib/lui/layout/lui_layout.ml" {"layout/lui_layout.ml"}
+  "_build/install/default/lib/lui/layout/lui_layout.mli" {"layout/lui_layout.mli"}
+  "_build/install/default/lib/lui/lui.a"
+  "_build/install/default/lib/lui/lui.cma"
+  "_build/install/default/lib/lui/lui.cmi"
+  "_build/install/default/lib/lui/lui.cmt"
+  "_build/install/default/lib/lui/lui.cmx"
+  "_build/install/default/lib/lui/lui.cmxa"
+  "_build/install/default/lib/lui/lui.ml"
+  "_build/install/default/lib/lui/lui_agent.cmi"
+  "_build/install/default/lib/lui/lui_agent.cmt"
+  "_build/install/default/lib/lui/lui_agent.cmti"
+  "_build/install/default/lib/lui/lui_agent.cmx"
+  "_build/install/default/lib/lui/lui_agent.ml"
+  "_build/install/default/lib/lui/lui_agent.mli"
+  "_build/install/default/lib/lui/lui_app.cmi"
+  "_build/install/default/lib/lui/lui_app.cmt"
+  "_build/install/default/lib/lui/lui_app.cmti"
+  "_build/install/default/lib/lui/lui_app.cmx"
+  "_build/install/default/lib/lui/lui_app.ml"
+  "_build/install/default/lib/lui/lui_app.mli"
+  "_build/install/default/lib/lui/lui_clock.cmi"
+  "_build/install/default/lib/lui/lui_clock.cmt"
+  "_build/install/default/lib/lui/lui_clock.cmti"
+  "_build/install/default/lib/lui/lui_clock.cmx"
+  "_build/install/default/lib/lui/lui_clock.ml"
+  "_build/install/default/lib/lui/lui_clock.mli"
+  "_build/install/default/lib/lui/lui_command.cmi"
+  "_build/install/default/lib/lui/lui_command.cmt"
+  "_build/install/default/lib/lui/lui_command.cmti"
+  "_build/install/default/lib/lui/lui_command.cmx"
+  "_build/install/default/lib/lui/lui_command.ml"
+  "_build/install/default/lib/lui/lui_command.mli"
+  "_build/install/default/lib/lui/lui_devtools.cmi"
+  "_build/install/default/lib/lui/lui_devtools.cmt"
+  "_build/install/default/lib/lui/lui_devtools.cmx"
+  "_build/install/default/lib/lui/lui_devtools.ml"
+  "_build/install/default/lib/lui/lui_dynamic.cmi"
+  "_build/install/default/lib/lui/lui_dynamic.cmt"
+  "_build/install/default/lib/lui/lui_dynamic.cmti"
+  "_build/install/default/lib/lui/lui_dynamic.cmx"
+  "_build/install/default/lib/lui/lui_dynamic.ml"
+  "_build/install/default/lib/lui/lui_dynamic.mli"
+  "_build/install/default/lib/lui/lui_element_combine.cmi"
+  "_build/install/default/lib/lui/lui_element_combine.cmt"
+  "_build/install/default/lib/lui/lui_element_combine.cmti"
+  "_build/install/default/lib/lui/lui_element_combine.cmx"
+  "_build/install/default/lib/lui/lui_element_combine.ml"
+  "_build/install/default/lib/lui/lui_element_combine.mli"
+  "_build/install/default/lib/lui/lui_elements.cmi"
+  "_build/install/default/lib/lui/lui_elements.cmt"
+  "_build/install/default/lib/lui/lui_elements.cmti"
+  "_build/install/default/lib/lui/lui_elements.cmx"
+  "_build/install/default/lib/lui/lui_elements.ml"
+  "_build/install/default/lib/lui/lui_elements.mli"
+  "_build/install/default/lib/lui/lui_event_payloads.cmi"
+  "_build/install/default/lib/lui/lui_event_payloads.cmt"
+  "_build/install/default/lib/lui/lui_event_payloads.cmti"
+  "_build/install/default/lib/lui/lui_event_payloads.cmx"
+  "_build/install/default/lib/lui/lui_event_payloads.ml"
+  "_build/install/default/lib/lui/lui_event_payloads.mli"
+  "_build/install/default/lib/lui/lui_extension.cmi"
+  "_build/install/default/lib/lui/lui_extension.cmt"
+  "_build/install/default/lib/lui/lui_extension.cmx"
+  "_build/install/default/lib/lui/lui_extension.ml"
+  "_build/install/default/lib/lui/lui_extension_check.cmi"
+  "_build/install/default/lib/lui/lui_extension_check.cmt"
+  "_build/install/default/lib/lui/lui_extension_check.cmx"
+  "_build/install/default/lib/lui/lui_extension_check.ml"
+  "_build/install/default/lib/lui/lui_hot_reload.cmi"
+  "_build/install/default/lib/lui/lui_hot_reload.cmt"
+  "_build/install/default/lib/lui/lui_hot_reload.cmx"
+  "_build/install/default/lib/lui/lui_hot_reload.ml"
+  "_build/install/default/lib/lui/lui_indexed_sequence.cmi"
+  "_build/install/default/lib/lui/lui_indexed_sequence.cmt"
+  "_build/install/default/lib/lui/lui_indexed_sequence.cmti"
+  "_build/install/default/lib/lui/lui_indexed_sequence.cmx"
+  "_build/install/default/lib/lui/lui_indexed_sequence.ml"
+  "_build/install/default/lib/lui/lui_indexed_sequence.mli"
+  "_build/install/default/lib/lui/lui_json.cmi"
+  "_build/install/default/lib/lui/lui_json.cmt"
+  "_build/install/default/lib/lui/lui_json.cmx"
+  "_build/install/default/lib/lui/lui_json.ml"
+  "_build/install/default/lib/lui/lui_json_view.cmi"
+  "_build/install/default/lib/lui/lui_json_view.cmt"
+  "_build/install/default/lib/lui/lui_json_view.cmx"
+  "_build/install/default/lib/lui/lui_json_view.ml"
+  "_build/install/default/lib/lui/lui_migration.cmi"
+  "_build/install/default/lib/lui/lui_migration.cmt"
+  "_build/install/default/lib/lui/lui_migration.cmx"
+  "_build/install/default/lib/lui/lui_migration.ml"
+  "_build/install/default/lib/lui/lui_motion.cmi"
+  "_build/install/default/lib/lui/lui_motion.cmt"
+  "_build/install/default/lib/lui/lui_motion.cmti"
+  "_build/install/default/lib/lui/lui_motion.cmx"
+  "_build/install/default/lib/lui/lui_motion.ml"
+  "_build/install/default/lib/lui/lui_motion.mli"
+  "_build/install/default/lib/lui/lui_multi_window.cmi"
+  "_build/install/default/lib/lui/lui_multi_window.cmt"
+  "_build/install/default/lib/lui/lui_multi_window.cmti"
+  "_build/install/default/lib/lui/lui_multi_window.cmx"
+  "_build/install/default/lib/lui/lui_multi_window.ml"
+  "_build/install/default/lib/lui/lui_multi_window.mli"
+  "_build/install/default/lib/lui/lui_native_bridge.cmi"
+  "_build/install/default/lib/lui/lui_native_bridge.cmt"
+  "_build/install/default/lib/lui/lui_native_bridge.cmx"
+  "_build/install/default/lib/lui/lui_native_bridge.ml"
+  "_build/install/default/lib/lui/lui_navigation.cmi"
+  "_build/install/default/lib/lui/lui_navigation.cmt"
+  "_build/install/default/lib/lui/lui_navigation.cmti"
+  "_build/install/default/lib/lui/lui_navigation.cmx"
+  "_build/install/default/lib/lui/lui_navigation.ml"
+  "_build/install/default/lib/lui/lui_navigation.mli"
+  "_build/install/default/lib/lui/lui_paint_ops.cmi"
+  "_build/install/default/lib/lui/lui_paint_ops.cmt"
+  "_build/install/default/lib/lui/lui_paint_ops.cmti"
+  "_build/install/default/lib/lui/lui_paint_ops.cmx"
+  "_build/install/default/lib/lui/lui_paint_ops.ml"
+  "_build/install/default/lib/lui/lui_paint_ops.mli"
+  "_build/install/default/lib/lui/lui_picked_files.cmi"
+  "_build/install/default/lib/lui/lui_picked_files.cmt"
+  "_build/install/default/lib/lui/lui_picked_files.cmti"
+  "_build/install/default/lib/lui/lui_picked_files.cmx"
+  "_build/install/default/lib/lui/lui_picked_files.ml"
+  "_build/install/default/lib/lui/lui_picked_files.mli"
+  "_build/install/default/lib/lui/lui_protocol.cmi"
+  "_build/install/default/lib/lui/lui_protocol.cmt"
+  "_build/install/default/lib/lui/lui_protocol.cmti"
+  "_build/install/default/lib/lui/lui_protocol.cmx"
+  "_build/install/default/lib/lui/lui_protocol.ml"
+  "_build/install/default/lib/lui/lui_protocol.mli"
+  "_build/install/default/lib/lui/lui_resources.cmi"
+  "_build/install/default/lib/lui/lui_resources.cmt"
+  "_build/install/default/lib/lui/lui_resources.cmx"
+  "_build/install/default/lib/lui/lui_resources.ml"
+  "_build/install/default/lib/lui/lui_restart.cmi"
+  "_build/install/default/lib/lui/lui_restart.cmt"
+  "_build/install/default/lib/lui/lui_restart.cmx"
+  "_build/install/default/lib/lui/lui_restart.ml"
+  "_build/install/default/lib/lui/lui_runtime.cmi"
+  "_build/install/default/lib/lui/lui_runtime.cmt"
+  "_build/install/default/lib/lui/lui_runtime.cmx"
+  "_build/install/default/lib/lui/lui_runtime.ml"
+  "_build/install/default/lib/lui/lui_sequence.cmi"
+  "_build/install/default/lib/lui/lui_sequence.cmt"
+  "_build/install/default/lib/lui/lui_sequence.cmti"
+  "_build/install/default/lib/lui/lui_sequence.cmx"
+  "_build/install/default/lib/lui/lui_sequence.ml"
+  "_build/install/default/lib/lui/lui_sequence.mli"
+  "_build/install/default/lib/lui/lui_split.cmi"
+  "_build/install/default/lib/lui/lui_split.cmt"
+  "_build/install/default/lib/lui/lui_split.cmti"
+  "_build/install/default/lib/lui/lui_split.cmx"
+  "_build/install/default/lib/lui/lui_split.ml"
+  "_build/install/default/lib/lui/lui_split.mli"
+  "_build/install/default/lib/lui/lui_split_geometry.cmi"
+  "_build/install/default/lib/lui/lui_split_geometry.cmt"
+  "_build/install/default/lib/lui/lui_split_geometry.cmti"
+  "_build/install/default/lib/lui/lui_split_geometry.cmx"
+  "_build/install/default/lib/lui/lui_split_geometry.ml"
+  "_build/install/default/lib/lui/lui_split_geometry.mli"
+  "_build/install/default/lib/lui/lui_subscriptions.cmi"
+  "_build/install/default/lib/lui/lui_subscriptions.cmt"
+  "_build/install/default/lib/lui/lui_subscriptions.cmx"
+  "_build/install/default/lib/lui/lui_subscriptions.ml"
+  "_build/install/default/lib/lui/lui_tab_strip.cmi"
+  "_build/install/default/lib/lui/lui_tab_strip.cmt"
+  "_build/install/default/lib/lui/lui_tab_strip.cmti"
+  "_build/install/default/lib/lui/lui_tab_strip.cmx"
+  "_build/install/default/lib/lui/lui_tab_strip.ml"
+  "_build/install/default/lib/lui/lui_tab_strip.mli"
+  "_build/install/default/lib/lui/lui_tokens.cmi"
+  "_build/install/default/lib/lui/lui_tokens.cmt"
+  "_build/install/default/lib/lui/lui_tokens.cmti"
+  "_build/install/default/lib/lui/lui_tokens.cmx"
+  "_build/install/default/lib/lui/lui_tokens.ml"
+  "_build/install/default/lib/lui/lui_tokens.mli"
+  "_build/install/default/lib/lui/lui_ui.cmi"
+  "_build/install/default/lib/lui/lui_ui.cmt"
+  "_build/install/default/lib/lui/lui_ui.cmti"
+  "_build/install/default/lib/lui/lui_ui.cmx"
+  "_build/install/default/lib/lui/lui_ui.ml"
+  "_build/install/default/lib/lui/lui_ui.mli"
+  "_build/install/default/lib/lui/lui_ui_composites.cmi"
+  "_build/install/default/lib/lui/lui_ui_composites.cmt"
+  "_build/install/default/lib/lui/lui_ui_composites.cmti"
+  "_build/install/default/lib/lui/lui_ui_composites.cmx"
+  "_build/install/default/lib/lui/lui_ui_composites.ml"
+  "_build/install/default/lib/lui/lui_ui_composites.mli"
+  "_build/install/default/lib/lui/lui_virtual.cmi"
+  "_build/install/default/lib/lui/lui_virtual.cmt"
+  "_build/install/default/lib/lui/lui_virtual.cmti"
+  "_build/install/default/lib/lui/lui_virtual.cmx"
+  "_build/install/default/lib/lui/lui_virtual.ml"
+  "_build/install/default/lib/lui/lui_virtual.mli"
+  "_build/install/default/lib/lui/lui_virtual_json.cmi"
+  "_build/install/default/lib/lui/lui_virtual_json.cmt"
+  "_build/install/default/lib/lui/lui_virtual_json.cmx"
+  "_build/install/default/lib/lui/lui_virtual_json.ml"
+  "_build/install/default/lib/lui/lui_wire.cmi"
+  "_build/install/default/lib/lui/lui_wire.cmt"
+  "_build/install/default/lib/lui/lui_wire.cmx"
+  "_build/install/default/lib/lui/lui_wire.ml"
+  "_build/install/default/lib/lui/lui_wire_schema.cmi"
+  "_build/install/default/lib/lui/lui_wire_schema.cmt"
+  "_build/install/default/lib/lui/lui_wire_schema.cmti"
+  "_build/install/default/lib/lui/lui_wire_schema.cmx"
+  "_build/install/default/lib/lui/lui_wire_schema.ml"
+  "_build/install/default/lib/lui/lui_wire_schema.mli"
+  "_build/install/default/lib/lui/media/liblui_media_stubs.a" {"media/liblui_media_stubs.a"}
+  "_build/install/default/lib/lui/media/lui_media.a" {"media/lui_media.a"}
+  "_build/install/default/lib/lui/media/lui_media.cma" {"media/lui_media.cma"}
+  "_build/install/default/lib/lui/media/lui_media.cmi" {"media/lui_media.cmi"}
+  "_build/install/default/lib/lui/media/lui_media.cmt" {"media/lui_media.cmt"}
+  "_build/install/default/lib/lui/media/lui_media.cmti" {"media/lui_media.cmti"}
+  "_build/install/default/lib/lui/media/lui_media.cmx" {"media/lui_media.cmx"}
+  "_build/install/default/lib/lui/media/lui_media.cmxa" {"media/lui_media.cmxa"}
+  "_build/install/default/lib/lui/media/lui_media.ml" {"media/lui_media.ml"}
+  "_build/install/default/lib/lui/media/lui_media.mli" {"media/lui_media.mli"}
+  "_build/install/default/lib/lui/melange/lui.cmi" {"melange/lui.cmi"}
+  "_build/install/default/lib/lui/melange/lui.cmj" {"melange/lui.cmj"}
+  "_build/install/default/lib/lui/melange/lui.cmt" {"melange/lui.cmt"}
+  "_build/install/default/lib/lui/melange/lui.ml" {"melange/lui.ml"}
+  "_build/install/default/lib/lui/melange/lui_agent.cmi" {"melange/lui_agent.cmi"}
+  "_build/install/default/lib/lui/melange/lui_agent.cmj" {"melange/lui_agent.cmj"}
+  "_build/install/default/lib/lui/melange/lui_agent.cmt" {"melange/lui_agent.cmt"}
+  "_build/install/default/lib/lui/melange/lui_agent.cmti" {"melange/lui_agent.cmti"}
+  "_build/install/default/lib/lui/melange/lui_agent.ml" {"melange/lui_agent.ml"}
+  "_build/install/default/lib/lui/melange/lui_agent.mli" {"melange/lui_agent.mli"}
+  "_build/install/default/lib/lui/melange/lui_app.cmi" {"melange/lui_app.cmi"}
+  "_build/install/default/lib/lui/melange/lui_app.cmj" {"melange/lui_app.cmj"}
+  "_build/install/default/lib/lui/melange/lui_app.cmt" {"melange/lui_app.cmt"}
+  "_build/install/default/lib/lui/melange/lui_app.cmti" {"melange/lui_app.cmti"}
+  "_build/install/default/lib/lui/melange/lui_app.ml" {"melange/lui_app.ml"}
+  "_build/install/default/lib/lui/melange/lui_app.mli" {"melange/lui_app.mli"}
+  "_build/install/default/lib/lui/melange/lui_clock.cmi" {"melange/lui_clock.cmi"}
+  "_build/install/default/lib/lui/melange/lui_clock.cmj" {"melange/lui_clock.cmj"}
+  "_build/install/default/lib/lui/melange/lui_clock.cmt" {"melange/lui_clock.cmt"}
+  "_build/install/default/lib/lui/melange/lui_clock.cmti" {"melange/lui_clock.cmti"}
+  "_build/install/default/lib/lui/melange/lui_clock.ml" {"melange/lui_clock.ml"}
+  "_build/install/default/lib/lui/melange/lui_clock.mli" {"melange/lui_clock.mli"}
+  "_build/install/default/lib/lui/melange/lui_command.cmi" {"melange/lui_command.cmi"}
+  "_build/install/default/lib/lui/melange/lui_command.cmj" {"melange/lui_command.cmj"}
+  "_build/install/default/lib/lui/melange/lui_command.cmt" {"melange/lui_command.cmt"}
+  "_build/install/default/lib/lui/melange/lui_command.cmti" {"melange/lui_command.cmti"}
+  "_build/install/default/lib/lui/melange/lui_command.ml" {"melange/lui_command.ml"}
+  "_build/install/default/lib/lui/melange/lui_command.mli" {"melange/lui_command.mli"}
+  "_build/install/default/lib/lui/melange/lui_devtools.cmi" {"melange/lui_devtools.cmi"}
+  "_build/install/default/lib/lui/melange/lui_devtools.cmj" {"melange/lui_devtools.cmj"}
+  "_build/install/default/lib/lui/melange/lui_devtools.cmt" {"melange/lui_devtools.cmt"}
+  "_build/install/default/lib/lui/melange/lui_devtools.ml" {"melange/lui_devtools.ml"}
+  "_build/install/default/lib/lui/melange/lui_dynamic.cmi" {"melange/lui_dynamic.cmi"}
+  "_build/install/default/lib/lui/melange/lui_dynamic.cmj" {"melange/lui_dynamic.cmj"}
+  "_build/install/default/lib/lui/melange/lui_dynamic.cmt" {"melange/lui_dynamic.cmt"}
+  "_build/install/default/lib/lui/melange/lui_dynamic.cmti" {"melange/lui_dynamic.cmti"}
+  "_build/install/default/lib/lui/melange/lui_dynamic.ml" {"melange/lui_dynamic.ml"}
+  "_build/install/default/lib/lui/melange/lui_dynamic.mli" {"melange/lui_dynamic.mli"}
+  "_build/install/default/lib/lui/melange/lui_element_combine.cmi" {"melange/lui_element_combine.cmi"}
+  "_build/install/default/lib/lui/melange/lui_element_combine.cmj" {"melange/lui_element_combine.cmj"}
+  "_build/install/default/lib/lui/melange/lui_element_combine.cmt" {"melange/lui_element_combine.cmt"}
+  "_build/install/default/lib/lui/melange/lui_element_combine.cmti" {"melange/lui_element_combine.cmti"}
+  "_build/install/default/lib/lui/melange/lui_element_combine.ml" {"melange/lui_element_combine.ml"}
+  "_build/install/default/lib/lui/melange/lui_element_combine.mli" {"melange/lui_element_combine.mli"}
+  "_build/install/default/lib/lui/melange/lui_elements.cmi" {"melange/lui_elements.cmi"}
+  "_build/install/default/lib/lui/melange/lui_elements.cmj" {"melange/lui_elements.cmj"}
+  "_build/install/default/lib/lui/melange/lui_elements.cmt" {"melange/lui_elements.cmt"}
+  "_build/install/default/lib/lui/melange/lui_elements.cmti" {"melange/lui_elements.cmti"}
+  "_build/install/default/lib/lui/melange/lui_elements.ml" {"melange/lui_elements.ml"}
+  "_build/install/default/lib/lui/melange/lui_elements.mli" {"melange/lui_elements.mli"}
+  "_build/install/default/lib/lui/melange/lui_event_payloads.cmi" {"melange/lui_event_payloads.cmi"}
+  "_build/install/default/lib/lui/melange/lui_event_payloads.cmj" {"melange/lui_event_payloads.cmj"}
+  "_build/install/default/lib/lui/melange/lui_event_payloads.cmt" {"melange/lui_event_payloads.cmt"}
+  "_build/install/default/lib/lui/melange/lui_event_payloads.cmti" {"melange/lui_event_payloads.cmti"}
+  "_build/install/default/lib/lui/melange/lui_event_payloads.ml" {"melange/lui_event_payloads.ml"}
+  "_build/install/default/lib/lui/melange/lui_event_payloads.mli" {"melange/lui_event_payloads.mli"}
+  "_build/install/default/lib/lui/melange/lui_extension.cmi" {"melange/lui_extension.cmi"}
+  "_build/install/default/lib/lui/melange/lui_extension.cmj" {"melange/lui_extension.cmj"}
+  "_build/install/default/lib/lui/melange/lui_extension.cmt" {"melange/lui_extension.cmt"}
+  "_build/install/default/lib/lui/melange/lui_extension.ml" {"melange/lui_extension.ml"}
+  "_build/install/default/lib/lui/melange/lui_extension_check.cmi" {"melange/lui_extension_check.cmi"}
+  "_build/install/default/lib/lui/melange/lui_extension_check.cmj" {"melange/lui_extension_check.cmj"}
+  "_build/install/default/lib/lui/melange/lui_extension_check.cmt" {"melange/lui_extension_check.cmt"}
+  "_build/install/default/lib/lui/melange/lui_extension_check.ml" {"melange/lui_extension_check.ml"}
+  "_build/install/default/lib/lui/melange/lui_hot_reload.cmi" {"melange/lui_hot_reload.cmi"}
+  "_build/install/default/lib/lui/melange/lui_hot_reload.cmj" {"melange/lui_hot_reload.cmj"}
+  "_build/install/default/lib/lui/melange/lui_hot_reload.cmt" {"melange/lui_hot_reload.cmt"}
+  "_build/install/default/lib/lui/melange/lui_hot_reload.ml" {"melange/lui_hot_reload.ml"}
+  "_build/install/default/lib/lui/melange/lui_indexed_sequence.cmi" {"melange/lui_indexed_sequence.cmi"}
+  "_build/install/default/lib/lui/melange/lui_indexed_sequence.cmj" {"melange/lui_indexed_sequence.cmj"}
+  "_build/install/default/lib/lui/melange/lui_indexed_sequence.cmt" {"melange/lui_indexed_sequence.cmt"}
+  "_build/install/default/lib/lui/melange/lui_indexed_sequence.cmti" {"melange/lui_indexed_sequence.cmti"}
+  "_build/install/default/lib/lui/melange/lui_indexed_sequence.ml" {"melange/lui_indexed_sequence.ml"}
+  "_build/install/default/lib/lui/melange/lui_indexed_sequence.mli" {"melange/lui_indexed_sequence.mli"}
+  "_build/install/default/lib/lui/melange/lui_json.cmi" {"melange/lui_json.cmi"}
+  "_build/install/default/lib/lui/melange/lui_json.cmj" {"melange/lui_json.cmj"}
+  "_build/install/default/lib/lui/melange/lui_json.cmt" {"melange/lui_json.cmt"}
+  "_build/install/default/lib/lui/melange/lui_json.ml" {"melange/lui_json.ml"}
+  "_build/install/default/lib/lui/melange/lui_json_view.cmi" {"melange/lui_json_view.cmi"}
+  "_build/install/default/lib/lui/melange/lui_json_view.cmj" {"melange/lui_json_view.cmj"}
+  "_build/install/default/lib/lui/melange/lui_json_view.cmt" {"melange/lui_json_view.cmt"}
+  "_build/install/default/lib/lui/melange/lui_json_view.ml" {"melange/lui_json_view.ml"}
+  "_build/install/default/lib/lui/melange/lui_migration.cmi" {"melange/lui_migration.cmi"}
+  "_build/install/default/lib/lui/melange/lui_migration.cmj" {"melange/lui_migration.cmj"}
+  "_build/install/default/lib/lui/melange/lui_migration.cmt" {"melange/lui_migration.cmt"}
+  "_build/install/default/lib/lui/melange/lui_migration.ml" {"melange/lui_migration.ml"}
+  "_build/install/default/lib/lui/melange/lui_motion.cmi" {"melange/lui_motion.cmi"}
+  "_build/install/default/lib/lui/melange/lui_motion.cmj" {"melange/lui_motion.cmj"}
+  "_build/install/default/lib/lui/melange/lui_motion.cmt" {"melange/lui_motion.cmt"}
+  "_build/install/default/lib/lui/melange/lui_motion.cmti" {"melange/lui_motion.cmti"}
+  "_build/install/default/lib/lui/melange/lui_motion.ml" {"melange/lui_motion.ml"}
+  "_build/install/default/lib/lui/melange/lui_motion.mli" {"melange/lui_motion.mli"}
+  "_build/install/default/lib/lui/melange/lui_multi_window.cmi" {"melange/lui_multi_window.cmi"}
+  "_build/install/default/lib/lui/melange/lui_multi_window.cmj" {"melange/lui_multi_window.cmj"}
+  "_build/install/default/lib/lui/melange/lui_multi_window.cmt" {"melange/lui_multi_window.cmt"}
+  "_build/install/default/lib/lui/melange/lui_multi_window.cmti" {"melange/lui_multi_window.cmti"}
+  "_build/install/default/lib/lui/melange/lui_multi_window.ml" {"melange/lui_multi_window.ml"}
+  "_build/install/default/lib/lui/melange/lui_multi_window.mli" {"melange/lui_multi_window.mli"}
+  "_build/install/default/lib/lui/melange/lui_native_bridge.cmi" {"melange/lui_native_bridge.cmi"}
+  "_build/install/default/lib/lui/melange/lui_native_bridge.cmj" {"melange/lui_native_bridge.cmj"}
+  "_build/install/default/lib/lui/melange/lui_native_bridge.cmt" {"melange/lui_native_bridge.cmt"}
+  "_build/install/default/lib/lui/melange/lui_native_bridge.ml" {"melange/lui_native_bridge.ml"}
+  "_build/install/default/lib/lui/melange/lui_navigation.cmi" {"melange/lui_navigation.cmi"}
+  "_build/install/default/lib/lui/melange/lui_navigation.cmj" {"melange/lui_navigation.cmj"}
+  "_build/install/default/lib/lui/melange/lui_navigation.cmt" {"melange/lui_navigation.cmt"}
+  "_build/install/default/lib/lui/melange/lui_navigation.cmti" {"melange/lui_navigation.cmti"}
+  "_build/install/default/lib/lui/melange/lui_navigation.ml" {"melange/lui_navigation.ml"}
+  "_build/install/default/lib/lui/melange/lui_navigation.mli" {"melange/lui_navigation.mli"}
+  "_build/install/default/lib/lui/melange/lui_paint_ops.cmi" {"melange/lui_paint_ops.cmi"}
+  "_build/install/default/lib/lui/melange/lui_paint_ops.cmj" {"melange/lui_paint_ops.cmj"}
+  "_build/install/default/lib/lui/melange/lui_paint_ops.cmt" {"melange/lui_paint_ops.cmt"}
+  "_build/install/default/lib/lui/melange/lui_paint_ops.cmti" {"melange/lui_paint_ops.cmti"}
+  "_build/install/default/lib/lui/melange/lui_paint_ops.ml" {"melange/lui_paint_ops.ml"}
+  "_build/install/default/lib/lui/melange/lui_paint_ops.mli" {"melange/lui_paint_ops.mli"}
+  "_build/install/default/lib/lui/melange/lui_picked_files.cmi" {"melange/lui_picked_files.cmi"}
+  "_build/install/default/lib/lui/melange/lui_picked_files.cmj" {"melange/lui_picked_files.cmj"}
+  "_build/install/default/lib/lui/melange/lui_picked_files.cmt" {"melange/lui_picked_files.cmt"}
+  "_build/install/default/lib/lui/melange/lui_picked_files.cmti" {"melange/lui_picked_files.cmti"}
+  "_build/install/default/lib/lui/melange/lui_picked_files.ml" {"melange/lui_picked_files.ml"}
+  "_build/install/default/lib/lui/melange/lui_picked_files.mli" {"melange/lui_picked_files.mli"}
+  "_build/install/default/lib/lui/melange/lui_protocol.cmi" {"melange/lui_protocol.cmi"}
+  "_build/install/default/lib/lui/melange/lui_protocol.cmj" {"melange/lui_protocol.cmj"}
+  "_build/install/default/lib/lui/melange/lui_protocol.cmt" {"melange/lui_protocol.cmt"}
+  "_build/install/default/lib/lui/melange/lui_protocol.cmti" {"melange/lui_protocol.cmti"}
+  "_build/install/default/lib/lui/melange/lui_protocol.ml" {"melange/lui_protocol.ml"}
+  "_build/install/default/lib/lui/melange/lui_protocol.mli" {"melange/lui_protocol.mli"}
+  "_build/install/default/lib/lui/melange/lui_resources.cmi" {"melange/lui_resources.cmi"}
+  "_build/install/default/lib/lui/melange/lui_resources.cmj" {"melange/lui_resources.cmj"}
+  "_build/install/default/lib/lui/melange/lui_resources.cmt" {"melange/lui_resources.cmt"}
+  "_build/install/default/lib/lui/melange/lui_resources.ml" {"melange/lui_resources.ml"}
+  "_build/install/default/lib/lui/melange/lui_restart.cmi" {"melange/lui_restart.cmi"}
+  "_build/install/default/lib/lui/melange/lui_restart.cmj" {"melange/lui_restart.cmj"}
+  "_build/install/default/lib/lui/melange/lui_restart.cmt" {"melange/lui_restart.cmt"}
+  "_build/install/default/lib/lui/melange/lui_restart.ml" {"melange/lui_restart.ml"}
+  "_build/install/default/lib/lui/melange/lui_runtime.cmi" {"melange/lui_runtime.cmi"}
+  "_build/install/default/lib/lui/melange/lui_runtime.cmj" {"melange/lui_runtime.cmj"}
+  "_build/install/default/lib/lui/melange/lui_runtime.cmt" {"melange/lui_runtime.cmt"}
+  "_build/install/default/lib/lui/melange/lui_runtime.ml" {"melange/lui_runtime.ml"}
+  "_build/install/default/lib/lui/melange/lui_sequence.cmi" {"melange/lui_sequence.cmi"}
+  "_build/install/default/lib/lui/melange/lui_sequence.cmj" {"melange/lui_sequence.cmj"}
+  "_build/install/default/lib/lui/melange/lui_sequence.cmt" {"melange/lui_sequence.cmt"}
+  "_build/install/default/lib/lui/melange/lui_sequence.cmti" {"melange/lui_sequence.cmti"}
+  "_build/install/default/lib/lui/melange/lui_sequence.ml" {"melange/lui_sequence.ml"}
+  "_build/install/default/lib/lui/melange/lui_sequence.mli" {"melange/lui_sequence.mli"}
+  "_build/install/default/lib/lui/melange/lui_split.cmi" {"melange/lui_split.cmi"}
+  "_build/install/default/lib/lui/melange/lui_split.cmj" {"melange/lui_split.cmj"}
+  "_build/install/default/lib/lui/melange/lui_split.cmt" {"melange/lui_split.cmt"}
+  "_build/install/default/lib/lui/melange/lui_split.cmti" {"melange/lui_split.cmti"}
+  "_build/install/default/lib/lui/melange/lui_split.ml" {"melange/lui_split.ml"}
+  "_build/install/default/lib/lui/melange/lui_split.mli" {"melange/lui_split.mli"}
+  "_build/install/default/lib/lui/melange/lui_split_geometry.cmi" {"melange/lui_split_geometry.cmi"}
+  "_build/install/default/lib/lui/melange/lui_split_geometry.cmj" {"melange/lui_split_geometry.cmj"}
+  "_build/install/default/lib/lui/melange/lui_split_geometry.cmt" {"melange/lui_split_geometry.cmt"}
+  "_build/install/default/lib/lui/melange/lui_split_geometry.cmti" {"melange/lui_split_geometry.cmti"}
+  "_build/install/default/lib/lui/melange/lui_split_geometry.ml" {"melange/lui_split_geometry.ml"}
+  "_build/install/default/lib/lui/melange/lui_split_geometry.mli" {"melange/lui_split_geometry.mli"}
+  "_build/install/default/lib/lui/melange/lui_subscriptions.cmi" {"melange/lui_subscriptions.cmi"}
+  "_build/install/default/lib/lui/melange/lui_subscriptions.cmj" {"melange/lui_subscriptions.cmj"}
+  "_build/install/default/lib/lui/melange/lui_subscriptions.cmt" {"melange/lui_subscriptions.cmt"}
+  "_build/install/default/lib/lui/melange/lui_subscriptions.ml" {"melange/lui_subscriptions.ml"}
+  "_build/install/default/lib/lui/melange/lui_tab_strip.cmi" {"melange/lui_tab_strip.cmi"}
+  "_build/install/default/lib/lui/melange/lui_tab_strip.cmj" {"melange/lui_tab_strip.cmj"}
+  "_build/install/default/lib/lui/melange/lui_tab_strip.cmt" {"melange/lui_tab_strip.cmt"}
+  "_build/install/default/lib/lui/melange/lui_tab_strip.cmti" {"melange/lui_tab_strip.cmti"}
+  "_build/install/default/lib/lui/melange/lui_tab_strip.ml" {"melange/lui_tab_strip.ml"}
+  "_build/install/default/lib/lui/melange/lui_tab_strip.mli" {"melange/lui_tab_strip.mli"}
+  "_build/install/default/lib/lui/melange/lui_tokens.cmi" {"melange/lui_tokens.cmi"}
+  "_build/install/default/lib/lui/melange/lui_tokens.cmj" {"melange/lui_tokens.cmj"}
+  "_build/install/default/lib/lui/melange/lui_tokens.cmt" {"melange/lui_tokens.cmt"}
+  "_build/install/default/lib/lui/melange/lui_tokens.cmti" {"melange/lui_tokens.cmti"}
+  "_build/install/default/lib/lui/melange/lui_tokens.ml" {"melange/lui_tokens.ml"}
+  "_build/install/default/lib/lui/melange/lui_tokens.mli" {"melange/lui_tokens.mli"}
+  "_build/install/default/lib/lui/melange/lui_ui.cmi" {"melange/lui_ui.cmi"}
+  "_build/install/default/lib/lui/melange/lui_ui.cmj" {"melange/lui_ui.cmj"}
+  "_build/install/default/lib/lui/melange/lui_ui.cmt" {"melange/lui_ui.cmt"}
+  "_build/install/default/lib/lui/melange/lui_ui.cmti" {"melange/lui_ui.cmti"}
+  "_build/install/default/lib/lui/melange/lui_ui.ml" {"melange/lui_ui.ml"}
+  "_build/install/default/lib/lui/melange/lui_ui.mli" {"melange/lui_ui.mli"}
+  "_build/install/default/lib/lui/melange/lui_ui_composites.cmi" {"melange/lui_ui_composites.cmi"}
+  "_build/install/default/lib/lui/melange/lui_ui_composites.cmj" {"melange/lui_ui_composites.cmj"}
+  "_build/install/default/lib/lui/melange/lui_ui_composites.cmt" {"melange/lui_ui_composites.cmt"}
+  "_build/install/default/lib/lui/melange/lui_ui_composites.cmti" {"melange/lui_ui_composites.cmti"}
+  "_build/install/default/lib/lui/melange/lui_ui_composites.ml" {"melange/lui_ui_composites.ml"}
+  "_build/install/default/lib/lui/melange/lui_ui_composites.mli" {"melange/lui_ui_composites.mli"}
+  "_build/install/default/lib/lui/melange/lui_virtual.cmi" {"melange/lui_virtual.cmi"}
+  "_build/install/default/lib/lui/melange/lui_virtual.cmj" {"melange/lui_virtual.cmj"}
+  "_build/install/default/lib/lui/melange/lui_virtual.cmt" {"melange/lui_virtual.cmt"}
+  "_build/install/default/lib/lui/melange/lui_virtual.cmti" {"melange/lui_virtual.cmti"}
+  "_build/install/default/lib/lui/melange/lui_virtual.ml" {"melange/lui_virtual.ml"}
+  "_build/install/default/lib/lui/melange/lui_virtual.mli" {"melange/lui_virtual.mli"}
+  "_build/install/default/lib/lui/melange/lui_virtual_json.cmi" {"melange/lui_virtual_json.cmi"}
+  "_build/install/default/lib/lui/melange/lui_virtual_json.cmj" {"melange/lui_virtual_json.cmj"}
+  "_build/install/default/lib/lui/melange/lui_virtual_json.cmt" {"melange/lui_virtual_json.cmt"}
+  "_build/install/default/lib/lui/melange/lui_virtual_json.ml" {"melange/lui_virtual_json.ml"}
+  "_build/install/default/lib/lui/melange/lui_wire.cmi" {"melange/lui_wire.cmi"}
+  "_build/install/default/lib/lui/melange/lui_wire.cmj" {"melange/lui_wire.cmj"}
+  "_build/install/default/lib/lui/melange/lui_wire.cmt" {"melange/lui_wire.cmt"}
+  "_build/install/default/lib/lui/melange/lui_wire.ml" {"melange/lui_wire.ml"}
+  "_build/install/default/lib/lui/melange/lui_wire_schema.cmi" {"melange/lui_wire_schema.cmi"}
+  "_build/install/default/lib/lui/melange/lui_wire_schema.cmj" {"melange/lui_wire_schema.cmj"}
+  "_build/install/default/lib/lui/melange/lui_wire_schema.cmt" {"melange/lui_wire_schema.cmt"}
+  "_build/install/default/lib/lui/melange/lui_wire_schema.cmti" {"melange/lui_wire_schema.cmti"}
+  "_build/install/default/lib/lui/melange/lui_wire_schema.ml" {"melange/lui_wire_schema.ml"}
+  "_build/install/default/lib/lui/melange/lui_wire_schema.mli" {"melange/lui_wire_schema.mli"}
+  "_build/install/default/lib/lui/metal/liblui_metal_stubs.a" {"metal/liblui_metal_stubs.a"}
+  "_build/install/default/lib/lui/metal/lui_metal.a" {"metal/lui_metal.a"}
+  "_build/install/default/lib/lui/metal/lui_metal.cma" {"metal/lui_metal.cma"}
+  "_build/install/default/lib/lui/metal/lui_metal.cmi" {"metal/lui_metal.cmi"}
+  "_build/install/default/lib/lui/metal/lui_metal.cmt" {"metal/lui_metal.cmt"}
+  "_build/install/default/lib/lui/metal/lui_metal.cmti" {"metal/lui_metal.cmti"}
+  "_build/install/default/lib/lui/metal/lui_metal.cmx" {"metal/lui_metal.cmx"}
+  "_build/install/default/lib/lui/metal/lui_metal.cmxa" {"metal/lui_metal.cmxa"}
+  "_build/install/default/lib/lui/metal/lui_metal.ml" {"metal/lui_metal.ml"}
+  "_build/install/default/lib/lui/metal/lui_metal.mli" {"metal/lui_metal.mli"}
+  "_build/install/default/lib/lui/metal/lui_metal__.cmi" {"metal/lui_metal__.cmi"}
+  "_build/install/default/lib/lui/metal/lui_metal__.cmt" {"metal/lui_metal__.cmt"}
+  "_build/install/default/lib/lui/metal/lui_metal__.cmx" {"metal/lui_metal__.cmx"}
+  "_build/install/default/lib/lui/metal/lui_metal__.ml" {"metal/lui_metal__.ml"}
+  "_build/install/default/lib/lui/metal/lui_metal__Metal_source.cmi" {"metal/lui_metal__Metal_source.cmi"}
+  "_build/install/default/lib/lui/metal/lui_metal__Metal_source.cmt" {"metal/lui_metal__Metal_source.cmt"}
+  "_build/install/default/lib/lui/metal/lui_metal__Metal_source.cmx" {"metal/lui_metal__Metal_source.cmx"}
+  "_build/install/default/lib/lui/metal/metal_source.ml" {"metal/metal_source.ml"}
+  "_build/install/default/lib/lui/opam"
+  "_build/install/default/lib/lui/paint/lui_paint.a" {"paint/lui_paint.a"}
+  "_build/install/default/lib/lui/paint/lui_paint.cma" {"paint/lui_paint.cma"}
+  "_build/install/default/lib/lui/paint/lui_paint.cmi" {"paint/lui_paint.cmi"}
+  "_build/install/default/lib/lui/paint/lui_paint.cmt" {"paint/lui_paint.cmt"}
+  "_build/install/default/lib/lui/paint/lui_paint.cmx" {"paint/lui_paint.cmx"}
+  "_build/install/default/lib/lui/paint/lui_paint.cmxa" {"paint/lui_paint.cmxa"}
+  "_build/install/default/lib/lui/paint/lui_paint.ml" {"paint/lui_paint.ml"}
+  "_build/install/default/lib/lui/pkg/lui_pkg.a" {"pkg/lui_pkg.a"}
+  "_build/install/default/lib/lui/pkg/lui_pkg.cma" {"pkg/lui_pkg.cma"}
+  "_build/install/default/lib/lui/pkg/lui_pkg.cmi" {"pkg/lui_pkg.cmi"}
+  "_build/install/default/lib/lui/pkg/lui_pkg.cmt" {"pkg/lui_pkg.cmt"}
+  "_build/install/default/lib/lui/pkg/lui_pkg.cmti" {"pkg/lui_pkg.cmti"}
+  "_build/install/default/lib/lui/pkg/lui_pkg.cmx" {"pkg/lui_pkg.cmx"}
+  "_build/install/default/lib/lui/pkg/lui_pkg.cmxa" {"pkg/lui_pkg.cmxa"}
+  "_build/install/default/lib/lui/pkg/lui_pkg.ml" {"pkg/lui_pkg.ml"}
+  "_build/install/default/lib/lui/pkg/lui_pkg.mli" {"pkg/lui_pkg.mli"}
+  "_build/install/default/lib/lui/pkg_linux/lui_pkg_linux.a" {"pkg_linux/lui_pkg_linux.a"}
+  "_build/install/default/lib/lui/pkg_linux/lui_pkg_linux.cma" {"pkg_linux/lui_pkg_linux.cma"}
+  "_build/install/default/lib/lui/pkg_linux/lui_pkg_linux.cmi" {"pkg_linux/lui_pkg_linux.cmi"}
+  "_build/install/default/lib/lui/pkg_linux/lui_pkg_linux.cmt" {"pkg_linux/lui_pkg_linux.cmt"}
+  "_build/install/default/lib/lui/pkg_linux/lui_pkg_linux.cmti" {"pkg_linux/lui_pkg_linux.cmti"}
+  "_build/install/default/lib/lui/pkg_linux/lui_pkg_linux.cmx" {"pkg_linux/lui_pkg_linux.cmx"}
+  "_build/install/default/lib/lui/pkg_linux/lui_pkg_linux.cmxa" {"pkg_linux/lui_pkg_linux.cmxa"}
+  "_build/install/default/lib/lui/pkg_linux/lui_pkg_linux.ml" {"pkg_linux/lui_pkg_linux.ml"}
+  "_build/install/default/lib/lui/pkg_linux/lui_pkg_linux.mli" {"pkg_linux/lui_pkg_linux.mli"}
+  "_build/install/default/lib/lui/pkg_webapp/lui_pkg_webapp.a" {"pkg_webapp/lui_pkg_webapp.a"}
+  "_build/install/default/lib/lui/pkg_webapp/lui_pkg_webapp.cma" {"pkg_webapp/lui_pkg_webapp.cma"}
+  "_build/install/default/lib/lui/pkg_webapp/lui_pkg_webapp.cmi" {"pkg_webapp/lui_pkg_webapp.cmi"}
+  "_build/install/default/lib/lui/pkg_webapp/lui_pkg_webapp.cmt" {"pkg_webapp/lui_pkg_webapp.cmt"}
+  "_build/install/default/lib/lui/pkg_webapp/lui_pkg_webapp.cmti" {"pkg_webapp/lui_pkg_webapp.cmti"}
+  "_build/install/default/lib/lui/pkg_webapp/lui_pkg_webapp.cmx" {"pkg_webapp/lui_pkg_webapp.cmx"}
+  "_build/install/default/lib/lui/pkg_webapp/lui_pkg_webapp.cmxa" {"pkg_webapp/lui_pkg_webapp.cmxa"}
+  "_build/install/default/lib/lui/pkg_webapp/lui_pkg_webapp.ml" {"pkg_webapp/lui_pkg_webapp.ml"}
+  "_build/install/default/lib/lui/pkg_webapp/lui_pkg_webapp.mli" {"pkg_webapp/lui_pkg_webapp.mli"}
+  "_build/install/default/lib/lui/pkg_windows/lui_pkg_windows.a" {"pkg_windows/lui_pkg_windows.a"}
+  "_build/install/default/lib/lui/pkg_windows/lui_pkg_windows.cma" {"pkg_windows/lui_pkg_windows.cma"}
+  "_build/install/default/lib/lui/pkg_windows/lui_pkg_windows.cmi" {"pkg_windows/lui_pkg_windows.cmi"}
+  "_build/install/default/lib/lui/pkg_windows/lui_pkg_windows.cmt" {"pkg_windows/lui_pkg_windows.cmt"}
+  "_build/install/default/lib/lui/pkg_windows/lui_pkg_windows.cmti" {"pkg_windows/lui_pkg_windows.cmti"}
+  "_build/install/default/lib/lui/pkg_windows/lui_pkg_windows.cmx" {"pkg_windows/lui_pkg_windows.cmx"}
+  "_build/install/default/lib/lui/pkg_windows/lui_pkg_windows.cmxa" {"pkg_windows/lui_pkg_windows.cmxa"}
+  "_build/install/default/lib/lui/pkg_windows/lui_pkg_windows.ml" {"pkg_windows/lui_pkg_windows.ml"}
+  "_build/install/default/lib/lui/pkg_windows/lui_pkg_windows.mli" {"pkg_windows/lui_pkg_windows.mli"}
+  "_build/install/default/lib/lui/plugin/lui_plugin.a" {"plugin/lui_plugin.a"}
+  "_build/install/default/lib/lui/plugin/lui_plugin.cma" {"plugin/lui_plugin.cma"}
+  "_build/install/default/lib/lui/plugin/lui_plugin.cmi" {"plugin/lui_plugin.cmi"}
+  "_build/install/default/lib/lui/plugin/lui_plugin.cmt" {"plugin/lui_plugin.cmt"}
+  "_build/install/default/lib/lui/plugin/lui_plugin.cmti" {"plugin/lui_plugin.cmti"}
+  "_build/install/default/lib/lui/plugin/lui_plugin.cmx" {"plugin/lui_plugin.cmx"}
+  "_build/install/default/lib/lui/plugin/lui_plugin.cmxa" {"plugin/lui_plugin.cmxa"}
+  "_build/install/default/lib/lui/plugin/lui_plugin.ml" {"plugin/lui_plugin.ml"}
+  "_build/install/default/lib/lui/plugin/lui_plugin.mli" {"plugin/lui_plugin.mli"}
+  "_build/install/default/lib/lui/plugin_fetch/liblui_plugin_fetch_stubs.a" {"plugin_fetch/liblui_plugin_fetch_stubs.a"}
+  "_build/install/default/lib/lui/plugin_fetch/lui_plugin_fetch.a" {"plugin_fetch/lui_plugin_fetch.a"}
+  "_build/install/default/lib/lui/plugin_fetch/lui_plugin_fetch.cma" {"plugin_fetch/lui_plugin_fetch.cma"}
+  "_build/install/default/lib/lui/plugin_fetch/lui_plugin_fetch.cmi" {"plugin_fetch/lui_plugin_fetch.cmi"}
+  "_build/install/default/lib/lui/plugin_fetch/lui_plugin_fetch.cmt" {"plugin_fetch/lui_plugin_fetch.cmt"}
+  "_build/install/default/lib/lui/plugin_fetch/lui_plugin_fetch.cmti" {"plugin_fetch/lui_plugin_fetch.cmti"}
+  "_build/install/default/lib/lui/plugin_fetch/lui_plugin_fetch.cmx" {"plugin_fetch/lui_plugin_fetch.cmx"}
+  "_build/install/default/lib/lui/plugin_fetch/lui_plugin_fetch.cmxa" {"plugin_fetch/lui_plugin_fetch.cmxa"}
+  "_build/install/default/lib/lui/plugin_fetch/lui_plugin_fetch.ml" {"plugin_fetch/lui_plugin_fetch.ml"}
+  "_build/install/default/lib/lui/plugin_fetch/lui_plugin_fetch.mli" {"plugin_fetch/lui_plugin_fetch.mli"}
+  "_build/install/default/lib/lui/plugin_gamepad/lui_plugin_gamepad.a" {"plugin_gamepad/lui_plugin_gamepad.a"}
+  "_build/install/default/lib/lui/plugin_gamepad/lui_plugin_gamepad.cma" {"plugin_gamepad/lui_plugin_gamepad.cma"}
+  "_build/install/default/lib/lui/plugin_gamepad/lui_plugin_gamepad.cmi" {"plugin_gamepad/lui_plugin_gamepad.cmi"}
+  "_build/install/default/lib/lui/plugin_gamepad/lui_plugin_gamepad.cmt" {"plugin_gamepad/lui_plugin_gamepad.cmt"}
+  "_build/install/default/lib/lui/plugin_gamepad/lui_plugin_gamepad.cmti" {"plugin_gamepad/lui_plugin_gamepad.cmti"}
+  "_build/install/default/lib/lui/plugin_gamepad/lui_plugin_gamepad.cmx" {"plugin_gamepad/lui_plugin_gamepad.cmx"}
+  "_build/install/default/lib/lui/plugin_gamepad/lui_plugin_gamepad.cmxa" {"plugin_gamepad/lui_plugin_gamepad.cmxa"}
+  "_build/install/default/lib/lui/plugin_gamepad/lui_plugin_gamepad.ml" {"plugin_gamepad/lui_plugin_gamepad.ml"}
+  "_build/install/default/lib/lui/plugin_gamepad/lui_plugin_gamepad.mli" {"plugin_gamepad/lui_plugin_gamepad.mli"}
+  "_build/install/default/lib/lui/plugin_glass/lui_plugin_glass.a" {"plugin_glass/lui_plugin_glass.a"}
+  "_build/install/default/lib/lui/plugin_glass/lui_plugin_glass.cma" {"plugin_glass/lui_plugin_glass.cma"}
+  "_build/install/default/lib/lui/plugin_glass/lui_plugin_glass.cmi" {"plugin_glass/lui_plugin_glass.cmi"}
+  "_build/install/default/lib/lui/plugin_glass/lui_plugin_glass.cmt" {"plugin_glass/lui_plugin_glass.cmt"}
+  "_build/install/default/lib/lui/plugin_glass/lui_plugin_glass.cmti" {"plugin_glass/lui_plugin_glass.cmti"}
+  "_build/install/default/lib/lui/plugin_glass/lui_plugin_glass.cmx" {"plugin_glass/lui_plugin_glass.cmx"}
+  "_build/install/default/lib/lui/plugin_glass/lui_plugin_glass.cmxa" {"plugin_glass/lui_plugin_glass.cmxa"}
+  "_build/install/default/lib/lui/plugin_glass/lui_plugin_glass.ml" {"plugin_glass/lui_plugin_glass.ml"}
+  "_build/install/default/lib/lui/plugin_glass/lui_plugin_glass.mli" {"plugin_glass/lui_plugin_glass.mli"}
+  "_build/install/default/lib/lui/plugin_sqlite/liblui_plugin_sqlite_stubs.a" {"plugin_sqlite/liblui_plugin_sqlite_stubs.a"}
+  "_build/install/default/lib/lui/plugin_sqlite/lui_plugin_sqlite.a" {"plugin_sqlite/lui_plugin_sqlite.a"}
+  "_build/install/default/lib/lui/plugin_sqlite/lui_plugin_sqlite.cma" {"plugin_sqlite/lui_plugin_sqlite.cma"}
+  "_build/install/default/lib/lui/plugin_sqlite/lui_plugin_sqlite.cmi" {"plugin_sqlite/lui_plugin_sqlite.cmi"}
+  "_build/install/default/lib/lui/plugin_sqlite/lui_plugin_sqlite.cmt" {"plugin_sqlite/lui_plugin_sqlite.cmt"}
+  "_build/install/default/lib/lui/plugin_sqlite/lui_plugin_sqlite.cmti" {"plugin_sqlite/lui_plugin_sqlite.cmti"}
+  "_build/install/default/lib/lui/plugin_sqlite/lui_plugin_sqlite.cmx" {"plugin_sqlite/lui_plugin_sqlite.cmx"}
+  "_build/install/default/lib/lui/plugin_sqlite/lui_plugin_sqlite.cmxa" {"plugin_sqlite/lui_plugin_sqlite.cmxa"}
+  "_build/install/default/lib/lui/plugin_sqlite/lui_plugin_sqlite.ml" {"plugin_sqlite/lui_plugin_sqlite.ml"}
+  "_build/install/default/lib/lui/plugin_sqlite/lui_plugin_sqlite.mli" {"plugin_sqlite/lui_plugin_sqlite.mli"}
+  "_build/install/default/lib/lui/plugin_terminal/liblui_plugin_terminal_stubs.a" {"plugin_terminal/liblui_plugin_terminal_stubs.a"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal.a" {"plugin_terminal/lui_plugin_terminal.a"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal.cma" {"plugin_terminal/lui_plugin_terminal.cma"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal.cmi" {"plugin_terminal/lui_plugin_terminal.cmi"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal.cmt" {"plugin_terminal/lui_plugin_terminal.cmt"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal.cmti" {"plugin_terminal/lui_plugin_terminal.cmti"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal.cmx" {"plugin_terminal/lui_plugin_terminal.cmx"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal.cmxa" {"plugin_terminal/lui_plugin_terminal.cmxa"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal.ml" {"plugin_terminal/lui_plugin_terminal.ml"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal.mli" {"plugin_terminal/lui_plugin_terminal.mli"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__.cmi" {"plugin_terminal/lui_plugin_terminal__.cmi"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__.cmt" {"plugin_terminal/lui_plugin_terminal__.cmt"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__.cmx" {"plugin_terminal/lui_plugin_terminal__.cmx"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__.ml" {"plugin_terminal/lui_plugin_terminal__.ml"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_attrs.cmi" {"plugin_terminal/lui_plugin_terminal__Terminal_attrs.cmi"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_attrs.cmt" {"plugin_terminal/lui_plugin_terminal__Terminal_attrs.cmt"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_attrs.cmti" {"plugin_terminal/lui_plugin_terminal__Terminal_attrs.cmti"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_attrs.cmx" {"plugin_terminal/lui_plugin_terminal__Terminal_attrs.cmx"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_grid.cmi" {"plugin_terminal/lui_plugin_terminal__Terminal_grid.cmi"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_grid.cmt" {"plugin_terminal/lui_plugin_terminal__Terminal_grid.cmt"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_grid.cmti" {"plugin_terminal/lui_plugin_terminal__Terminal_grid.cmti"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_grid.cmx" {"plugin_terminal/lui_plugin_terminal__Terminal_grid.cmx"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_keys.cmi" {"plugin_terminal/lui_plugin_terminal__Terminal_keys.cmi"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_keys.cmt" {"plugin_terminal/lui_plugin_terminal__Terminal_keys.cmt"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_keys.cmti" {"plugin_terminal/lui_plugin_terminal__Terminal_keys.cmti"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_keys.cmx" {"plugin_terminal/lui_plugin_terminal__Terminal_keys.cmx"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_links.cmi" {"plugin_terminal/lui_plugin_terminal__Terminal_links.cmi"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_links.cmt" {"plugin_terminal/lui_plugin_terminal__Terminal_links.cmt"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_links.cmti" {"plugin_terminal/lui_plugin_terminal__Terminal_links.cmti"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_links.cmx" {"plugin_terminal/lui_plugin_terminal__Terminal_links.cmx"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_pty.cmi" {"plugin_terminal/lui_plugin_terminal__Terminal_pty.cmi"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_pty.cmt" {"plugin_terminal/lui_plugin_terminal__Terminal_pty.cmt"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_pty.cmti" {"plugin_terminal/lui_plugin_terminal__Terminal_pty.cmti"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_pty.cmx" {"plugin_terminal/lui_plugin_terminal__Terminal_pty.cmx"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_render.cmi" {"plugin_terminal/lui_plugin_terminal__Terminal_render.cmi"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_render.cmt" {"plugin_terminal/lui_plugin_terminal__Terminal_render.cmt"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_render.cmti" {"plugin_terminal/lui_plugin_terminal__Terminal_render.cmti"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_render.cmx" {"plugin_terminal/lui_plugin_terminal__Terminal_render.cmx"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_vt.cmi" {"plugin_terminal/lui_plugin_terminal__Terminal_vt.cmi"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_vt.cmt" {"plugin_terminal/lui_plugin_terminal__Terminal_vt.cmt"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_vt.cmti" {"plugin_terminal/lui_plugin_terminal__Terminal_vt.cmti"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_vt.cmx" {"plugin_terminal/lui_plugin_terminal__Terminal_vt.cmx"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_wcwidth.cmi" {"plugin_terminal/lui_plugin_terminal__Terminal_wcwidth.cmi"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_wcwidth.cmt" {"plugin_terminal/lui_plugin_terminal__Terminal_wcwidth.cmt"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_wcwidth.cmti" {"plugin_terminal/lui_plugin_terminal__Terminal_wcwidth.cmti"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal__Terminal_wcwidth.cmx" {"plugin_terminal/lui_plugin_terminal__Terminal_wcwidth.cmx"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_attrs.ml" {"plugin_terminal/terminal_attrs.ml"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_attrs.mli" {"plugin_terminal/terminal_attrs.mli"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_grid.ml" {"plugin_terminal/terminal_grid.ml"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_grid.mli" {"plugin_terminal/terminal_grid.mli"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_keys.ml" {"plugin_terminal/terminal_keys.ml"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_keys.mli" {"plugin_terminal/terminal_keys.mli"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_links.ml" {"plugin_terminal/terminal_links.ml"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_links.mli" {"plugin_terminal/terminal_links.mli"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_pty.ml" {"plugin_terminal/terminal_pty.ml"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_pty.mli" {"plugin_terminal/terminal_pty.mli"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_render.ml" {"plugin_terminal/terminal_render.ml"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_render.mli" {"plugin_terminal/terminal_render.mli"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_vt.ml" {"plugin_terminal/terminal_vt.ml"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_vt.mli" {"plugin_terminal/terminal_vt.mli"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_wcwidth.ml" {"plugin_terminal/terminal_wcwidth.ml"}
+  "_build/install/default/lib/lui/plugin_terminal/terminal_wcwidth.mli" {"plugin_terminal/terminal_wcwidth.mli"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui.a" {"plugin_updater_ui/lui_plugin_updater_ui.a"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui.cma" {"plugin_updater_ui/lui_plugin_updater_ui.cma"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui.cmi" {"plugin_updater_ui/lui_plugin_updater_ui.cmi"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui.cmt" {"plugin_updater_ui/lui_plugin_updater_ui.cmt"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui.cmx" {"plugin_updater_ui/lui_plugin_updater_ui.cmx"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui.cmxa" {"plugin_updater_ui/lui_plugin_updater_ui.cmxa"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui.ml" {"plugin_updater_ui/lui_plugin_updater_ui.ml"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Plugin.cmi" {"plugin_updater_ui/lui_plugin_updater_ui__Plugin.cmi"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Plugin.cmt" {"plugin_updater_ui/lui_plugin_updater_ui__Plugin.cmt"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Plugin.cmx" {"plugin_updater_ui/lui_plugin_updater_ui__Plugin.cmx"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Session.cmi" {"plugin_updater_ui/lui_plugin_updater_ui__Session.cmi"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Session.cmt" {"plugin_updater_ui/lui_plugin_updater_ui__Session.cmt"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Session.cmx" {"plugin_updater_ui/lui_plugin_updater_ui__Session.cmx"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Strings.cmi" {"plugin_updater_ui/lui_plugin_updater_ui__Strings.cmi"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Strings.cmt" {"plugin_updater_ui/lui_plugin_updater_ui__Strings.cmt"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Strings.cmx" {"plugin_updater_ui/lui_plugin_updater_ui__Strings.cmx"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Translations.cmi" {"plugin_updater_ui/lui_plugin_updater_ui__Translations.cmi"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Translations.cmt" {"plugin_updater_ui/lui_plugin_updater_ui__Translations.cmt"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__Translations.cmx" {"plugin_updater_ui/lui_plugin_updater_ui__Translations.cmx"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__View.cmi" {"plugin_updater_ui/lui_plugin_updater_ui__View.cmi"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__View.cmt" {"plugin_updater_ui/lui_plugin_updater_ui__View.cmt"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui__View.cmx" {"plugin_updater_ui/lui_plugin_updater_ui__View.cmx"}
+  "_build/install/default/lib/lui/plugin_updater_ui/plugin.ml" {"plugin_updater_ui/plugin.ml"}
+  "_build/install/default/lib/lui/plugin_updater_ui/session.ml" {"plugin_updater_ui/session.ml"}
+  "_build/install/default/lib/lui/plugin_updater_ui/strings.ml" {"plugin_updater_ui/strings.ml"}
+  "_build/install/default/lib/lui/plugin_updater_ui/translations.ml" {"plugin_updater_ui/translations.ml"}
+  "_build/install/default/lib/lui/plugin_updater_ui/view.ml" {"plugin_updater_ui/view.ml"}
+  "_build/install/default/lib/lui/plugin_websocket/lui_plugin_websocket.a" {"plugin_websocket/lui_plugin_websocket.a"}
+  "_build/install/default/lib/lui/plugin_websocket/lui_plugin_websocket.cma" {"plugin_websocket/lui_plugin_websocket.cma"}
+  "_build/install/default/lib/lui/plugin_websocket/lui_plugin_websocket.cmi" {"plugin_websocket/lui_plugin_websocket.cmi"}
+  "_build/install/default/lib/lui/plugin_websocket/lui_plugin_websocket.cmt" {"plugin_websocket/lui_plugin_websocket.cmt"}
+  "_build/install/default/lib/lui/plugin_websocket/lui_plugin_websocket.cmti" {"plugin_websocket/lui_plugin_websocket.cmti"}
+  "_build/install/default/lib/lui/plugin_websocket/lui_plugin_websocket.cmx" {"plugin_websocket/lui_plugin_websocket.cmx"}
+  "_build/install/default/lib/lui/plugin_websocket/lui_plugin_websocket.cmxa" {"plugin_websocket/lui_plugin_websocket.cmxa"}
+  "_build/install/default/lib/lui/plugin_websocket/lui_plugin_websocket.ml" {"plugin_websocket/lui_plugin_websocket.ml"}
+  "_build/install/default/lib/lui/plugin_websocket/lui_plugin_websocket.mli" {"plugin_websocket/lui_plugin_websocket.mli"}
+  "_build/install/default/lib/lui/plugin_webview/lui_plugin_webview.a" {"plugin_webview/lui_plugin_webview.a"}
+  "_build/install/default/lib/lui/plugin_webview/lui_plugin_webview.cma" {"plugin_webview/lui_plugin_webview.cma"}
+  "_build/install/default/lib/lui/plugin_webview/lui_plugin_webview.cmi" {"plugin_webview/lui_plugin_webview.cmi"}
+  "_build/install/default/lib/lui/plugin_webview/lui_plugin_webview.cmt" {"plugin_webview/lui_plugin_webview.cmt"}
+  "_build/install/default/lib/lui/plugin_webview/lui_plugin_webview.cmti" {"plugin_webview/lui_plugin_webview.cmti"}
+  "_build/install/default/lib/lui/plugin_webview/lui_plugin_webview.cmx" {"plugin_webview/lui_plugin_webview.cmx"}
+  "_build/install/default/lib/lui/plugin_webview/lui_plugin_webview.cmxa" {"plugin_webview/lui_plugin_webview.cmxa"}
+  "_build/install/default/lib/lui/plugin_webview/lui_plugin_webview.ml" {"plugin_webview/lui_plugin_webview.ml"}
+  "_build/install/default/lib/lui/plugin_webview/lui_plugin_webview.mli" {"plugin_webview/lui_plugin_webview.mli"}
+  "_build/install/default/lib/lui/ppx/lui_nesting.ml" {"ppx/lui_nesting.ml"}
+  "_build/install/default/lib/lui/ppx/lui_nesting.mli" {"ppx/lui_nesting.mli"}
+  "_build/install/default/lib/lui/ppx/lui_nesting_schema.ml" {"ppx/lui_nesting_schema.ml"}
+  "_build/install/default/lib/lui/ppx/lui_ppx.a" {"ppx/lui_ppx.a"}
+  "_build/install/default/lib/lui/ppx/lui_ppx.cma" {"ppx/lui_ppx.cma"}
+  "_build/install/default/lib/lui/ppx/lui_ppx.cmi" {"ppx/lui_ppx.cmi"}
+  "_build/install/default/lib/lui/ppx/lui_ppx.cmt" {"ppx/lui_ppx.cmt"}
+  "_build/install/default/lib/lui/ppx/lui_ppx.cmx" {"ppx/lui_ppx.cmx"}
+  "_build/install/default/lib/lui/ppx/lui_ppx.cmxa" {"ppx/lui_ppx.cmxa"}
+  "_build/install/default/lib/lui/ppx/lui_ppx.ml" {"ppx/lui_ppx.ml"}
+  "_build/install/default/lib/lui/ppx/lui_ppx__.cmi" {"ppx/lui_ppx__.cmi"}
+  "_build/install/default/lib/lui/ppx/lui_ppx__.cmt" {"ppx/lui_ppx__.cmt"}
+  "_build/install/default/lib/lui/ppx/lui_ppx__.cmx" {"ppx/lui_ppx__.cmx"}
+  "_build/install/default/lib/lui/ppx/lui_ppx__.ml" {"ppx/lui_ppx__.ml"}
+  "_build/install/default/lib/lui/ppx/lui_ppx__Lui_nesting.cmi" {"ppx/lui_ppx__Lui_nesting.cmi"}
+  "_build/install/default/lib/lui/ppx/lui_ppx__Lui_nesting.cmt" {"ppx/lui_ppx__Lui_nesting.cmt"}
+  "_build/install/default/lib/lui/ppx/lui_ppx__Lui_nesting.cmti" {"ppx/lui_ppx__Lui_nesting.cmti"}
+  "_build/install/default/lib/lui/ppx/lui_ppx__Lui_nesting.cmx" {"ppx/lui_ppx__Lui_nesting.cmx"}
+  "_build/install/default/lib/lui/ppx/lui_ppx__Lui_nesting_schema.cmi" {"ppx/lui_ppx__Lui_nesting_schema.cmi"}
+  "_build/install/default/lib/lui/ppx/lui_ppx__Lui_nesting_schema.cmt" {"ppx/lui_ppx__Lui_nesting_schema.cmt"}
+  "_build/install/default/lib/lui/ppx/lui_ppx__Lui_nesting_schema.cmx" {"ppx/lui_ppx__Lui_nesting_schema.cmx"}
+  "_build/install/default/lib/lui/raster/lui_raster.a" {"raster/lui_raster.a"}
+  "_build/install/default/lib/lui/raster/lui_raster.cma" {"raster/lui_raster.cma"}
+  "_build/install/default/lib/lui/raster/lui_raster.cmi" {"raster/lui_raster.cmi"}
+  "_build/install/default/lib/lui/raster/lui_raster.cmt" {"raster/lui_raster.cmt"}
+  "_build/install/default/lib/lui/raster/lui_raster.cmti" {"raster/lui_raster.cmti"}
+  "_build/install/default/lib/lui/raster/lui_raster.cmx" {"raster/lui_raster.cmx"}
+  "_build/install/default/lib/lui/raster/lui_raster.cmxa" {"raster/lui_raster.cmxa"}
+  "_build/install/default/lib/lui/raster/lui_raster.ml" {"raster/lui_raster.ml"}
+  "_build/install/default/lib/lui/raster/lui_raster.mli" {"raster/lui_raster.mli"}
+  "_build/install/default/lib/lui/resilience/lui_resilience.a" {"resilience/lui_resilience.a"}
+  "_build/install/default/lib/lui/resilience/lui_resilience.cma" {"resilience/lui_resilience.cma"}
+  "_build/install/default/lib/lui/resilience/lui_resilience.cmi" {"resilience/lui_resilience.cmi"}
+  "_build/install/default/lib/lui/resilience/lui_resilience.cmt" {"resilience/lui_resilience.cmt"}
+  "_build/install/default/lib/lui/resilience/lui_resilience.cmti" {"resilience/lui_resilience.cmti"}
+  "_build/install/default/lib/lui/resilience/lui_resilience.cmx" {"resilience/lui_resilience.cmx"}
+  "_build/install/default/lib/lui/resilience/lui_resilience.cmxa" {"resilience/lui_resilience.cmxa"}
+  "_build/install/default/lib/lui/resilience/lui_resilience.ml" {"resilience/lui_resilience.ml"}
+  "_build/install/default/lib/lui/resilience/lui_resilience.mli" {"resilience/lui_resilience.mli"}
+  "_build/install/default/lib/lui/resource/lui_resource.a" {"resource/lui_resource.a"}
+  "_build/install/default/lib/lui/resource/lui_resource.cma" {"resource/lui_resource.cma"}
+  "_build/install/default/lib/lui/resource/lui_resource.cmi" {"resource/lui_resource.cmi"}
+  "_build/install/default/lib/lui/resource/lui_resource.cmt" {"resource/lui_resource.cmt"}
+  "_build/install/default/lib/lui/resource/lui_resource.cmti" {"resource/lui_resource.cmti"}
+  "_build/install/default/lib/lui/resource/lui_resource.cmx" {"resource/lui_resource.cmx"}
+  "_build/install/default/lib/lui/resource/lui_resource.cmxa" {"resource/lui_resource.cmxa"}
+  "_build/install/default/lib/lui/resource/lui_resource.ml" {"resource/lui_resource.ml"}
+  "_build/install/default/lib/lui/resource/lui_resource.mli" {"resource/lui_resource.mli"}
+  "_build/install/default/lib/lui/resource_loaders/lui_resource_loaders.a" {"resource_loaders/lui_resource_loaders.a"}
+  "_build/install/default/lib/lui/resource_loaders/lui_resource_loaders.cma" {"resource_loaders/lui_resource_loaders.cma"}
+  "_build/install/default/lib/lui/resource_loaders/lui_resource_loaders.cmi" {"resource_loaders/lui_resource_loaders.cmi"}
+  "_build/install/default/lib/lui/resource_loaders/lui_resource_loaders.cmt" {"resource_loaders/lui_resource_loaders.cmt"}
+  "_build/install/default/lib/lui/resource_loaders/lui_resource_loaders.cmti" {"resource_loaders/lui_resource_loaders.cmti"}
+  "_build/install/default/lib/lui/resource_loaders/lui_resource_loaders.cmx" {"resource_loaders/lui_resource_loaders.cmx"}
+  "_build/install/default/lib/lui/resource_loaders/lui_resource_loaders.cmxa" {"resource_loaders/lui_resource_loaders.cmxa"}
+  "_build/install/default/lib/lui/resource_loaders/lui_resource_loaders.ml" {"resource_loaders/lui_resource_loaders.ml"}
+  "_build/install/default/lib/lui/resource_loaders/lui_resource_loaders.mli" {"resource_loaders/lui_resource_loaders.mli"}
+  "_build/install/default/lib/lui/retained/lui_retained.a" {"retained/lui_retained.a"}
+  "_build/install/default/lib/lui/retained/lui_retained.cma" {"retained/lui_retained.cma"}
+  "_build/install/default/lib/lui/retained/lui_retained.cmi" {"retained/lui_retained.cmi"}
+  "_build/install/default/lib/lui/retained/lui_retained.cmt" {"retained/lui_retained.cmt"}
+  "_build/install/default/lib/lui/retained/lui_retained.cmx" {"retained/lui_retained.cmx"}
+  "_build/install/default/lib/lui/retained/lui_retained.cmxa" {"retained/lui_retained.cmxa"}
+  "_build/install/default/lib/lui/retained/lui_retained.ml" {"retained/lui_retained.ml"}
+  "_build/install/default/lib/lui/scene/lui_scene.a" {"scene/lui_scene.a"}
+  "_build/install/default/lib/lui/scene/lui_scene.cma" {"scene/lui_scene.cma"}
+  "_build/install/default/lib/lui/scene/lui_scene.cmi" {"scene/lui_scene.cmi"}
+  "_build/install/default/lib/lui/scene/lui_scene.cmt" {"scene/lui_scene.cmt"}
+  "_build/install/default/lib/lui/scene/lui_scene.cmx" {"scene/lui_scene.cmx"}
+  "_build/install/default/lib/lui/scene/lui_scene.cmxa" {"scene/lui_scene.cmxa"}
+  "_build/install/default/lib/lui/scene/lui_scene.ml" {"scene/lui_scene.ml"}
+  "_build/install/default/lib/lui/sdl3/lui_sdl3.a" {"sdl3/lui_sdl3.a"}
+  "_build/install/default/lib/lui/sdl3/lui_sdl3.cma" {"sdl3/lui_sdl3.cma"}
+  "_build/install/default/lib/lui/sdl3/lui_sdl3.cmi" {"sdl3/lui_sdl3.cmi"}
+  "_build/install/default/lib/lui/sdl3/lui_sdl3.cmt" {"sdl3/lui_sdl3.cmt"}
+  "_build/install/default/lib/lui/sdl3/lui_sdl3.cmti" {"sdl3/lui_sdl3.cmti"}
+  "_build/install/default/lib/lui/sdl3/lui_sdl3.cmx" {"sdl3/lui_sdl3.cmx"}
+  "_build/install/default/lib/lui/sdl3/lui_sdl3.cmxa" {"sdl3/lui_sdl3.cmxa"}
+  "_build/install/default/lib/lui/sdl3/lui_sdl3.ml" {"sdl3/lui_sdl3.ml"}
+  "_build/install/default/lib/lui/sdl3/lui_sdl3.mli" {"sdl3/lui_sdl3.mli"}
+  "_build/install/default/lib/lui/shell/liblui_shell_stubs.a" {"shell/liblui_shell_stubs.a"}
+  "_build/install/default/lib/lui/shell/lui_shell.a" {"shell/lui_shell.a"}
+  "_build/install/default/lib/lui/shell/lui_shell.cma" {"shell/lui_shell.cma"}
+  "_build/install/default/lib/lui/shell/lui_shell.cmi" {"shell/lui_shell.cmi"}
+  "_build/install/default/lib/lui/shell/lui_shell.cmt" {"shell/lui_shell.cmt"}
+  "_build/install/default/lib/lui/shell/lui_shell.cmti" {"shell/lui_shell.cmti"}
+  "_build/install/default/lib/lui/shell/lui_shell.cmx" {"shell/lui_shell.cmx"}
+  "_build/install/default/lib/lui/shell/lui_shell.cmxa" {"shell/lui_shell.cmxa"}
+  "_build/install/default/lib/lui/shell/lui_shell.ml" {"shell/lui_shell.ml"}
+  "_build/install/default/lib/lui/shell/lui_shell.mli" {"shell/lui_shell.mli"}
+  "_build/install/default/lib/lui/shell_linux/liblui_shell_linux_stubs.a" {"shell_linux/liblui_shell_linux_stubs.a"}
+  "_build/install/default/lib/lui/shell_linux/lui_shell_linux.a" {"shell_linux/lui_shell_linux.a"}
+  "_build/install/default/lib/lui/shell_linux/lui_shell_linux.cma" {"shell_linux/lui_shell_linux.cma"}
+  "_build/install/default/lib/lui/shell_linux/lui_shell_linux.cmi" {"shell_linux/lui_shell_linux.cmi"}
+  "_build/install/default/lib/lui/shell_linux/lui_shell_linux.cmt" {"shell_linux/lui_shell_linux.cmt"}
+  "_build/install/default/lib/lui/shell_linux/lui_shell_linux.cmti" {"shell_linux/lui_shell_linux.cmti"}
+  "_build/install/default/lib/lui/shell_linux/lui_shell_linux.cmx" {"shell_linux/lui_shell_linux.cmx"}
+  "_build/install/default/lib/lui/shell_linux/lui_shell_linux.cmxa" {"shell_linux/lui_shell_linux.cmxa"}
+  "_build/install/default/lib/lui/shell_linux/lui_shell_linux.ml" {"shell_linux/lui_shell_linux.ml"}
+  "_build/install/default/lib/lui/shell_linux/lui_shell_linux.mli" {"shell_linux/lui_shell_linux.mli"}
+  "_build/install/default/lib/lui/shell_windows/liblui_shell_windows_stubs.a" {"shell_windows/liblui_shell_windows_stubs.a"}
+  "_build/install/default/lib/lui/shell_windows/lui_shell_windows.a" {"shell_windows/lui_shell_windows.a"}
+  "_build/install/default/lib/lui/shell_windows/lui_shell_windows.cma" {"shell_windows/lui_shell_windows.cma"}
+  "_build/install/default/lib/lui/shell_windows/lui_shell_windows.cmi" {"shell_windows/lui_shell_windows.cmi"}
+  "_build/install/default/lib/lui/shell_windows/lui_shell_windows.cmt" {"shell_windows/lui_shell_windows.cmt"}
+  "_build/install/default/lib/lui/shell_windows/lui_shell_windows.cmti" {"shell_windows/lui_shell_windows.cmti"}
+  "_build/install/default/lib/lui/shell_windows/lui_shell_windows.cmx" {"shell_windows/lui_shell_windows.cmx"}
+  "_build/install/default/lib/lui/shell_windows/lui_shell_windows.cmxa" {"shell_windows/lui_shell_windows.cmxa"}
+  "_build/install/default/lib/lui/shell_windows/lui_shell_windows.ml" {"shell_windows/lui_shell_windows.ml"}
+  "_build/install/default/lib/lui/shell_windows/lui_shell_windows.mli" {"shell_windows/lui_shell_windows.mli"}
+  "_build/install/default/lib/lui/spatial/lui_spatial.a" {"spatial/lui_spatial.a"}
+  "_build/install/default/lib/lui/spatial/lui_spatial.cma" {"spatial/lui_spatial.cma"}
+  "_build/install/default/lib/lui/spatial/lui_spatial.cmi" {"spatial/lui_spatial.cmi"}
+  "_build/install/default/lib/lui/spatial/lui_spatial.cmt" {"spatial/lui_spatial.cmt"}
+  "_build/install/default/lib/lui/spatial/lui_spatial.cmx" {"spatial/lui_spatial.cmx"}
+  "_build/install/default/lib/lui/spatial/lui_spatial.cmxa" {"spatial/lui_spatial.cmxa"}
+  "_build/install/default/lib/lui/spatial/lui_spatial.ml" {"spatial/lui_spatial.ml"}
+  "_build/install/default/lib/lui/store/lui_store.a" {"store/lui_store.a"}
+  "_build/install/default/lib/lui/store/lui_store.cma" {"store/lui_store.cma"}
+  "_build/install/default/lib/lui/store/lui_store.cmi" {"store/lui_store.cmi"}
+  "_build/install/default/lib/lui/store/lui_store.cmt" {"store/lui_store.cmt"}
+  "_build/install/default/lib/lui/store/lui_store.cmti" {"store/lui_store.cmti"}
+  "_build/install/default/lib/lui/store/lui_store.cmx" {"store/lui_store.cmx"}
+  "_build/install/default/lib/lui/store/lui_store.cmxa" {"store/lui_store.cmxa"}
+  "_build/install/default/lib/lui/store/lui_store.ml" {"store/lui_store.ml"}
+  "_build/install/default/lib/lui/store/lui_store.mli" {"store/lui_store.mli"}
+  "_build/install/default/lib/lui/svg/lui_svg.a" {"svg/lui_svg.a"}
+  "_build/install/default/lib/lui/svg/lui_svg.cma" {"svg/lui_svg.cma"}
+  "_build/install/default/lib/lui/svg/lui_svg.cmi" {"svg/lui_svg.cmi"}
+  "_build/install/default/lib/lui/svg/lui_svg.cmt" {"svg/lui_svg.cmt"}
+  "_build/install/default/lib/lui/svg/lui_svg.cmti" {"svg/lui_svg.cmti"}
+  "_build/install/default/lib/lui/svg/lui_svg.cmx" {"svg/lui_svg.cmx"}
+  "_build/install/default/lib/lui/svg/lui_svg.cmxa" {"svg/lui_svg.cmxa"}
+  "_build/install/default/lib/lui/svg/lui_svg.ml" {"svg/lui_svg.ml"}
+  "_build/install/default/lib/lui/svg/lui_svg.mli" {"svg/lui_svg.mli"}
+  "_build/install/default/lib/lui/text/liblui_text_stubs.a" {"text/liblui_text_stubs.a"}
+  "_build/install/default/lib/lui/text/lui_text.a" {"text/lui_text.a"}
+  "_build/install/default/lib/lui/text/lui_text.cma" {"text/lui_text.cma"}
+  "_build/install/default/lib/lui/text/lui_text.cmi" {"text/lui_text.cmi"}
+  "_build/install/default/lib/lui/text/lui_text.cmt" {"text/lui_text.cmt"}
+  "_build/install/default/lib/lui/text/lui_text.cmti" {"text/lui_text.cmti"}
+  "_build/install/default/lib/lui/text/lui_text.cmx" {"text/lui_text.cmx"}
+  "_build/install/default/lib/lui/text/lui_text.cmxa" {"text/lui_text.cmxa"}
+  "_build/install/default/lib/lui/text/lui_text.ml" {"text/lui_text.ml"}
+  "_build/install/default/lib/lui/text/lui_text.mli" {"text/lui_text.mli"}
+  "_build/install/default/lib/lui/text_dwrite/liblui_text_dwrite_stubs.a" {"text_dwrite/liblui_text_dwrite_stubs.a"}
+  "_build/install/default/lib/lui/text_dwrite/lui_text_dwrite.a" {"text_dwrite/lui_text_dwrite.a"}
+  "_build/install/default/lib/lui/text_dwrite/lui_text_dwrite.cma" {"text_dwrite/lui_text_dwrite.cma"}
+  "_build/install/default/lib/lui/text_dwrite/lui_text_dwrite.cmi" {"text_dwrite/lui_text_dwrite.cmi"}
+  "_build/install/default/lib/lui/text_dwrite/lui_text_dwrite.cmt" {"text_dwrite/lui_text_dwrite.cmt"}
+  "_build/install/default/lib/lui/text_dwrite/lui_text_dwrite.cmti" {"text_dwrite/lui_text_dwrite.cmti"}
+  "_build/install/default/lib/lui/text_dwrite/lui_text_dwrite.cmx" {"text_dwrite/lui_text_dwrite.cmx"}
+  "_build/install/default/lib/lui/text_dwrite/lui_text_dwrite.cmxa" {"text_dwrite/lui_text_dwrite.cmxa"}
+  "_build/install/default/lib/lui/text_dwrite/lui_text_dwrite.ml" {"text_dwrite/lui_text_dwrite.ml"}
+  "_build/install/default/lib/lui/text_dwrite/lui_text_dwrite.mli" {"text_dwrite/lui_text_dwrite.mli"}
+  "_build/install/default/lib/lui/text_pango/liblui_text_pango_stubs.a" {"text_pango/liblui_text_pango_stubs.a"}
+  "_build/install/default/lib/lui/text_pango/lui_text_pango.a" {"text_pango/lui_text_pango.a"}
+  "_build/install/default/lib/lui/text_pango/lui_text_pango.cma" {"text_pango/lui_text_pango.cma"}
+  "_build/install/default/lib/lui/text_pango/lui_text_pango.cmi" {"text_pango/lui_text_pango.cmi"}
+  "_build/install/default/lib/lui/text_pango/lui_text_pango.cmt" {"text_pango/lui_text_pango.cmt"}
+  "_build/install/default/lib/lui/text_pango/lui_text_pango.cmti" {"text_pango/lui_text_pango.cmti"}
+  "_build/install/default/lib/lui/text_pango/lui_text_pango.cmx" {"text_pango/lui_text_pango.cmx"}
+  "_build/install/default/lib/lui/text_pango/lui_text_pango.cmxa" {"text_pango/lui_text_pango.cmxa"}
+  "_build/install/default/lib/lui/text_pango/lui_text_pango.ml" {"text_pango/lui_text_pango.ml"}
+  "_build/install/default/lib/lui/text_pango/lui_text_pango.mli" {"text_pango/lui_text_pango.mli"}
+  "_build/install/default/lib/lui/theme/lui_theme.a" {"theme/lui_theme.a"}
+  "_build/install/default/lib/lui/theme/lui_theme.cma" {"theme/lui_theme.cma"}
+  "_build/install/default/lib/lui/theme/lui_theme.cmi" {"theme/lui_theme.cmi"}
+  "_build/install/default/lib/lui/theme/lui_theme.cmt" {"theme/lui_theme.cmt"}
+  "_build/install/default/lib/lui/theme/lui_theme.cmx" {"theme/lui_theme.cmx"}
+  "_build/install/default/lib/lui/theme/lui_theme.cmxa" {"theme/lui_theme.cmxa"}
+  "_build/install/default/lib/lui/theme/lui_theme.ml" {"theme/lui_theme.ml"}
+  "_build/install/default/lib/lui/updater/lui_updater.a" {"updater/lui_updater.a"}
+  "_build/install/default/lib/lui/updater/lui_updater.cma" {"updater/lui_updater.cma"}
+  "_build/install/default/lib/lui/updater/lui_updater.cmi" {"updater/lui_updater.cmi"}
+  "_build/install/default/lib/lui/updater/lui_updater.cmt" {"updater/lui_updater.cmt"}
+  "_build/install/default/lib/lui/updater/lui_updater.cmti" {"updater/lui_updater.cmti"}
+  "_build/install/default/lib/lui/updater/lui_updater.cmx" {"updater/lui_updater.cmx"}
+  "_build/install/default/lib/lui/updater/lui_updater.cmxa" {"updater/lui_updater.cmxa"}
+  "_build/install/default/lib/lui/updater/lui_updater.ml" {"updater/lui_updater.ml"}
+  "_build/install/default/lib/lui/updater/lui_updater.mli" {"updater/lui_updater.mli"}
+  "_build/install/default/lib/lui/vulkan/liblui_vulkan_stubs.a" {"vulkan/liblui_vulkan_stubs.a"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan.a" {"vulkan/lui_vulkan.a"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan.cma" {"vulkan/lui_vulkan.cma"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan.cmi" {"vulkan/lui_vulkan.cmi"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan.cmt" {"vulkan/lui_vulkan.cmt"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan.cmti" {"vulkan/lui_vulkan.cmti"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan.cmx" {"vulkan/lui_vulkan.cmx"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan.cmxa" {"vulkan/lui_vulkan.cmxa"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan.ml" {"vulkan/lui_vulkan.ml"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan.mli" {"vulkan/lui_vulkan.mli"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan__.cmi" {"vulkan/lui_vulkan__.cmi"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan__.cmt" {"vulkan/lui_vulkan__.cmt"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan__.cmx" {"vulkan/lui_vulkan__.cmx"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan__.ml" {"vulkan/lui_vulkan__.ml"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan__Shader_sources.cmi" {"vulkan/lui_vulkan__Shader_sources.cmi"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan__Shader_sources.cmt" {"vulkan/lui_vulkan__Shader_sources.cmt"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan__Shader_sources.cmx" {"vulkan/lui_vulkan__Shader_sources.cmx"}
+  "_build/install/default/lib/lui/vulkan/shader_sources.ml" {"vulkan/shader_sources.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/core/lui_web_clock.ml" {"web/dom/melange/core/lui_web_clock.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/core/lui_web_layers.ml" {"web/dom/melange/core/lui_web_layers.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/core/lui_web_store.ml" {"web/dom/melange/core/lui_web_store.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/core/lui_web_types.ml" {"web/dom/melange/core/lui_web_types.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/core/lui_web_util.ml" {"web/dom/melange/core/lui_web_util.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/events/lui_web_events.ml" {"web/dom/melange/events/lui_web_events.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/extensions/lui_web_dom_ext.ml" {"web/dom/melange/extensions/lui_web_dom_ext.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/focus/lui_web_focus.ml" {"web/dom/melange/focus/lui_web_focus.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web.cmi" {"web/dom/melange/lui_web.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web.cmj" {"web/dom/melange/lui_web.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web.cmt" {"web/dom/melange/lui_web.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web.cmti" {"web/dom/melange/lui_web.cmti"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_agent.cmi" {"web/dom/melange/lui_web_agent.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_agent.cmj" {"web/dom/melange/lui_web_agent.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_agent.cmt" {"web/dom/melange/lui_web_agent.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_agent.cmti" {"web/dom/melange/lui_web_agent.cmti"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_apply.cmi" {"web/dom/melange/lui_web_apply.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_apply.cmj" {"web/dom/melange/lui_web_apply.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_apply.cmt" {"web/dom/melange/lui_web_apply.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_clock.cmi" {"web/dom/melange/lui_web_clock.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_clock.cmj" {"web/dom/melange/lui_web_clock.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_clock.cmt" {"web/dom/melange/lui_web_clock.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_desktop.cmi" {"web/dom/melange/lui_web_desktop.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_desktop.cmj" {"web/dom/melange/lui_web_desktop.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_desktop.cmt" {"web/dom/melange/lui_web_desktop.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_desktop.cmti" {"web/dom/melange/lui_web_desktop.cmti"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_dom_ext.cmi" {"web/dom/melange/lui_web_dom_ext.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_dom_ext.cmj" {"web/dom/melange/lui_web_dom_ext.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_dom_ext.cmt" {"web/dom/melange/lui_web_dom_ext.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_events.cmi" {"web/dom/melange/lui_web_events.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_events.cmj" {"web/dom/melange/lui_web_events.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_events.cmt" {"web/dom/melange/lui_web_events.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_extensions.cmi" {"web/dom/melange/lui_web_extensions.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_extensions.cmj" {"web/dom/melange/lui_web_extensions.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_extensions.cmt" {"web/dom/melange/lui_web_extensions.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_fit.cmi" {"web/dom/melange/lui_web_fit.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_fit.cmj" {"web/dom/melange/lui_web_fit.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_fit.cmt" {"web/dom/melange/lui_web_fit.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_focus.cmi" {"web/dom/melange/lui_web_focus.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_focus.cmj" {"web/dom/melange/lui_web_focus.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_focus.cmt" {"web/dom/melange/lui_web_focus.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_layers.cmi" {"web/dom/melange/lui_web_layers.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_layers.cmj" {"web/dom/melange/lui_web_layers.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_layers.cmt" {"web/dom/melange/lui_web_layers.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_list.cmi" {"web/dom/melange/lui_web_list.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_list.cmj" {"web/dom/melange/lui_web_list.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_list.cmt" {"web/dom/melange/lui_web_list.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_media.cmi" {"web/dom/melange/lui_web_media.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_media.cmj" {"web/dom/melange/lui_web_media.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_media.cmt" {"web/dom/melange/lui_web_media.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_media.cmti" {"web/dom/melange/lui_web_media.cmti"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_media.ml" {"web/dom/melange/lui_web_media.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_media.mli" {"web/dom/melange/lui_web_media.mli"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_menu.cmi" {"web/dom/melange/lui_web_menu.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_menu.cmj" {"web/dom/melange/lui_web_menu.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_menu.cmt" {"web/dom/melange/lui_web_menu.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_nodes.cmi" {"web/dom/melange/lui_web_nodes.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_nodes.cmj" {"web/dom/melange/lui_web_nodes.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_nodes.cmt" {"web/dom/melange/lui_web_nodes.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_overlay.cmi" {"web/dom/melange/lui_web_overlay.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_overlay.cmj" {"web/dom/melange/lui_web_overlay.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_overlay.cmt" {"web/dom/melange/lui_web_overlay.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_popup_tracking.cmi" {"web/dom/melange/lui_web_popup_tracking.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_popup_tracking.cmj" {"web/dom/melange/lui_web_popup_tracking.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_popup_tracking.cmt" {"web/dom/melange/lui_web_popup_tracking.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_position.cmi" {"web/dom/melange/lui_web_position.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_position.cmj" {"web/dom/melange/lui_web_position.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_position.cmt" {"web/dom/melange/lui_web_position.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_props.cmi" {"web/dom/melange/lui_web_props.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_props.cmj" {"web/dom/melange/lui_web_props.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_props.cmt" {"web/dom/melange/lui_web_props.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_simulator.cmi" {"web/dom/melange/lui_web_simulator.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_simulator.cmj" {"web/dom/melange/lui_web_simulator.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_simulator.cmt" {"web/dom/melange/lui_web_simulator.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_split.cmi" {"web/dom/melange/lui_web_split.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_split.cmj" {"web/dom/melange/lui_web_split.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_split.cmt" {"web/dom/melange/lui_web_split.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_store.cmi" {"web/dom/melange/lui_web_store.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_store.cmj" {"web/dom/melange/lui_web_store.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_store.cmt" {"web/dom/melange/lui_web_store.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_types.cmi" {"web/dom/melange/lui_web_types.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_types.cmj" {"web/dom/melange/lui_web_types.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_types.cmt" {"web/dom/melange/lui_web_types.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_util.cmi" {"web/dom/melange/lui_web_util.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_util.cmj" {"web/dom/melange/lui_web_util.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_util.cmt" {"web/dom/melange/lui_web_util.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_virtual.cmi" {"web/dom/melange/lui_web_virtual.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_virtual.cmj" {"web/dom/melange/lui_web_virtual.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_virtual.cmt" {"web/dom/melange/lui_web_virtual.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_virtual_anchor.cmi" {"web/dom/melange/lui_web_virtual_anchor.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_virtual_anchor.cmj" {"web/dom/melange/lui_web_virtual_anchor.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_virtual_anchor.cmt" {"web/dom/melange/lui_web_virtual_anchor.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_virtual_anchor.cmti" {"web/dom/melange/lui_web_virtual_anchor.cmti"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_virtualizer.cmi" {"web/dom/melange/lui_web_virtualizer.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_virtualizer.cmj" {"web/dom/melange/lui_web_virtualizer.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_virtualizer.cmt" {"web/dom/melange/lui_web_virtualizer.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_widgets.cmi" {"web/dom/melange/lui_web_widgets.cmi"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_widgets.cmj" {"web/dom/melange/lui_web_widgets.cmj"}
+  "_build/install/default/lib/lui/web/dom/melange/lui_web_widgets.cmt" {"web/dom/melange/lui_web_widgets.cmt"}
+  "_build/install/default/lib/lui/web/dom/melange/nodes/lui_web_nodes.ml" {"web/dom/melange/nodes/lui_web_nodes.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/popup/lui_web_menu.ml" {"web/dom/melange/popup/lui_web_menu.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/popup/lui_web_overlay.ml" {"web/dom/melange/popup/lui_web_overlay.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/popup/lui_web_popup_tracking.ml" {"web/dom/melange/popup/lui_web_popup_tracking.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/popup/lui_web_position.ml" {"web/dom/melange/popup/lui_web_position.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/render/lui_web_props.ml" {"web/dom/melange/render/lui_web_props.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/shell/lui_web.ml" {"web/dom/melange/shell/lui_web.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/shell/lui_web.mli" {"web/dom/melange/shell/lui_web.mli"}
+  "_build/install/default/lib/lui/web/dom/melange/shell/lui_web_agent.ml" {"web/dom/melange/shell/lui_web_agent.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/shell/lui_web_agent.mli" {"web/dom/melange/shell/lui_web_agent.mli"}
+  "_build/install/default/lib/lui/web/dom/melange/shell/lui_web_apply.ml" {"web/dom/melange/shell/lui_web_apply.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/shell/lui_web_desktop.ml" {"web/dom/melange/shell/lui_web_desktop.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/shell/lui_web_desktop.mli" {"web/dom/melange/shell/lui_web_desktop.mli"}
+  "_build/install/default/lib/lui/web/dom/melange/shell/lui_web_extensions.ml" {"web/dom/melange/shell/lui_web_extensions.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/shell/lui_web_simulator.ml" {"web/dom/melange/shell/lui_web_simulator.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/widgets/lui_web_fit.ml" {"web/dom/melange/widgets/lui_web_fit.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/widgets/lui_web_list.ml" {"web/dom/melange/widgets/lui_web_list.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/widgets/lui_web_split.ml" {"web/dom/melange/widgets/lui_web_split.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/widgets/lui_web_virtual.ml" {"web/dom/melange/widgets/lui_web_virtual.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/widgets/lui_web_virtual_anchor.ml" {"web/dom/melange/widgets/lui_web_virtual_anchor.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/widgets/lui_web_virtual_anchor.mli" {"web/dom/melange/widgets/lui_web_virtual_anchor.mli"}
+  "_build/install/default/lib/lui/web/dom/melange/widgets/lui_web_virtualizer.ml" {"web/dom/melange/widgets/lui_web_virtualizer.ml"}
+  "_build/install/default/lib/lui/web/dom/melange/widgets/lui_web_widgets.ml" {"web/dom/melange/widgets/lui_web_widgets.ml"}
+  "_build/install/default/lib/lui/webapp/lui_webapp.a" {"webapp/lui_webapp.a"}
+  "_build/install/default/lib/lui/webapp/lui_webapp.cma" {"webapp/lui_webapp.cma"}
+  "_build/install/default/lib/lui/webapp/lui_webapp.cmi" {"webapp/lui_webapp.cmi"}
+  "_build/install/default/lib/lui/webapp/lui_webapp.cmt" {"webapp/lui_webapp.cmt"}
+  "_build/install/default/lib/lui/webapp/lui_webapp.cmti" {"webapp/lui_webapp.cmti"}
+  "_build/install/default/lib/lui/webapp/lui_webapp.cmx" {"webapp/lui_webapp.cmx"}
+  "_build/install/default/lib/lui/webapp/lui_webapp.cmxa" {"webapp/lui_webapp.cmxa"}
+  "_build/install/default/lib/lui/webapp/lui_webapp.ml" {"webapp/lui_webapp.ml"}
+  "_build/install/default/lib/lui/webapp/lui_webapp.mli" {"webapp/lui_webapp.mli"}
+  "_build/install/default/lib/lui/webapp/lui_webapp__.cmi" {"webapp/lui_webapp__.cmi"}
+  "_build/install/default/lib/lui/webapp/lui_webapp__.cmt" {"webapp/lui_webapp__.cmt"}
+  "_build/install/default/lib/lui/webapp/lui_webapp__.cmx" {"webapp/lui_webapp__.cmx"}
+  "_build/install/default/lib/lui/webapp/lui_webapp__.ml" {"webapp/lui_webapp__.ml"}
+  "_build/install/default/lib/lui/webapp/lui_webapp__Lui_webapp_sdl.cmi" {"webapp/lui_webapp__Lui_webapp_sdl.cmi"}
+  "_build/install/default/lib/lui/webapp/lui_webapp__Lui_webapp_sdl.cmt" {"webapp/lui_webapp__Lui_webapp_sdl.cmt"}
+  "_build/install/default/lib/lui/webapp/lui_webapp__Lui_webapp_sdl.cmti" {"webapp/lui_webapp__Lui_webapp_sdl.cmti"}
+  "_build/install/default/lib/lui/webapp/lui_webapp__Lui_webapp_sdl.cmx" {"webapp/lui_webapp__Lui_webapp_sdl.cmx"}
+  "_build/install/default/lib/lui/webapp/lui_webapp_sdl.ml" {"webapp/lui_webapp_sdl.ml"}
+  "_build/install/default/lib/lui/webapp/lui_webapp_sdl.mli" {"webapp/lui_webapp_sdl.mli"}
+  "_build/install/default/lib/lui/webview/liblui_webview_stubs.a" {"webview/liblui_webview_stubs.a"}
+  "_build/install/default/lib/lui/webview/lui_webview.a" {"webview/lui_webview.a"}
+  "_build/install/default/lib/lui/webview/lui_webview.cma" {"webview/lui_webview.cma"}
+  "_build/install/default/lib/lui/webview/lui_webview.cmi" {"webview/lui_webview.cmi"}
+  "_build/install/default/lib/lui/webview/lui_webview.cmt" {"webview/lui_webview.cmt"}
+  "_build/install/default/lib/lui/webview/lui_webview.cmti" {"webview/lui_webview.cmti"}
+  "_build/install/default/lib/lui/webview/lui_webview.cmx" {"webview/lui_webview.cmx"}
+  "_build/install/default/lib/lui/webview/lui_webview.cmxa" {"webview/lui_webview.cmxa"}
+  "_build/install/default/lib/lui/webview/lui_webview.ml" {"webview/lui_webview.ml"}
+  "_build/install/default/lib/lui/webview/lui_webview.mli" {"webview/lui_webview.mli"}
+  "_build/install/default/lib/lui/window/lui_window.a" {"window/lui_window.a"}
+  "_build/install/default/lib/lui/window/lui_window.cma" {"window/lui_window.cma"}
+  "_build/install/default/lib/lui/window/lui_window.cmi" {"window/lui_window.cmi"}
+  "_build/install/default/lib/lui/window/lui_window.cmt" {"window/lui_window.cmt"}
+  "_build/install/default/lib/lui/window/lui_window.cmti" {"window/lui_window.cmti"}
+  "_build/install/default/lib/lui/window/lui_window.cmx" {"window/lui_window.cmx"}
+  "_build/install/default/lib/lui/window/lui_window.cmxa" {"window/lui_window.cmxa"}
+  "_build/install/default/lib/lui/window/lui_window.ml" {"window/lui_window.ml"}
+  "_build/install/default/lib/lui/window/lui_window.mli" {"window/lui_window.mli"}
+  "_build/install/default/lib/lui/window_linux/demo_app.cmi" {"window_linux/demo_app.cmi"}
+  "_build/install/default/lib/lui/window_linux/demo_app.cmt" {"window_linux/demo_app.cmt"}
+  "_build/install/default/lib/lui/window_linux/demo_app.cmx" {"window_linux/demo_app.cmx"}
+  "_build/install/default/lib/lui/window_linux/demo_app.ml" {"window_linux/demo_app.ml"}
+  "_build/install/default/lib/lui/window_linux/liblui_window_linux_stubs.a" {"window_linux/liblui_window_linux_stubs.a"}
+  "_build/install/default/lib/lui/window_linux/lui_linux.cmi" {"window_linux/lui_linux.cmi"}
+  "_build/install/default/lib/lui/window_linux/lui_linux.cmt" {"window_linux/lui_linux.cmt"}
+  "_build/install/default/lib/lui/window_linux/lui_linux.cmx" {"window_linux/lui_linux.cmx"}
+  "_build/install/default/lib/lui/window_linux/lui_linux.ml" {"window_linux/lui_linux.ml"}
+  "_build/install/default/lib/lui/window_linux/lui_window_linux.a" {"window_linux/lui_window_linux.a"}
+  "_build/install/default/lib/lui/window_linux/lui_window_linux.cma" {"window_linux/lui_window_linux.cma"}
+  "_build/install/default/lib/lui/window_linux/lui_window_linux.cmxa" {"window_linux/lui_window_linux.cmxa"}
+  "_build/install/default/lib/lui/window_linux/lui_window_text.cmi" {"window_linux/lui_window_text.cmi"}
+  "_build/install/default/lib/lui/window_linux/lui_window_text.cmt" {"window_linux/lui_window_text.cmt"}
+  "_build/install/default/lib/lui/window_linux/lui_window_text.cmx" {"window_linux/lui_window_text.cmx"}
+  "_build/install/default/lib/lui/window_linux/lui_window_text.ml" {"window_linux/lui_window_text.ml"}
+  "_build/install/default/lib/lui/window_windows/demo_app.cmi" {"window_windows/demo_app.cmi"}
+  "_build/install/default/lib/lui/window_windows/demo_app.cmt" {"window_windows/demo_app.cmt"}
+  "_build/install/default/lib/lui/window_windows/demo_app.cmx" {"window_windows/demo_app.cmx"}
+  "_build/install/default/lib/lui/window_windows/demo_app.ml" {"window_windows/demo_app.ml"}
+  "_build/install/default/lib/lui/window_windows/liblui_window_windows_stubs.a" {"window_windows/liblui_window_windows_stubs.a"}
+  "_build/install/default/lib/lui/window_windows/lui_win32.cmi" {"window_windows/lui_win32.cmi"}
+  "_build/install/default/lib/lui/window_windows/lui_win32.cmt" {"window_windows/lui_win32.cmt"}
+  "_build/install/default/lib/lui/window_windows/lui_win32.cmti" {"window_windows/lui_win32.cmti"}
+  "_build/install/default/lib/lui/window_windows/lui_win32.cmx" {"window_windows/lui_win32.cmx"}
+  "_build/install/default/lib/lui/window_windows/lui_win32.ml" {"window_windows/lui_win32.ml"}
+  "_build/install/default/lib/lui/window_windows/lui_win32.mli" {"window_windows/lui_win32.mli"}
+  "_build/install/default/lib/lui/window_windows/lui_window_text.cmi" {"window_windows/lui_window_text.cmi"}
+  "_build/install/default/lib/lui/window_windows/lui_window_text.cmt" {"window_windows/lui_window_text.cmt"}
+  "_build/install/default/lib/lui/window_windows/lui_window_text.cmx" {"window_windows/lui_window_text.cmx"}
+  "_build/install/default/lib/lui/window_windows/lui_window_text.ml" {"window_windows/lui_window_text.ml"}
+  "_build/install/default/lib/lui/window_windows/lui_window_windows.a" {"window_windows/lui_window_windows.a"}
+  "_build/install/default/lib/lui/window_windows/lui_window_windows.cma" {"window_windows/lui_window_windows.cma"}
+  "_build/install/default/lib/lui/window_windows/lui_window_windows.cmi" {"window_windows/lui_window_windows.cmi"}
+  "_build/install/default/lib/lui/window_windows/lui_window_windows.cmt" {"window_windows/lui_window_windows.cmt"}
+  "_build/install/default/lib/lui/window_windows/lui_window_windows.cmti" {"window_windows/lui_window_windows.cmti"}
+  "_build/install/default/lib/lui/window_windows/lui_window_windows.cmx" {"window_windows/lui_window_windows.cmx"}
+  "_build/install/default/lib/lui/window_windows/lui_window_windows.cmxa" {"window_windows/lui_window_windows.cmxa"}
+  "_build/install/default/lib/lui/window_windows/lui_window_windows.ml" {"window_windows/lui_window_windows.ml"}
+  "_build/install/default/lib/lui/window_windows/lui_window_windows.mli" {"window_windows/lui_window_windows.mli"}
+]
+libexec: [
+  "_build/install/default/lib/lui/a11y/lui_a11y.cmxs" {"a11y/lui_a11y.cmxs"}
+  "_build/install/default/lib/lui/ai/lui_ai.cmxs" {"ai/lui_ai.cmxs"}
+  "_build/install/default/lib/lui/ax/lui_ax.cmxs" {"ax/lui_ax.cmxs"}
+  "_build/install/default/lib/lui/ax_linux/lui_ax_linux.cmxs" {"ax_linux/lui_ax_linux.cmxs"}
+  "_build/install/default/lib/lui/ax_windows/lui_ax_windows.cmxs" {"ax_windows/lui_ax_windows.cmxs"}
+  "_build/install/default/lib/lui/backend/lui_backend.cmxs" {"backend/lui_backend.cmxs"}
+  "_build/install/default/lib/lui/blit/lui_blit.cmxs" {"blit/lui_blit.cmxs"}
+  "_build/install/default/lib/lui/cli/lui_cli.cmxs" {"cli/lui_cli.cmxs"}
+  "_build/install/default/lib/lui/d3d11/lui_d3d11.cmxs" {"d3d11/lui_d3d11.cmxs"}
+  "_build/install/default/lib/lui/e2e/lui_e2e.cmxs" {"e2e/lui_e2e.cmxs"}
+  "_build/install/default/lib/lui/e2e_json/lui_e2e_json.cmxs" {"e2e_json/lui_e2e_json.cmxs"}
+  "_build/install/default/lib/lui/ed25519/lui_ed25519.cmxs" {"ed25519/lui_ed25519.cmxs"}
+  "_build/install/default/lib/lui/flex/lui_flex.cmxs" {"flex/lui_flex.cmxs"}
+  "_build/install/default/lib/lui/gamepad/lui_gamepad.cmxs" {"gamepad/lui_gamepad.cmxs"}
+  "_build/install/default/lib/lui/gl/lui_gl.cmxs" {"gl/lui_gl.cmxs"}
+  "_build/install/default/lib/lui/gpu/lui_gpu.cmxs" {"gpu/lui_gpu.cmxs"}
+  "_build/install/default/lib/lui/host/lui_host.cmxs" {"host/lui_host.cmxs"}
+  "_build/install/default/lib/lui/image/lui_image.cmxs" {"image/lui_image.cmxs"}
+  "_build/install/default/lib/lui/ime/lui_ime.cmxs" {"ime/lui_ime.cmxs"}
+  "_build/install/default/lib/lui/input/lui_input.cmxs" {"input/lui_input.cmxs"}
+  "_build/install/default/lib/lui/json_view_parse/lui_json_view_parse.cmxs" {"json_view_parse/lui_json_view_parse.cmxs"}
+  "_build/install/default/lib/lui/layout/lui_layout.cmxs" {"layout/lui_layout.cmxs"}
+  "_build/install/default/lib/lui/lui.cmxs"
+  "_build/install/default/lib/lui/media/lui_media.cmxs" {"media/lui_media.cmxs"}
+  "_build/install/default/lib/lui/metal/lui_metal.cmxs" {"metal/lui_metal.cmxs"}
+  "_build/install/default/lib/lui/paint/lui_paint.cmxs" {"paint/lui_paint.cmxs"}
+  "_build/install/default/lib/lui/pkg/lui_pkg.cmxs" {"pkg/lui_pkg.cmxs"}
+  "_build/install/default/lib/lui/pkg_linux/lui_pkg_linux.cmxs" {"pkg_linux/lui_pkg_linux.cmxs"}
+  "_build/install/default/lib/lui/pkg_webapp/lui_pkg_webapp.cmxs" {"pkg_webapp/lui_pkg_webapp.cmxs"}
+  "_build/install/default/lib/lui/pkg_windows/lui_pkg_windows.cmxs" {"pkg_windows/lui_pkg_windows.cmxs"}
+  "_build/install/default/lib/lui/plugin/lui_plugin.cmxs" {"plugin/lui_plugin.cmxs"}
+  "_build/install/default/lib/lui/plugin_fetch/lui_plugin_fetch.cmxs" {"plugin_fetch/lui_plugin_fetch.cmxs"}
+  "_build/install/default/lib/lui/plugin_gamepad/lui_plugin_gamepad.cmxs" {"plugin_gamepad/lui_plugin_gamepad.cmxs"}
+  "_build/install/default/lib/lui/plugin_glass/lui_plugin_glass.cmxs" {"plugin_glass/lui_plugin_glass.cmxs"}
+  "_build/install/default/lib/lui/plugin_sqlite/lui_plugin_sqlite.cmxs" {"plugin_sqlite/lui_plugin_sqlite.cmxs"}
+  "_build/install/default/lib/lui/plugin_terminal/lui_plugin_terminal.cmxs" {"plugin_terminal/lui_plugin_terminal.cmxs"}
+  "_build/install/default/lib/lui/plugin_updater_ui/lui_plugin_updater_ui.cmxs" {"plugin_updater_ui/lui_plugin_updater_ui.cmxs"}
+  "_build/install/default/lib/lui/plugin_websocket/lui_plugin_websocket.cmxs" {"plugin_websocket/lui_plugin_websocket.cmxs"}
+  "_build/install/default/lib/lui/plugin_webview/lui_plugin_webview.cmxs" {"plugin_webview/lui_plugin_webview.cmxs"}
+  "_build/install/default/lib/lui/ppx/lui_ppx.cmxs" {"ppx/lui_ppx.cmxs"}
+  "_build/install/default/lib/lui/ppx/ppx.exe" {"ppx/ppx.exe"}
+  "_build/install/default/lib/lui/raster/lui_raster.cmxs" {"raster/lui_raster.cmxs"}
+  "_build/install/default/lib/lui/resilience/lui_resilience.cmxs" {"resilience/lui_resilience.cmxs"}
+  "_build/install/default/lib/lui/resource/lui_resource.cmxs" {"resource/lui_resource.cmxs"}
+  "_build/install/default/lib/lui/resource_loaders/lui_resource_loaders.cmxs" {"resource_loaders/lui_resource_loaders.cmxs"}
+  "_build/install/default/lib/lui/retained/lui_retained.cmxs" {"retained/lui_retained.cmxs"}
+  "_build/install/default/lib/lui/scene/lui_scene.cmxs" {"scene/lui_scene.cmxs"}
+  "_build/install/default/lib/lui/sdl3/lui_sdl3.cmxs" {"sdl3/lui_sdl3.cmxs"}
+  "_build/install/default/lib/lui/shell/lui_shell.cmxs" {"shell/lui_shell.cmxs"}
+  "_build/install/default/lib/lui/shell_linux/lui_shell_linux.cmxs" {"shell_linux/lui_shell_linux.cmxs"}
+  "_build/install/default/lib/lui/shell_windows/lui_shell_windows.cmxs" {"shell_windows/lui_shell_windows.cmxs"}
+  "_build/install/default/lib/lui/spatial/lui_spatial.cmxs" {"spatial/lui_spatial.cmxs"}
+  "_build/install/default/lib/lui/store/lui_store.cmxs" {"store/lui_store.cmxs"}
+  "_build/install/default/lib/lui/svg/lui_svg.cmxs" {"svg/lui_svg.cmxs"}
+  "_build/install/default/lib/lui/text/lui_text.cmxs" {"text/lui_text.cmxs"}
+  "_build/install/default/lib/lui/text_dwrite/lui_text_dwrite.cmxs" {"text_dwrite/lui_text_dwrite.cmxs"}
+  "_build/install/default/lib/lui/text_pango/lui_text_pango.cmxs" {"text_pango/lui_text_pango.cmxs"}
+  "_build/install/default/lib/lui/theme/lui_theme.cmxs" {"theme/lui_theme.cmxs"}
+  "_build/install/default/lib/lui/updater/lui_updater.cmxs" {"updater/lui_updater.cmxs"}
+  "_build/install/default/lib/lui/vulkan/lui_vulkan.cmxs" {"vulkan/lui_vulkan.cmxs"}
+  "_build/install/default/lib/lui/webapp/lui_webapp.cmxs" {"webapp/lui_webapp.cmxs"}
+  "_build/install/default/lib/lui/webview/lui_webview.cmxs" {"webview/lui_webview.cmxs"}
+  "_build/install/default/lib/lui/window/lui_window.cmxs" {"window/lui_window.cmxs"}
+  "_build/install/default/lib/lui/window_linux/lui_window_linux.cmxs" {"window_linux/lui_window_linux.cmxs"}
+  "_build/install/default/lib/lui/window_windows/lui_window_windows.cmxs" {"window_windows/lui_window_windows.cmxs"}
+]
+bin: [
+  "_build/install/default/bin/lui"
+  "_build/install/default/bin/lui_pkg"
+]
+share: [
+  "_build/install/default/share/lui/icons/LICENSE-APACHE-2.0" {"icons/LICENSE-APACHE-2.0"}
+  "_build/install/default/share/lui/icons/NOTICE" {"icons/NOTICE"}
+  "_build/install/default/share/lui/icons/alert.svg" {"icons/alert.svg"}
+  "_build/install/default/share/lui/icons/archive.svg" {"icons/archive.svg"}
+  "_build/install/default/share/lui/icons/arrow-down.svg" {"icons/arrow-down.svg"}
+  "_build/install/default/share/lui/icons/arrow-right.svg" {"icons/arrow-right.svg"}
+  "_build/install/default/share/lui/icons/arrow-up.svg" {"icons/arrow-up.svg"}
+  "_build/install/default/share/lui/icons/check-circle.svg" {"icons/check-circle.svg"}
+  "_build/install/default/share/lui/icons/check.svg" {"icons/check.svg"}
+  "_build/install/default/share/lui/icons/chevron-down.svg" {"icons/chevron-down.svg"}
+  "_build/install/default/share/lui/icons/chevron-left.svg" {"icons/chevron-left.svg"}
+  "_build/install/default/share/lui/icons/chevron-right.svg" {"icons/chevron-right.svg"}
+  "_build/install/default/share/lui/icons/chevron-up.svg" {"icons/chevron-up.svg"}
+  "_build/install/default/share/lui/icons/circle-dot.svg" {"icons/circle-dot.svg"}
+  "_build/install/default/share/lui/icons/clock.svg" {"icons/clock.svg"}
+  "_build/install/default/share/lui/icons/copy.svg" {"icons/copy.svg"}
+  "_build/install/default/share/lui/icons/download.svg" {"icons/download.svg"}
+  "_build/install/default/share/lui/icons/edit.svg" {"icons/edit.svg"}
+  "_build/install/default/share/lui/icons/ellipsis.svg" {"icons/ellipsis.svg"}
+  "_build/install/default/share/lui/icons/external-link.svg" {"icons/external-link.svg"}
+  "_build/install/default/share/lui/icons/eye.svg" {"icons/eye.svg"}
+  "_build/install/default/share/lui/icons/file-text.svg" {"icons/file-text.svg"}
+  "_build/install/default/share/lui/icons/folder-open.svg" {"icons/folder-open.svg"}
+  "_build/install/default/share/lui/icons/folder.svg" {"icons/folder.svg"}
+  "_build/install/default/share/lui/icons/git-branch.svg" {"icons/git-branch.svg"}
+  "_build/install/default/share/lui/icons/git-merge.svg" {"icons/git-merge.svg"}
+  "_build/install/default/share/lui/icons/git-pull-request.svg" {"icons/git-pull-request.svg"}
+  "_build/install/default/share/lui/icons/info.svg" {"icons/info.svg"}
+  "_build/install/default/share/lui/icons/menu.svg" {"icons/menu.svg"}
+  "_build/install/default/share/lui/icons/mic.svg" {"icons/mic.svg"}
+  "_build/install/default/share/lui/icons/missing.svg" {"icons/missing.svg"}
+  "_build/install/default/share/lui/icons/moon.svg" {"icons/moon.svg"}
+  "_build/install/default/share/lui/icons/music.svg" {"icons/music.svg"}
+  "_build/install/default/share/lui/icons/panel-left.svg" {"icons/panel-left.svg"}
+  "_build/install/default/share/lui/icons/panel-right.svg" {"icons/panel-right.svg"}
+  "_build/install/default/share/lui/icons/pause.svg" {"icons/pause.svg"}
+  "_build/install/default/share/lui/icons/play.svg" {"icons/play.svg"}
+  "_build/install/default/share/lui/icons/plus.svg" {"icons/plus.svg"}
+  "_build/install/default/share/lui/icons/refresh-cw.svg" {"icons/refresh-cw.svg"}
+  "_build/install/default/share/lui/icons/repeat.svg" {"icons/repeat.svg"}
+  "_build/install/default/share/lui/icons/save.svg" {"icons/save.svg"}
+  "_build/install/default/share/lui/icons/search.svg" {"icons/search.svg"}
+  "_build/install/default/share/lui/icons/send.svg" {"icons/send.svg"}
+  "_build/install/default/share/lui/icons/settings.svg" {"icons/settings.svg"}
+  "_build/install/default/share/lui/icons/shuffle.svg" {"icons/shuffle.svg"}
+  "_build/install/default/share/lui/icons/skip-back.svg" {"icons/skip-back.svg"}
+  "_build/install/default/share/lui/icons/skip-forward.svg" {"icons/skip-forward.svg"}
+  "_build/install/default/share/lui/icons/sun.svg" {"icons/sun.svg"}
+  "_build/install/default/share/lui/icons/terminal.svg" {"icons/terminal.svg"}
+  "_build/install/default/share/lui/icons/trash.svg" {"icons/trash.svg"}
+  "_build/install/default/share/lui/icons/volume.svg" {"icons/volume.svg"}
+  "_build/install/default/share/lui/icons/wrench.svg" {"icons/wrench.svg"}
+  "_build/install/default/share/lui/icons/x-circle.svg" {"icons/x-circle.svg"}
+  "_build/install/default/share/lui/icons/x.svg" {"icons/x.svg"}
+  "_build/install/default/share/lui/lui-split.css"
+  "_build/install/default/share/lui/lui-split.js"
+  "_build/install/default/share/lui/lui.css"
+]
+doc: [
+  "_build/install/default/doc/lui/LICENSE"
+  "_build/install/default/doc/lui/README.md"
+]
+stublibs: [
+  "_build/install/default/lib/stublibs/dlllui_ax_linux_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_ax_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_ax_windows_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_d3d11_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_gamepad_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_gl_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_media_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_metal_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_plugin_fetch_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_plugin_sqlite_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_plugin_terminal_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_shell_linux_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_shell_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_shell_windows_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_text_dwrite_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_text_pango_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_text_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_vulkan_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_webview_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_window_linux_stubs.so"
+  "_build/install/default/lib/stublibs/dlllui_window_windows_stubs.so"
+]

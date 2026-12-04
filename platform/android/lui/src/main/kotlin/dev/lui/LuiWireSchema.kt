@@ -34,6 +34,7 @@ enum class LuiNodeKind(val wireName: String, val isContainer: Boolean) {
     checkbox("checkbox", false),
     switchControl("switch", false),
     progress("progress", false),
+    paint("paint", false),
     divider("divider", false),
     scroll("scroll", true),
     list("list", true),
@@ -140,6 +141,7 @@ enum class LuiProperty(val wireName: String) {
     headingLevel("heading-level"),
     checked("checked"),
     progressValue("value"),
+    paintOps("paint-ops"),
     orientation("orientation"),
     placement("placement"),
     size("size"),
@@ -357,6 +359,7 @@ object LuiSchemaMatrix {
     )
 
     val extra: Map<LuiNodeKind, Set<LuiProperty>> = mapOf(
+        LuiNodeKind.paint to setOf(LuiProperty.paintOps),
         LuiNodeKind.image to setOf(LuiProperty.imageFit),
         LuiNodeKind.checkbox to setOf(LuiProperty.gap, LuiProperty.labelOpacity, LuiProperty.indicatorBorderColor, LuiProperty.checkedIndicatorBorderColor),
         LuiNodeKind.radio to setOf(LuiProperty.gap, LuiProperty.labelOpacity),

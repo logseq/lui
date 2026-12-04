@@ -224,6 +224,7 @@ let describe_ops s =
         | Pop_clip -> ("pop_clip", rect 0. 0. 0. 0.)
         | Effect e -> ("effect", e.edrect)
         | Hole ho -> ("hole", ho.hrect)
+        | Vector v -> ("vector", v.vbounds)
       in
       Printf.printf "  op %d %s (%.1f,%.1f %.1fx%.1f)\n%!" i k r.x r.y
         r.w r.h)

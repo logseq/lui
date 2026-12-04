@@ -9,6 +9,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -129,12 +130,18 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -773,6 +780,52 @@ private fun LuiNodeContent(
             progress = { node.propDouble("value").toFloat().coerceIn(0f, 1f) },
             modifier = modifier,
         )
+
+        LuiNodeKind.paint -> {
+            val operations = (node.prop("paint-ops") as? LuiWireValue.PaintOps)?.operations.orEmpty()
+            val colors = operations.map { operation ->
+                luiThemeColor(operation.color) ?: Color.Transparent
+            }
+            Canvas(modifier.clipToBounds()) {
+                operations.forEachIndexed { index, operation ->
+                    val path = Path()
+                    operation.commands.forEach { command ->
+                        when (command) {
+                            is LuiPaintCommand.MoveTo -> path.moveTo(command.x.dp.toPx(), command.y.dp.toPx())
+                            is LuiPaintCommand.LineTo -> path.lineTo(command.x.dp.toPx(), command.y.dp.toPx())
+                            is LuiPaintCommand.CubicTo -> path.cubicTo(
+                                command.x1.dp.toPx(), command.y1.dp.toPx(),
+                                command.x2.dp.toPx(), command.y2.dp.toPx(),
+                                command.x.dp.toPx(), command.y.dp.toPx(),
+                            )
+                            LuiPaintCommand.Close -> path.close()
+                        }
+                    }
+                    when (operation) {
+                        is LuiPaintOperation.FillPath ->
+                            drawPath(path, colors[index], style = Fill)
+                        is LuiPaintOperation.StrokePath ->
+                            drawPath(
+                                path,
+                                colors[index],
+                                style = Stroke(
+                                    width = operation.width.dp.toPx(),
+                                    cap = when (operation.cap) {
+                                        "round" -> StrokeCap.Round
+                                        "square" -> StrokeCap.Square
+                                        else -> StrokeCap.Butt
+                                    },
+                                    join = when (operation.join) {
+                                        "round" -> StrokeJoin.Round
+                                        "bevel" -> StrokeJoin.Bevel
+                                        else -> StrokeJoin.Miter
+                                    },
+                                ),
+                            )
+                    }
+                }
+            }
+        }
 
         LuiNodeKind.divider -> if (node.propString("orientation") == "vertical") {
             VerticalDivider(modifier.width(1.dp).fillMaxHeight())
