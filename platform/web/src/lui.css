@@ -634,6 +634,9 @@ body {
   .lui-overlay {
     @apply relative inline-grid;
   }
+  .lui-overlay:has(> [data-overlay-layer]) {
+    isolation: isolate;
+  }
 
   .lui-overlay > :not(:first-child) {
     @apply absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2;
@@ -682,6 +685,39 @@ body {
   .lui-overlay > [data-alignment='bottom-trailing'],
   .lui-overlay[data-alignment='bottom-trailing'] > :not(:first-child):not([data-alignment]) {
     @apply top-auto bottom-0 left-auto right-0 translate-x-0 translate-y-0;
+  }
+
+  .lui-overlay > [data-overlay-layer] {
+    z-index: var(--lui-overlay-layer) !important; /* takes precedence over legacy inline z-index */
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .lui-overlay > [data-overlay-motion]:is([data-overlay-x], [data-overlay-y]) {
+      transition-property: left, top;
+      transition-duration: var(--lui-position-time);
+      transition-timing-function: var(--lui-position-curve);
+    }
+  }
+
+  /* Use the content grid area (not the padding box) as the containing
+     block. Explicit placement wins over alignment on either side. */
+  .lui-overlay:has(> :is([data-overlay-x], [data-overlay-y])) {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .lui-overlay.lui-overlay.lui-overlay > :is([data-overlay-x], [data-overlay-y]) {
+    position: absolute;
+    grid-area: 1 / 1 / 2 / 2;
+    --lui-overlay-x: 0px;
+    --lui-overlay-y: 0px;
+    left: var(--lui-overlay-x);
+    top: var(--lui-overlay-y);
+    right: auto;
+    bottom: auto;
+    translate: none;
+  }
+  .lui-overlay.lui-overlay.lui-overlay > [data-overlay-clamp]:is([data-overlay-x], [data-overlay-y]) {
+    left: clamp(0px, var(--lui-overlay-x), 100% - var(--lui-child-w, 0px));
+    top: clamp(0px, var(--lui-overlay-y), 100% - var(--lui-child-h, 0px));
   }
 
   .lui-view-that-fits {

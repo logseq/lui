@@ -376,6 +376,13 @@ export function typedViewSchema(schema, signature, implementation, {extension = 
       if (!alignment || alignment.length !== 3 || alignment[1] !== 't' || alignment[2] !== 't') {
         throw new Error('unknown typed alignment modifier');
       }
+      for (const [name, value] of [
+        ['x', 'ViewFloat'], ['y', 'ViewFloat'], ['layer', 'ViewInt'], ['clamp-to-overlay', 'ViewBool'],
+        ['position-duration', 'ViewInt'], ['position-easing', domain('resize_easing')],
+        ['spring-response', 'ViewFloat'], ['spring-damping', 'ViewFloat'],
+      ]) {
+        props.set(properties.get(name), {value, required: false});
+      }
       props.set(properties.get('alignment'), {value: domain(alignment[0]), required: false});
     }
     let childType;

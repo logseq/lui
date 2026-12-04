@@ -789,6 +789,54 @@ let apply_anchor_offset kind dom_node offset =
 (* queue_split defers a Split re-render to the batch epilogue: each render
    measures clientWidth, so running it per property op forced layout once
    per op on splits touched by several ops. *)
+(* CSS resolves the overlay's grid-area percentages on resize. Only a
+   clamped child needs its own border-box extent as well. Observe it once
+   rather than reading layout on every pointer-driven position update. *)
+let observe_overlay_extent renderer node child =
+  if not (W.Element.hasAttribute "data-lui-overlay-observed" child) then begin
+    W.Element.setAttribute "data-lui-overlay-observed" "" child;
+    let measure () =
+      let bounds = W.Element.getBoundingClientRect child in
+      set_style child "--lui-child-w" (Js.Float.toString (W.DomRect.width bounds) ^ "px");
+      set_style child "--lui-child-h" (Js.Float.toString (W.DomRect.height bounds) ^ "px")
+    in
+    let observer = Webapi.ResizeObserver.make (fun _ -> measure ()) in
+    Webapi.ResizeObserver.observe observer child;
+    let previous = Hashtbl.find_opt renderer.web_cleanups node in
+    Hashtbl.replace renderer.web_cleanups node (fun () ->
+      Webapi.ResizeObserver.disconnect observer;
+      Option.iter (fun cleanup -> cleanup ()) previous)
+  end
+
+(* CSS transitions use the current presented position on a retarget. Sample
+   the same spring response as the native host as a CSS linear() curve;
+   the browser owns scheduling and no DOM reads are needed for a move. *)
+let overlay_motion renderer node element =
+  let easing = Store.string_property renderer node PositionEasing in
+  let duration = Store.int_property renderer node PositionDuration 0 in
+  let ms, curve =
+    match easing with
+    | "spring" ->
+        let spring = Lui_motion.spring
+          ~response:(Store.float_property renderer node SpringResponse 0.28)
+          ~damping:(Store.float_property renderer node SpringDamping 0.8) in
+        let omega, zeta = Lui_motion.Spring.coefficients spring in
+        let rate = if zeta <= 1. then zeta *. omega
+          else omega /. (zeta +. sqrt (zeta *. zeta -. 1.)) in
+        let seconds = min 10. (max 0.05 (8. /. rate)) in
+        let samples = List.init 101 (fun index ->
+          if index = 100 then "1" else Js.Float.toString
+            (Lui_motion.Spring.eval spring ~target:1. ~x0:0. ~v0:0.
+               ~t:(seconds *. float index /. 100.))) in
+        int_of_float (seconds *. 1000.), "linear(" ^ String.concat ", " samples ^ ")"
+    | "linear" -> duration, "linear"
+    | "emphasized" -> duration, "cubic-bezier(.2,0,0,1)"
+    | "standard" -> duration, "ease-in-out"
+    | _ -> 0, "linear" in
+  Util.set_state_attribute element "data-overlay-motion" (ms > 0);
+  set_style element "--lui-position-time" (string_of_int ms ^ "ms");
+  set_style element "--lui-position-curve" curve
+
 let rec apply_property renderer queue_split node kind dom_node property
     value =
   let dom_node = property_surface kind dom_node property in
@@ -1091,7 +1139,18 @@ and apply_secondary_property renderer queue_split node kind dom_node
       W.Element.setAttribute "data-accept" value dom_node
   | PickerDirectory, BoolValue value ->
       Util.set_state_attribute dom_node "data-directory" value
-  | PopupX, FloatValue _ | PopupY, FloatValue _ -> ()
+  | (PopupX | PopupY), FloatValue value when not (popup_kind kind) ->
+      let axis = if property = PopupX then "x" else "y" in
+      W.Element.setAttribute ("data-overlay-" ^ axis) "" dom_node;
+      set_style dom_node ("--lui-overlay-" ^ axis) (Js.Float.toString value ^ "px")
+  | Layer, IntValue layer ->
+      W.Element.setAttribute "data-overlay-layer" "" dom_node;
+      set_style dom_node "--lui-overlay-layer" (string_of_int layer)
+  | (PositionDuration | PositionEasing | SpringResponse | SpringDamping), _ ->
+      overlay_motion renderer node dom_node
+  | ClampToOverlay, BoolValue clamp ->
+      Util.set_state_attribute dom_node "data-overlay-clamp" clamp;
+      if clamp then observe_overlay_extent renderer node dom_node
   | AvailableHeight, FloatValue _ ->
       refresh_popup_height renderer node kind dom_node
   | TargetValue, StringValue target ->
@@ -1395,7 +1454,17 @@ let remove_property renderer queue_split node kind dom_node property =
        | PickerAccept -> W.Element.removeAttribute "data-accept" dom_node
        | PickerDirectory ->
            W.Element.removeAttribute "data-directory" dom_node
-       | PopupX | PopupY | AnchorAlignmentOffset | CollisionPadding -> ()
+       | PositionDuration | PositionEasing | SpringResponse | SpringDamping ->
+           overlay_motion renderer node dom_node
+       | PopupX | PopupY ->
+           let axis = if property = PopupX then "x" else "y" in
+           W.Element.removeAttribute ("data-overlay-" ^ axis) dom_node;
+           set_style dom_node ("--lui-overlay-" ^ axis) ""
+       | Layer ->
+           W.Element.removeAttribute "data-overlay-layer" dom_node;
+           set_style dom_node "--lui-overlay-layer" ""
+       | ClampToOverlay -> W.Element.removeAttribute "data-overlay-clamp" dom_node
+       | AnchorAlignmentOffset | CollisionPadding -> ()
        | AnchorTarget -> W.Element.removeAttribute "data-anchor-target" dom_node
        | AnchorRect -> W.Element.removeAttribute "data-anchor-rect" dom_node
        | AnchorAlignmentValue ->

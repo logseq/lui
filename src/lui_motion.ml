@@ -6,6 +6,7 @@ type channel =
   | Opacity
   | Frame
   | Scale
+  | Position
 
 type easing =
   | Linear
@@ -49,7 +50,7 @@ let color_default =
 
 let uses_spring record channel =
   match record.spring, channel with
-  | Some _, (Frame | Scale) -> true
+  | Some _, (Frame | Scale | Position) -> true
   | _ -> false
 
 let easing_of_string = function

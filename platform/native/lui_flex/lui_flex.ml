@@ -308,6 +308,7 @@ type node = {
   mutable children : node array;
   mutable children_count : int;
   mutable fit_axis : fit_axis option;
+  mutable overlay_origin : (float * float * bool) option;
   mutable fit_selected : node;
   mutable is_dirty : bool;
   mutable owner_independent : bool option;
@@ -514,6 +515,7 @@ let rec null_node : node = {
   children = [||];
   children_count = 0;
   fit_axis = None;
+  overlay_origin = None;
   fit_selected = null_node;
   is_dirty = false;
   owner_independent = None;
@@ -3178,15 +3180,34 @@ let compute_layout (node : node) ~(width : float) ~(height : float)
     ((Sys.time () -. started) *. 1000.)
     (!profile_calls - before_calls) (!profile_hits - before_hits)
 
+let set_overlay_origin n origin = n.overlay_origin <- origin
+let has_overlay_origin n = Option.is_some n.overlay_origin
+
+let local_origin n =
+  match n.overlay_origin with
+  | Some (x, y, clamp) when n.parent != null_node ->
+      let p = n.parent in
+      let offset axis value available size =
+        let start = get_leading_padding_and_border p axis in
+        let space = available -. start -. get_trailing_padding_and_border p axis -. size in
+        start +. (if clamp then max 0. (min space value) else value) in
+      offset Row x p.layout.width n.layout.width,
+      offset Column y p.layout.height n.layout.height
+  | _ -> n.layout.left, n.layout.top
+
 let layout (n : node) : rect =
-  { x = n.layout.left; y = n.layout.top;
-    w = n.layout.width; h = n.layout.height }
+  if n.overlay_origin = None then
+    { x = n.layout.left; y = n.layout.top; w = n.layout.width; h = n.layout.height }
+  else
+    let x, y = local_origin n in { x; y; w = n.layout.width; h = n.layout.height }
 
 (* Rect relative to the layout root: sum the offsets up the chain. *)
 let absolute_layout (n : node) : rect =
   let rec walk acc_x acc_y (cur : node) =
     if cur == null_node then (acc_x, acc_y)
-    else walk (acc_x +. cur.layout.left) (acc_y +. cur.layout.top) cur.parent
+    else if cur.overlay_origin = None then
+      walk (acc_x +. cur.layout.left) (acc_y +. cur.layout.top) cur.parent
+    else let x, y = local_origin cur in walk (acc_x +. x) (acc_y +. y) cur.parent
   in
   let (x, y) = walk 0. 0. n in
   { x; y; w = n.layout.width; h = n.layout.height }

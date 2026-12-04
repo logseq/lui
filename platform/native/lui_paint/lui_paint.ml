@@ -191,8 +191,10 @@ let prop_coverage =
     ("input-type", Host);
     ("accept", Host);
     ("directory", Host);
-    ("x", Painted); (* popup absolute placement override *)
-    ("y", Painted);
+    ("x", Layout); ("y", Layout);
+    ("layer", Painted); ("clamp-to-overlay", Layout);
+    ("position-duration", Host); ("position-easing", Host);
+    ("spring-response", Host); ("spring-damping", Host); ("pointer-down-enabled", Host);
     ("available-height", Layout);
     ("font-size", Painted_by_text);
     ("font-weight", Painted_by_text);
@@ -2755,8 +2757,8 @@ let popup_kind = function
   | "dropdown-menu" | "context-menu" | "popover" | "alert" -> true
   | _ -> false
 
-(* The node's display box: layout result → popup x/y override →
-   position/inset resolution → layout rect. Position edges resolve
+(* The node's display box: prefer an engine-owned frame, otherwise
+   resolve position/insets for fallback layouts. Position edges resolve
    lazily: the common case — no [position] prop — never pays the four
    inset lookups, which matters because the viewport cull runs this on
    every visited node, visible or not.
@@ -2764,7 +2766,7 @@ let popup_kind = function
    Standalone on (scale, viewport) rather than the full paint ctx so
    the hit-test mirror resolves placements identically — hit-testing
    shares this, and the two must never disagree on where a node sits. *)
-let resolve_rect ~scale ~viewport store id kind p parent_r =
+let resolve_rect ~scale ~viewport store id _kind p parent_r =
   (* The resolved display box is edge-snapped ([Lui_scene.rect_snap])
      before it returns — the pixel-snapping contract. Paint, clip,
      the hit-test mirror, scroll extents and damage bounds all consume
@@ -2819,19 +2821,7 @@ let resolve_rect ~scale ~viewport store id kind p parent_r =
       in
       { p.p_rect with
         x = p.p_rect.x +. (dx *. s); y = p.p_rect.y +. (dy *. s) })
-    | _ ->
-      if popup_kind kind then
-        (* Popup kinds carry [x]/[y] as an anchor point the layout
-           engine already resolved into the node's rect — re-applying
-           them here would undo the anchor/alignment math. *)
-        p.p_rect
-      else
-        (* Popup coordinates are absolute placements on popup kinds. *)
-        match (pnum store id "x", pnum store id "y") with
-        | Some x, Some y -> { p.p_rect with x = x *. s; y = y *. s }
-        | Some x, None -> { p.p_rect with x = x *. s }
-        | None, Some y -> { p.p_rect with y = y *. s }
-        | None, None -> p.p_rect)
+    | _ -> p.p_rect) (* Both popup anchors and overlay origins are resolved by layout. *)
   in
   rect_snap r
 
@@ -2839,13 +2829,18 @@ let resolve_rect ~scale ~viewport store id kind p parent_r =
    above is the shared entry point. *)
 let resolve_in ctx = resolve_rect ~scale:ctx.scale ~viewport:ctx.viewport
 
-let zindex store id =
+let legacy_zindex store id =
   match Lui_store.prop store id "z-index" with
   | Some (Lui_protocol.IntValue i) -> i
   | Some (Lui_protocol.FloatValue f) -> int_of_float f
   | Some (Lui_protocol.StringValue s) -> (
     match int_of_string_opt (String.trim s) with Some i -> i | None -> 0)
   | _ -> 0
+
+let zindex store id =
+  match Lui_store.int_prop store id "layer" with
+  | Some layer when Option.map (Lui_store.kind store) (Lui_store.parent store id) = Some "overlay" -> layer
+  | _ -> legacy_zindex store id
 
 (* Siblings paint in z-index order, DOM order breaking ties. The scan
    exits on the first nonzero z-index so a lone stacked sibling is the

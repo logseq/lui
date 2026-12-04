@@ -323,6 +323,13 @@ type property =
   | IconOpacity
   | HoverIconOpacity
   | PressedIconOpacity
+  | Layer
+  | ClampToOverlay
+  | PositionDuration
+  | PositionEasing
+  | SpringResponse
+  | SpringDamping
+  | PointerDownEnabled
 
 module Property_map =
   Map.Make
@@ -1054,7 +1061,8 @@ let common_property_supported kind property =
   (* Position hint honored on [overlay] children and on [overlay] itself;
      inert elsewhere. [property_supported] also admits it ahead of the
      restrictive arms so aligned children of restrictive kinds validate. *)
-  | AlignmentValue -> kind <> Root
+  | AlignmentValue | Layer | ClampToOverlay | PositionDuration | PositionEasing
+  | SpringResponse | SpringDamping | PointerDownEnabled -> kind <> Root
   | StyleClass | DataAttrs -> kind <> Tooltip
   | As ->
       kind = Text || kind = Heading || kind = Paragraph || kind = Label
@@ -1187,7 +1195,7 @@ let common_property_supported kind property =
   | AnchorAlignmentOffset -> kind = Popover
   | AnchorValue | AnchorAlignmentValue | AnchorOffset ->
     kind = DropdownMenu || kind = Tooltip || kind = Popover
-  | PopupX | PopupY -> kind = Popover || kind = DropdownMenu
+  | PopupX | PopupY -> kind <> Root
   | AvailableHeight -> kind = Popover
   | CollisionPadding -> kind = Popover || kind = DropdownMenu || kind = Tooltip
   | TooltipDelay -> kind = Tooltip
@@ -1366,7 +1374,8 @@ let property_supported kind property =
   (* Position hint honored on [overlay] children and on [overlay] itself;
      admitted before the restrictive arms so e.g. an aligned [menu_trigger]
      child still carries it. Inert elsewhere, like [container-relative-frame]. *)
-  else if property = AlignmentValue then kind <> Root
+  else if List.mem property [AlignmentValue; PopupX; PopupY; Layer; ClampToOverlay;
+    PositionDuration; PositionEasing; SpringResponse; SpringDamping; PointerDownEnabled] then kind <> Root
   else
     (* The restrictive arms below mirror schema/components.json
        kindProperties; test/property_matrix asserts the two stay in sync. *)
@@ -1782,7 +1791,9 @@ let property_value_supported property value =
   | DoublePressEnabled, BoolValue _ -> true
   | AppearEnabled, BoolValue _ -> true
   | FocusWithinEnabled, BoolValue _ -> true
-  | PointerEnabled, BoolValue _ -> true
+  | (PointerEnabled | ClampToOverlay | PointerDownEnabled), BoolValue _ -> true
+  | Layer, IntValue _ -> true
+  | (SpringResponse | SpringDamping), FloatValue f -> is_finite f && f > 0.
   | ImageIdValue, IntValue value -> value >= 0
   | SurfaceIdValue, IntValue value -> value >= 0
   | ActiveIndex, IntValue value -> value >= 0
@@ -1811,8 +1822,8 @@ let property_value_supported property value =
     || value = "navigation-heading"
   | TreeLevel, IntValue value -> value > 0
   | Expanded, BoolValue _ -> true
-  | ResizeDuration, IntValue value -> value >= 0
-  | ResizeEasing, StringValue value ->
+  | (ResizeDuration | PositionDuration), IntValue value -> value >= 0
+  | (ResizeEasing | PositionEasing), StringValue value ->
     value = "linear" || value = "standard" || value = "emphasized"
     || value = "spring"
   | ResizeOrigin, FloatValue value -> is_finite value

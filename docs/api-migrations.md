@@ -1,5 +1,61 @@
 # LUI API migration guide
 
+### Floating surfaces in overlays (ADR 0009)
+
+Keep the base and panel in the same child slots; move or raise the panel
+by changing properties, not by rebuilding the list. `overlay_child` is
+a modifier, not a wrapper. In a PPX-enabled view:
+
+```ocaml
+let desktop model_s base contents =
+  let open Lui_elements in
+  overlay [
+    base;
+    overlay_child
+      ~x:(reactive (fun m -> m.panel_x) model_s)
+      ~y:(reactive (fun m -> m.panel_y) model_s)
+      ~layer:(reactive (fun m -> m.panel_layer) model_s)
+      ~clamp_to_overlay:true
+      ~motion:(reactive (fun m ->
+        if m.dragging then None else Some Lui_motion.spatial_default) model_s)
+      contents
+  ]
+```
+
+- `x`/`y` are signed, logical pixels from the overlay **content** origin.
+  Supplying either opts out of alignment and leaves the other axis at zero.
+  The frame uses its natural or authored size; it does not size siblings.
+  With neither axis, keep using `align` or the overlay's alignment. Existing
+  popover and dropdown point anchors still use their paired window coordinates.
+  Compose floating panels from ordinary overlay children; a native modal or
+  popup promoted to a separate presentation retains its own placement rules.
+- `layer` is a signed integer (default zero); higher layers paint and hit
+  above lower ones. Ties preserve child order. `layer` overrides the child's
+  legacy `z-index` when both are set. `clamp-to-overlay` (default false)
+  keeps the frame inside the content area, including after a resize; if it
+  cannot fit, its leading/top edge stays visible. Clamping never rewrites
+  model coordinates. These hints do not position children of a row or column.
+- `Lui_motion.Position` is a new channel; exhaustive matches on `channel`
+  must handle it. `Frame` also covers the origin. The native host, Web,
+  SwiftUI and Compose honor the declared spring or timed curve.
+  Raw producers set `position-easing` (`spring`, `linear`, `standard`,
+  `emphasized`), `position-duration` (milliseconds) and optional positive
+  `spring-response` / `spring-damping`. Remove the declaration for direct
+  manipulation; reduced motion applies targets immediately.
+- On native, use a `row` or `box` with `~pointer_capture:true` and
+  `~on_pointer_down`, `~on_pointer_move`, `~on_pointer_up` handlers instead
+  of routing drag updates at window level. Pointer details are **logical
+  window coordinates**: add the difference from the initial down to the
+  initial panel origin. Hover-only descendants no longer steal down from
+  an opted-in ancestor. The typed API emits `pointer-down-enabled` alongside
+  `pointer-enabled`; legacy raw producers setting only the latter retain
+  their fallback when no explicit down listener is hit. Captured native
+  moves and release keep the original owner when the pointer leaves its
+  bounds. An owned release is not also a click. A pressable button nested
+  in the handle activates normally rather than starting its ancestor's drag.
+  Escape sends `on_pointer_cancel`; disabling or unmounting the owner releases
+  capture without delivering to a replacement.
+
 ### Motion vocabulary, spring transitions, and the tab strip (ADR 0008)
 
 Three additions, all backward compatible:

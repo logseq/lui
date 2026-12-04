@@ -148,6 +148,10 @@ val create : ?style:style -> ?measure:measure -> node list -> node
 val children : node -> node list
 val parent : node -> node option
 val set_style : node -> style -> unit
+(* Positional override for an already out-of-flow child. Does not dirty
+   intrinsic measurements. Absolute reads compose it through descendants. *)
+val set_overlay_origin : node -> (float * float * bool) option -> unit
+val has_overlay_origin : node -> bool
 val mark_dirty : node -> unit
 val has_new_layout : node -> bool
 val clear_new_layout : node -> unit

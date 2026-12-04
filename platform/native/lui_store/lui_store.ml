@@ -77,7 +77,8 @@ let child_props =
    conservative layout|paint default. *)
 let paint_prop_names =
   [ "background"; "foreground"; "opacity"; "shadow"; "corner-radius";
-    "border-color"; "border-style"; "z-index";
+    "border-color"; "border-style"; "z-index"; "layer";
+    "position-duration"; "position-easing"; "spring-response"; "spring-damping";
     "cursor"; "caret-color"; "tint"; "image"; "name"; "src"; "fit";
     "blend-mode"; "secure"; "variant"; "placement";
     "autofocus"; "submit-on-enter"; "scroll-x"; "scroll-y";
@@ -122,7 +123,7 @@ let semantics_props =
 let input_prop_names =
   [ "enabled"; "disabled"; "focus"; "focused"; "selection";
     "selection-start"; "selection-end"; "input-mode"; "read-only";
-    "pointer-capture"; "toggle-detail-enabled"; "focus-within-enabled" ]
+    "pointer-capture"; "pointer-down-enabled"; "toggle-detail-enabled"; "focus-within-enabled" ]
 
 let input_props =
   let t = Hashtbl.create 16 in

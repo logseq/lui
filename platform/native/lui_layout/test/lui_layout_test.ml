@@ -771,6 +771,28 @@ let test_sync_memoized () =
   Lui_layout.sync ~measure ~width:200. ~height:100. t store;
   check bool "store mutation resyncs" true (!calls > after_invalidate)
 
+let test_overlay_move_preserves_sibling_measurements () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  apply store [CreateNode (1, Overlay); CreateNode (2, Text); CreateNode (3, Box);
+    CreateNode (4, Box); InsertChild (1,2,0); InsertChild (1,3,1); InsertChild (3,4,0);
+    SetProp (2,TextValue,StringValue "base"); SetProp (3,WidthValue,IntValue 32);
+    SetProp (3,HeightValue,IntValue 32); SetProp (3,PopupX,FloatValue 0.);
+    SetProp (4,HeightValue,IntValue 12)];
+  let calls = ref 0 in
+  let measure _id _text _w _h = incr calls; Some (50., 20.) in
+  let sync () = Lui_layout.sync ~width:200. ~height:100. ~measure layout store in
+  sync ();
+  check bool "base was measured" true (!calls > 0);
+  ignore (Lui_layout.take_rect_changes layout);
+  let measured = !calls in
+  for x = 1 to 100 do
+    apply store [SetProp (3,PopupX,FloatValue (float_of_int x))]; sync ();
+    let changed = Lui_layout.take_rect_changes layout in
+    check (list int) "only positioned subtree geometry changes" [3;4]
+      (Hashtbl.to_seq_keys changed |> List.of_seq |> List.sort Int.compare)
+  done;
+  check int "no sibling measurements during drag" measured !calls
+
 (* A paint-only prop change never re-enters the mirror: the store's
    layout revision does not move, so sync stays memoized. *)
 let test_paint_prop_skips_layout () =
@@ -2835,6 +2857,7 @@ let () =
          test_case "rebuild" `Quick test_rebuild_after_mutation;
          test_case "resize retains measurements" `Quick test_resize_retains_measurements;
          test_case "sync memoized" `Quick test_sync_memoized;
+         test_case "position-only drag" `Quick test_overlay_move_preserves_sibling_measurements;
          test_case "paint prop skips layout" `Quick test_paint_prop_skips_layout;
          test_case "frame grows" `Quick test_frame_grows_to_content;
          test_case "popup centered" `Quick test_popup_default_centered;

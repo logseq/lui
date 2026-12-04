@@ -275,6 +275,25 @@ let test_split_spring_retarget_keeps_moving () =
   check (float 0.00001) "retargeted spring settles at the new target" 0.4 (split_value h);
   check bool "retargeted spring leaves the host idle" false (Lui_host.wants_repaint h)
 
+let test_overlay_motion () =
+  let h = make () in
+  let patch ops = ignore (Lui_host.apply_batch h (batch ops)) in
+  let value p = Option.get (Lui_store.float_prop (Lui_host.store h) 2 p) in
+  Lui_host.tick h ~now:0.;
+  patch [CreateNode (1,Overlay); CreateNode (2,Box); InsertChild (1,2,0);
+    SetProp (2,PopupX,FloatValue 0.); (* the other axis starts at its implicit zero *)
+    SetProp (2,PositionEasing,StringValue "spring"); SetProp (2,PositionDuration,IntValue 280)];
+  patch [SetProp (2,PopupX,FloatValue (-80.)); SetProp (2,PopupY,FloatValue 60.)];
+  Lui_host.tick h ~now:0.05;
+  check bool "two independent signed tracks" true
+    (value "x" < 0. && value "x" > -80. && value "y" > 0. && value "y" < 60.);
+  let x = value "x" in patch [SetProp (2,PopupX,FloatValue 30.)];
+  check (float 0.) "retarget keeps displayed position" x (value "x");
+  patch [RemoveProp (2,PositionEasing); SetProp (2,PopupX,FloatValue (-50.))];
+  Lui_host.tick h ~now:2.;
+  check (float 0.) "direct x stays under the pointer" (-50.) (value "x");
+  check (float 0.) "undeclared motion finishes other axis" 60. (value "y")
+
 let popup_fill h =
   List.find_map
     (function
@@ -654,6 +673,7 @@ let () =
                     test_case "pixel split transition" `Quick test_split_pixel_transition;
                     test_case "split reversal and removal" `Quick test_split_reversal_and_removal;
                     test_case "reduced motion and drag" `Quick test_split_reduced_motion_and_drag;
+                    test_case "position springs and drag" `Quick test_overlay_motion;
                     test_case "split spring transition" `Quick test_split_spring_transition;
                     test_case "split spring retarget" `Quick test_split_spring_retarget_keeps_moving]);
       ( "dirty",

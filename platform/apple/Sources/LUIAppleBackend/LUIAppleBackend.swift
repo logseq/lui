@@ -129,6 +129,13 @@ struct LUINodeDerived: Equatable {
     var isEnabled: Bool
     /// `display: none` — the node drops out of flow layout entirely.
     var isHidden: Bool
+    var overlayOrigin: CGPoint?
+    var positionEasing: String?
+    var positionDuration = 0.0
+    var springResponse = 0.28
+    var springDamping = 0.8
+    var layer: Int?
+    var clampToOverlay = false
     var zIndex: Int = 0
     var themeScope: LUIThemeScopeContribution
     var absoluteInsets: LUIAbsoluteInsets? = nil
@@ -154,6 +161,16 @@ struct LUINodeDerived: Equatable {
         hasAnchor = properties[.anchor] != nil
         isEnabled = properties[.enabled]?.boolValue ?? true
         isHidden = properties[.display]?.stringValue == "none"
+        if properties[.popupX] != nil || properties[.popupY] != nil {
+            overlayOrigin = CGPoint(x: properties[.popupX]?.doubleValue ?? 0,
+                                    y: properties[.popupY]?.doubleValue ?? 0)
+        }
+        layer = properties[.layer]?.intValue
+        positionEasing = properties[.positionEasing]?.stringValue
+        positionDuration = Double(properties[.positionDuration]?.intValue ?? 0) / 1000
+        springResponse = properties[.springResponse]?.doubleValue ?? 0.28
+        springDamping = properties[.springDamping]?.doubleValue ?? 0.8
+        clampToOverlay = properties[.clampToOverlay]?.boolValue ?? false
         zIndex = properties[.zIndex]?.intValue ?? 0
         absoluteInsets = LUIAbsoluteInsets(properties: properties)
         themeScope = LUIThemeScopeContribution(
