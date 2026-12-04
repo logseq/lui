@@ -1101,6 +1101,8 @@ and apply_secondary_property renderer queue_split node kind dom_node
       apply_press_enabled kind dom_node enabled
   | PointerEnabled, BoolValue enabled ->
       Util.set_state_attribute dom_node "data-pointer-enabled" enabled
+  | PointerDownEnabled, BoolValue enabled ->
+      Util.set_state_attribute dom_node "data-pointer-down-enabled" enabled
   | PointerCapture, BoolValue capture ->
       Util.set_state_attribute dom_node "data-pointer-capture" capture
   | RoleValue, StringValue role ->
@@ -1408,6 +1410,8 @@ let remove_property renderer queue_split node kind dom_node property =
        | ToggleDetailEnabled ->
            W.Element.removeAttribute "data-toggle-detail-enabled" dom_node
        | FocusWithinEnabled -> ()
+       | PointerDownEnabled ->
+           W.Element.removeAttribute "data-pointer-down-enabled" dom_node
        | PointerCapture ->
            W.Element.removeAttribute "data-pointer-capture" dom_node
        | TextValue -> apply_text_value renderer node kind dom_node ""
