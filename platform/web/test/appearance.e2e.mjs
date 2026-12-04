@@ -299,3 +299,34 @@ test("shared-cell containers preserve child paint and hit order", async () => {
       "An explicit typed z-index must still override child order")
   }
 })
+
+test("overlay panel positions, raises and clamps without replacing its element", async () => {
+  await page.goto(`${origin}/platform/web/test/fixtures/appearance-regression.html?floating`)
+  const state = await page.evaluate(async () => {
+    const {desktop, surface, other, set, unset, flush} = window.probe
+    const el = id => document.getElementById(`lui-node-${id}`)
+    const frame = el(desktop), panel = el(surface)
+    frame.scrollIntoView()
+    const offset = () => {
+      const p = panel.getBoundingClientRect(), f = frame.getBoundingClientRect()
+      return [Math.round(p.left - f.left), Math.round(p.top - f.top)]
+    }
+    const top = () => {
+      const f = frame.getBoundingClientRect()
+      return document.elementFromPoint(f.left + 15, f.top + 20)
+    }
+    const start = offset(), upper = top() === panel
+    set(surface, "layer", 0); flush()
+    const tie = top() === el(other)
+    set(surface, "clamp-to-overlay", true); set(surface, "x", 300); flush()
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const clamped = offset()
+    set(surface, "position-easing", "spring"); set(surface, "x", 20); flush()
+    const curve = getComputedStyle(panel).transitionTimingFunction
+    unset(surface, "position-easing"); set(surface, "x", 4); flush()
+    return {start, upper, tie, clamped, spring: curve.startsWith("linear("),
+      immediate: offset(), same: panel === el(surface)}
+  })
+  assert.deepEqual(state, {start: [6, 15], upper: true, tie: true, clamped: [130, 15],
+    spring: true, immediate: [14, 15], same: true})
+})

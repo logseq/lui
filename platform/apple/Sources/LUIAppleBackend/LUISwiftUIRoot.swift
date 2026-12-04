@@ -2257,6 +2257,17 @@ private struct LUIEdgeInsetView: View {
 private struct LUIOverlayView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func animation(_ data: LUINodeDerived?) -> Animation? {
+        guard !reduceMotion, let data, let easing = data.positionEasing else { return nil }
+        switch easing {
+        case "spring": return .spring(response: data.springResponse, dampingFraction: data.springDamping)
+        case "linear": return .linear(duration: data.positionDuration)
+        case "emphasized": return .timingCurve(0.2, 0, 0, 1, duration: data.positionDuration)
+        default: return .easeInOut(duration: data.positionDuration)
+        }
+    }
 
     private func alignment(of childID: Int) -> Alignment {
         Self.alignment(
@@ -2280,26 +2291,69 @@ private struct LUIOverlayView: View {
     }
 
     var body: some View {
-        let base: AnyView
-        if let baseID = model.children.first {
-            base = AnyView(LUIAnyNodeView(nodeID: baseID, backend: backend).equatable())
-        } else {
-            base = AnyView(EmptyView())
+        let children = model.children
+        let origins: [CGPoint?] = children.map { id in
+            guard let child = model.childData.layout[id],
+                  child.kind != .popover, child.kind != .dropdownMenu else { return nil }
+            return child.derived.overlayOrigin
         }
-        // Keep the base at the same structural position as overlays appear and
-        // disappear, preserving native controls and their first responder.
-        return base.overlay {
-            ZStack {
-                ForEach(Array(model.children.dropFirst()), id: \.self) { childID in
-                    LUIAnyNodeView(nodeID: childID, backend: backend).equatable()
-                        .frame(
-                            maxWidth: .infinity,
-                            maxHeight: .infinity,
-                            alignment: alignment(of: childID)
-                        )
+        LUIOverlayLayout(hasBase: !children.isEmpty && origins[0] == nil) {
+            ForEach(Array(children.enumerated()), id: \.element) { index, id in
+                let data = model.childData.layout[id]?.derived
+                LUIOverlayItem(origin: origins[index] ?? .zero, positioned: origins[index] != nil,
+                               clamp: data?.clampToOverlay ?? false) {
+                    LUIAnyNodeView(nodeID: id, backend: backend).equatable()
+                        .frame(maxWidth: index != 0 && origins[index] == nil ? .infinity : nil,
+                               maxHeight: index != 0 && origins[index] == nil ? .infinity : nil,
+                               alignment: alignment(of: id))
                 }
+                .animation(animation(data), value: origins[index])
+                .zIndex(Double(data?.layer ?? data?.zIndex ?? 0))
             }
         }
+    }
+}
+
+private struct LUIOverlayLayout: Layout {
+    let hasBase: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let base = subviews.first, hasBase else { return proposal.replacingUnspecifiedDimensions(by: .zero) }
+        let baseSize = base.sizeThatFits(proposal)
+        // An explicitly sized overlay must keep its authored size: shrinking
+        // to a smaller base here would center the layout inside the frame and
+        // shift the positioning origin for clamped children.
+        return CGSize(width: max(baseSize.width, proposal.width ?? 0),
+                      height: max(baseSize.height, proposal.height ?? 0))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews {
+            view.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+        }
+    }
+}
+
+private struct LUIOverlayItem: Layout {
+    var origin: CGPoint
+    let positioned: Bool
+    let clamp: Bool
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(origin.x, origin.y) }
+        set { origin = .init(x: newValue.first, y: newValue.second) }
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        positioned ? proposal.replacingUnspecifiedDimensions(by: .zero) : subviews[0].sizeThatFits(proposal)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let offered: ProposedViewSize = positioned ? .unspecified : ProposedViewSize(bounds.size)
+        var p = origin
+        if positioned && clamp {
+            let size = subviews[0].sizeThatFits(offered)
+            p.x = max(0, min(p.x, bounds.width - size.width))
+            p.y = max(0, min(p.y, bounds.height - size.height))
+        }
+        subviews[0].place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), anchor: .topLeading, proposal: offered)
     }
 }
 

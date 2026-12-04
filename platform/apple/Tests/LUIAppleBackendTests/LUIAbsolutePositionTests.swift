@@ -10,30 +10,36 @@ import UIKit
 @MainActor
 @Suite("Retained absolute positioning", .serialized)
 struct LUIAbsolutePositionTests {
-    @Test("Absolute children do not enlarge Box, Row or Column flow")
+    @Test("Positioned children do not enlarge Box, Row, Column or Overlay flow")
     func absoluteChildrenStayOutOfFlow() async throws {
         #if os(macOS)
         _ = NSApplication.shared
         #endif
-        for kind in ["row", "column", "box"] {
+        for kind in ["row", "column", "box", "overlay"] {
             let backend = LUIAppleBackend()
             backend.frameReportingEnabled = true
             var frames: [Int: CGRect] = [:]
             backend.onFramesReport = { frames = $0 }
-            let cross = kind == "box" ? "" : #"{"op":"set-prop","id":1,"property":"cross","value":"start"},"#
+            let cross = ["row", "column"].contains(kind) ? #"{"op":"set-prop","id":1,"property":"cross","value":"start"},"# : ""
+            let positioning = kind == "overlay" ? """
+              {"op":"set-prop","id":3,"property":"x","value":-4},
+              {"op":"set-prop","id":3,"property":"y","value":8}
+              """ : """
+              {"op":"set-prop","id":3,"property":"position","value":"absolute"},
+              {"op":"set-prop","id":3,"property":"inset","value":0}
+              """
             try backend.apply(json: """
             {"generation":1,"ops":[
               {"op":"create-node","id":1,"kind":"\(kind)"},
               {"op":"set-prop","id":1,"property":"width","value":200},
               \(cross)
               {"op":"create-node","id":2,"kind":"box"},
-              {"op":"set-prop","id":2,"property":"width","value":60},
+              {"op":"set-prop","id":2,"property":"width","value":\(kind == "overlay" ? 200 : 60)},
               {"op":"set-prop","id":2,"property":"height","value":20},
               {"op":"create-node","id":3,"kind":"box"},
               {"op":"set-prop","id":3,"property":"width","value":400},
               {"op":"set-prop","id":3,"property":"height","value":400},
-              {"op":"set-prop","id":3,"property":"position","value":"absolute"},
-              {"op":"set-prop","id":3,"property":"inset","value":0},
+              \(positioning),
               {"op":"insert-child","parent":1,"child":2,"index":0},
               {"op":"insert-child","parent":1,"child":3,"index":1}
             ]}
@@ -68,8 +74,8 @@ struct LUIAbsolutePositionTests {
             let container = try #require(frames[1])
             let overlay = try #require(frames[3])
             #expect(abs(container.height - 20) < 1, "\(kind): \(frames)")
-            #expect(abs(overlay.minX - container.minX) < 1)
-            #expect(abs(overlay.minY - container.minY) < 1)
+            #expect(abs(overlay.minX - container.minX - (kind == "overlay" ? -4 : 0)) < 1)
+            #expect(abs(overlay.minY - container.minY - (kind == "overlay" ? 8 : 0)) < 1)
         }
     }
 

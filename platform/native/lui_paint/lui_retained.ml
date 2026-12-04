@@ -515,7 +515,7 @@ let advance rt store =
              deferral in the parent's child list; a z-index change
              reorders it. Both re-derive the parent's kids. *)
           if
-            m land Lui_store.d_structure <> 0 || name = "z-index"
+            m land Lui_store.d_structure <> 0 || name = "z-index" || name = "layer"
           then mark_parent_rekids rt store id)
         | SetExtensionProp (id, _, _) | RemoveExtensionProp (id, _) ->
           (* Unknown semantics: repaint the whole subtree — a

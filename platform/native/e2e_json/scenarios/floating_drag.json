@@ -1,0 +1,17 @@
+{
+  "name": "floating-drag",
+  "app": "floating",
+  "steps": [
+    { "expect-store": { "node-count": 3, "nodes": [
+      { "id": { "kind": "box" }, "props": {
+        "x": 20, "layer": 0, "position-easing": "spring",
+        "clamp-to-overlay": true, "pointer-down-enabled": true
+      }}
+    ]}},
+    { "drag": { "from": { "kind": "box" }, "to": { "x": 180, "y": 80 } } },
+    { "expect-store": { "node-count": 3, "nodes": [
+      { "id": { "kind": "box" }, "props": { "x": -9, "layer": 2 } }
+    ]}},
+    { "expect-bounds": { "node": { "kind": "box" }, "rect": { "x": 0, "y": 0, "w": 80, "h": 32 } } }
+  ]
+}

@@ -321,6 +321,13 @@ type property =
   | IconOpacity
   | HoverIconOpacity
   | PressedIconOpacity
+  | Layer
+  | ClampToOverlay
+  | PositionDuration
+  | PositionEasing
+  | SpringResponse
+  | SpringDamping
+  | PointerDownEnabled
 
 module Property_map : Map.S with type key = property
 

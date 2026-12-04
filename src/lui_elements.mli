@@ -755,6 +755,18 @@ val overlay :
     [overlay \[base; align `top_trailing controls\]]. Inert elsewhere. *)
 val align : alignment -> t -> t
 
+(** Modify a direct overlay child without mounting a wrapper. Either coordinate
+    opts into absolute placement in logical pixels (the missing axis is zero).
+    Without coordinates, alignment still applies. Layer ties use child order.
+    Popup anchors retain their existing viewport-coordinate contract. *)
+val overlay_child :
+  ?x:float -> ?x_signal:float Signal.signal ->
+  ?y:float -> ?y_signal:float Signal.signal ->
+  ?layer:int -> ?layer_signal:int Signal.signal ->
+  ?clamp_to_overlay:bool -> ?clamp_to_overlay_signal:bool Signal.signal ->
+  ?motion:Lui_motion.motion -> ?motion_signal:Lui_motion.motion option Signal.signal ->
+  t -> t
+
 (** [view_that_fits \[first; fallback; ...\]] renders the first child that
     fits along [~orientation] (default [`horizontal`]; [ViewThatFits]). *)
 val view_that_fits :
