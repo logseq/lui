@@ -1562,8 +1562,9 @@ body {
 }
 
 .lui-paint > svg {
-  position: absolute;
-  inset: 0;
+  /* in-flow, not absolute: the svg fills the content box so authored
+     coordinates start at the content-box origin and padding insets the
+     drawing area, matching the native backends */
   width: 100%;
   height: 100%;
   display: block;
