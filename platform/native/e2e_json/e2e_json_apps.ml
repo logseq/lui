@@ -58,6 +58,16 @@ end
 (* [make name backend] returns a constructor for the boxed app. *)
 let make name (backend : Lui_protocol.backend) : (unit -> boxed) option =
   match name with
+  | "floating" ->
+    let view _ctx model send =
+      overlay [column []; overlay_child
+        ~x:(reactive (fun dragging -> if dragging then -9. else 20.) model)
+        ~layer:(reactive (fun dragging -> if dragging then 2 else 0) model)
+        ~motion:(reactive (fun dragging -> if dragging then None else Some Lui_motion.spatial_default) model)
+        ~clamp_to_overlay:true
+        (box ~width:80 ~height:32 ~pointer_capture:true
+          ~on_pointer_down:(fun _ -> press send true ()) [])] in
+    Some (fun () -> boxed (Lui_app.create backend false (fun _ dragging -> dragging) view))
   | "e2e" ->
     Some
       (fun () ->

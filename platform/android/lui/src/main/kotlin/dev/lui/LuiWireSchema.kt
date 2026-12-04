@@ -311,6 +311,13 @@ enum class LuiProperty(val wireName: String) {
     iconOpacity("icon-opacity"),
     hoverIconOpacity("hover-icon-opacity"),
     pressedIconOpacity("pressed-icon-opacity"),
+    layer("layer"),
+    clampToOverlay("clamp-to-overlay"),
+    positionDuration("position-duration"),
+    positionEasing("position-easing"),
+    springResponse("spring-response"),
+    springDamping("spring-damping"),
+    pointerDownEnabled("pointer-down-enabled"),
     ;
 
     companion object {

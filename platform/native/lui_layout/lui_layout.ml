@@ -142,6 +142,7 @@ type t = {
   grids : (int * Lui_flex.node * Lui_flex.style * float) list ref;
   popups : (Lui_flex.node * int) list ref;
   mutable extent : float * float; (* frame extent the last layout used *)
+  mutable fixed_entries : (int * Lui_flex.node) list;
   (* Memo of the inputs the current mirror+rects reflect. [synced_rev]
      is the store revision the journal has been replayed through;
      [synced_lrev] is the layout revision ([Lui_store.layout_rev]) —
@@ -187,7 +188,7 @@ let create () =
     flow_owners = Hashtbl.create 32;
     grids = ref [];
     popups = ref [];
-    extent = (0., 0.);
+    extent = (0., 0.); fixed_entries = [];
     anchor_shift = (fun _ -> (0.,0.)); synced_anchor_shifts = [];
     synced_rev = -1;
     synced_lrev = -1;
@@ -510,6 +511,7 @@ let style_of ?(scale = 1.) ?(viewport = (0., 0.)) store id : Lui_flex.style =
     match pstr store id "position" with
     | Some ("absolute" | "fixed") ->
       (Lui_flex.Absolute, inset_edges ~scale store id)
+    | Some "relative" -> (Relative, inset_edges ~scale store id)
     | _ ->
       (* A drawer carrying [selected] is the inline pane control —
          in-flow split, not a presented popup. *)
@@ -692,6 +694,15 @@ let overlay_edges store id : Lui_flex.edges =
   | Some "bottom-trailing" -> { e with right = z; bottom = z }
   | _ -> { e with left = z; right = z; top = z; bottom = z }
 
+let overlay_origin ~scale store id =
+  match pnum store id "x", pnum store id "y" with
+  | None, None -> None
+  | x, y when not (popup_kind (Lui_store.kind store id))
+              && Option.map (Lui_store.kind store) (Lui_store.parent store id) = Some "overlay" ->
+      Some (Option.value ~default:0. x *. scale, Option.value ~default:0. y *. scale,
+            Lui_store.bool_prop store id "clamp-to-overlay")
+  | _ -> None
+
 (* [adjust ~pkind ~pid ~index store id style] rewrites a child's style
    for parent-level contracts: shared-cell overlays, grid cells, the
    edge-inset content child and frame-fill roots. [pkind] is the
@@ -704,7 +715,10 @@ let adjust ~scale ~pkind ~pid ~index store id (style : Lui_flex.style) : Lui_fle
     else style
   in
   let style =
-    if zstack_kind pkind && index > 0
+    if pkind = "overlay" && Option.is_some (overlay_origin ~scale store id) then
+      { style with position_type = Lui_flex.Absolute;
+        position = { Lui_flex.edges_auto with left = Pt 0.; top = Pt 0. } }
+    else if zstack_kind pkind && index > 0
        && (match pstr store id "position" with
            | Some ("absolute" | "fixed") -> false
            | _ -> true) then
@@ -1234,6 +1248,7 @@ let measure_for ctx id ~kids : Lui_flex.measure option =
   | _ -> None
 
 let register ctx id kind node style =
+  Lui_flex.set_overlay_origin node (overlay_origin ~scale:ctx.scale ctx.store id);
   (if kind = "table" then
      Hashtbl.replace ctx.eng.tables id
        { rows = [||]; natural = None; minima = [||]; assigned_width = Float.nan });
@@ -1628,7 +1643,7 @@ let anchored_xy ?resolved_side ctx store sid ar (prp : Lui_flex.rect) =
    against the parent's padding box (offset + border + margin lands at
    the child's layout position), so the center of the border box is
    [parent.w/2 - border - margin]. *)
-let refine_popups ctx =
+let refine_popups ?fixed ctx =
   (* Bottom y of the last placed toast per containing block, so a
      viewport's toasts stack downward like the web viewport. *)
   let toast_next = Hashtbl.create 2 in
@@ -2044,7 +2059,7 @@ let refine_popups ctx =
     in
     go id 0
   in
-  let fixed_entries =
+  let fixed_entries = match fixed with Some entries -> entries | None ->
     Hashtbl.fold
       (fun id node acc ->
         if pstr ctx.store id "position" = Some "fixed"
@@ -2137,8 +2152,9 @@ let refine_popups ctx =
      popups therefore read corrected anchor geometry, while fixed nodes
      still compensate for centered or clamped ancestors. *)
   let rec nearest_popup id =
-    if Hashtbl.mem pending id then Some id
-    else
+    match Hashtbl.find_opt pending id with
+    | Some _ as popup -> popup
+    | None ->
       match Hashtbl.find_opt ctx.owner id with
       | Some parent when parent <> frame_id -> nearest_popup parent
       | _ -> None
@@ -2149,7 +2165,7 @@ let refine_popups ctx =
     (fun (sid, node) ->
       match nearest_popup sid with
       | None -> root_fixed := (sid, node) :: !root_fixed
-      | Some owner ->
+      | Some (_, owner) ->
         let members =
           match Hashtbl.find_opt popup_fixed owner with
           | Some members -> members
@@ -2178,17 +2194,14 @@ let refine_popups ctx =
   publish_fixed root_fixed;
   let rec visit ((_,sid) as popup) =
     if not (Hashtbl.mem visited sid) then begin
-      let rec ancestor id =
-        match Hashtbl.find_opt ctx.owner id with
-        | None -> ()
-        | Some parent when parent = frame_id -> ()
-        | Some parent ->
-          (match Hashtbl.find_opt pending parent with
-           | Some popup -> visit popup
-           | None -> ancestor parent)
-      in
-      ancestor sid;
+      (* Mark before following references: unlike the owner tree, authored
+         anchor-target links need not be acyclic. *)
       Hashtbl.add visited sid ();
+      let visit_containing_popup id = Option.iter visit (nearest_popup id) in
+      Option.iter visit_containing_popup (Hashtbl.find_opt ctx.owner sid);
+      if frozen_anchor ctx.store sid = None then
+        Option.iter visit_containing_popup
+          (Option.bind (pstr ctx.store sid "anchor-target") (Lui_store.find_identifier ctx.store));
       refine popup;
       let fixed = fixed_members sid in
       correct_fixed fixed;
@@ -2196,12 +2209,12 @@ let refine_popups ctx =
     end
   in
   (* Full rebuilds register children before parents; incremental mounts
-     can do the reverse. Respect ancestor dependencies in both cases,
-     preserving registration order for unrelated surfaces and toasts.
+     can do the reverse. Place both the owner and the retained anchor's
+     containing popup first, preserving order for unrelated surfaces and toasts.
      Popups themselves still run exactly once, so stateful placement such
      as toast stacking cannot drift. *)
   List.iter visit ordered;
-  Hashtbl.length fixed_rects > 0
+  fixed_entries
 
 (* Union of the frame children's absolute rect edges — the extent the
    laid-out content actually occupies. *)
@@ -2235,8 +2248,8 @@ let update_rect (t : t) id r =
    without allocating an option for every visible node. *)
 let hidden_rect : Lui_flex.rect = { x = 0.; y = 0.; w = 0.; h = 0. }
 
-let absolute_reader (t : t) =
-  let resolved = Hashtbl.create (Hashtbl.length t.nodes) in
+let absolute_reader ?capacity (t : t) =
+  let resolved = Hashtbl.create (Option.value ~default:(Hashtbl.length t.nodes) capacity) in
   let frame = Lui_flex.layout (Option.get t.root) in
   let rec read id =
     match Hashtbl.find resolved id with
@@ -2269,18 +2282,21 @@ let collect (t : t) =
   let read = absolute_reader t in
   Hashtbl.iter (fun id _ -> collect_rect t id (read id)) t.nodes
 
-let collect_text_flows ctx =
-  let live = Hashtbl.create (Hashtbl.length ctx.eng.flow_owners) in
-  Hashtbl.iter (fun root () ->
+let collect_text_flow ctx root mark =
     match Hashtbl.find_opt ctx.eng.rects root with
     | None -> ()
     | Some parent ->
       let parent=Lui_paint.text_flow_content_rect ~scale:ctx.scale ctx.store root parent in
       let flow = Option.get (ctx.text_flow root parent.Lui_scene.w) in
       List.iter (fun (id,(local:Lui_scene.rect)) ->
-        Hashtbl.replace live id ();
+        mark id;
         update_rect ctx.eng id {Lui_flex.x=parent.x+.local.x;
-          y=parent.y+.local.y;w=local.w;h=local.h}) flow.flow_rects) ctx.eng.flow_roots;
+          y=parent.y+.local.y;w=local.w;h=local.h}) flow.flow_rects
+
+let collect_text_flows ctx =
+  let live = Hashtbl.create (Hashtbl.length ctx.eng.flow_owners) in
+  Hashtbl.iter (fun root () -> collect_text_flow ctx root (fun id -> Hashtbl.replace live id ()))
+    ctx.eng.flow_roots;
   Hashtbl.iter (fun id _ ->
     if not (Hashtbl.mem live id) && Hashtbl.mem ctx.eng.rects id then begin
       Hashtbl.remove ctx.eng.rects id;
@@ -2471,7 +2487,7 @@ let build_vrows _t ctx store (v : vlist) ~first ~last =
           Lui_flex.compute_layout root ~width:v.cross_size
             ~height:Lui_flex.undefined ());
         let fixed = refine_popups rctx in
-        (if fixed || !(rctx.grids) <> [] || !(rctx.popups) <> [] then
+        (if fixed <> [] || !(rctx.grids) <> [] || !(rctx.popups) <> [] then
            Lui_flex.compute_layout root ~width:v.cross_size
              ~height:Lui_flex.undefined ());
         vlist_measure v i (Lui_flex.absolute_layout root).h;
@@ -3117,6 +3133,14 @@ let resync_vlist ctx (v : vlist) =
     mark_affected ctx o
   | _ -> ()
 
+let move_overlay_origin ctx id =
+  match Hashtbl.find_opt ctx.nodes id, overlay_origin ~scale:ctx.scale ctx.store id with
+  | Some node, (Some _ as origin) when Lui_flex.has_overlay_origin node ->
+      Lui_flex.set_overlay_origin node origin;
+      Hashtbl.replace ctx.eng.rect_dirty id ();
+      true
+  | _ -> false
+
 let apply_journal_op ctx (op : patch_op) =
   (* A virtual list owns its rows: ops landing inside one mark it for
      resync rather than editing the persistent mirror — the side
@@ -3126,7 +3150,9 @@ let apply_journal_op ctx (op : patch_op) =
     let m =
       Lui_store.mask_of_prop (Lui_wire_schema.property_name p)
     in
-    if m land (Lui_store.d_structure lor Lui_store.d_layout lor Lui_store.d_layout_kids) = 0 then ()
+    if (p = PopupX || p = PopupY || p = ClampToOverlay)
+       && move_overlay_origin ctx id then ()
+    else if m land (Lui_store.d_structure lor Lui_store.d_layout lor Lui_store.d_layout_kids) = 0 then ()
     else if under_vlist ctx id then ()
     else
       match vlist_of ctx id with
@@ -3196,17 +3222,17 @@ let apply_journal_op ctx (op : patch_op) =
    descendant of a dirty owner gets its rect re-read (a resized node
    moves its siblings, so the refresh root is the owner — the flex
    parent — not the changed node). [frame_id] dirties everything. *)
-let rec refresh_sub ctx read sid =
-  if Hashtbl.mem ctx.nodes sid then collect_rect ctx.eng sid (read sid);
+let rec refresh_sub ctx read visit sid =
+  if Hashtbl.mem ctx.nodes sid then begin collect_rect ctx.eng sid (read sid); visit sid end;
   List.iter
-    (fun e -> List.iter (fun g -> refresh_sub ctx read g) e.gens)
+    (fun e -> List.iter (refresh_sub ctx read visit) e.gens)
     (pkids_of ctx sid)
 
 let refresh_rects ctx =
   if Hashtbl.mem ctx.eng.rect_dirty frame_id then collect ctx.eng
   else begin
-    let read = absolute_reader ctx.eng in
-    Hashtbl.iter (fun sid () -> refresh_sub ctx read sid) ctx.eng.rect_dirty
+    let read = absolute_reader ~capacity:16 ctx.eng in
+    Hashtbl.iter (fun sid () -> refresh_sub ctx read ignore sid) ctx.eng.rect_dirty
   end;
   Hashtbl.reset ctx.eng.rect_dirty
 
@@ -3263,7 +3289,8 @@ let finish ctx (t : t) ~width ~height ~vport ~full =
     (if tables <> [] then refine_grids ctx ~relayout:(fun () ->
        Lui_flex.compute_layout root ~width:ew ~height:eh ()));
     let fixed = refine_popups ctx in
-    (if fixed || !(ctx.grids) <> [] || !(ctx.popups) <> [] then
+    t.fixed_entries <- fixed;
+    (if fixed <> [] || !(ctx.grids) <> [] || !(ctx.popups) <> [] then
        Lui_flex.compute_layout root ~width:ew ~height:eh ());
     t.extent <- (ew, eh);
     (* Virtual lists learn their content geometry only after the frame
@@ -3318,11 +3345,24 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
   else begin
     t.stat_syncs <- t.stat_syncs + 1;
     let ctx = ctx_of t store ~scale ~measure ~text_flow ~image_measure ~hidden ctx_anchor ~width ~height in
+    let only_origins = ref false in
     let full =
       if mirror_inputs_changed || t.synced_rev < 0 || t.root = None then true
       else
         match Lui_store.changes_since store t.synced_rev with
         | None -> true
+        | Some ops when not inputs_changed && List.for_all (function
+            | SetProp (id, (PopupX | PopupY | ClampToOverlay), _)
+            | RemoveProp (id, (PopupX | PopupY | ClampToOverlay)) ->
+                move_overlay_origin ctx id
+            | SetProp (_, (Layer | PositionEasing | PositionDuration | SpringResponse | SpringDamping), _)
+            | RemoveProp (_, (Layer | PositionEasing | PositionDuration | SpringResponse | SpringDamping)) -> true
+            | _ -> false) ops ->
+            (* No flex inputs changed: skip mirror edits, grid/table sizing
+               and the two frame measurement passes entirely. *)
+            t.stat_steps <- t.stat_steps + 1;
+            only_origins := true;
+            false
         | Some ops ->
           t.stat_steps <- t.stat_steps + 1;
           let flow_dirty = Hashtbl.create 4 in
@@ -3426,7 +3466,44 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
     end;
     if anchor_changed then
       List.iter (fun (popup,_,_) -> Hashtbl.replace t.rect_dirty popup ()) !shifts;
-    finish ctx t ~width ~height ~vport ~full;
+    if not (Hashtbl.mem t.rect_dirty frame_id)
+       && (!(t.popups) <> [] || (!only_origins && t.fixed_entries <> [])) then begin
+      (* A retained anchor can cross dirty subtree boundaries, including
+         through another popup. Even when finish refines all placements,
+         it only publishes rects under the dirty roots to paint/hit-test. *)
+      let memo = Hashtbl.create 8 in
+      let rec affected id =
+        if Hashtbl.mem t.rect_dirty id then true else
+        match Hashtbl.find_opt memo id with
+        | Some b -> b
+        | None ->
+            Hashtbl.add memo id false;
+            let depends = Option.fold ~none:false ~some:affected in
+            let b = depends (Lui_store.parent store id) ||
+              depends (Option.bind (pstr store id "anchor-target") (Lui_store.find_identifier store)) in
+            Hashtbl.replace memo id b; b in
+      let popups = List.filter (fun (_, id) ->
+        (!only_origins || has_prop store id "anchor-target") && affected id) !(t.popups) in
+      if !only_origins then begin
+        let fixed = List.filter (fun (id, _) -> affected id) t.fixed_entries in
+        if popups <> [] || fixed <> [] then begin
+          ignore (refine_popups ~fixed {ctx with popups = ref popups});
+          let width, height = t.extent in
+          Option.iter (fun root -> Lui_flex.compute_layout root ~width ~height ()) t.root
+        end
+      end;
+      List.iter (fun (_, id) -> Hashtbl.replace t.rect_dirty id ()) popups
+    end;
+    if !only_origins then begin
+      let read = absolute_reader ~capacity:16 t in
+      let side_geometry id =
+        if Hashtbl.mem t.flow_roots id then collect_text_flow ctx id ignore;
+        Option.iter (fun v -> vlist_geometry ctx v; collect_vlist t v)
+          (Hashtbl.find_opt t.vlists id) in
+      Hashtbl.iter (fun id () -> refresh_sub ctx read side_geometry id) t.rect_dirty;
+      Hashtbl.reset t.rect_dirty;
+      vlists_update t ~vport
+    end else finish ctx t ~width ~height ~vport ~full;
     t.synced_anchor_shifts <- !shifts;
     t.synced_rev <- Lui_store.revision store;
     t.synced_lrev <- Lui_store.layout_rev store;
@@ -3557,7 +3634,14 @@ let content_extent (t : t) = t.extent
 
 let layout_hook (t : t) id =
   match Hashtbl.find_opt t.rects id with
-  | Some r -> Lui_paint.placement_of_rect r
+  | Some r ->
+      (match Option.bind t.vctx (fun ctx -> pstr ctx.sc_store id "position") with
+       | Some ("relative" | "absolute" | "fixed") ->
+           (* Flex resolved these offsets through the entire subtree.
+              Reapplying an inset during paint would discard a scroller's
+              translation or move a relative ancestor without its children. *)
+           { Lui_paint.p_rect = r; p_override = Some r }
+       | _ -> Lui_paint.placement_of_rect r)
   | None -> Lui_paint.placement_of_rect (Lui_scene.rect 0. 0. 0. 0.)
 
 let rect (t : t) id = Hashtbl.find_opt t.rects id

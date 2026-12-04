@@ -901,6 +901,7 @@ let register_press_detail context node handler =
   ignore (on_event context node is_press_detail (typed_handler "on_press_detail" Lui_event_payloads.on_press_detail handler))
 
 let register_pointer_down context node handler =
+  enable context node PointerDownEnabled;
   enable context node PointerEnabled;
   require_event_supported context node
     (PointerDown (node, pointer_detail_probe))
@@ -1587,6 +1588,44 @@ let bind_properties context node apply source =
 
 let remove_properties context node properties =
   List.iter (Lui_runtime.remove_prop context.Lui_ui.ui_application node) properties
+
+let overlay_child ?x ?x_signal ?y ?y_signal ?layer ?layer_signal
+    ?clamp_to_overlay ?clamp_to_overlay_signal ?motion ?motion_signal (child : t) : t =
+ fun context parent ->
+  let node = child context parent in
+  let standard id = Lui_runtime.extension_identifier context.ui_application id = None in
+  if Option.fold ~none:false ~some:(fun id -> standard id && Lui_ui.node_kind context id = Overlay) parent
+     && standard node then begin
+    let timing = function
+      | Some (m : Lui_motion.motion) when List.exists
+          (function Lui_motion.Position | Frame -> true | _ -> false) m.channels ->
+          Lui_ui.int_property context node PositionDuration (max 0 m.duration_ms);
+          (match m.spring with
+           | Some s ->
+               Lui_ui.string_property context node PositionEasing "spring";
+               Lui_ui.float_property context node SpringResponse s.response;
+               Lui_ui.float_property context node SpringDamping s.damping
+           | None ->
+               Lui_ui.string_property context node PositionEasing (Lui_motion.string_of_easing m.easing);
+               remove_properties context node [SpringResponse; SpringDamping])
+      | _ -> remove_properties context node [PositionDuration; PositionEasing; SpringResponse; SpringDamping]
+    in
+    (match motion_signal with
+     | Some source -> bind_properties context node timing source
+     | None -> Option.iter (fun m -> timing (Some m)) motion);
+    let axis prop static signal =
+      match signal with
+      | Some source -> Lui_ui.float_property_signal context node prop source
+      | None -> Option.iter (Lui_ui.float_property context node prop) static in
+    (match Lui_ui.node_kind context node with
+     | Popover | DropdownMenu -> () (* these kinds own their point anchor *)
+     | _ -> axis PopupX x x_signal; axis PopupY y y_signal);
+    Option.iter (Lui_ui.int_property context node Layer) layer;
+    Option.iter (Lui_ui.int_property_signal context node Layer) layer_signal;
+    Option.iter (Lui_ui.bool_property context node ClampToOverlay) clamp_to_overlay;
+    Option.iter (Lui_ui.bool_property_signal context node ClampToOverlay) clamp_to_overlay_signal
+  end;
+  node
 
 let make_split_sizing_applier context node =
   let previous = ref None in

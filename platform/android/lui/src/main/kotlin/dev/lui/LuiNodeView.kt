@@ -2,6 +2,12 @@ package dev.lui
 
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -152,6 +158,8 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ParentDataModifierNode
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import kotlin.math.roundToLong
@@ -1192,7 +1200,30 @@ private fun LuiEdgeInset(
     }
 }
 
-/** overlay: children after the first float over it, aligned per-child. */
+/** Keep the animation state on the keyed child, and read its changing
+ * value only during placement, not when measuring sibling content. */
+@Composable
+private fun overlayOrigin(child: LuiNodeLike?) = with(LocalDensity.current) {
+    if (child == null || child.kind == LuiNodeKind.popover || child.kind == LuiNodeKind.dropdownMenu ||
+        (child.prop("x") == null && child.prop("y") == null)) return@with null
+    val target = IntOffset(child.propDouble("x").dp.roundToPx(), child.propDouble("y").dp.roundToPx())
+    val easing = child.propString("position-easing")
+    val duration = child.propInt("position-duration")
+    val spec = when (easing) {
+        null -> snap<IntOffset>()
+        "spring" -> {
+            val omega = 2 * Math.PI / child.propDouble("spring-response", 0.28)
+            spring<IntOffset>(dampingRatio = child.propDouble("spring-damping", 0.8).toFloat(),
+                stiffness = (omega * omega).toFloat())
+        }
+        "linear" -> tween(duration, easing = LinearEasing)
+        "emphasized" -> tween(duration, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+        else -> tween(duration, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f))
+    }
+    val animated = animateIntOffsetAsState(target, spec, label = "overlay position")
+    if (easing == null) rememberUpdatedState(target) else animated
+}
+
 @Composable
 private fun LuiOverlay(
     backend: LuiBackend,
@@ -1201,19 +1232,29 @@ private fun LuiOverlay(
     children: List<Long>,
 ) {
     val fallback = overlayAlignment(node.propString("alignment"))
-    Box(modifier) {
-        children.forEachIndexedNode { index, childId ->
-            if (index == 0) {
-                LuiNodeView(backend, childId)
-            } else {
-                val child = backend.node(childId)
-                Box(
-                    Modifier.fillMaxSize(),
-                    contentAlignment = child?.propString("alignment")
-                        ?.let(::overlayAlignment) ?: fallback,
-                ) {
-                    LuiNodeView(backend, childId)
-                }
+    val origins = children.map { id -> key(id) { overlayOrigin(backend.node(id)) } }
+    Layout(content = {
+        children.forEachNode { childId -> Box { LuiNodeView(backend, childId) } }
+    }, modifier = modifier) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val items = children.map { backend.node(it) }
+        val views = measurables.mapIndexed { index, child ->
+            child.measure(if (index == 0 && origins[index] == null) constraints else loose)
+        }
+        val base = views.firstOrNull()?.takeUnless { origins[0] != null }
+        val w = (base?.width ?: constraints.minWidth).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val h = (base?.height ?: constraints.minHeight).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(w, h) {
+            views.forEachIndexed { index, view ->
+                val child = items[index]
+                val origin = origins[index]?.value
+                val offset = if (origin != null) {
+                    if (child?.propBool("clamp-to-overlay") == true)
+                        IntOffset(origin.x.coerceIn(0, maxOf(0, w - view.width)),
+                            origin.y.coerceIn(0, maxOf(0, h - view.height))) else origin
+                } else if (index == 0) IntOffset.Zero else (child?.propString("alignment")?.let(::overlayAlignment) ?: fallback)
+                    .align(IntSize(view.width, view.height), IntSize(w, h), layoutDirection)
+                view.place(offset.x, offset.y, zIndex = (child?.propInt("layer", child.propInt("z-index")) ?: 0).toFloat())
             }
         }
     }

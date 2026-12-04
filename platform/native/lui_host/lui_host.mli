@@ -205,6 +205,10 @@ val presented_rect : t -> int -> Lui_scene.rect option
     and sticky constraints. Clipping and popup presentation are applied
     by the paint walk. Use {!layout_rect} when computing scroll extents. *)
 
+val paint_layout : t -> int -> Lui_paint.placement
+(** The exact placement hook consumed by the paint walk, including absolute
+    overrides and accumulated ancestor scroll/sticky translation. *)
+
 val presented_frame : t -> int -> Lui_paint.frame option
 
 val fit_child_hidden : t -> int -> bool

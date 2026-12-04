@@ -6,6 +6,7 @@ type channel =
   | Opacity
   | Frame
   | Scale
+  | Position
 
 type easing =
   | Linear
@@ -49,7 +50,7 @@ let color_default =
 
 let uses_spring record channel =
   match record.spring, channel with
-  | Some _, (Frame | Scale) -> true
+  | Some _, (Frame | Scale | Position) -> true
   | _ -> false
 
 let easing_of_string = function
@@ -101,16 +102,21 @@ module Spring = struct
     let omega = 2. *. Float.pi /. spring.response in
     omega, spring.damping
 
-  (* Fixed-dt semi-implicit (symplectic) Euler substeps: stable for any
-     frame cadence, exact in the small-step limit the analytic evaluator
-     pins down. *)
+  (* Fixed-dt semi-implicit (symplectic) Euler substeps. Stability needs
+     2·ζ·ω·h well below 2 — fast overdamped springs (small response,
+     damping ratio ≥ 1) would otherwise diverge at the default substep,
+     so the step shortens adaptively for those. *)
   let substep = 1. /. 240.
 
   let step spring ~target ~dt current =
     if dt <= 0. then current
     else begin
       let omega, zeta = coefficients spring in
-      let steps = max 1 (int_of_float (Float.ceil (dt /. substep))) in
+      let hmax =
+        if zeta *. omega <= 0. then substep
+        else Float.min substep (0.9 /. (2. *. zeta *. omega))
+      in
+      let steps = max 1 (int_of_float (Float.ceil (dt /. hmax))) in
       let h = dt /. float_of_int steps in
       let x = ref current.x and v = ref current.v in
       for _ = 1 to steps do

@@ -16,6 +16,7 @@ type channel =
   | Opacity
   | Frame  (** position and size — layout animation, FLIP measurement *)
   | Scale
+  | Position  (** Overlay-content origin only. [Frame] includes this channel. *)
 
 (** Timed easing curves. [Standard] is ease-out; [Emphasized]
     accelerates then settles. *)
@@ -63,7 +64,7 @@ val color_default : motion
 val uses_spring : motion -> channel -> bool
 (** Whether the channel animates with spring physics under this record:
     true when a spring is present and the channel is spatial
-    ([Frame]/[Scale]); color and opacity always use the timed curve. *)
+    ([Frame]/[Scale]/[Position]); color and opacity always use the timed curve. *)
 
 val easing_of_string : string -> easing option
 val string_of_easing : easing -> string

@@ -2783,7 +2783,7 @@ let test_vocab_batch2 () =
     (property_supported Popover AnchorValue);
   Alcotest.(check bool) "x on popover" true
     (property_supported Popover PopupX);
-  Alcotest.(check bool) "x rejected elsewhere" false
+  Alcotest.(check bool) "x admitted for overlay placement" true
     (property_supported Column PopupX);
   Alcotest.(check bool) "available-height on popover" true
     (property_supported Popover AvailableHeight);
@@ -3261,7 +3261,8 @@ let test_property_matrix_sync () =
               let expected =
                 property = Lui_protocol.AccessibilityIdentifier
                 || (kind <> Lui_protocol.Root
-                    && property = Lui_protocol.AlignmentValue)
+                    && List.mem property Lui_protocol.[AlignmentValue; PopupX; PopupY; Layer; ClampToOverlay;
+                        PositionEasing; PositionDuration; SpringResponse; SpringDamping; PointerDownEnabled])
                 || List.mem property allowed
               in
               Alcotest.(check bool)

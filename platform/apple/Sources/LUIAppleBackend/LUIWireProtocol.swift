@@ -149,7 +149,8 @@ enum LUIWireValue: Decodable, Equatable {
 
     func matches(_ property: LUIProperty, on kind: LUINodeKind) -> Bool {
         switch property {
-        case .focusWithinEnabled:
+        case .layer: return intValue != nil
+        case .focusWithinEnabled, .pointerDownEnabled, .clampToOverlay:
             return boolValue != nil
         case .virtualTotalCount:
             return intValue.map { $0 >= 0 } ?? false
@@ -189,7 +190,7 @@ enum LUIWireValue: Decodable, Equatable {
         case .paintOps:
             guard let operations = paintOperations else { return false }
             return operations.allSatisfy(\.isValid)
-        case .gap, .overscan, .resizeDuration, .image, .surface, .active, .columns,
+        case .gap, .overscan, .resizeDuration, .positionDuration, .image, .surface, .active, .columns,
              .paddingHorizontal, .paddingVertical,
              .paddingTop, .paddingRight, .paddingBottom, .paddingLeft,
              .borderWidth, .cornerRadius,
@@ -199,7 +200,7 @@ enum LUIWireValue: Decodable, Equatable {
             return value >= 0
         case .width, .height:
             return intValue.map { $0 >= 0 } ?? (stringValue == "auto")
-        case .resizeEasing:
+        case .resizeEasing, .positionEasing:
             guard let value = stringValue else { return false }
             return ["linear", "standard", "emphasized", "spring"].contains(value)
         case .resizeHandleOffset, .resizeOrigin, .sourceX, .sourceY, .sourceWidth, .sourceHeight,
@@ -209,7 +210,7 @@ enum LUIWireValue: Decodable, Equatable {
         case .minValue, .maxValue:
             guard let value = doubleValue else { return false }
             return value.isFinite
-        case .stepValue:
+        case .stepValue, .springResponse, .springDamping:
             guard let value = doubleValue else { return false }
             return value.isFinite && value > 0
         case .detents:
@@ -1749,7 +1750,7 @@ extension LUIWireValue {
             .hoverOpacity, .pressedOpacity, .disabledOpacity,
             .widthViewport, .heightViewport, .minWidthViewport, .maxWidthViewport,
             .minHeightViewport, .maxHeightViewport,
-            .popupX, .popupY, .availableHeight, .collisionPadding:
+            .popupX, .popupY, .springResponse, .springDamping, .availableHeight, .collisionPadding:
             return .double(Double(value))
         default:
             return self
