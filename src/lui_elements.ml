@@ -101,6 +101,28 @@ type input_kind = [ `text | `color | `time ]
 type popover_role = [ `dialog | `menu ]
 type swipe_edge = [ `leading | `trailing ]
 
+type paint_path_command = Lui_paint.path_command
+type paint_stroke_cap = Lui_paint.stroke_cap
+type paint_stroke_join = Lui_paint.stroke_join
+type paint_stroke_path = Lui_paint.stroke_path
+type paint_fill_path = Lui_paint.fill_path
+type paint_operation = Lui_paint.operation
+
+let stroke_path ~commands ~color ~width ~cap ~join =
+  Lui_paint.Stroke_path {
+    Lui_paint.stroke_commands = commands;
+    stroke_color = color;
+    stroke_width = width;
+    stroke_cap = cap;
+    stroke_join = join;
+  }
+
+let fill_path ~commands ~color =
+  Lui_paint.Fill_path {
+    Lui_paint.fill_commands = commands;
+    fill_color = color;
+  }
+
 (* Semantic tag families match [Lui_protocol.element_tag_supported]. *)
 type heading_level = [ `h1 | `h2 | `h3 | `h4 | `h5 | `h6 ]
 type toolbar_placement = [ `automatic | `bottom | `navigation | `principal | `primary_action | `secondary_action | `status | `confirmation_action | `cancellation_action | `destructive_action | `top_bar_leading | `top_bar_trailing ]
@@ -2094,6 +2116,20 @@ let number_stepper ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?ma
   apply_pointer_events context node ?on_context_menu ();
   attach context parent node;
   mount_children context node children;
+  node
+
+let paint ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ~ops ?ops_signal ?transition (_children : nothing list) : t =
+ fun context parent ->
+  let node = Lui_ui.create context Paint in
+  apply_universal ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?transition context node;
+  Lui_ui.value_property context node PaintOps (PaintOpsValue ops);
+  Option.iter
+    (fun source ->
+       Lui_ui.value_property_signal context node PaintOps
+         (owned_map context (fun operations -> PaintOpsValue operations) source))
+    ops_signal;
+  attach context parent node;
+
   node
 
 let progress ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ~value ?value_signal ?transition (_children : nothing list) : t =

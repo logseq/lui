@@ -36,6 +36,7 @@ type node_kind =
   | Checkbox
   | SwitchControl
   | Progress
+  | Paint
   | Divider
   | Scroll
   | ListContainer
@@ -154,6 +155,7 @@ type property =
   | HeadingLevel
   | Checked
   | ProgressValue
+  | PaintOps
   | OrientationValue
   | PlacementValue
   | SizeValue
@@ -337,6 +339,7 @@ type wire_value =
   | BoolValue of bool
   | IntValue of int
   | FloatValue of float
+  | PaintOpsValue of Lui_paint.operation list
 
 (* Pointer-level event payload shared by PressDetail, PointerDown,
    PointerUp and ContextMenuPress. [modifiers] uses the same bitmask as
@@ -984,6 +987,7 @@ let can_contain_children kind =
 
 let common_property_supported kind property =
   match property with
+  | PaintOps -> kind = Paint
   | VirtualViewportEpoch | VirtualRetentions | VirtualRetentionReleases -> kind = Scroll
   | VirtualOwnerNode | VirtualOwnerEpoch | VirtualRowKeys -> kind = VirtualList
   | ReadOnly -> List.mem kind [TextField; SecureField; Input; SearchField; Textarea; Combobox]
@@ -1759,6 +1763,7 @@ let property_value_supported property value =
   | Indeterminate, BoolValue _ -> true
   | ToggleDetailEnabled, BoolValue _ -> true
   | ProgressValue, FloatValue value -> is_finite value
+  | PaintOps, PaintOpsValue operations -> Lui_paint.valid_operations operations
   | OrientationValue, StringValue value -> orientation_supported value
   | PlacementValue, StringValue value -> placement_supported value
   | SizeValue, StringValue value -> control_size_supported value
@@ -1998,6 +2003,7 @@ let node_property_presence_supported kind ~definite ~possible =
     | RadioGroup | Tree | Toolbar -> [[AccessibilityLabel]]
     | Slider -> [[AccessibilityLabel]; [ProgressValue]]
     | Progress -> [[ProgressValue]]
+    | Paint -> [[PaintOps]]
     | Select | Combobox -> [[TextValue; PlaceholderValue]]
     | MenuItem -> [[TextValue; AccessibilityLabel]]
     | Accordion | Drawer | Sheet -> [[TextValue]]

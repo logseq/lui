@@ -41,7 +41,7 @@ const aliases = {
   resizable_width: ['width'], accordion_height: ['height'],
   toolbar_gap: ['gap'], toolbar_class: ['style-class'], toast_class: ['style-class'],
   list_marker: ['list-style'], at: ['x', 'y'],
-  level: ['heading-level'],
+  level: ['heading-level'], ops: ['paint-ops'],
 };
 
 export const typedViewSignature = `
@@ -49,7 +49,7 @@ type view_value =
   | ViewString | ViewBool | ViewInt | ViewFloat
   | ViewEnum of string list
   | ViewIcon of string list
-  | ViewToken | ViewAttributes | ViewFloatTuple of int
+  | ViewToken | ViewAttributes | ViewFloatTuple of int | ViewPaintOps
 
 type view_children = ViewList of string | ViewArguments of string list
 
@@ -212,6 +212,7 @@ export function typedViewSchema(schema, signature, implementation, {extension = 
   function domain(type) {
     const primitives = {string: 'ViewString', bool: 'ViewBool', int: 'ViewInt', float: 'ViewFloat',
       'file_picker_token': 'ViewToken', '(string * string) list': 'ViewAttributes',
+      'paint_operation list': 'ViewPaintOps',
       '(float * float * float * float)': '(ViewFloatTuple 4)'};
     if (primitives[type]) return primitives[type];
     if (type.startsWith('[') && type.endsWith(']')) {

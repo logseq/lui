@@ -973,6 +973,7 @@ internal object LuiKindRules {
             "virtual-generation" -> (value as? LuiWireValue.IntValue)?.value?.let { it > 0 && it <= Long.MAX_VALUE / 2 } == true
             "virtual-indices" -> value.stringValue?.let { luiVirtualIndices(it) != null } == true
             "virtual-scroll-index" -> value.intValue?.let { it >= -1 } == true
+            "paint-ops" -> (value as? LuiWireValue.PaintOps)?.operations?.all { it.valid } == true
             "scroll-target" -> value is LuiWireValue.Str
             "scroll-anchor" -> value.stringValue in setOf("top", "center", "bottom")
             "scroll-token" -> (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 && it <= Long.MAX_VALUE / 2 } == true

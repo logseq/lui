@@ -789,6 +789,69 @@ let apply_anchor_offset kind dom_node offset =
 (* queue_split defers a Split re-render to the batch epilogue: each render
    measures clientWidth, so running it per property op forced layout once
    per op on splits touched by several ops. *)
+let svg_number value = Printf.sprintf "%.17g" value
+
+let paint_command_d commands =
+  let piece = function
+    | Lui_paint.Move_to (x, y) ->
+      "M" ^ svg_number x ^ " " ^ svg_number y
+    | Lui_paint.Line_to (x, y) ->
+      "L" ^ svg_number x ^ " " ^ svg_number y
+    | Lui_paint.Cubic_to (x1, y1, x2, y2, x, y) ->
+      "C" ^ svg_number x1 ^ " " ^ svg_number y1 ^ " "
+      ^ svg_number x2 ^ " " ^ svg_number y2 ^ " "
+      ^ svg_number x ^ " " ^ svg_number y
+    | Lui_paint.Close -> "Z"
+  in
+  String.concat "" (List.map piece commands)
+
+let paint_cap_name = function
+  | `butt -> "butt"
+  | `round -> "round"
+  | `square -> "square"
+
+let paint_join_name = function
+  | `miter -> "miter"
+  | `round -> "round"
+  | `bevel -> "bevel"
+
+let clear_element_children element =
+  let rec loop () =
+    match W.Element.firstChild element with
+    | Some child ->
+      ignore (W.Element.removeChild child element);
+      loop ()
+    | None -> ()
+  in
+  loop ()
+
+let apply_paint_ops document dom_node operations =
+  match W.Element.querySelector "svg" dom_node with
+  | None -> invalid_arg "paint node is missing its SVG viewport"
+  | Some svg ->
+    clear_element_children svg;
+    let create tag =
+      W.Document.createElementNS "http://www.w3.org/2000/svg" tag document
+    in
+    List.iter
+      (fun operation ->
+         let path = create "path" in
+         let set name value = W.Element.setAttribute name value path in
+         (match operation with
+          | Lui_paint.Stroke_path stroke ->
+            set "d" (paint_command_d stroke.Lui_paint.stroke_commands);
+            set "fill" "none";
+            set "stroke" (Util.web_color_value stroke.Lui_paint.stroke_color);
+            set "stroke-width" (svg_number stroke.Lui_paint.stroke_width);
+            set "stroke-linecap" (paint_cap_name stroke.Lui_paint.stroke_cap);
+            set "stroke-linejoin" (paint_join_name stroke.Lui_paint.stroke_join)
+          | Lui_paint.Fill_path fill ->
+            set "d" (paint_command_d fill.Lui_paint.fill_commands);
+            set "fill" (Util.web_color_value fill.Lui_paint.fill_color);
+            set "stroke" "none");
+         W.Element.appendChild (W.Element.asNode path) svg)
+      operations
+
 let rec apply_property renderer queue_split node kind dom_node property
     value =
   let dom_node = property_surface kind dom_node property in
@@ -912,6 +975,7 @@ and apply_sheet_sizing dom_node value =
       set_style dom_node "max-width" "";
       set_style dom_node "margin-inline" ""
 
+
 and apply_secondary_property renderer queue_split node kind dom_node
     property value =
   match (property, value) with
@@ -927,6 +991,8 @@ and apply_secondary_property renderer queue_split node kind dom_node
       set_input_indeterminate (Util.text_control_node dom_node) mixed
   | ProgressValue, FloatValue value ->
       apply_progress_value renderer node kind dom_node value
+  | PaintOps, PaintOpsValue operations ->
+      apply_paint_ops renderer.web_document dom_node operations
   | MinValue, FloatValue value ->
       W.Element.setAttribute "min" (Js.Float.toString value)
         (Util.child_element dom_node 0)
@@ -1281,6 +1347,7 @@ let remove_property renderer queue_split node kind dom_node property =
        | PointerCapture ->
            W.Element.removeAttribute "data-pointer-capture" dom_node
        | TextValue -> apply_text_value renderer node kind dom_node ""
+       | PaintOps -> apply_paint_ops renderer.web_document dom_node []
        | ReadOnly -> W.HtmlInputElement.setReadOnly (Util.text_control_node dom_node) false
        | VirtualOverscan | VirtualItemExtent | VirtualTotalCount
        | VirtualGeneration | VirtualIndices | VirtualScrollIndex -> ()

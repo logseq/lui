@@ -174,6 +174,7 @@ type wire_value =
   | BoolValue of bool
   | IntValue of int
   | FloatValue of float
+  | PaintOpsValue of Lui_paint.operation list
 
 (* Pointer-level event payload shared by PressDetail, PointerDown,
    PointerUp and ContextMenuPress. [modifiers] uses the same bitmask as

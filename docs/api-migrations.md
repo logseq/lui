@@ -1,5 +1,45 @@
 # LUI API migration guide
 
+### Typed vector paint node
+
+`Lui_elements.paint` adds a leaf node for retained vector paint operations.
+The mandatory `~ops` argument is a typed `paint_operation list`; optional
+`~ops_signal` updates it reactively. Operations are flat and self-contained:
+`Stroke_path` carries path commands, color, positive width, cap and join;
+`Fill_path` carries path commands and color. Path commands are `Move_to`,
+`Line_to`, `Cubic_to` and `Close`. Coordinates are logical points in the
+paint element's local top-left coordinate space. Construct operations with
+the `stroke_path`/`fill_path` helpers or the `Lui_paint` record types:
+
+```ocaml
+Lui_elements.column [
+  Lui_elements.paint ~width:120 ~height:32
+    ~ops:[
+      Lui_elements.stroke_path
+        ~commands:[Lui_paint.Move_to (2., 30.); Lui_paint.Cubic_to (30., 2., 90., 2., 118., 30.)]
+        ~color:"accent" ~width:2. ~cap:`round ~join:`round;
+    ]
+    [];
+]
+```
+
+The wire representation is structured typed JSON rather than an opaque
+renderer-specific string: the `paint-ops` property is an array of operation
+objects whose commands are tagged `move-to`, `line-to`, `cubic-to` or
+`close`. Decode rejects malformed or non-finite numeric coordinates;
+canonical admission also requires a non-empty color, finite positive stroke
+width, and a known cap/join. Empty operation lists are valid and clear the
+surface. Transforms, text painting, gradients, save/restore state and
+mutable painter state are intentionally outside this v1 contract.
+
+Web replays the operations as inline SVG paths. Apple replays them as
+SwiftUI `Path` shapes. Android replays them on a Compose `Canvas`. Existing
+applications are unaffected; no migration is required unless they consumed
+the wire format directly, in which case they must treat object/array
+property values as valid wire values rather than assuming every value is a
+scalar.
+
+
 ### Motion vocabulary, spring transitions, and the tab strip (ADR 0008)
 
 Three additions, all backward compatible:

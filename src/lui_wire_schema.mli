@@ -17,7 +17,7 @@ type view_value =
   | ViewString | ViewBool | ViewInt | ViewFloat
   | ViewEnum of string list
   | ViewIcon of string list
-  | ViewToken | ViewAttributes | ViewFloatTuple of int
+  | ViewToken | ViewAttributes | ViewFloatTuple of int | ViewPaintOps
 
 type view_children = ViewList of string | ViewArguments of string list
 

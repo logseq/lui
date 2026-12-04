@@ -51,6 +51,7 @@ let encode_value value =
        || String.contains encoded 'E'
     then encoded
     else encoded ^ ".0"
+  | PaintOpsValue operations -> Lui_paint.encode operations
 
 let add_int buffer value = Buffer.add_string buffer (string_of_int value)
 
@@ -200,6 +201,7 @@ type d_value =
   | DString of string
   | DBool of bool
   | DNum of string
+  | DJson of string
 
 let d_value c =
   match d_peek c with
@@ -248,6 +250,14 @@ and d_skip_members c close =
   in
   loop ()
 
+let d_any_value c =
+  match d_peek c with
+  | '[' | '{' ->
+    let start = c.d_pos in
+    d_skip_value c;
+    DJson (String.sub c.d_src start (c.d_pos - start))
+  | _ -> d_value c
+
 let op_scalar_field = function
   | "op" | "id" | "kind" | "identifier" | "fingerprint" | "property" | "value"
   | "parent" | "child" | "index" ->
@@ -265,7 +275,7 @@ let d_fields c =
       let name = d_string c in
       d_expect_char c ':';
       let acc =
-        if op_scalar_field name then (name, d_value c) :: acc
+        if op_scalar_field name then (name, d_any_value c) :: acc
         else begin
           d_skip_value c;
           acc
@@ -327,9 +337,10 @@ let f_int name fields =
     | None -> dfail ("field " ^ name ^ " must be an integer"))
   | _ -> dfail ("field " ^ name ^ " must be a number")
 
-let wire_of_field = function
+let wire_of_scalar = function
   | DString s -> StringValue s
   | DBool b -> BoolValue b
+  | DJson _ -> dfail "extension values do not support structured payloads"
   | DNum text ->
     let float_syntax =
       String.exists
@@ -345,6 +356,14 @@ let wire_of_field = function
       | Some i -> IntValue i
       | None -> dfail ("invalid int " ^ text)
 
+let wire_of_field property value =
+  match property, value with
+  | PaintOps, DJson source ->
+    (try PaintOpsValue (Lui_paint.decode source) with
+     | Lui_paint.Parse_error message -> dfail message)
+  | _, DJson _ -> dfail "unexpected structured wire value"
+  | _, scalar -> wire_of_scalar scalar
+
 let op_of_fields fields =
   match f_str "op" fields with
   | "create-node" ->
@@ -357,17 +376,18 @@ let op_of_fields fields =
   | "drop-node" -> DropNode (f_int "id" fields)
   | "detach-subtree" -> DetachSubtree (f_int "id" fields)
   | "set-prop" ->
+    let property = property_of_name (f_str "property" fields) in
     SetProp
       ( f_int "id" fields,
-        property_of_name (f_str "property" fields),
-        wire_of_field (field "value" fields) )
+        property,
+        wire_of_field property (field "value" fields) )
   | "remove-prop" ->
     RemoveProp (f_int "id" fields, property_of_name (f_str "property" fields))
   | "set-extension-prop" ->
     SetExtensionProp
       ( f_int "id" fields,
         f_str "property" fields,
-        wire_of_field (field "value" fields) )
+        wire_of_scalar (field "value" fields) )
   | "remove-extension-prop" ->
     RemoveExtensionProp (f_int "id" fields, f_str "property" fields)
   | "insert-child" ->

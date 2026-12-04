@@ -130,10 +130,13 @@ enum LUIWireValue: Decodable, Equatable {
     case bool(Bool)
     case int(Int)
     case double(Double)
+    case paintOps([LUIPaintOperation])
 
     init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer()
-        if let decoded = try? value.decode(String.self) {
+        if let decoded = try? value.decode([LUIPaintOperation].self) {
+            self = .paintOps(decoded)
+        } else if let decoded = try? value.decode(String.self) {
             self = .string(decoded)
         } else if let decoded = try? value.decode(Bool.self) {
             self = .bool(decoded)
@@ -183,6 +186,9 @@ enum LUIWireValue: Decodable, Equatable {
             return value.isFinite && value >= 0
         case .progressValue:
             return doubleValue != nil
+        case .paintOps:
+            guard let operations = paintOperations else { return false }
+            return operations.allSatisfy(\.isValid)
         case .gap, .overscan, .resizeDuration, .image, .surface, .active, .columns,
              .paddingHorizontal, .paddingVertical,
              .paddingTop, .paddingRight, .paddingBottom, .paddingLeft,
@@ -1767,6 +1773,11 @@ extension LUIWireValue {
 
     var doubleValue: Double? {
         guard case let .double(value) = self else { return nil }
+        return value
+    }
+
+    var paintOperations: [LUIPaintOperation]? {
+        guard case let .paintOps(value) = self else { return nil }
         return value
     }
 }
