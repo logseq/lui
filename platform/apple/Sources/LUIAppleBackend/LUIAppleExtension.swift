@@ -502,6 +502,7 @@ extension LUIWireValue {
         case let .bool(value): .bool(value)
         case let .int(value): .int(value)
         case let .double(value): .double(value)
+        case .paintOps: preconditionFailure("paint operations are not extension values")
         }
     }
 }

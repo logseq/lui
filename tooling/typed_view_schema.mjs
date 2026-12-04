@@ -41,7 +41,7 @@ const aliases = {
   resizable_width: ['width'], accordion_height: ['height'],
   toolbar_gap: ['gap'], toolbar_class: ['style-class'], toast_class: ['style-class'],
   list_marker: ['list-style'], at: ['x', 'y'],
-  level: ['heading-level'],
+  level: ['heading-level'], ops: ['paint-ops'],
 };
 
 export const typedViewSignature = `
@@ -49,7 +49,7 @@ type view_value =
   | ViewString | ViewBool | ViewInt | ViewFloat
   | ViewEnum of string list
   | ViewIcon of string list
-  | ViewToken | ViewAttributes | ViewFloatTuple of int
+  | ViewToken | ViewAttributes | ViewFloatTuple of int | ViewPaintOps
 
 type view_children = ViewList of string | ViewArguments of string list
 
@@ -212,6 +212,7 @@ export function typedViewSchema(schema, signature, implementation, {extension = 
   function domain(type) {
     const primitives = {string: 'ViewString', bool: 'ViewBool', int: 'ViewInt', float: 'ViewFloat',
       'file_picker_token': 'ViewToken', '(string * string) list': 'ViewAttributes',
+      'paint_operation list': 'ViewPaintOps',
       '(float * float * float * float)': '(ViewFloatTuple 4)'};
     if (primitives[type]) return primitives[type];
     if (type.startsWith('[') && type.endsWith(']')) {
@@ -375,6 +376,13 @@ export function typedViewSchema(schema, signature, implementation, {extension = 
       const alignment = functions.get('align');
       if (!alignment || alignment.length !== 3 || alignment[1] !== 't' || alignment[2] !== 't') {
         throw new Error('unknown typed alignment modifier');
+      }
+      for (const [name, value] of [
+        ['x', 'ViewFloat'], ['y', 'ViewFloat'], ['layer', 'ViewInt'], ['clamp-to-overlay', 'ViewBool'],
+        ['position-duration', 'ViewInt'], ['position-easing', domain('resize_easing')],
+        ['spring-response', 'ViewFloat'], ['spring-damping', 'ViewFloat'],
+      ]) {
+        props.set(properties.get(name), {value, required: false});
       }
       props.set(properties.get('alignment'), {value: domain(alignment[0]), required: false});
     }

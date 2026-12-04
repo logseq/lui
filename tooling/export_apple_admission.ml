@@ -21,12 +21,22 @@ let () =
   let values = List.map (fun s -> StringValue s) (List.sort_uniq String.compare !literals)
     @ [BoolValue false; BoolValue true]
     @ List.map (fun n -> IntValue n) [-1; 0; 1; 4; 6; 7; 246; 1000; 1001; 2147483647; 2147483648]
-    @ List.map (fun f -> FloatValue f) [-1.; 0.; 0.4; 0.7; 1.; 246.; 1000.] in
+    @ List.map (fun f -> FloatValue f) [-1.; 0.; 0.4; 0.7; 1.; 246.; 1000.]
+    @ [PaintOpsValue
+         [Lui_paint_ops.Stroke_path {
+            Lui_paint_ops.stroke_commands = [Lui_paint_ops.Move_to (0., 0.); Lui_paint_ops.Line_to (1., 1.)];
+            stroke_color = "foreground";
+            stroke_width = 1.;
+            stroke_cap = `round;
+            stroke_join = `round;
+          }]] in
   let json_value = function
     | StringValue s -> `Assoc ["type", `String "string"; "value", `String s]
     | BoolValue b -> `Assoc ["type", `String "bool"; "value", `Bool b]
     | IntValue n -> `Assoc ["type", `String "int"; "value", `Int n]
-    | FloatValue f -> `Assoc ["type", `String "float"; "value", `Float f] in
+    | FloatValue f -> `Assoc ["type", `String "float"; "value", `Float f]
+    | PaintOpsValue operations ->
+      `Assoc ["type", `String "paint-ops"; "value", `String (Lui_paint_ops.encode operations)] in
   let verdict predicate = `String (String.concat "" (List.map (fun v -> if predicate v then "1" else "0") values)) in
   let properties = Lui_wire_schema.all_properties in
   let kinds = Lui_wire_schema.all_node_kinds in

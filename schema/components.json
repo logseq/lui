@@ -255,6 +255,9 @@
     }
   },
   "mandatoryParameters": {
+    "paint": [
+      "ops"
+    ],
     "button": [
       "text"
     ],
@@ -754,6 +757,10 @@
       "status": "supported"
     },
     {
+      "name": "paint",
+      "status": "supported"
+    },
+    {
       "name": "text-field",
       "status": "supported"
     },
@@ -1033,6 +1040,12 @@
       "lg": "Progress",
       "wire": "progress",
       "swift": "progress",
+      "container": false
+    },
+    {
+      "lg": "Paint",
+      "wire": "paint",
+      "swift": "paint",
       "container": false
     },
     {
@@ -1571,6 +1584,11 @@
       "lg": "ProgressValue",
       "wire": "value",
       "swift": "progressValue"
+    },
+    {
+      "lg": "PaintOps",
+      "wire": "paint-ops",
+      "swift": "paintOps"
     },
     {
       "lg": "OrientationValue",
@@ -2418,6 +2436,42 @@
       "lg": "PressedIconOpacity",
       "wire": "pressed-icon-opacity",
       "swift": "pressedIconOpacity"
+    },
+    {
+      "lg": "Layer",
+      "wire": "layer",
+      "swift": "layer"
+    },
+    {
+      "lg": "ClampToOverlay",
+      "wire": "clamp-to-overlay",
+      "swift": "clampToOverlay"
+    },
+    {
+      "lg": "PositionDuration",
+      "wire": "position-duration",
+      "swift": "positionDuration"
+    },
+    {
+      "lg": "PositionEasing",
+      "wire": "position-easing",
+      "swift": "positionEasing"
+    },
+    {
+      "lg": "SpringResponse",
+      "wire": "spring-response",
+      "swift": "springResponse"
+    },
+    {
+      "lg": "SpringDamping",
+      "wire": "spring-damping",
+      "swift": "springDamping"
+    },
+    {
+      "lg": "PointerDownEnabled",
+      "wire": "pointer-down-enabled",
+      "swift": "pointerDownEnabled"
+
     }
   ],
   "events": [
@@ -2838,6 +2892,9 @@
     ]
   },
   "kindExtraProperties": {
+    "paint": [
+      "paint-ops"
+    ],
     "image": [
       "image-fit"
     ],

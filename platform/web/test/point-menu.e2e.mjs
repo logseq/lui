@@ -92,6 +92,7 @@ test("dropdown-menu x/y mounts at a computed point away from any DOM parent", as
       top: rect.top,
       inPortal: Boolean(el.closest(".lui-popup-portal")),
       inHost: Boolean(el.closest("#host")),
+      hasOverlayCoordinates: el.matches("[data-overlay-x], [data-overlay-y]"),
       availableWidth: el.style.getPropertyValue("--lui-popup-available-width").trim(),
       availableHeight: el.style.getPropertyValue("--lui-popup-available-height").trim(),
       hidden: el.getAttribute("data-hidden"),
@@ -101,6 +102,7 @@ test("dropdown-menu x/y mounts at a computed point away from any DOM parent", as
   // carries the clamp channel values like a popover ~at.
   assert.equal(bounds.left, 64)
   assert.equal(bounds.top, 96)
+  assert.equal(bounds.hasOverlayCoordinates, false)
   assert.ok(bounds.availableWidth.length > 0)
   assert.ok(bounds.availableHeight.length > 0)
   // The surface lives in the popup portal — not under the retained parent

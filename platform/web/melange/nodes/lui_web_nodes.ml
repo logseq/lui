@@ -43,6 +43,7 @@ let base_class_name kind =
   | Checkbox -> "lui-checkbox"
   | SwitchControl -> "lui-switch"
   | Progress -> "lui-progress"
+  | Paint -> "lui-paint"
   | Divider -> "lui-separator"
   | Scroll -> "lui-scroll"
   | ListContainer -> "lui-list"
@@ -394,6 +395,16 @@ let create_alert_node renderer =
     [ Util.element document "div" "lui-alert-title" [] [];
       Util.element document "div" "lui-alert-content" [] [] ]
 
+let create_paint_node renderer =
+  let document = renderer.web_document in
+  let svg =
+    W.Document.createElementNS "http://www.w3.org/2000/svg" "svg" document
+  in
+  List.iter
+    (fun (name, value) -> W.Element.setAttribute name value svg)
+    [ ("width", "100%"); ("height", "100%"); ("aria-hidden", "true") ];
+  Util.element document "div" "lui-paint" [] [ svg ]
+
 let create_bubble_node renderer =
   let document = renderer.web_document in
   Util.element document "div" "lui-bubble"
@@ -419,6 +430,7 @@ let platform_node renderer kind =
   | BottomTabs -> create_bottom_tabs_node renderer
   | Accordion -> create_accordion_node renderer
   | Alert -> create_alert_node renderer
+  | Paint -> create_paint_node renderer
   | Bubble -> create_bubble_node renderer
   | Dialog | Sheet -> create_modal_node renderer kind
   | Split -> create_split_node renderer

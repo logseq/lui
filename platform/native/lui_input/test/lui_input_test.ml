@@ -281,6 +281,7 @@ let test_modal_replaces_menu () =
   Alcotest.(check bool) "dismissing the dialog restores the menu opener" true
     (List.exists (function `Focus (4, _) -> true | _ -> false) exit)
 
+
 let test_modal_press_swallow_and_dismiss () =
   let store = base_store () in
   (* modal dialog: a press outside its subtree is swallowed *)
@@ -1517,6 +1518,7 @@ let () =
           Alcotest.test_case "portaled modal popover" `Quick
             test_portaled_modal_popover;
           Alcotest.test_case "modal replaces menu" `Quick test_modal_replaces_menu;
+
           Alcotest.test_case "press gate" `Quick
             test_modal_press_swallow_and_dismiss;
           Alcotest.test_case "escape" `Quick test_escape_peels ] );

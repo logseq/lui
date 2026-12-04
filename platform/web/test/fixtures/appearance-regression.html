@@ -45,6 +45,7 @@ const TAGS = { string: 0, boolean: 1, int: 2, float: 3 }
 // float tag or apply_batch rejects the batch.
 const FLOATS = new Set([
   "opacity",
+  "x", "y", "spring-response", "spring-damping",
   "letter-spacing",
   "inset", "inset-top", "inset-right", "inset-bottom", "inset-left",
   "hover-opacity", "pressed-opacity", "disabled-opacity",
@@ -173,11 +174,19 @@ document.querySelector("#remove-base").onclick = () => {
   for (const name of ["background", "foreground", "border-color", "opacity"]) unset(explicit, name)
   flush()
 }
+const floating = {}
+if (new URLSearchParams(location.search).has("floating")) {
+  const desktop = create("overlay", root, {width: 180, height: 100, padding: 10})
+  create("box", desktop, {width: 140, height: 80})
+  const surface = create("box", desktop, {x: -4, y: 5, width: 40, height: 24, layer: 2, "pointer-enabled": true})
+  const other = create("box", desktop, {x: 0, y: 5, width: 40, height: 24, "pointer-enabled": true})
+  Object.assign(floating, {desktop, surface, other})
+}
 flush()
 Web.mount(renderer, root, host)
 
 window.probe = {
-  typography, positioned, interactive, explicit, menuItems,
+  typography, positioned, interactive, explicit, menuItems, ...floating,
   set, unset, flush,
 }
 </script>

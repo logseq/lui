@@ -101,6 +101,28 @@ type input_kind = [ `text | `color | `time ]
 type popover_role = [ `dialog | `menu ]
 type swipe_edge = [ `leading | `trailing ]
 
+type paint_path_command = Lui_paint_ops.path_command
+type paint_stroke_cap = Lui_paint_ops.stroke_cap
+type paint_stroke_join = Lui_paint_ops.stroke_join
+type paint_stroke_path = Lui_paint_ops.stroke_path
+type paint_fill_path = Lui_paint_ops.fill_path
+type paint_operation = Lui_paint_ops.operation
+
+let stroke_path ~commands ~color ~width ~cap ~join =
+  Lui_paint_ops.Stroke_path {
+    Lui_paint_ops.stroke_commands = commands;
+    stroke_color = color;
+    stroke_width = width;
+    stroke_cap = cap;
+    stroke_join = join;
+  }
+
+let fill_path ~commands ~color =
+  Lui_paint_ops.Fill_path {
+    Lui_paint_ops.fill_commands = commands;
+    fill_color = color;
+  }
+
 (* Semantic tag families match [Lui_protocol.element_tag_supported]. *)
 type heading_level = [ `h1 | `h2 | `h3 | `h4 | `h5 | `h6 ]
 type toolbar_placement = [ `automatic | `bottom | `navigation | `principal | `primary_action | `secondary_action | `status | `confirmation_action | `cancellation_action | `destructive_action | `top_bar_leading | `top_bar_trailing ]
@@ -879,6 +901,7 @@ let register_press_detail context node handler =
   ignore (on_event context node is_press_detail (typed_handler "on_press_detail" Lui_event_payloads.on_press_detail handler))
 
 let register_pointer_down context node handler =
+  enable context node PointerDownEnabled;
   enable context node PointerEnabled;
   require_event_supported context node
     (PointerDown (node, pointer_detail_probe))
@@ -1566,6 +1589,44 @@ let bind_properties context node apply source =
 let remove_properties context node properties =
   List.iter (Lui_runtime.remove_prop context.Lui_ui.ui_application node) properties
 
+let overlay_child ?x ?x_signal ?y ?y_signal ?layer ?layer_signal
+    ?clamp_to_overlay ?clamp_to_overlay_signal ?motion ?motion_signal (child : t) : t =
+ fun context parent ->
+  let node = child context parent in
+  let standard id = Lui_runtime.extension_identifier context.ui_application id = None in
+  if Option.fold ~none:false ~some:(fun id -> standard id && Lui_ui.node_kind context id = Overlay) parent
+     && standard node then begin
+    let timing = function
+      | Some (m : Lui_motion.motion) when List.exists
+          (function Lui_motion.Position | Frame -> true | _ -> false) m.channels ->
+          Lui_ui.int_property context node PositionDuration (max 0 m.duration_ms);
+          (match m.spring with
+           | Some s ->
+               Lui_ui.string_property context node PositionEasing "spring";
+               Lui_ui.float_property context node SpringResponse s.response;
+               Lui_ui.float_property context node SpringDamping s.damping
+           | None ->
+               Lui_ui.string_property context node PositionEasing (Lui_motion.string_of_easing m.easing);
+               remove_properties context node [SpringResponse; SpringDamping])
+      | _ -> remove_properties context node [PositionDuration; PositionEasing; SpringResponse; SpringDamping]
+    in
+    (match motion_signal with
+     | Some source -> bind_properties context node timing source
+     | None -> Option.iter (fun m -> timing (Some m)) motion);
+    let axis prop static signal =
+      match signal with
+      | Some source -> Lui_ui.float_property_signal context node prop source
+      | None -> Option.iter (Lui_ui.float_property context node prop) static in
+    (match Lui_ui.node_kind context node with
+     | Popover | DropdownMenu -> () (* these kinds own their point anchor *)
+     | _ -> axis PopupX x x_signal; axis PopupY y y_signal);
+    Option.iter (Lui_ui.int_property context node Layer) layer;
+    Option.iter (Lui_ui.int_property_signal context node Layer) layer_signal;
+    Option.iter (Lui_ui.bool_property context node ClampToOverlay) clamp_to_overlay;
+    Option.iter (Lui_ui.bool_property_signal context node ClampToOverlay) clamp_to_overlay_signal
+  end;
+  node
+
 let make_split_sizing_applier context node =
   let previous = ref None in
   fun sizing ->
@@ -2094,6 +2155,20 @@ let number_stepper ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?ma
   apply_pointer_events context node ?on_context_menu ();
   attach context parent node;
   mount_children context node children;
+  node
+
+let paint ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ~ops ?ops_signal ?transition (_children : nothing list) : t =
+ fun context parent ->
+  let node = Lui_ui.create context Paint in
+  apply_universal ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?transition context node;
+  Lui_ui.value_property context node PaintOps (PaintOpsValue ops);
+  Option.iter
+    (fun source ->
+       Lui_ui.value_property_signal context node PaintOps
+         (owned_map context (fun operations -> PaintOpsValue operations) source))
+    ops_signal;
+  attach context parent node;
+
   node
 
 let progress ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ~value ?value_signal ?transition (_children : nothing list) : t =

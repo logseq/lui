@@ -317,6 +317,14 @@ internal object LuiKindRules {
             return (property == "theme" && value is LuiWireValue.Str) ||
                 (property == "theme-mode" && value.stringValue in themeModes)
         }
+        when (property) {
+            "x", "y" -> return value.numberValue?.isFinite() == true
+            "layer" -> return value.intValue != null
+            "clamp-to-overlay", "pointer-down-enabled" -> return value.boolValue != null
+            "position-duration" -> return value.intValue?.let { it >= 0 } == true
+            "position-easing" -> return value.stringValue in setOf("linear", "standard", "emphasized", "spring")
+            "spring-response", "spring-damping" -> return value.numberValue?.let { it.isFinite() && it > 0 } == true
+        }
         if (kind == LuiNodeKind.contextMenu) return false
         // The pointer-detail family is opt-in via `pointer-enabled`, honored
         // on every kind that renders.
@@ -591,9 +599,6 @@ internal object LuiKindRules {
                     (kind == LuiNodeKind.dropdownMenu ||
                         kind == LuiNodeKind.tooltip ||
                         kind == LuiNodeKind.popover)
-            "x", "y" ->
-                value.numberValue?.isFinite() == true &&
-                    (kind == LuiNodeKind.popover || kind == LuiNodeKind.dropdownMenu)
             "available-height" ->
                 value.numberValue?.let { it.isFinite() && it >= 0 } == true &&
                     kind == LuiNodeKind.popover
@@ -973,6 +978,7 @@ internal object LuiKindRules {
             "virtual-generation" -> (value as? LuiWireValue.IntValue)?.value?.let { it > 0 && it <= Long.MAX_VALUE / 2 } == true
             "virtual-indices" -> value.stringValue?.let { luiVirtualIndices(it) != null } == true
             "virtual-scroll-index" -> value.intValue?.let { it >= -1 } == true
+            "paint-ops" -> (value as? LuiWireValue.PaintOps)?.operations?.all { it.valid } == true
             "scroll-target" -> value is LuiWireValue.Str
             "scroll-anchor" -> value.stringValue in setOf("top", "center", "bottom")
             "scroll-token" -> (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 && it <= Long.MAX_VALUE / 2 } == true

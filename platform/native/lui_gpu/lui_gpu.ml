@@ -587,6 +587,25 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
               clip2 = no_clip; clip2_radii = no_clip_radii;
               clip3 = no_clip; clip3_radii = no_clip_radii }
             (Some img))
+      | Vector v ->
+        if not (rect_empty v.vbounds) then
+          Array.iter
+            (fun span ->
+              if span.vsalpha > 0. && not (rect_empty span.vsrect) then begin
+                let cr, cg, cb, ca = straight v.vcolor in
+                add
+                  { rect = f4_of_rect span.vsrect;
+                    radii = (0., 0., 0., 0.); inner = (0., 0., 0., 0.);
+                    color = (cr, cg, cb, ca *. span.vsalpha);
+                    color2 = (0., 0., 0., 0.); border = (0., 0., 0., 0.);
+                    grad = (0., 0., 0., 0.); uv = (0., 0., 0., 0.);
+                    clip = no_clip; clip_radii = no_clip_radii;
+                    params = (kind_fill, 0., paint_code Solid, opacity v.vopacity);
+                    clip2 = no_clip; clip2_radii = no_clip_radii;
+                    clip3 = no_clip; clip3_radii = no_clip_radii }
+                  None
+              end)
+            v.vspans
       | Effect ed ->
         if not (rect_empty ed.edrect) && ed.edindex >= 0
            && ed.edindex < Array.length effects

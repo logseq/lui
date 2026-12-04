@@ -14,3 +14,8 @@
  (name test_lui_indexed_sequence)
  (modules test_lui_indexed_sequence)
  (libraries lui alcotest))
+
+(test
+ (name test_lui_motion)
+ (modules test_lui_motion)
+ (libraries lui alcotest))

@@ -67,6 +67,30 @@ let test_pixel_checks () =
   Alcotest.(check bool) "border red low" true (let r, _, _, _ = px 13 30 in r < 40);
   Alcotest.(check (list int)) "outside corner" [ 255; 255; 255; 255 ] (rgba (px 13 11))
 
+let test_vector_pixels () =
+  let spans =
+    [ { vsrect = rect 2. 2. 3. 1.; vsalpha = 1. };
+      { vsrect = rect 5. 2. 1. 1.; vsalpha = 0.5 } ]
+  in
+  let s =
+    scene ~w:8 ~h:6
+      [ ivector spans (rect 2. 2. 4. 1.) (color 255 0 0 255) ]
+  in
+  let img = Lui_raster.render ~workers:1 ~scene:s () in
+  let px x y =
+    let i = y * img.Lui_raster.Image.stride + 4 * x in
+    ( Char.code (Bytes.get img.Lui_raster.Image.pix (i + 2)),
+      Char.code (Bytes.get img.Lui_raster.Image.pix (i + 1)),
+      Char.code (Bytes.get img.Lui_raster.Image.pix i),
+      Char.code (Bytes.get img.Lui_raster.Image.pix (i + 3)) )
+  in
+  Alcotest.(check (list int)) "covered vector pixel" [ 255; 0; 0; 255 ]
+    (let r, g, b, a = px 3 2 in [ r; g; b; a ]);
+  Alcotest.(check (list int)) "coverage alpha composites" [ 255; 128; 128; 255 ]
+    (let r, g, b, a = px 5 2 in [ r; g; b; a ]);
+  Alcotest.(check (list int)) "outside vector" [ 255; 255; 255; 255 ]
+    (let r, g, b, a = px 1 2 in [ r; g; b; a ])
+
 let test_glyph_run_opacity () =
   List.iter (fun (colored,subpixel) -> List.iter (fun paint -> List.iter (fun glyph_alpha ->
     let mask=Atlas.create ~bpp:1 ~w:1 ~h:1
@@ -228,6 +252,10 @@ let test_bands () =
           | Effect e -> Effect { e with edrect = sc e.edrect; edradii = rs e.edradii }
           | Push_clip c -> Push_clip { c with crect = sc c.crect; cradii = rs c.cradii }
           | Glyphs g -> Glyphs g
+          | Vector v ->
+            Vector
+              { v with vbounds = sc v.vbounds;
+                       vspans = Array.map (fun span -> { span with vsrect = sc span.vsrect }) v.vspans }
           | Pop_clip -> Pop_clip)
         s.ops;
     let a = Lui_raster.render ~workers:1 ~scene:s () in
@@ -1284,6 +1312,7 @@ let () =
             test_inset_shadow_pixels;
           Alcotest.test_case "thin line coverage" `Quick
             test_thin_line_coverage;
+          Alcotest.test_case "vector spans" `Quick test_vector_pixels;
           Alcotest.test_case "opaque mask coverage" `Quick
             test_opaque_mask_coverage;
           Alcotest.test_case "oklab gradient" `Quick test_oklab_gradient;

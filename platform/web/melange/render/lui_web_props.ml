@@ -789,6 +789,117 @@ let apply_anchor_offset kind dom_node offset =
 (* queue_split defers a Split re-render to the batch epilogue: each render
    measures clientWidth, so running it per property op forced layout once
    per op on splits touched by several ops. *)
+let svg_number value = Printf.sprintf "%.17g" value
+
+let paint_command_d commands =
+  let piece = function
+    | Lui_paint_ops.Move_to (x, y) ->
+      "M" ^ svg_number x ^ " " ^ svg_number y
+    | Lui_paint_ops.Line_to (x, y) ->
+      "L" ^ svg_number x ^ " " ^ svg_number y
+    | Lui_paint_ops.Cubic_to (x1, y1, x2, y2, x, y) ->
+      "C" ^ svg_number x1 ^ " " ^ svg_number y1 ^ " "
+      ^ svg_number x2 ^ " " ^ svg_number y2 ^ " "
+      ^ svg_number x ^ " " ^ svg_number y
+    | Lui_paint_ops.Close -> "Z"
+  in
+  String.concat "" (List.map piece commands)
+
+let paint_cap_name = function
+  | `butt -> "butt"
+  | `round -> "round"
+  | `square -> "square"
+
+let paint_join_name = function
+  | `miter -> "miter"
+  | `round -> "round"
+  | `bevel -> "bevel"
+
+let clear_element_children element =
+  let rec loop () =
+    match W.Element.firstChild element with
+    | Some child ->
+      ignore (W.Element.removeChild child element);
+      loop ()
+    | None -> ()
+  in
+  loop ()
+
+let apply_paint_ops document dom_node operations =
+  match W.Element.querySelector "svg" dom_node with
+  | None -> invalid_arg "paint node is missing its SVG viewport"
+  | Some svg ->
+    clear_element_children svg;
+    let create tag =
+      W.Document.createElementNS "http://www.w3.org/2000/svg" tag document
+    in
+    List.iter
+      (fun operation ->
+         let path = create "path" in
+         let set name value = W.Element.setAttribute name value path in
+         (match operation with
+          | Lui_paint_ops.Stroke_path stroke ->
+            set "d" (paint_command_d stroke.Lui_paint_ops.stroke_commands);
+            set "fill" "none";
+            set "stroke" (Util.web_color_value stroke.Lui_paint_ops.stroke_color);
+            set "stroke-width" (svg_number stroke.Lui_paint_ops.stroke_width);
+            set "stroke-linecap" (paint_cap_name stroke.Lui_paint_ops.stroke_cap);
+            set "stroke-linejoin" (paint_join_name stroke.Lui_paint_ops.stroke_join)
+          | Lui_paint_ops.Fill_path fill ->
+            set "d" (paint_command_d fill.Lui_paint_ops.fill_commands);
+            set "fill" (Util.web_color_value fill.Lui_paint_ops.fill_color);
+            set "stroke" "none");
+         W.Element.appendChild (W.Element.asNode path) svg)
+      operations
+
+(* CSS resolves the overlay's grid-area percentages on resize. Only a
+   clamped child needs its own border-box extent as well. Observe it once
+   rather than reading layout on every pointer-driven position update. *)
+let observe_overlay_extent renderer node child =
+  if not (W.Element.hasAttribute "data-lui-overlay-observed" child) then begin
+    W.Element.setAttribute "data-lui-overlay-observed" "" child;
+    let measure () =
+      let bounds = W.Element.getBoundingClientRect child in
+      set_style child "--lui-child-w" (Js.Float.toString (W.DomRect.width bounds) ^ "px");
+      set_style child "--lui-child-h" (Js.Float.toString (W.DomRect.height bounds) ^ "px")
+    in
+    let observer = Webapi.ResizeObserver.make (fun _ -> measure ()) in
+    Webapi.ResizeObserver.observe observer child;
+    let previous = Hashtbl.find_opt renderer.web_cleanups node in
+    Hashtbl.replace renderer.web_cleanups node (fun () ->
+      Webapi.ResizeObserver.disconnect observer;
+      Option.iter (fun cleanup -> cleanup ()) previous)
+  end
+
+(* CSS transitions use the current presented position on a retarget. Sample
+   the same spring response as the native host as a CSS linear() curve;
+   the browser owns scheduling and no DOM reads are needed for a move. *)
+let overlay_motion renderer node element =
+  let easing = Store.string_property renderer node PositionEasing in
+  let duration = Store.int_property renderer node PositionDuration 0 in
+  let ms, curve =
+    match easing with
+    | "spring" ->
+        let spring = Lui_motion.spring
+          ~response:(Store.float_property renderer node SpringResponse 0.28)
+          ~damping:(Store.float_property renderer node SpringDamping 0.8) in
+        let omega, zeta = Lui_motion.Spring.coefficients spring in
+        let rate = if zeta <= 1. then zeta *. omega
+          else omega /. (zeta +. sqrt (zeta *. zeta -. 1.)) in
+        let seconds = min 10. (max 0.05 (8. /. rate)) in
+        let samples = List.init 101 (fun index ->
+          if index = 100 then "1" else Js.Float.toString
+            (Lui_motion.Spring.eval spring ~target:1. ~x0:0. ~v0:0.
+               ~t:(seconds *. float index /. 100.))) in
+        int_of_float (seconds *. 1000.), "linear(" ^ String.concat ", " samples ^ ")"
+    | "linear" -> duration, "linear"
+    | "emphasized" -> duration, "cubic-bezier(.2,0,0,1)"
+    | "standard" -> duration, "ease-in-out"
+    | _ -> 0, "linear" in
+  Util.set_state_attribute element "data-overlay-motion" (ms > 0);
+  set_style element "--lui-position-time" (string_of_int ms ^ "ms");
+  set_style element "--lui-position-curve" curve
+
 let rec apply_property renderer queue_split node kind dom_node property
     value =
   let dom_node = property_surface kind dom_node property in
@@ -912,6 +1023,7 @@ and apply_sheet_sizing dom_node value =
       set_style dom_node "max-width" "";
       set_style dom_node "margin-inline" ""
 
+
 and apply_secondary_property renderer queue_split node kind dom_node
     property value =
   match (property, value) with
@@ -927,6 +1039,8 @@ and apply_secondary_property renderer queue_split node kind dom_node
       set_input_indeterminate (Util.text_control_node dom_node) mixed
   | ProgressValue, FloatValue value ->
       apply_progress_value renderer node kind dom_node value
+  | PaintOps, PaintOpsValue operations ->
+      apply_paint_ops renderer.web_document dom_node operations
   | MinValue, FloatValue value ->
       W.Element.setAttribute "min" (Js.Float.toString value)
         (Util.child_element dom_node 0)
@@ -1091,7 +1205,21 @@ and apply_secondary_property renderer queue_split node kind dom_node
       W.Element.setAttribute "data-accept" value dom_node
   | PickerDirectory, BoolValue value ->
       Util.set_state_attribute dom_node "data-directory" value
-  | PopupX, FloatValue _ | PopupY, FloatValue _ -> ()
+  | (PopupX | PopupY), FloatValue value ->
+      (* Popup positioners read the retained coordinates after the batch. *)
+      if not (popup_kind kind) then begin
+        let axis = if property = PopupX then "x" else "y" in
+        W.Element.setAttribute ("data-overlay-" ^ axis) "" dom_node;
+        set_style dom_node ("--lui-overlay-" ^ axis) (Js.Float.toString value ^ "px")
+      end
+  | Layer, IntValue layer ->
+      W.Element.setAttribute "data-overlay-layer" "" dom_node;
+      set_style dom_node "--lui-overlay-layer" (string_of_int layer)
+  | (PositionDuration | PositionEasing | SpringResponse | SpringDamping), _ ->
+      overlay_motion renderer node dom_node
+  | ClampToOverlay, BoolValue clamp ->
+      Util.set_state_attribute dom_node "data-overlay-clamp" clamp;
+      if clamp then observe_overlay_extent renderer node dom_node
   | AvailableHeight, FloatValue _ ->
       refresh_popup_height renderer node kind dom_node
   | TargetValue, StringValue target ->
@@ -1281,6 +1409,7 @@ let remove_property renderer queue_split node kind dom_node property =
        | PointerCapture ->
            W.Element.removeAttribute "data-pointer-capture" dom_node
        | TextValue -> apply_text_value renderer node kind dom_node ""
+       | PaintOps -> apply_paint_ops renderer.web_document dom_node []
        | ReadOnly -> W.HtmlInputElement.setReadOnly (Util.text_control_node dom_node) false
        | VirtualOverscan | VirtualItemExtent | VirtualTotalCount
        | VirtualGeneration | VirtualIndices | VirtualScrollIndex -> ()
@@ -1395,7 +1524,19 @@ let remove_property renderer queue_split node kind dom_node property =
        | PickerAccept -> W.Element.removeAttribute "data-accept" dom_node
        | PickerDirectory ->
            W.Element.removeAttribute "data-directory" dom_node
-       | PopupX | PopupY | AnchorAlignmentOffset | CollisionPadding -> ()
+       | PositionDuration | PositionEasing | SpringResponse | SpringDamping ->
+           overlay_motion renderer node dom_node
+       | PopupX | PopupY ->
+           if not (popup_kind kind) then begin
+             let axis = if property = PopupX then "x" else "y" in
+             W.Element.removeAttribute ("data-overlay-" ^ axis) dom_node;
+             set_style dom_node ("--lui-overlay-" ^ axis) ""
+           end
+       | Layer ->
+           W.Element.removeAttribute "data-overlay-layer" dom_node;
+           set_style dom_node "--lui-overlay-layer" ""
+       | ClampToOverlay -> W.Element.removeAttribute "data-overlay-clamp" dom_node
+       | AnchorAlignmentOffset | CollisionPadding -> ()
        | AnchorTarget -> W.Element.removeAttribute "data-anchor-target" dom_node
        | AnchorRect -> W.Element.removeAttribute "data-anchor-rect" dom_node
        | AnchorAlignmentValue ->

@@ -20,6 +20,52 @@ class LuiListLayoutTest {
 
     private fun nodes(root: SemanticsNode): List<SemanticsNode> = listOf(root) + root.children.flatMap(::nodes)
 
+    @Test fun `overlay child moves within padded content at its authored width`() {
+        val backend = LuiBackend()
+        assertTrue(backend.lastError, backend.applyBatch("""{"generation":1,"ops":[
+          {"op":"create-node","id":1,"kind":"overlay"},
+          {"op":"set-prop","id":1,"property":"width","value":140},
+          {"op":"set-prop","id":1,"property":"height","value":80},
+          {"op":"set-prop","id":1,"property":"padding","value":10},
+          {"op":"create-node","id":2,"kind":"box"},
+          {"op":"create-node","id":3,"kind":"text"},
+          {"op":"set-prop","id":3,"property":"text","value":"Panel"},
+          {"op":"set-prop","id":3,"property":"width","value":40},
+          {"op":"set-prop","id":3,"property":"height","value":20},
+          {"op":"set-prop","id":3,"property":"x","value":12},
+          {"op":"set-prop","id":3,"property":"y","value":8},
+          {"op":"set-prop","id":3,"property":"clamp-to-overlay","value":true},
+          {"op":"insert-child","parent":1,"child":2,"index":0},
+          {"op":"insert-child","parent":1,"child":3,"index":1}
+        ]}"""))
+        var checked = false
+        val view = ComposeView(paparazzi.context).apply { setContent {
+            val native = LocalView.current
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            LuiTheme { Box { backend.Content(1) } }
+            LaunchedEffect(Unit) {
+                repeat(3) { withFrameNanos {} }
+                val owner = native.javaClass.methods.first { it.name == "getSemanticsOwner" }.invoke(native) as SemanticsOwner
+                fun frame() = nodes(owner.unmergedRootSemanticsNode).first {
+                    it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == "Panel" } == true
+                }.boundsInRoot
+                assertEquals(22 * density, frame().left, 1f)
+                assertEquals(18 * density, frame().top, 1f)
+                assertEquals(40 * density, frame().width, 1f)
+                assertTrue(backend.applyBatch("""{"generation":2,"ops":[
+                  {"op":"set-prop","id":3,"property":"x","value":300},
+                  {"op":"set-prop","id":3,"property":"y","value":-20}
+                ]}"""))
+                repeat(3) { withFrameNanos {} }
+                assertEquals(90 * density, frame().left, 1f)
+                assertEquals(10 * density, frame().top, 1f)
+                checked = true
+            }
+        } }
+        paparazzi.luiFrames(view, name = "overlay-placement", end = 500, fps = 30)
+        assertTrue("inspected mounted child geometry", checked)
+    }
+
     private fun backend(count: Int, bounded: Boolean, events: MutableList<LuiEvent>): LuiBackend {
         val backend = LuiBackend(onEvent = events::add)
         val ops = mutableListOf(

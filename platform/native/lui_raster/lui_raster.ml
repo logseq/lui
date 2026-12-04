@@ -713,6 +713,35 @@ let r_fill r (op : fill_op) =
     done
   end
 
+(* Scan-converted vector artwork. Each span is a rectangle whose own
+   coverage is exact; its alpha carries the coverage scan conversion
+   accumulated for that rectangle, so clipping and compositing use the
+   same path as every other scene primitive. *)
+let r_vector r (op : vector_op) =
+  if not (rect_empty op.vbounds) then begin
+    let opacity = if op.vopacity = 0. then 1. else op.vopacity in
+    let c = premul op.vcolor opacity in
+    Array.iter
+      (fun span ->
+        if span.vsalpha > 0. && not (rect_empty span.vsrect) then begin
+          let x0, y0, x1, y1 = pixel_bounds r span.vsrect in
+          for y = y0 to y1 - 1 do
+            let py = float y +. 0.5 in
+            let clip_index = clip_row r y in
+            let cl = r.clip_rows.(clip_index + 1) and ch = r.clip_rows.(clip_index + 2) in
+            for x = x0 to x1 - 1 do
+              let px = float x +. 0.5 in
+              let cov = area_coverage span.vsrect px py *. span.vsalpha in
+              if cov > 0. then begin
+                let clip_cov = if x < cl || x >= ch then clip_coverage r x y else 1. in
+                if clip_cov > 0. then blend_at r x y c (cov *. clip_cov)
+              end
+            done
+          done
+        end)
+      op.vspans
+  end
+
 (* A rounded rectangle made transparent within the clips: each pixel
    keeps what its coverage leaves of it, as renderers blend with a
    destination factor of one minus the coverage and none of the source. *)
@@ -1527,6 +1556,7 @@ let renderer_render ?(origin_y=0) ?resolve_image r dst s ops _fxs glyphs area bo
                Option.iter (fun image -> r_image r { im with iimage = image })
                  (resolve im.iimage))
           | Hole h -> r_hole r h
+          | Vector v -> r_vector r v
           | Effect ed -> if i = from then (match px with Some p -> r_effect r ed p b | None -> ())
           | Push_clip _ | Pop_clip -> ()
         end
@@ -1619,6 +1649,7 @@ let op_bounds_arrays ~prefix ~previous s ops glyphs =
       | Image f -> outset f.irect2 1.
       | Effect f -> outset f.edrect 1.
       | Hole f -> outset f.hrect 1.
+      | Vector f -> outset f.vbounds 1.
       | Shadow f ->
         if f.sinset then outset f.scast 1. else outset f.srect (1.5 *. f.sblur +. 1.)
       | Glyphs f ->
@@ -1765,6 +1796,9 @@ let op_same prev_effects d ops_a i _s ops_b j glyphs_a glyphs_b fxs_b mask_rects
   | Hole a, Hole b ->
     a.hrect = b.hrect && a.hradii = b.hradii && a.hcontinuous = b.hcontinuous
     && a.hopacity = b.hopacity
+  | Vector a, Vector b ->
+    a.vbounds = b.vbounds && a.vspans = b.vspans && a.vcolor = b.vcolor
+    && a.vopacity = b.vopacity
   | _ -> false
 
 (* The effects of s that read their backdrops, with those backdrops:

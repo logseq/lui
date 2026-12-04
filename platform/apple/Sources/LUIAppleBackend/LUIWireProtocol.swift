@@ -130,10 +130,13 @@ enum LUIWireValue: Decodable, Equatable {
     case bool(Bool)
     case int(Int)
     case double(Double)
+    case paintOps([LUIPaintOperation])
 
     init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer()
-        if let decoded = try? value.decode(String.self) {
+        if let decoded = try? value.decode([LUIPaintOperation].self) {
+            self = .paintOps(decoded)
+        } else if let decoded = try? value.decode(String.self) {
             self = .string(decoded)
         } else if let decoded = try? value.decode(Bool.self) {
             self = .bool(decoded)
@@ -146,7 +149,8 @@ enum LUIWireValue: Decodable, Equatable {
 
     func matches(_ property: LUIProperty, on kind: LUINodeKind) -> Bool {
         switch property {
-        case .focusWithinEnabled:
+        case .layer: return intValue != nil
+        case .focusWithinEnabled, .pointerDownEnabled, .clampToOverlay:
             return boolValue != nil
         case .virtualTotalCount:
             return intValue.map { $0 >= 0 } ?? false
@@ -183,7 +187,10 @@ enum LUIWireValue: Decodable, Equatable {
             return value.isFinite && value >= 0
         case .progressValue:
             return doubleValue != nil
-        case .gap, .overscan, .resizeDuration, .image, .surface, .active, .columns,
+        case .paintOps:
+            guard let operations = paintOperations else { return false }
+            return operations.allSatisfy(\.isValid)
+        case .gap, .overscan, .resizeDuration, .positionDuration, .image, .surface, .active, .columns,
              .paddingHorizontal, .paddingVertical,
              .paddingTop, .paddingRight, .paddingBottom, .paddingLeft,
              .borderWidth, .cornerRadius,
@@ -193,7 +200,7 @@ enum LUIWireValue: Decodable, Equatable {
             return value >= 0
         case .width, .height:
             return intValue.map { $0 >= 0 } ?? (stringValue == "auto")
-        case .resizeEasing:
+        case .resizeEasing, .positionEasing:
             guard let value = stringValue else { return false }
             return ["linear", "standard", "emphasized", "spring"].contains(value)
         case .resizeHandleOffset, .resizeOrigin, .sourceX, .sourceY, .sourceWidth, .sourceHeight,
@@ -203,7 +210,7 @@ enum LUIWireValue: Decodable, Equatable {
         case .minValue, .maxValue:
             guard let value = doubleValue else { return false }
             return value.isFinite
-        case .stepValue:
+        case .stepValue, .springResponse, .springDamping:
             guard let value = doubleValue else { return false }
             return value.isFinite && value > 0
         case .detents:
@@ -1743,7 +1750,7 @@ extension LUIWireValue {
             .hoverOpacity, .pressedOpacity, .disabledOpacity,
             .widthViewport, .heightViewport, .minWidthViewport, .maxWidthViewport,
             .minHeightViewport, .maxHeightViewport,
-            .popupX, .popupY, .availableHeight, .collisionPadding:
+            .popupX, .popupY, .springResponse, .springDamping, .availableHeight, .collisionPadding:
             return .double(Double(value))
         default:
             return self
@@ -1767,6 +1774,11 @@ extension LUIWireValue {
 
     var doubleValue: Double? {
         guard case let .double(value) = self else { return nil }
+        return value
+    }
+
+    var paintOperations: [LUIPaintOperation]? {
+        guard case let .paintOps(value) = self else { return nil }
         return value
     }
 }

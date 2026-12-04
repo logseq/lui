@@ -413,6 +413,25 @@ let cells : cell list =
       (n Progress ~cov:true ~props:(sized ~h:10. [ (ProgressValue, fv 65.); (MinValue, fv 0.); (MaxValue, fv 100.) ]) ());
     cell "spinner" "spinner" "ring"
       (n Spinner ~cov:true ~props:(sized ~w:26. ~h:26. []) ());
+    cell "paint" "paint" "vector fill and cubic stroke"
+      (n Paint ~cov:true
+         ~props:(sized ~h:48.
+           [ (PaintOps,
+              PaintOpsValue
+                [ Lui_paint_ops.Fill_path
+                    { Lui_paint_ops.fill_commands =
+                        [ Lui_paint_ops.Move_to (8., 6.);
+                          Lui_paint_ops.Line_to (92., 6.);
+                          Lui_paint_ops.Line_to (92., 38.);
+                          Lui_paint_ops.Line_to (8., 38.);
+                          Lui_paint_ops.Close ];
+                      fill_color = "#dbeafe" };
+                  Lui_paint_ops.Stroke_path
+                    { Lui_paint_ops.stroke_commands =
+                        [ Lui_paint_ops.Move_to (12., 31.);
+                          Lui_paint_ops.Cubic_to (32., 4., 62., 42., 88., 12.) ];
+                      stroke_color = "#2563eb"; stroke_width = 4.;
+                      stroke_cap = `round; stroke_join = `round } ]) ]) ());
     cell "divider_h" "divider" "horizontal rule"
       (n Divider ~cov:true ~props:(sized ~h:6. [ (OrientationValue, sv "horizontal") ]) ());
     cell "divider_v" "divider" "vertical rule"
@@ -820,7 +839,7 @@ let categories =
        "input"; "search_field"; "textarea"; "select"; "combobox";
        "number_stepper"; "checkbox_on"; "checkbox_off"; "radio_on";
        "radio_off"; "switch_on"; "switch_off"; "slider"; "progress";
-       "spinner"; "divider_h"; "divider_v"; "icon" ]);
+       "paint"; "spinner"; "divider_h"; "divider_v"; "icon" ]);
     ("Media",
      [ "image"; "image_fit"; "file_image"; "media_surface";
        "file_preview"; "avatar_image"; "avatar_initials" ]);

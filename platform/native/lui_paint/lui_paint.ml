@@ -75,6 +75,7 @@ let prop_coverage =
     ("heading-level", Painted_by_text);
     ("checked", Painted); (* checkbox/radio/switch/toggle chrome *)
     ("value", Painted);   (* progress fill, slider thumb fraction *)
+    ("paint-ops", Painted); (* paint element vector operations *)
     ("orientation", Painted); (* divider axis; layout reads it too *)
     ("placement", Host);
     ("size", Layout);     (* control size preset → element dims *)
@@ -191,8 +192,10 @@ let prop_coverage =
     ("input-type", Host);
     ("accept", Host);
     ("directory", Host);
-    ("x", Painted); (* popup absolute placement override *)
-    ("y", Painted);
+    ("x", Layout); ("y", Layout);
+    ("layer", Painted); ("clamp-to-overlay", Layout);
+    ("position-duration", Host); ("position-easing", Host);
+    ("spring-response", Host); ("spring-damping", Host); ("pointer-down-enabled", Host);
     ("available-height", Layout);
     ("font-size", Painted_by_text);
     ("font-weight", Painted_by_text);
@@ -542,6 +545,400 @@ let default_hooks =
     image_of = (fun _ -> None);
     image_in = (fun _ _ -> None);
     shadow_of = (fun _ -> []) }
+
+(* ---------- vector paint ---------- *)
+
+(* The paint element's authored cubic paths are flattened and scan-converted
+   in device pixels. Scan conversion emits pixel-row rectangles whose alpha
+   is their accumulated coverage; that is the scene's shared vector format,
+   so the CPU renderer and every GPU instance compiler consume identical
+   geometry instead of each approximating the curves independently. *)
+
+type vpoint = float * float
+type vpoly = { vp_pts : vpoint array; vp_closed : bool }
+
+let v_ifloor v = int_of_float (Float.floor v)
+let v_iceil v = int_of_float (Float.ceil v)
+let v_fmin = Float.min
+let v_fmax = Float.max
+
+let rec flatten_cubic_d p0 p1 p2 p3 tol depth acc =
+  let x0, y0 = p0 and x3, y3 = p3 in
+  let dx = x3 -. x0 and dy = y3 -. y0 in
+  let d = sqrt (dx *. dx +. dy *. dy) in
+  let flat =
+    if d = 0. then begin
+      let dist (x, y) = sqrt ((x -. x0) ** 2. +. (y -. y0) ** 2.) in
+      v_fmax (dist p1) (dist p2) <= tol
+    end
+    else begin
+      let dist (x, y) = Float.abs ((x -. x0) *. dy -. (y -. y0) *. dx) /. d in
+      v_fmax (dist p1) (dist p2) <= tol
+    end
+  in
+  if flat || depth >= 14 then p3 :: acc
+  else begin
+    let mid (ax, ay) (bx, by) = ((ax +. bx) /. 2., (ay +. by) /. 2.) in
+    let p01 = mid p0 p1 and p12 = mid p1 p2 and p23 = mid p2 p3 in
+    let p012 = mid p01 p12 and p123 = mid p12 p23 in
+    let p0123 = mid p012 p123 in
+    let acc = flatten_cubic_d p0 p01 p012 p0123 tol (depth + 1) acc in
+    flatten_cubic_d p0123 p123 p23 p3 tol (depth + 1) acc
+  end
+
+let flatten_cubic p0 p1 p2 p3 tol acc = flatten_cubic_d p0 p1 p2 p3 tol 0 acc
+
+(* Split authored commands into polylines in device coordinates. Fill
+   scan conversion implicitly closes every subpath, as the host canvas
+   APIs do; stroke expansion keeps the explicit close bit. *)
+let polys_of_commands commands ~ox ~oy ~scale =
+  let point x y = (ox +. x *. scale, oy +. y *. scale) in
+  let tol = 0.1 in
+  let acc = ref [] in
+  let pts = ref [] in
+  let cur = ref (point 0. 0.) in
+  let start = ref !cur in
+  let closed = ref false in
+  let finish () =
+    match !pts with
+    | [] | [_] -> ()
+    | points ->
+      acc := { vp_pts = Array.of_list (List.rev points); vp_closed = !closed } :: !acc
+  in
+  let ensure_start () = if !pts = [] then pts := [ !cur ] in
+  List.iter
+    (fun command ->
+      match command with
+      | Lui_paint_ops.Move_to (x, y) ->
+        finish ();
+        let p = point x y in
+        pts := [ p ];
+        cur := p;
+        start := p;
+        closed := false
+      | Lui_paint_ops.Line_to (x, y) ->
+        ensure_start ();
+        let p = point x y in
+        pts := p :: !pts;
+        cur := p
+      | Lui_paint_ops.Cubic_to (x1, y1, x2, y2, x, y) ->
+        ensure_start ();
+        let p = point x y in
+        pts := flatten_cubic !cur (point x1 y1) (point x2 y2) p tol !pts;
+        cur := p
+      | Lui_paint_ops.Close ->
+        cur := !start;
+        closed := true)
+    commands;
+  finish ();
+  List.rev !acc
+
+type redge = {
+  re_y0 : float;
+  re_y1 : float;
+  re_x0 : float;
+  re_dxdy : float;
+  re_dir : float;
+}
+
+let redges_of_poly (pts : vpoint array) closed =
+  let n = Array.length pts in
+  if n < 2 then []
+  else begin
+    let acc = ref [] in
+    let last = if closed then n else n - 1 in
+    for k = 0 to last - 1 do
+      let x0, y0 = pts.(k) in
+      let x1, y1 = pts.((k + 1) mod n) in
+      if y0 <> y1 then begin
+        let x0, y0, x1, y1, dir =
+          if y0 < y1 then (x0, y0, x1, y1, 1.) else (x1, y1, x0, y0, -1.)
+        in
+        acc := { re_y0 = y0; re_y1 = y1; re_x0 = x0;
+                 re_dxdy = (x1 -. x0) /. (y1 -. y0); re_dir = dir } :: !acc
+      end
+    done;
+    !acc
+  end
+
+(* Eight vertical sub-scanlines per pixel row and exact horizontal
+   interval coverage — the same coverage quality the native SVG rasterizer
+   uses. Adjacent equal-coverage pixels coalesce into one scene span. *)
+let vector_subscanlines = 8
+
+let coverage_spans edges viewport =
+  if edges = [] then [||]
+  else begin
+    let x0e = List.fold_left (fun a e -> v_fmin a (v_fmin e.re_x0 (e.re_x0 +. e.re_dxdy *. (e.re_y1 -. e.re_y0)))) Float.infinity edges in
+    let x1e = List.fold_left (fun a e -> v_fmax a (v_fmax e.re_x0 (e.re_x0 +. e.re_dxdy *. (e.re_y1 -. e.re_y0)))) Float.neg_infinity edges in
+    let y0e = List.fold_left (fun a e -> v_fmin a e.re_y0) Float.infinity edges in
+    let y1e = List.fold_left (fun a e -> v_fmax a e.re_y1) Float.neg_infinity edges in
+    let px0 = max (v_ifloor viewport.x) (v_ifloor (x0e -. 1.)) in
+    let py0 = max (v_ifloor viewport.y) (v_ifloor y0e) in
+    let px1 = min (v_iceil (viewport.x +. viewport.w)) (v_iceil (x1e +. 1.)) in
+    let py1 = min (v_iceil (viewport.y +. viewport.h)) (v_iceil y1e) in
+    if px0 >= px1 || py0 >= py1 then [||]
+    else begin
+      let rows = py1 - py0 in
+      let ss = vector_subscanlines in
+      let ssf = float ss in
+      let total_subs = rows * ss in
+      let buckets = Array.make total_subs [] in
+      List.iter
+        (fun e ->
+          let lo = max 0 (v_iceil (e.re_y0 *. ssf -. 0.5) - py0 * ss) in
+          let hi = min total_subs (v_iceil (e.re_y1 *. ssf -. 0.5) - py0 * ss) in
+          for si = lo to hi - 1 do
+            buckets.(si) <- e :: buckets.(si)
+          done)
+        edges;
+      let width = px1 - px0 in
+      let cov = Array.make width 0. in
+      let crossings = Array.make (max 2 (List.length edges)) (0., 0.) in
+      let spans = ref [] in
+      for y = py0 to py1 - 1 do
+        Array.fill cov 0 width 0.;
+        for sub = 0 to ss - 1 do
+          let si = (y - py0) * ss + sub in
+          let ys = float y +. (float sub +. 0.5) /. ssf in
+          let count = ref 0 in
+          List.iter
+            (fun e ->
+              if e.re_y0 <= ys && ys < e.re_y1 then begin
+                crossings.(!count) <-
+                  (e.re_x0 +. (ys -. e.re_y0) *. e.re_dxdy, e.re_dir);
+                incr count
+              end)
+            buckets.(si);
+          let n = !count in
+          if n > 1 then begin
+            let xs = Array.sub crossings 0 n in
+            Array.sort compare xs;
+            let winding = ref 0. in
+            let inside = ref false in
+            let run_x = ref 0. in
+            let add_coverage xa xb =
+              let a = v_fmax xa (float px0) and b = v_fmin xb (float px1) in
+              if b > a then begin
+                let i0 = max px0 (v_ifloor a) and i1 = min px1 (v_iceil b) in
+                for x = i0 to i1 - 1 do
+                  let l = v_fmax a (float x) and rr = v_fmin b (float x +. 1.) in
+                  if rr > l then
+                    let i = x - px0 in
+                    cov.(i) <- cov.(i) +. (rr -. l) /. ssf
+                done
+              end
+            in
+            for k = 0 to n - 1 do
+              let x, dir = xs.(k) in
+              if !inside then add_coverage !run_x x;
+              winding := !winding +. dir;
+              inside := !winding <> 0.;
+              if !inside then run_x := x
+            done
+          end
+        done;
+        let active = ref false in
+        let run_start = ref px0 in
+        let run_alpha = ref 0. in
+        let flush finish_x =
+          if !active then
+            spans :=
+              { vsrect = rect (float !run_start) (float y)
+                    (float (finish_x - !run_start)) 1.;
+                vsalpha = !run_alpha }
+              :: !spans;
+          active := false
+        in
+        for x = px0 to px1 - 1 do
+          let alpha = v_fmin 1. cov.(x - px0) in
+          if alpha <= 0. then flush x
+          else if not !active then begin
+            active := true;
+            run_start := x;
+            run_alpha := alpha
+          end
+          else if alpha <> !run_alpha then begin
+            flush x;
+            active := true;
+            run_start := x;
+            run_alpha := alpha
+          end
+        done;
+        flush px1
+      done;
+      Array.of_list (List.rev !spans)
+    end
+  end
+
+let vector_op_of_edges edges color alpha viewport =
+  match coverage_spans edges viewport with
+  | [||] -> None
+  | spans ->
+    let x0 = ref Float.infinity and y0 = ref Float.infinity in
+    let x1 = ref Float.neg_infinity and y1 = ref Float.neg_infinity in
+    Array.iter
+      (fun span ->
+        let r = span.vsrect in
+        x0 := v_fmin !x0 r.x;
+        y0 := v_fmin !y0 r.y;
+        x1 := v_fmax !x1 (r.x +. r.w);
+        y1 := v_fmax !y1 (r.y +. r.h))
+      spans;
+    Some
+      (Vector
+         { vbounds = rect !x0 !y0 (!x1 -. !x0) (!y1 -. !y0);
+           vspans = spans; vcolor = color; vopacity = alpha })
+
+let dedupe_points pts =
+  let rec loop acc = function
+    | (x, y) :: ((x2, y2) :: _ as rest) ->
+      if Float.abs (x -. x2) < 1e-9 && Float.abs (y -. y2) < 1e-9 then loop acc rest
+      else loop ((x, y) :: acc) rest
+    | p :: rest -> loop (p :: acc) rest
+    | [] -> List.rev acc
+  in
+  loop [] pts
+
+let unit_vector (x, y) =
+  let d = sqrt (x *. x +. y *. y) in
+  if d < 1e-12 then (1., 0.) else (x /. d, y /. d)
+
+let angle_of (x, y) = Float.atan2 y x
+
+let arc_points (cx, cy) radius a0 a1 =
+  let delta =
+    let d = a1 -. a0 in
+    if d > Float.pi then d -. 2. *. Float.pi
+    else if d < -.Float.pi then d +. 2. *. Float.pi
+    else d
+  in
+  let count = max 2 (v_iceil (Float.abs delta /. (Float.pi /. 8.))) in
+  List.init (count + 1) (fun i ->
+      let t = a0 +. delta *. float i /. float count in
+      (cx +. radius *. cos t, cy +. radius *. sin t))
+
+let fan_points (cx, cy) radius a0 sweep =
+  let count = max 2 (v_iceil (Float.abs sweep /. (Float.pi /. 8.))) in
+  List.init (count + 1) (fun i ->
+      let t = a0 +. sweep *. float i /. float count in
+      (cx +. radius *. cos t, cy +. radius *. sin t))
+
+(* Expand a polyline into closed outline polygons: segment rectangles plus
+   join and cap wedges. The nonzero scan conversion below unions their
+   overlaps, as it does for the native SVG rasterizer's stroke expansion. *)
+let expand_stroke pts closed ~width ~cap ~join =
+  let half = width /. 2. in
+  let pts = dedupe_points pts in
+  let outlines = ref [] and wedges = ref [] in
+  let add_outline p = outlines := p :: !outlines in
+  let add_wedge p = wedges := p :: !wedges in
+  (match pts with
+   | [] | [_] ->
+     (match pts, cap with
+      | [ (x, y) ], `round -> add_outline (arc_points (x, y) half 0. (2. *. Float.pi))
+      | [ (x, y) ], `square ->
+        add_outline [ (x -. half, y -. half); (x +. half, y -. half);
+                      (x +. half, y +. half); (x -. half, y +. half) ]
+      | _ -> ())
+   | _ ->
+     let arr = Array.of_list pts in
+     let n = Array.length arr in
+     let segment_count = if closed then n else n - 1 in
+     let dir i =
+       unit_vector
+         (fst arr.((i + 1) mod n) -. fst arr.(i),
+          snd arr.((i + 1) mod n) -. snd arr.(i))
+     in
+     let normal (dx, dy) = (-.dy, dx) in
+     for i = 0 to segment_count - 1 do
+       let ax, ay = arr.(i) and bx, by = arr.((i + 1) mod n) in
+       let dx, dy = dir i in
+       let nx, ny = normal (dx, dy) in
+       let ux, uy = (nx *. half, ny *. half) in
+       if Float.abs dx +. Float.abs dy > 0. then
+         add_outline [ (ax +. ux, ay +. uy); (bx +. ux, by +. uy);
+                       (bx -. ux, by -. uy); (ax -. ux, ay -. uy) ]
+     done;
+     let join_indices =
+       if closed then List.init n (fun i -> i)
+       else List.init (max 0 (n - 2)) (fun i -> i + 1)
+     in
+     List.iter
+       (fun vi ->
+         let vx, vy = arr.(vi) in
+         let d0 = dir ((vi + n - 1) mod n) and d1 = dir (vi mod n) in
+         let n0 = normal d0 and n1 = normal d1 in
+         let cross = fst d0 *. snd d1 -. snd d0 *. fst d1 in
+         if Float.abs cross > 1e-9 then begin
+           let side = if cross > 0. then -1. else 1. in
+           let ox0 = (vx +. side *. fst n0 *. half, vy +. side *. snd n0 *. half) in
+           let ox1 = (vx +. side *. fst n1 *. half, vy +. side *. snd n1 *. half) in
+           match join with
+           | `bevel -> add_wedge [ (vx, vy); ox0; ox1 ]
+           | `round ->
+             let a0 = angle_of (fst ox0 -. vx, snd ox0 -. vy) in
+             let a1 = angle_of (fst ox1 -. vx, snd ox1 -. vy) in
+             add_wedge ((vx, vy) :: arc_points (vx, vy) half a0 a1)
+           | `miter ->
+             let ux, uy = unit_vector (fst n0 +. fst n1, snd n0 +. snd n1) in
+             let s = sqrt (Float.abs (1. +. fst d0 *. fst d1 +. snd d0 *. snd d1) /. 2.) in
+             let s = v_fmax s 1e-6 in
+             let miter_length = half /. s in
+             let mx, my = (vx +. side *. ux *. miter_length, vy +. side *. uy *. miter_length) in
+             let ratio = if s < 1e-6 then Float.infinity else 1. /. (2. *. s) in
+             if ratio <= 4. then add_wedge [ (vx, vy); ox0; (mx, my); ox1 ]
+             else add_wedge [ (vx, vy); ox0; ox1 ]
+         end)
+       join_indices;
+     if not closed && n >= 2 then begin
+       let first = arr.(0) and last = arr.(n - 1) in
+       let first_dir = dir 0 and last_dir = dir (n - 2) in
+       match cap with
+       | `butt -> ()
+       | `square ->
+         List.iter
+           (fun (v, d, flip) ->
+             let nx, ny = normal d in
+             let extension = half *. flip in
+             let ux, uy = (nx *. half, ny *. half) in
+             let vx, vy = v in
+             add_outline
+               [ (vx +. ux, vy +. uy);
+                 (vx +. ux +. fst d *. extension, vy +. uy +. snd d *. extension);
+                 (vx -. ux +. fst d *. extension, vy -. uy +. snd d *. extension);
+                 (vx -. ux, vy -. uy) ])
+           [ (first, first_dir, -1.); (last, last_dir, 1.) ]
+       | `round ->
+         List.iter
+           (fun (v, d, flip) ->
+             let nx, ny = normal d in
+             let vx, vy = v in
+             let outward = (fst d *. flip, snd d *. flip) in
+             let a0 = angle_of (nx *. flip, ny *. flip) in
+             let ad = angle_of outward in
+             let diff = ad -. a0 in
+             let diff =
+               if diff > Float.pi then diff -. 2. *. Float.pi
+               else if diff <= -.Float.pi then diff +. 2. *. Float.pi
+               else diff
+             in
+             let sweep = if diff >= 0. then Float.pi else -.Float.pi in
+             add_wedge (fan_points (vx, vy) half a0 sweep))
+           [ (first, first_dir, -1.); (last, last_dir, 1.) ]
+     end);
+  List.rev_append !outlines !wedges
+
+let stroke_edges polys ~width ~cap ~join =
+  List.concat_map
+    (fun poly ->
+      let pts = Array.to_list poly.vp_pts in
+      let outlines = expand_stroke pts poly.vp_closed ~width ~cap ~join in
+      List.concat_map (fun pts -> redges_of_poly (Array.of_list pts) true) outlines)
+    polys
+
+let fill_edges polys =
+  List.concat_map (fun poly -> redges_of_poly poly.vp_pts true) polys
 
 (* ---------- shadow parsing ---------- *)
 
@@ -920,6 +1317,7 @@ let scale_op alpha = function
   | Image i -> Image { i with iopacity = i.iopacity *. alpha }
   | Effect e -> Effect { e with edopacity = e.edopacity *. alpha }
   | Hole h -> Hole { h with hopacity = h.hopacity *. alpha }
+  | Vector v -> Vector { v with vopacity = v.vopacity *. alpha }
   | (Push_clip _ | Pop_clip) as op -> op
 
 let scale_ops alpha ops = List.map (scale_op alpha) ops
@@ -1234,6 +1632,47 @@ let text_flow_content_rect ~scale store id (r:rect) =
 (* Flex already adds explicit padding around its measured content box. Only
    implicit control chrome and built-in slots belong in the text measure. *)
 let text_measure_placement_of store id = text_placement ~layout_padding:false store id
+
+(* Decode the paint-ops prop of one paint element into scene vector ops.
+   Authored coordinates are logical px in the element's content box; the
+   content box itself also clips the drawing, matching the SVG viewport
+   used by the other backends. *)
+let vector_paint_ops ctx store id r alpha =
+  match Lui_store.prop store id "paint-ops" with
+  | Some (Lui_protocol.PaintOpsValue operations) ->
+    let content = text_flow_content_rect ~scale:ctx.scale store id r in
+    let ox = content.x and oy = content.y in
+    let emit operation acc =
+      let make commands color width_opt =
+        match color_of_value ctx.hooks.color_of color with
+        | None -> acc
+        | Some color ->
+          let polys = polys_of_commands commands ~ox ~oy ~scale:ctx.scale in
+          let edges =
+            match width_opt with
+            | None -> fill_edges polys
+            | Some (width, cap, join) ->
+              stroke_edges polys ~width:(width *. ctx.scale) ~cap ~join
+          in
+          (match vector_op_of_edges edges color alpha ctx.viewport with
+           | Some op -> op :: acc
+           | None -> acc)
+      in
+      match operation with
+      | Lui_paint_ops.Fill_path fill ->
+        make fill.Lui_paint_ops.fill_commands fill.Lui_paint_ops.fill_color None
+      | Lui_paint_ops.Stroke_path stroke ->
+        make stroke.Lui_paint_ops.stroke_commands stroke.Lui_paint_ops.stroke_color
+          (Some (stroke.Lui_paint_ops.stroke_width, stroke.Lui_paint_ops.stroke_cap,
+                 stroke.Lui_paint_ops.stroke_join))
+    in
+    (match List.fold_right emit operations [] with
+     | [] -> []
+     | vectors ->
+       Push_clip { crect = content; cradii = (0., 0., 0., 0.); ccontinuous = false }
+       :: vectors @ [ Pop_clip ])
+  | _ -> []
+
 
 (* ---------- secure-field masking ---------- *)
 
@@ -2754,8 +3193,8 @@ let popup_kind = function
   | "dropdown-menu" | "context-menu" | "popover" | "alert" -> true
   | _ -> false
 
-(* The node's display box: layout result → popup x/y override →
-   position/inset resolution → layout rect. Position edges resolve
+(* The node's display box: prefer an engine-owned frame, otherwise
+   resolve position/insets for fallback layouts. Position edges resolve
    lazily: the common case — no [position] prop — never pays the four
    inset lookups, which matters because the viewport cull runs this on
    every visited node, visible or not.
@@ -2763,7 +3202,7 @@ let popup_kind = function
    Standalone on (scale, viewport) rather than the full paint ctx so
    the hit-test mirror resolves placements identically — hit-testing
    shares this, and the two must never disagree on where a node sits. *)
-let resolve_rect ~scale ~viewport store id kind p parent_r =
+let resolve_rect ~scale ~viewport store id _kind p parent_r =
   (* The resolved display box is edge-snapped ([Lui_scene.rect_snap])
      before it returns — the pixel-snapping contract. Paint, clip,
      the hit-test mirror, scroll extents and damage bounds all consume
@@ -2818,19 +3257,7 @@ let resolve_rect ~scale ~viewport store id kind p parent_r =
       in
       { p.p_rect with
         x = p.p_rect.x +. (dx *. s); y = p.p_rect.y +. (dy *. s) })
-    | _ ->
-      if popup_kind kind then
-        (* Popup kinds carry [x]/[y] as an anchor point the layout
-           engine already resolved into the node's rect — re-applying
-           them here would undo the anchor/alignment math. *)
-        p.p_rect
-      else
-        (* Popup coordinates are absolute placements on popup kinds. *)
-        match (pnum store id "x", pnum store id "y") with
-        | Some x, Some y -> { p.p_rect with x = x *. s; y = y *. s }
-        | Some x, None -> { p.p_rect with x = x *. s }
-        | None, Some y -> { p.p_rect with y = y *. s }
-        | None, None -> p.p_rect)
+    | _ -> p.p_rect) (* Both popup anchors and overlay origins are resolved by layout. *)
   in
   rect_snap r
 
@@ -2838,13 +3265,18 @@ let resolve_rect ~scale ~viewport store id kind p parent_r =
    above is the shared entry point. *)
 let resolve_in ctx = resolve_rect ~scale:ctx.scale ~viewport:ctx.viewport
 
-let zindex store id =
+let legacy_zindex store id =
   match Lui_store.prop store id "z-index" with
   | Some (Lui_protocol.IntValue i) -> i
   | Some (Lui_protocol.FloatValue f) -> int_of_float f
   | Some (Lui_protocol.StringValue s) -> (
     match int_of_string_opt (String.trim s) with Some i -> i | None -> 0)
   | _ -> 0
+
+let zindex store id =
+  match Lui_store.int_prop store id "layer" with
+  | Some layer when Option.map (Lui_store.kind store) (Lui_store.parent store id) = Some "overlay" -> layer
+  | _ -> legacy_zindex store id
 
 (* Siblings paint in z-index order, DOM order breaking ties. The scan
    exits on the first nonzero z-index so a lone stacked sibling is the
@@ -3161,6 +3593,8 @@ let paint_own ctx store id st kind r rs alpha =
         @ scale_ops alpha ops
     | None -> (match kind with
     | "spacer" -> []
+    | "paint" ->
+      box_ops ctx store id rs r alpha @ vector_paint_ops ctx store id r alpha
     | "divider" -> divider_ops ctx store id rs r alpha
     | "progress" -> progress_ops ctx store id rs r alpha
     | "checkbox" -> checkbox_ops ctx store id st rs r alpha

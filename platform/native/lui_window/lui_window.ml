@@ -1639,6 +1639,7 @@ module Ui = struct
     take_blur_actions t store @ List.rev !acts
 
   let store_changed t store =
+    t.pointer <- Lui_pointer.validate_capture store t.pointer;
     validate_tooltip_store t store;
     let acts = sync t store in
     validate_tooltip_store t store;
@@ -1782,7 +1783,11 @@ module Ui = struct
      | Input.Move (x, y) ->
        t.pointer <- Lui_pointer.note_pos t.pointer ~x ~y;
        let dx, dy = x *. t.scale, y *. t.scale in
-       if resizing_split t then resize_split x
+       t.pointer <- Lui_pointer.validate_capture store t.pointer;
+       if Option.is_some t.pointer.capture then begin
+         Option.iter (fun e -> emit_all [Dispatch e])
+           (Lui_pointer.captured_event store t.pointer (fun id d -> PointerMove (id, d)))
+       end else if resizing_split t then resize_split x
        else if Lui_drag.active t.drag then begin
          (* live drop-target tracking while a drag is in flight *)
          let path = hit_path ?spatial store rects ~x:dx ~y:dy in
@@ -2181,7 +2186,15 @@ module Ui = struct
             on_component_input ();
             t.suppress_space_commit <- key = Input.Space
           | Input.Escape ->
-            if t.tooltip_open <> 0 then close_tooltip_now t ~warm:false
+            if Option.is_some t.pointer.capture then begin
+              on_component_input ();
+              Option.iter (fun e -> emit_all [Dispatch e])
+                (Lui_pointer.captured_event store (Lui_pointer.validate_capture store t.pointer)
+                   (fun id d -> PointerCancel (id, d)));
+              t.pointer <- Lui_pointer.clear_press t.pointer;
+              t.drag <- Lui_drag.clear_arm t.drag;
+              t.selection <- Lui_selection.clear_drag t.selection
+            end else if t.tooltip_open <> 0 then close_tooltip_now t ~warm:false
             else if Lui_drag.active t.drag then begin
               (* cancel the drag: no drop, click consumed *)
               let d, m = Lui_drag.cancel t.drag in
@@ -2877,6 +2890,16 @@ module Checksum = struct
       add_radii t o.hradii;
       add_bool t o.hcontinuous;
       add_float t o.hopacity
+    | Vector o ->
+      add_int t 60;
+      add_rect t o.vbounds;
+      add_color t o.vcolor;
+      add_float t o.vopacity;
+      Array.iter
+        (fun span ->
+          add_rect t span.vsrect;
+          add_float t span.vsalpha)
+        o.vspans
 
   let add_scene t (s : Lui_scene.t) =
     add_int t s.width;
@@ -3622,7 +3645,7 @@ module Assembly = struct
         let resolved =
           Lui_paint.resolve_rect ~scale:!scale_cell ~viewport store id
             (Lui_store.kind store id)
-            (Lui_paint.placement_of_rect (shifted_rect id)) parent_r
+            (Lui_host.paint_layout host id) parent_r
         in
         (* Clipping is NOT baked in: the shared hit walk recomputes the
            exact stacking/clip context (clip kinds, promoted popups

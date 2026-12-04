@@ -159,6 +159,231 @@ path. Registration is opt-in. Pass `None` to restore default behavior.
 Check the registration result if the feature is required. Other backends
 return `false` and their input routing is unaffected.
 
+### Typed vector paint node
+
+`Lui_elements.paint` adds a leaf node for retained vector paint operations.
+The mandatory `~ops` argument is a typed `paint_operation list`; optional
+`~ops_signal` updates it reactively. Operations are flat and self-contained:
+`Stroke_path` carries path commands, color, positive width, cap and join;
+`Fill_path` carries path commands and color. Path commands are `Move_to`,
+`Line_to`, `Cubic_to` and `Close`. Coordinates are logical points in the
+paint element's local top-left coordinate space. Construct operations with
+the `stroke_path`/`fill_path` helpers or the `Lui_paint` record types:
+
+```ocaml
+Lui_elements.column [
+  Lui_elements.paint ~width:120 ~height:32
+    ~ops:[
+      Lui_elements.stroke_path
+        ~commands:[Lui_paint.Move_to (2., 30.); Lui_paint.Cubic_to (30., 2., 90., 2., 118., 30.)]
+        ~color:"accent" ~width:2. ~cap:`round ~join:`round;
+    ]
+    [];
+]
+```
+
+The wire representation is structured typed JSON rather than an opaque
+renderer-specific string: the `paint-ops` property is an array of operation
+objects whose commands are tagged `move-to`, `line-to`, `cubic-to` or
+`close`. Decode rejects malformed or non-finite numeric coordinates;
+canonical admission also requires a non-empty color, finite positive stroke
+width, and a known cap/join. Empty operation lists are valid and clear the
+surface. Transforms, text painting, gradients, save/restore state and
+mutable painter state are intentionally outside this v1 contract.
+
+Web replays the operations as inline SVG paths. Apple replays them as
+SwiftUI `Path` shapes. Android replays them on a Compose `Canvas`. Existing
+applications are unaffected; no migration is required unless they consumed
+the wire format directly, in which case they must treat object/array
+property values as valid wire values rather than assuming every value is a
+scalar.
+
+
+||||||| 80ea36e9
+### Floating surfaces in overlays (ADR 0009)
+
+Keep the base and panel in the same child slots; move or raise the panel
+by changing properties, not by rebuilding the list. `overlay_child` is
+a modifier, not a wrapper. In a PPX-enabled view:
+
+```ocaml
+let desktop model_s base contents =
+  let open Lui_elements in
+  overlay [
+    base;
+    overlay_child
+      ~x:(reactive (fun m -> m.panel_x) model_s)
+      ~y:(reactive (fun m -> m.panel_y) model_s)
+      ~layer:(reactive (fun m -> m.panel_layer) model_s)
+      ~clamp_to_overlay:true
+      ~motion:(reactive (fun m ->
+        if m.dragging then None else Some Lui_motion.spatial_default) model_s)
+      contents
+  ]
+```
+
+- `x`/`y` are signed, logical pixels from the overlay **content** origin.
+  Supplying either opts out of alignment and leaves the other axis at zero.
+  The frame uses its natural or authored size; it does not size siblings.
+  With neither axis, keep using `align` or the overlay's alignment. Existing
+  popover and dropdown point anchors still use their paired window coordinates.
+  Compose floating panels from ordinary overlay children; a native modal or
+  popup promoted to a separate presentation retains its own placement rules.
+- `layer` is a signed integer (default zero); higher layers paint and hit
+  above lower ones. Ties preserve child order. `layer` overrides the child's
+  legacy `z-index` when both are set. `clamp-to-overlay` (default false)
+  keeps the frame inside the content area, including after a resize; if it
+  cannot fit, its leading/top edge stays visible. Clamping never rewrites
+  model coordinates. These hints do not position children of a row or column.
+- `Lui_motion.Position` is a new channel; exhaustive matches on `channel`
+  must handle it. `Frame` also covers the origin. The native host, Web,
+  SwiftUI and Compose honor the declared spring or timed curve.
+  Raw producers set `position-easing` (`spring`, `linear`, `standard`,
+  `emphasized`), `position-duration` (milliseconds) and optional positive
+  `spring-response` / `spring-damping`. Remove the declaration for direct
+  manipulation; reduced motion applies targets immediately.
+- On native, use a `row` or `box` with `~pointer_capture:true` and
+  `~on_pointer_down`, `~on_pointer_move`, `~on_pointer_up` handlers instead
+  of routing drag updates at window level. Pointer details are **logical
+  window coordinates**: add the difference from the initial down to the
+  initial panel origin. Hover-only descendants no longer steal down from
+  an opted-in ancestor. The typed API emits `pointer-down-enabled` alongside
+  `pointer-enabled`; legacy raw producers setting only the latter retain
+  their fallback when no explicit down listener is hit. Captured native
+  moves and release keep the original owner when the pointer leaves its
+  bounds. An owned release is not also a click. A pressable button nested
+  in the handle activates normally rather than starting its ancestor's drag.
+  Escape sends `on_pointer_cancel`; disabling or unmounting the owner releases
+  capture without delivering to a replacement.
+
+### Motion vocabulary, spring transitions, and the tab strip (ADR 0008)
+
+Three additions, all backward compatible:
+
+- `Lui_motion` is the typed motion vocabulary: a `motion` record of
+  animatable `channels` (`Colors`/`Opacity`/`Frame`/`Scale`), a
+  `duration_ms` for timed curves, an `easing` (`Linear`/`Standard`/
+  `Emphasized`) and an optional `spring` of `response`/`damping`.
+  `Lui_motion.Spring` is the physics: fixed-dt substep integration plus
+  an exact value-at-time evaluator. Element-level `~motion` plumbing
+  through the wire schema is a follow-up; today the vocabulary backs the
+  native host's transition engine and is the shared reference for
+  backend implementations.
+- The native backend's `split` transitions with `resize-easing` of
+  `"spring"` are now physically simulated (previously a cubic-Bézier
+  approximation). Response and damping default to the ADR values
+  (response 0.28, damping 0.8 — the 250–300 ms class); elements may
+  override them through the `spring-response`/`spring-damping` float
+  properties once the schema admits them. Retargeting a resize
+  mid-flight now carries the channel's velocity instead of restarting,
+  so hover/drag interruptions stay smooth. Applications that preferred
+  the old timed curve should use `standard` or `emphasized`.
+- `Lui_tab_strip` is the first-class tab strip: an application-owned
+  list of tabs with stable ids, selection, close buttons, dirty/
+  activity/attention badges, inline rename, and — with `~tab_width` —
+  pointer drag reordering. Its callbacks mirror the split extension's
+  wire events (`tab-selected`, `tab-closed`, `tab-moved`, `tab-renamed`,
+  `new-tab-requested`), so a tab strip and a split pane can host the
+  same tab model:
+
+```ocaml
+Lui_tab_strip.tab_strip ~tabs:model.tabs ~selected:model.selected
+  ~tab_width:160
+  ~on_tab_selected:(fun id -> send (Select_tab id))
+  ~on_tab_closed:(fun id -> send (Close_tab id))
+  ~on_tab_moved:(fun id index -> send (Move_tab (id, index)))
+  ~on_tab_renamed:(fun id title -> send (Rename_tab (id, title)))
+  ~on_tab_rename_requested:(fun id -> send (Begin_rename id))
+  ~on_new_tab:(fun () -> send New_tab)
+  ()
+```
+
+
+### SDL menu trigger icon opacity
+
+`MenuTrigger` accepts the float properties `IconOpacity`,
+`HoverIconOpacity`, and `PressedIconOpacity` from 0 to 1. The experimental
+SDL host applies them to the inline glyph. Press takes precedence over
+hover, with the resting value as a fallback. Keyboard focus and an open
+dropdown use full icon opacity. Labels, backgrounds, and dropdown
+contents keep their own alpha. Omitting the properties keeps the
+existing glyph opacity. Web, Apple, and Android accept these properties
+and continue to use their platform appearance rules.
+
+For example, to dim the icon of an SDL trigger at rest, set
+`Lui_ui.float_property ctx trigger IconOpacity 0.4`, then add
+`HoverIconOpacity` at `0.8` and `PressedIconOpacity` at `1.`.
+
+### Menu trigger background
+
+The experimental SDL host accepts `BackgroundValue` on `MenuTrigger`.
+For example, a native host mounting the trigger can call
+`Lui_ui.string_property ctx trigger BackgroundValue "transparent"`
+to show the surface behind an icon-only trigger through pointer hover
+and press. Omitting the property keeps the default trigger chrome.
+On Web this property sets the resting background. The menu styles
+continue to control the foreground and background during highlighting.
+
+### Native background gradient endpoints
+
+The experimental SDL renderer resolves gradient backgrounds against the
+device-pixel box and moves the endpoints with the box in retained paint.
+Existing view code needs no changes. For example,
+`~background:"linear-gradient(0deg, #f7f7f7, #eaeaea)"` now places the
+first color at the bottom and the second at the top. Code constructing
+`Lui_scene.Fill` directly continues to supply absolute device-pixel
+endpoints for `Linear` and `Oklab` paints.
+
+### macOS video track orientation
+
+`Lui_media.video_natural_size` and `Lui_media.current_frame` now include
+quarter-turn and mirror transforms from the video track on macOS. Size
+player surfaces from the returned frame dimensions and remove any separate
+rotation for these transforms. For example, a 480 × 270 track with a
+90° display rotation now returns a 270 × 480 frame.
+
+### WebKitGTK overlay clipping on X11
+
+On X11 servers with window shaping, `Lui_webview.layout_webview_clipped`
+keeps WebKitGTK at the full viewport size and clips painting and pointer
+targeting to the visible intersection. Pass the full layout rectangle as
+`frame` and the visible intersection as `clip`.
+
+```ocaml
+Lui_webview.layout_webview_clipped view ~frame:embed_rect ~clip:visible_rect
+```
+
+Hide the view with `Lui_webview.set_visible view false` when the intersection
+is empty. X11 servers without window shaping keep sizing the view to `clip`.
+
+### Replay after a seek to the end
+
+`Lui_media.video_seek video (Lui_media.video_duration video)` now displays the
+last frame on macOS. The reported position stays at the duration. Call
+`Lui_media.video_play video` once to replay from the beginning. Callers can
+remove their explicit rewind when handling Play at the end.
+
+### Native menu-item icons use the Web glyph size
+
+The retained Native host now paints a `menu-item` `icon` in an 18px box,
+matching Web, where the icon span carries both `.lui-menu-item-icon` and the
+later `.lui-icon` rule. The label moves 2px right to keep the authored gap
+after the icon, and an intrinsically sized menu row grows by 2px. Selection
+checks stay 16px. No view or wire changes are required. For example,
+
+```ocaml
+menu_item ~icon:`settings ~text:"Settings" ~gap:4 ~padding_horizontal:8 []
+```
+
+now starts its label 30px from the row edge, as on Web.
+
+### Apple glass menu icons match glass button icons
+
+An icon-only `Menu` action in `Lui_element_combine.buttons` now uses the same
+24-point icon frame as an icon-only `Press` action. Existing action
+descriptors and hit areas require no changes.
+
+
 ### Fitting candidates in the experimental SDL renderer
 
 `ViewThatFits` now lays out the first candidate whose natural size fits
@@ -324,6 +549,19 @@ can leave the visible portion available for interaction.
 resolved background has fully opaque color stops. Resolve the style with
 `Lui_paint.resolve_style` first and account for node and ancestor opacity
 separately.
+
+### Dismiss native menus on host-owned pointer presses
+
+Custom window hosts handling a primary pointer press outside
+`Lui_window.Ui.handle` can apply the same menu dismissal with the current
+hit path before processing the press.
+
+```ocaml
+Lui_window.Ui.dismiss_menu_on_outside_press ui store path;
+handle_host_press ()
+```
+
+Hosts that pass primary presses to `Ui.handle` already get this behavior.
 
 ### Host-owned menu visibility in native accessibility
 
@@ -5454,3 +5692,15 @@ An idle native host can call `Lui_layout.discard_mirror layout` before a
 heap collection. The host can keep presenting and hit-testing the resolved
 layout until its next `Lui_layout.sync` rebuilds the flex tree. Existing
 layout integrations continue to use the same synchronization contract.
+
+## Native vector paint scene coverage
+
+The experimental native SDL scene IR gains a `Vector` op. Paint elements
+flatten their typed cubic paths in the paint pass and scan-convert fills and
+stroked outlines to pixel-row coverage spans. `Lui_raster` blends those spans
+directly; `Lui_gpu` compiles each span to the existing solid rectangle
+instance format, so GL, Metal, Direct3D 11 and Vulkan consume the same coverage
+geometry without a backend-specific curve approximation. This is additive for
+applications: the `paint-ops` wire contract is unchanged, but native embedders
+that pattern-match exhaustively on `Lui_scene.op` must handle `Vector`.
+
