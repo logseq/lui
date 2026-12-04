@@ -11,6 +11,7 @@ extension LUIWireValue {
         case let .bool(value): value
         case let .int(value): value
         case let .double(value): value
+        case let .paintOps(operations): operations.count
         }
     }
 }
