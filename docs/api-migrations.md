@@ -5525,3 +5525,14 @@ still reads the frame back and uploads damaged rows through
 Terminal `pump` retries short PTY writes; `flush_pending` is the
 testable helper. Incoming chunks enqueue in O(1). `Terminal_pty.close`
 is idempotent.
+
+## Native vector paint scene coverage
+
+The experimental native SDL scene IR gains a `Vector` op. Paint elements
+flatten their typed cubic paths in the paint pass and scan-convert fills and
+stroked outlines to pixel-row coverage spans. `Lui_raster` blends those spans
+directly; `Lui_gpu` compiles each span to the existing solid rectangle
+instance format, so GL, Metal, Direct3D 11 and Vulkan consume the same coverage
+geometry without a backend-specific curve approximation. This is additive for
+applications: the `paint-ops` wire contract is unchanged, but native embedders
+that pattern-match exhaustively on `Lui_scene.op` must handle `Vector`.

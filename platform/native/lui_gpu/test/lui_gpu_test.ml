@@ -64,6 +64,27 @@ let test_transparent_fills () =
   check bool "visible border survives" true
     (List.exists (fun (i : G.instance) -> i.uv = uniform_border 2.) instances)
 
+let test_vector_spans_compile () =
+  let s = scene () in
+  s.ops <-
+    [ Vector
+        { vbounds = rect 2. 2. 4. 1.;
+          vspans =
+            [| { vsrect = rect 2. 2. 3. 1.; vsalpha = 1. };
+               { vsrect = rect 5. 2. 1. 1.; vsalpha = 0.5 } |];
+          vcolor = red;
+          vopacity = 0.75 } ];
+  let insts = all_insts (G.build s) in
+  check int "one rectangle instance per vector span" 2 (List.length insts);
+  (match insts with
+   | [ full; half ] ->
+     eq4 (2., 2., 3., 1.) full.rect;
+     eq4 (0., 0., 0., 0.75) full.params;
+     eq4 (1., 0., 0., 1.) full.color;
+     eq4 (5., 2., 1., 1.) half.rect;
+     eq4 (1., 0., 0., 0.5) half.color
+   | _ -> failwith "vector instance order")
+
 (* ---------- the build pass ---------- *)
 
 let test_build () =
@@ -754,6 +775,7 @@ let () =
     [ ( "build",
         [ test_case "ops to batches" `Quick test_build;
           test_case "transparent fills" `Quick test_transparent_fills;
+          test_case "vector spans" `Quick test_vector_spans_compile;
           test_case "nested clips" `Quick test_nested_clips;
           test_case "nested clip allocations" `Quick test_clip_allocations;
           test_case "empty clip skips" `Quick test_empty_clip_skips;

@@ -621,7 +621,15 @@ let translate_op dx dy (op : op) : op =
   | Push_clip c -> Push_clip { c with crect = shift c.crect dx dy }
   | Effect e -> Effect { e with edrect = shift e.edrect dx dy }
   | Hole h -> Hole { h with hrect = shift h.hrect dx dy }
+  | Vector v ->
+    Vector
+      { v with vbounds = shift v.vbounds dx dy;
+               vspans = Array.map (fun span -> { span with vsrect = shift span.vsrect dx dy }) v.vspans }
   | Glyphs _ | Pop_clip -> op
+
+let frag_has_vector f =
+  List.exists (function Vector _ -> true | _ -> false) f.pre
+  || List.exists (function Vector _ -> true | _ -> false) f.post
 
 let translate_frag (f : frag) dx dy =
   f.pre <- List.map (translate_op dx dy) f.pre;
@@ -726,6 +734,7 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
       if
         node_drawn && (not f.hard) && f.has_box
         && Array.length f.fx = 0
+        && not (frag_has_vector f)
         && fr.Lui_paint.f_rect.w = f.resolved.w
         && fr.Lui_paint.f_rect.h = f.resolved.h
         && not (Lui_paint.viewport_anchored kind)
@@ -1042,6 +1051,17 @@ let emit_surface scene m viewport motion alpha zoom_progress =
             hrect = box h.hrect;
             hradii = radii h.hradii;
             hopacity = h.hopacity *. alpha;
+          }
+    | Vector v ->
+        Vector
+          {
+            v with
+            vbounds = box v.vbounds;
+            vspans =
+              Array.map
+                (fun span -> { span with vsrect = box span.vsrect })
+                v.vspans;
+            vopacity = v.vopacity *. alpha;
           }
     | Pop_clip -> Pop_clip
   in

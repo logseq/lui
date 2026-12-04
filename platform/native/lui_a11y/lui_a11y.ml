@@ -133,7 +133,7 @@ let kind_role_table =
     ("menu-item", Menu_item);
     ("select", Combo_box); ("combobox", Combo_box);
     ("link", Link);
-    ("image", Image); ("icon", Image); ("avatar", Image);
+    ("image", Image); ("icon", Image); ("avatar", Image); ("paint", Image);
     ("file-image", Image);
     ("media-surface", Group); ("file-preview", Group);
     ("spacer", Group); ("button-group", Group); ("toggle-group", Group);

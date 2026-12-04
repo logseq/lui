@@ -62,7 +62,9 @@ path and the screenshot path.
 
 ## Scene contract (lui_scene.ml — read it, don't duplicate)
 
-Ops: `Fill | Shadow | Glyphs | Image | Push_clip | Pop_clip | Effect | Hole`.
+Ops: `Fill | Shadow | Glyphs | Image | Push_clip | Pop_clip | Effect | Hole | Vector`.
+`Vector` is scan-converted artwork: pixel-row rectangles whose alpha carries
+coverage, shared verbatim by the CPU evaluator and GPU instance compilers.
 All geometry float device px. `corners`/`fit_radii`/`inner_radii` give fitted
 radii (negative = continuous). `Atlas.t` packs glyph masks (bpp 1) and color
 glyphs (bpp 4). `text_coverage`/`subpixel_coverage`/`gamma_ratios` are the

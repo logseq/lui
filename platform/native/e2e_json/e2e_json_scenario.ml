@@ -310,6 +310,10 @@ let op_json (o : op) : J.t =
       ; ("index", `Int e.edindex) ]
   | Hole h ->
     `Assoc [ ("kind", `String "hole"); ("rect", rect_json h.hrect) ]
+  | Vector v ->
+    `Assoc
+      [ ("kind", `String "vector"); ("rect", rect_json v.vbounds)
+      ; ("color", color_json v.vcolor); ("spans", `Int (Array.length v.vspans)) ]
 
 (* ---------- node references ----------
 

@@ -76,7 +76,7 @@ let child_props =
    kept deliberately narrow; anything unlisted falls through to the
    conservative layout|paint default. *)
 let paint_prop_names =
-  [ "background"; "foreground"; "opacity"; "shadow"; "corner-radius";
+  [ "background"; "foreground"; "opacity"; "shadow"; "corner-radius"; "paint-ops";
     "border-color"; "border-style"; "z-index"; "layer";
     "position-duration"; "position-easing"; "spring-response"; "spring-damping";
     "cursor"; "caret-color"; "tint"; "image"; "name"; "src"; "fit";

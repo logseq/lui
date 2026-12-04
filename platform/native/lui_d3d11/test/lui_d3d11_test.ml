@@ -99,6 +99,7 @@ let opname (o : Lui_scene.op) =
   | Fill f -> "fill " ^ r f.frect
   | Shadow s -> "shadow " ^ r s.srect
   | Hole h -> "hole " ^ r h.hrect
+  | Vector v -> "vector " ^ r v.vbounds
   | Image i -> "image " ^ r i.irect2
   | Effect e -> "effect " ^ r e.edrect
   | Glyphs g -> Printf.sprintf "glyphs %d-%d" g.gstart g.gend
