@@ -2364,6 +2364,7 @@ let () =
          test_case "spacer" `Quick test_spacer;
          test_case "paint fill vector" `Quick test_paint_fill_vector;
          test_case "paint stroke and cubic" `Quick test_paint_stroke_and_cubic;
+         test_case "paint round cap bounds" `Quick test_paint_round_cap_bounds;
          test_case "progress" `Quick test_progress;
          test_case "checkbox" `Quick test_checkbox;
          test_case "checkbox unchecked" `Quick test_checkbox_unchecked;
