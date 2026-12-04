@@ -1285,7 +1285,16 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
                 (fun () -> popup_scene rt scene m g)
             | _ -> false) in
       if not presented then begin
-        if motion_enabled then (if g.emitted then live := g :: !live)
+        let has_live_text_input =
+          List.exists
+            (fun id -> Lui_store.is_editable_text_kind (Lui_store.kind store id))
+            (Lui_store.preorder ~root:g.self store)
+        in
+        (* Surface snapshots are static captures. Popups containing text
+           controls must stay on the live paint path because native input
+           text/caret state changes outside store props. *)
+        if motion_enabled && not has_live_text_input then
+          (if g.emitted then live := g :: !live)
         else emit_seg scene m g
       end;
       List.iter (fun h -> Queue.add h drain) g.sub_pops
