@@ -2319,7 +2319,12 @@ private struct LUIOverlayLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let base = subviews.first, hasBase else { return proposal.replacingUnspecifiedDimensions(by: .zero) }
-        return base.sizeThatFits(proposal)
+        let baseSize = base.sizeThatFits(proposal)
+        // An explicitly sized overlay must keep its authored size: shrinking
+        // to a smaller base here would center the layout inside the frame and
+        // shift the positioning origin for clamped children.
+        return CGSize(width: max(baseSize.width, proposal.width ?? 0),
+                      height: max(baseSize.height, proposal.height ?? 0))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
