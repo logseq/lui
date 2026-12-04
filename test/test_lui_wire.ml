@@ -178,22 +178,22 @@ let test_scalar_edges () =
 
 
 let paint_operations =
-  [ Lui_paint.Stroke_path {
-      Lui_paint.stroke_commands =
-        [ Lui_paint.Move_to (1.5, 2.)
-        ; Lui_paint.Line_to (20., 2.)
-        ; Lui_paint.Cubic_to (24., 2., 28., 6., 28., 10.)
-        ; Lui_paint.Close
+  [ Lui_paint_ops.Stroke_path {
+      Lui_paint_ops.stroke_commands =
+        [ Lui_paint_ops.Move_to (1.5, 2.)
+        ; Lui_paint_ops.Line_to (20., 2.)
+        ; Lui_paint_ops.Cubic_to (24., 2., 28., 6., 28., 10.)
+        ; Lui_paint_ops.Close
         ];
       stroke_color = "accent";
       stroke_width = 1.25;
       stroke_cap = `round;
       stroke_join = `bevel;
     }
-  ; Lui_paint.Fill_path {
-      Lui_paint.fill_commands =
-        [ Lui_paint.Move_to (-0., 0.)
-        ; Lui_paint.Cubic_to (1., 2., 3., 4., 5.5, 6.25)
+  ; Lui_paint_ops.Fill_path {
+      Lui_paint_ops.fill_commands =
+        [ Lui_paint_ops.Move_to (-0., 0.)
+        ; Lui_paint_ops.Cubic_to (1., 2., 3., 4., 5.5, 6.25)
         ];
       fill_color = "var(--color-muted)";
     }
@@ -213,8 +213,8 @@ let test_paint_operations_round_trip () =
   Alcotest.(check bool) "paint property is admitted on paint nodes" true
     (property_supported Paint PaintOps);
   let invalid_width =
-    [ Lui_paint.Stroke_path {
-        Lui_paint.stroke_commands = [Lui_paint.Move_to (0., 0.)];
+    [ Lui_paint_ops.Stroke_path {
+        Lui_paint_ops.stroke_commands = [Lui_paint_ops.Move_to (0., 0.)];
         stroke_color = "accent";
         stroke_width = 0.;
         stroke_cap = `butt;
@@ -225,8 +225,8 @@ let test_paint_operations_round_trip () =
   Alcotest.(check bool) "non-positive stroke width is rejected" false
     (property_value_supported PaintOps (PaintOpsValue invalid_width));
   let invalid_coordinate =
-    [ Lui_paint.Fill_path {
-        Lui_paint.fill_commands = [Lui_paint.Move_to (nan, 0.)];
+    [ Lui_paint_ops.Fill_path {
+        Lui_paint_ops.fill_commands = [Lui_paint_ops.Move_to (nan, 0.)];
         fill_color = "accent";
       }
     ]

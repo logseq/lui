@@ -101,16 +101,16 @@ type input_kind = [ `text | `color | `time ]
 type popover_role = [ `dialog | `menu ]
 type swipe_edge = [ `leading | `trailing ]
 
-type paint_path_command = Lui_paint.path_command
-type paint_stroke_cap = Lui_paint.stroke_cap
-type paint_stroke_join = Lui_paint.stroke_join
-type paint_stroke_path = Lui_paint.stroke_path
-type paint_fill_path = Lui_paint.fill_path
-type paint_operation = Lui_paint.operation
+type paint_path_command = Lui_paint_ops.path_command
+type paint_stroke_cap = Lui_paint_ops.stroke_cap
+type paint_stroke_join = Lui_paint_ops.stroke_join
+type paint_stroke_path = Lui_paint_ops.stroke_path
+type paint_fill_path = Lui_paint_ops.fill_path
+type paint_operation = Lui_paint_ops.operation
 
 let stroke_path ~commands ~color ~width ~cap ~join =
-  Lui_paint.Stroke_path {
-    Lui_paint.stroke_commands = commands;
+  Lui_paint_ops.Stroke_path {
+    Lui_paint_ops.stroke_commands = commands;
     stroke_color = color;
     stroke_width = width;
     stroke_cap = cap;
@@ -118,8 +118,8 @@ let stroke_path ~commands ~color ~width ~cap ~join =
   }
 
 let fill_path ~commands ~color =
-  Lui_paint.Fill_path {
-    Lui_paint.fill_commands = commands;
+  Lui_paint_ops.Fill_path {
+    Lui_paint_ops.fill_commands = commands;
     fill_color = color;
   }
 

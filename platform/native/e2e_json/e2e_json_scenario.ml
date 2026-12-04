@@ -155,6 +155,7 @@ let wire_json (v : wire_value) : J.t =
   | BoolValue b -> `Bool b
   | IntValue i -> `Int i
   | FloatValue f -> `Float f
+  | PaintOpsValue operations -> `String (Lui_paint_ops.encode operations)
 
 let rect_json (r : rect) : J.t =
   `Assoc

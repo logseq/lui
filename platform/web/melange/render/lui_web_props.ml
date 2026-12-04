@@ -793,15 +793,15 @@ let svg_number value = Printf.sprintf "%.17g" value
 
 let paint_command_d commands =
   let piece = function
-    | Lui_paint.Move_to (x, y) ->
+    | Lui_paint_ops.Move_to (x, y) ->
       "M" ^ svg_number x ^ " " ^ svg_number y
-    | Lui_paint.Line_to (x, y) ->
+    | Lui_paint_ops.Line_to (x, y) ->
       "L" ^ svg_number x ^ " " ^ svg_number y
-    | Lui_paint.Cubic_to (x1, y1, x2, y2, x, y) ->
+    | Lui_paint_ops.Cubic_to (x1, y1, x2, y2, x, y) ->
       "C" ^ svg_number x1 ^ " " ^ svg_number y1 ^ " "
       ^ svg_number x2 ^ " " ^ svg_number y2 ^ " "
       ^ svg_number x ^ " " ^ svg_number y
-    | Lui_paint.Close -> "Z"
+    | Lui_paint_ops.Close -> "Z"
   in
   String.concat "" (List.map piece commands)
 
@@ -838,16 +838,16 @@ let apply_paint_ops document dom_node operations =
          let path = create "path" in
          let set name value = W.Element.setAttribute name value path in
          (match operation with
-          | Lui_paint.Stroke_path stroke ->
-            set "d" (paint_command_d stroke.Lui_paint.stroke_commands);
+          | Lui_paint_ops.Stroke_path stroke ->
+            set "d" (paint_command_d stroke.Lui_paint_ops.stroke_commands);
             set "fill" "none";
-            set "stroke" (Util.web_color_value stroke.Lui_paint.stroke_color);
-            set "stroke-width" (svg_number stroke.Lui_paint.stroke_width);
-            set "stroke-linecap" (paint_cap_name stroke.Lui_paint.stroke_cap);
-            set "stroke-linejoin" (paint_join_name stroke.Lui_paint.stroke_join)
-          | Lui_paint.Fill_path fill ->
-            set "d" (paint_command_d fill.Lui_paint.fill_commands);
-            set "fill" (Util.web_color_value fill.Lui_paint.fill_color);
+            set "stroke" (Util.web_color_value stroke.Lui_paint_ops.stroke_color);
+            set "stroke-width" (svg_number stroke.Lui_paint_ops.stroke_width);
+            set "stroke-linecap" (paint_cap_name stroke.Lui_paint_ops.stroke_cap);
+            set "stroke-linejoin" (paint_join_name stroke.Lui_paint_ops.stroke_join)
+          | Lui_paint_ops.Fill_path fill ->
+            set "d" (paint_command_d fill.Lui_paint_ops.fill_commands);
+            set "fill" (Util.web_color_value fill.Lui_paint_ops.fill_color);
             set "stroke" "none");
          W.Element.appendChild (W.Element.asNode path) svg)
       operations

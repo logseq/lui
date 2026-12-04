@@ -114,12 +114,12 @@ type input_kind = [ `text | `color | `time ]
 type popover_role = [ `dialog | `menu ]
 type swipe_edge = [ `leading | `trailing ]
 
-type paint_path_command = Lui_paint.path_command
-type paint_stroke_cap = Lui_paint.stroke_cap
-type paint_stroke_join = Lui_paint.stroke_join
-type paint_stroke_path = Lui_paint.stroke_path
-type paint_fill_path = Lui_paint.fill_path
-type paint_operation = Lui_paint.operation
+type paint_path_command = Lui_paint_ops.path_command
+type paint_stroke_cap = Lui_paint_ops.stroke_cap
+type paint_stroke_join = Lui_paint_ops.stroke_join
+type paint_stroke_path = Lui_paint_ops.stroke_path
+type paint_fill_path = Lui_paint_ops.fill_path
+type paint_operation = Lui_paint_ops.operation
 
 val stroke_path :
   commands:paint_path_command list ->

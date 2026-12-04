@@ -51,7 +51,7 @@ let encode_value value =
        || String.contains encoded 'E'
     then encoded
     else encoded ^ ".0"
-  | PaintOpsValue operations -> Lui_paint.encode operations
+  | PaintOpsValue operations -> Lui_paint_ops.encode operations
 
 let add_int buffer value = Buffer.add_string buffer (string_of_int value)
 
@@ -359,8 +359,8 @@ let wire_of_scalar = function
 let wire_of_field property value =
   match property, value with
   | PaintOps, DJson source ->
-    (try PaintOpsValue (Lui_paint.decode source) with
-     | Lui_paint.Parse_error message -> dfail message)
+    (try PaintOpsValue (Lui_paint_ops.decode source) with
+     | Lui_paint_ops.Parse_error message -> dfail message)
   | _, DJson _ -> dfail "unexpected structured wire value"
   | _, scalar -> wire_of_scalar scalar
 

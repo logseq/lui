@@ -336,6 +336,7 @@ let compute_checked store id role =
   | Some (BoolValue false) -> Some Unchecked
   | Some (IntValue i) -> Some (if i <> 0 then Checked else Unchecked)
   | Some (FloatValue f) -> Some (if f <> 0.0 then Checked else Unchecked)
+  | Some (PaintOpsValue _) -> None
   | Some (StringValue s) ->
     (match String.lowercase_ascii s with
      | "true" | "checked" | "on" -> Some Checked
