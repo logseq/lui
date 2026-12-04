@@ -1,5 +1,15 @@
 # LUI API migration guide
 
+### Metal window presentation
+
+Native hosts that do not read pixels from their window can pass
+`~readback:false` to `Lui_metal.init_window`. This lets Metal use
+display-optimized drawables when no backdrop effect samples the frame.
+Window readback remains enabled by default and offscreen rendering is
+unchanged. Call `Lui_metal.render_and_present` after checking `ready` to
+queue a window render and its presentation in one command buffer. Existing
+callers can continue to use `render` with `present` or `present_async`.
+
 ### Typed vector paint node
 
 `Lui_elements.paint` adds a leaf node for retained vector paint operations.
