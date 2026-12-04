@@ -1,0 +1,70 @@
+{
+  "name": "moving-panel-popovers",
+  "steps": [
+    { "apply": { "generation": 1, "ops": [
+      { "op": "create-node", "id": 1, "kind": "column" },
+      { "op": "create-node", "id": 2, "kind": "overlay" },
+      { "op": "set-prop", "id": 2, "prop": "height", "value": 100 },
+      { "op": "insert-child", "parent": 1, "child": 2, "index": 0 },
+      { "op": "create-node", "id": 3, "kind": "box" },
+      { "op": "set-prop", "id": 3, "prop": "width", "value": 40 },
+      { "op": "set-prop", "id": 3, "prop": "height", "value": 20 },
+      { "op": "set-prop", "id": 3, "prop": "x", "value": 10 },
+      { "op": "set-prop", "id": 3, "prop": "pointer-enabled", "value": true },
+      { "op": "insert-child", "parent": 2, "child": 3, "index": 0 },
+      { "op": "create-node", "id": 4, "kind": "box" },
+      { "op": "set-prop", "id": 4, "prop": "width", "value": 20 },
+      { "op": "set-prop", "id": 4, "prop": "height", "value": 20 },
+      { "op": "set-prop", "id": 4, "prop": "accessibility-identifier", "value": "panel-trigger" },
+      { "op": "insert-child", "parent": 3, "child": 4, "index": 0 },
+      { "op": "create-node", "id": 7, "kind": "popover" },
+      { "op": "set-prop", "id": 7, "prop": "anchor", "value": "below" },
+      { "op": "set-prop", "id": 7, "prop": "anchor-target", "value": "popup-trigger" },
+      { "op": "set-prop", "id": 7, "prop": "width", "value": 30 },
+      { "op": "set-prop", "id": 7, "prop": "height", "value": 16 },
+      { "op": "insert-child", "parent": 1, "child": 7, "index": 1 },
+      { "op": "create-node", "id": 5, "kind": "popover" },
+      { "op": "set-prop", "id": 5, "prop": "anchor", "value": "below" },
+      { "op": "set-prop", "id": 5, "prop": "anchor-target", "value": "panel-trigger" },
+      { "op": "set-prop", "id": 5, "prop": "padding", "value": 0 },
+      { "op": "set-prop", "id": 5, "prop": "width", "value": 30 },
+      { "op": "set-prop", "id": 5, "prop": "height", "value": 16 },
+      { "op": "insert-child", "parent": 1, "child": 5, "index": 2 },
+      { "op": "create-node", "id": 6, "kind": "box" },
+      { "op": "set-prop", "id": 6, "prop": "grow", "value": 1 },
+      { "op": "set-prop", "id": 6, "prop": "background", "value": "#00ff00" },
+      { "op": "set-prop", "id": 6, "prop": "pointer-enabled", "value": true },
+      { "op": "set-prop", "id": 6, "prop": "accessibility-identifier", "value": "popup-trigger" },
+      { "op": "insert-child", "parent": 5, "child": 6, "index": 0 }
+    ] } },
+    { "expect-bounds": { "node": 5, "rect": { "x": 10, "y": 24 } } },
+    { "apply": { "generation": 2, "ops": [
+      { "op": "set-prop", "id": 3, "prop": "x", "value": 80 },
+      { "op": "set-prop", "id": 3, "prop": "background", "value": "#ff0000" }
+    ] } },
+    { "expect-bounds": { "node": 5, "rect": { "x": 80, "y": 24 } } },
+    { "expect-bounds": { "node": 7, "rect": { "x": 80, "y": 44 } } },
+    { "expect-hit": { "x": 115, "y": 5, "node": 3 } },
+    { "expect-hit": { "x": 85, "y": 29, "node": 6 } },
+    { "expect-hit": { "x": 85, "y": 49, "node": 7 } },
+    { "expect-frame": { "find": [
+      { "kind": "fill", "rect-of": 6, "color": { "g": 255, "r": 0, "b": 0 } }
+    ] } },
+    { "apply": { "generation": 3, "ops": [
+      { "op": "set-prop", "id": 3, "prop": "y", "value": 200 },
+      { "op": "set-prop", "id": 3, "prop": "clamp-to-overlay", "value": true }
+    ] } },
+    { "expect-bounds": { "node": 3, "rect": { "x": 80, "y": 80 } } },
+    { "expect-bounds": { "node": 5, "rect": { "x": 80, "y": 104 } } },
+    { "expect-bounds": { "node": 7, "rect": { "x": 80, "y": 124 } } },
+    { "expect-hit": { "x": 115, "y": 85, "node": 3 } },
+    { "expect-hit": { "x": 85, "y": 109, "node": 6 } },
+    { "expect-hit": { "x": 85, "y": 129, "node": 7 } },
+    { "expect-hit": { "x": 115, "y": 5, "node": 2 } },
+    { "expect-hit": { "x": 85, "y": 29, "node": 2 } },
+    { "expect-frame": { "find": [
+      { "kind": "fill", "rect-of": 3, "color": { "r": 255, "g": 0, "b": 0 } },
+      { "kind": "fill", "rect-of": 6, "color": { "g": 255, "r": 0, "b": 0 } }
+    ] } }
+  ]
+}

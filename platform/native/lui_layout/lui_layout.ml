@@ -2152,8 +2152,9 @@ let refine_popups ?fixed ctx =
      popups therefore read corrected anchor geometry, while fixed nodes
      still compensate for centered or clamped ancestors. *)
   let rec nearest_popup id =
-    if Hashtbl.mem pending id then Some id
-    else
+    match Hashtbl.find_opt pending id with
+    | Some _ as popup -> popup
+    | None ->
       match Hashtbl.find_opt ctx.owner id with
       | Some parent when parent <> frame_id -> nearest_popup parent
       | _ -> None
@@ -2164,7 +2165,7 @@ let refine_popups ?fixed ctx =
     (fun (sid, node) ->
       match nearest_popup sid with
       | None -> root_fixed := (sid, node) :: !root_fixed
-      | Some owner ->
+      | Some (_, owner) ->
         let members =
           match Hashtbl.find_opt popup_fixed owner with
           | Some members -> members
@@ -2193,17 +2194,14 @@ let refine_popups ?fixed ctx =
   publish_fixed root_fixed;
   let rec visit ((_,sid) as popup) =
     if not (Hashtbl.mem visited sid) then begin
-      let rec ancestor id =
-        match Hashtbl.find_opt ctx.owner id with
-        | None -> ()
-        | Some parent when parent = frame_id -> ()
-        | Some parent ->
-          (match Hashtbl.find_opt pending parent with
-           | Some popup -> visit popup
-           | None -> ancestor parent)
-      in
-      ancestor sid;
+      (* Mark before following references: unlike the owner tree, authored
+         anchor-target links need not be acyclic. *)
       Hashtbl.add visited sid ();
+      let visit_containing_popup id = Option.iter visit (nearest_popup id) in
+      Option.iter visit_containing_popup (Hashtbl.find_opt ctx.owner sid);
+      if frozen_anchor ctx.store sid = None then
+        Option.iter visit_containing_popup
+          (Option.bind (pstr ctx.store sid "anchor-target") (Lui_store.find_identifier ctx.store));
       refine popup;
       let fixed = fixed_members sid in
       correct_fixed fixed;
@@ -2211,8 +2209,8 @@ let refine_popups ?fixed ctx =
     end
   in
   (* Full rebuilds register children before parents; incremental mounts
-     can do the reverse. Respect ancestor dependencies in both cases,
-     preserving registration order for unrelated surfaces and toasts.
+     can do the reverse. Place both the owner and the retained anchor's
+     containing popup first, preserving order for unrelated surfaces and toasts.
      Popups themselves still run exactly once, so stateful placement such
      as toast stacking cannot drift. *)
   List.iter visit ordered;
@@ -3468,9 +3466,11 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
     end;
     if anchor_changed then
       List.iter (fun (popup,_,_) -> Hashtbl.replace t.rect_dirty popup ()) !shifts;
-    if !only_origins then begin
-      (* Popup anchors and viewport-fixed descendants can depend on the
-         moved frame. Recompute their placements at the existing size. *)
+    if not (Hashtbl.mem t.rect_dirty frame_id)
+       && (!(t.popups) <> [] || (!only_origins && t.fixed_entries <> [])) then begin
+      (* A retained anchor can cross dirty subtree boundaries, including
+         through another popup. Even when finish refines all placements,
+         it only publishes rects under the dirty roots to paint/hit-test. *)
       let memo = Hashtbl.create 8 in
       let rec affected id =
         if Hashtbl.mem t.rect_dirty id then true else
@@ -3482,14 +3482,19 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
             let b = depends (Lui_store.parent store id) ||
               depends (Option.bind (pstr store id "anchor-target") (Lui_store.find_identifier store)) in
             Hashtbl.replace memo id b; b in
-      let popups = List.filter (fun (_, id) -> affected id) !(t.popups)
-      and fixed = List.filter (fun (id, _) -> affected id) t.fixed_entries in
-      if popups <> [] || fixed <> [] then begin
-        ignore (refine_popups ~fixed {ctx with popups = ref popups});
-        let width, height = t.extent in
-        Option.iter (fun root -> Lui_flex.compute_layout root ~width ~height ()) t.root;
-        List.iter (fun (_, id) -> Hashtbl.replace t.rect_dirty id ()) popups
+      let popups = List.filter (fun (_, id) ->
+        (!only_origins || has_prop store id "anchor-target") && affected id) !(t.popups) in
+      if !only_origins then begin
+        let fixed = List.filter (fun (id, _) -> affected id) t.fixed_entries in
+        if popups <> [] || fixed <> [] then begin
+          ignore (refine_popups ~fixed {ctx with popups = ref popups});
+          let width, height = t.extent in
+          Option.iter (fun root -> Lui_flex.compute_layout root ~width ~height ()) t.root
+        end
       end;
+      List.iter (fun (_, id) -> Hashtbl.replace t.rect_dirty id ()) popups
+    end;
+    if !only_origins then begin
       let read = absolute_reader ~capacity:16 t in
       let side_geometry id =
         if Hashtbl.mem t.flow_roots id then collect_text_flow ctx id ignore;
