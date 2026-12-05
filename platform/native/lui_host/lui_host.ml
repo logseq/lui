@@ -847,7 +847,12 @@ let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
       match h.animation_time, css_channel_of id property with
       | Some started, Some (duration, easing)
         when (not h.reduced_motion) && Lui_store.mem h.store id ->
-          let resolve = Lui_paint.color_of_value h.hooks.Lui_paint.color_of in
+          let resolve s =
+            let mapped = if property = Lui_protocol.ForegroundValue
+              then Lui_paint.foreground_token s else s in
+            (match Lui_paint.color_of_value h.hooks.Lui_paint.color_of mapped with
+             | Some _ as c -> c
+             | None -> Lui_paint.color_of_value h.hooks.Lui_paint.color_of s) in
           (* retargeting continues from the in-flight interpolated color,
              the color analogue of carrying spring velocity *)
           let from_color =
