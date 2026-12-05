@@ -839,6 +839,10 @@ let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
         if not (Hashtbl.mem previous (id,p)) then set_transition_value h id p motion.target;
         None
       end else Some motion) h.transitions;
+    Hashtbl.filter_map_inplace (fun (id,p) ct ->
+      if Hashtbl.mem reset id || not (Lui_store.mem h.store id)
+         || Lui_store.prop h.store id (Lui_wire_schema.property_name p) = None then None
+      else Some ct) h.color_transitions;
     Hashtbl.iter (fun ((id, property) as key) (from_str, target_str) ->
       match h.animation_time, css_channel_of id property with
       | Some started, Some (duration, easing)
