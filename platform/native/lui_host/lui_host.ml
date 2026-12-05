@@ -430,6 +430,7 @@ let add_sticky_moves h moved =
         Hashtbl.replace moved child ())
     end) (sticky_ids h)
 let wants_repaint h = h.dirty || Hashtbl.length h.transitions > 0
+  || Hashtbl.length h.color_transitions > 0
   || Lui_retained.animating h.retained
 
 let set_popup_presenter h presenter =
