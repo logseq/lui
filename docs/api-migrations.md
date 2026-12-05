@@ -5546,3 +5546,15 @@ instance format, so GL, Metal, Direct3D 11 and Vulkan consume the same coverage
 geometry without a backend-specific curve approximation. This is additive for
 applications: the `paint-ops` wire contract is unchanged, but native embedders
 that pattern-match exhaustively on `Lui_scene.op` must handle `Vector`.
+
+## Native color transitions
+
+The native host now honors the `transition` prop for color channels:
+segments naming `background`/`background-color`, `color`/`foreground` or
+`border-color` (e.g. `transition:"background-color 150ms ease-out"`)
+interpolate matching `SetProp` changes over the declared duration with
+the timed easing curve instead of snapping. No wire-contract change —
+the prop already existed and validation is unchanged; hosts that do not
+declare color segments see no behavior difference. Completion restores
+the original target string so `var()` references stay theme-live;
+unresolvable endpoints snap. Spatial and resize channels are unchanged.
