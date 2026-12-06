@@ -1120,13 +1120,17 @@ let detect_flips h l =
              | Some started, Some (duration, easing) when not h.reduced_motion ->
                (* Retarget from the visual position: the previous layout
                   rect plus the in-flight decaying offset. *)
-               let ox, oy =
+               (* Retarget from the visual position. An in-flight anim
+                  keeps its original start time so noise-level layout
+                  jitter cannot reset the clock forever — the decay
+                  completes on the original schedule. *)
+               let ox, oy, fstarted =
                  match Hashtbl.find_opt h.flip_anims id with
-                 | Some fa -> fa.fdx, fa.fdy
-                 | None -> 0., 0. in
+                 | Some fa -> fa.fdx, fa.fdy, fa.fstarted
+                 | None -> 0., 0., started in
                let fx0 = oldr.x +. ox -. newr.x and fy0 = oldr.y +. oy -. newr.y in
                Hashtbl.replace h.flip_anims id
-                 { fx0; fy0; fstarted = started; fduration = duration;
+                 { fx0; fy0; fstarted; fduration = duration;
                    feasing = easing; fdx = fx0; fdy = fy0 };
                Printf.eprintf "[flip] start %d dx=%.1f dy=%.1f
 %!" id fx0 fy0;
