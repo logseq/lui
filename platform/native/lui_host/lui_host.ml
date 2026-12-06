@@ -990,7 +990,9 @@ let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
         Hashtbl.remove h.flip_snapshot id
       end
       else match transform_channel_of h.store id with
-        | Some _ -> Hashtbl.replace h.flip_eligible id ()
+        | Some _ -> Hashtbl.replace h.flip_eligible id ();
+          Printf.eprintf "[flip] register %d
+%!" id
         | None ->
           Hashtbl.remove h.flip_eligible id;
           Hashtbl.remove h.flip_anims id;
@@ -1112,6 +1114,8 @@ let detect_flips h l =
           | Some oldr
             when (oldr.x <> newr.x || oldr.y <> newr.y)
               && oldr.w = newr.w && oldr.h = newr.h ->
+            Printf.eprintf "[flip] move-seen %d %.1f,%.1f -> %.1f,%.1f
+%!" id oldr.x oldr.y newr.x newr.y;
             (match h.animation_time, transform_channel_of h.store id with
              | Some started, Some (duration, easing) when not h.reduced_motion ->
                (* Retarget from the visual position: the previous layout
@@ -1124,6 +1128,8 @@ let detect_flips h l =
                Hashtbl.replace h.flip_anims id
                  { fx0; fy0; fstarted = started; fduration = duration;
                    feasing = easing; fdx = fx0; fdy = fy0 };
+               Printf.eprintf "[flip] start %d dx=%.1f dy=%.1f
+%!" id fx0 fy0;
                h.dirty <- true
              | _ -> ())
           | _ -> ());
