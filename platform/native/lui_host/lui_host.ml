@@ -1001,10 +1001,7 @@ let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
         Hashtbl.remove h.flip_snapshot id
       end
       else match transform_channel_of h.store id with
-        | Some _ ->
-          Hashtbl.replace h.flip_eligible id ();
-          Printf.eprintf "[flip] register %d %s\n%!" id
-            (Option.value (Lui_store.string_prop h.store id "accessibility-identifier") ~default:"-")
+        | Some _ -> Hashtbl.replace h.flip_eligible id ()
         | None ->
           Hashtbl.remove h.flip_eligible id;
           Hashtbl.remove h.flip_anims id;
@@ -1125,17 +1122,12 @@ let detect_flips h l =
          (match Hashtbl.find_opt h.flip_snapshot id with
           | Some oldr when oldr.x <> newr.x || oldr.y <> newr.y
               || oldr.w <> newr.w || oldr.h <> newr.h ->
-            Printf.eprintf "[flip] diag %d %s p(%.0f,%.0f->%.0f,%.0f) s(%.0fx%.0f->%.0fx%.0f)\n%!" id
-              (Option.value (Lui_store.string_prop h.store id "accessibility-identifier") ~default:"-")
-              oldr.x oldr.y newr.x newr.y oldr.w oldr.h newr.w newr.h;
             (* flex layout rounds positions and sizes independently, so a
                pure translation can still carry sub-pixel size noise —
                exact float equality here would suppress nearly every
                legitimate move *)
             if Float.abs (oldr.w -. newr.w) < 1.5 && Float.abs (oldr.h -. newr.h) < 1.5
                && (oldr.x <> newr.x || oldr.y <> newr.y) then begin
-            Printf.eprintf "[flip] move %d %s %.0f->%.0f\n%!" id
-              (Option.value (Lui_store.string_prop h.store id "accessibility-identifier") ~default:"-") oldr.x newr.x;
             (match h.animation_time, transform_channel_of h.store id with
              | Some started, Some (duration, easing) when not h.reduced_motion ->
                (* Retarget from the visual position. An in-flight anim
