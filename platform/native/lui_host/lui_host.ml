@@ -1114,8 +1114,8 @@ let detect_flips h l =
           | Some oldr
             when (oldr.x <> newr.x || oldr.y <> newr.y)
               && oldr.w = newr.w && oldr.h = newr.h ->
-            Printf.eprintf "[flip] move-seen %d %.1f,%.1f -> %.1f,%.1f
-%!" id oldr.x oldr.y newr.x newr.y;
+            Printf.eprintf "[flip] move-seen %d %s %.1f,%.1f -> %.1f,%.1f
+%!" id (Option.value (Lui_store.string_prop h.store id "accessibility-identifier") ~default:"-") oldr.x oldr.y newr.x newr.y;
             (match h.animation_time, transform_channel_of h.store id with
              | Some started, Some (duration, easing) when not h.reduced_motion ->
                (* Retarget from the visual position: the previous layout
