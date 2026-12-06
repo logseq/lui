@@ -1123,9 +1123,13 @@ let detect_flips h l =
       (match l.lrect id with
        | Some newr ->
          (match Hashtbl.find_opt h.flip_snapshot id with
-          | Some oldr
-            when (oldr.x <> newr.x || oldr.y <> newr.y)
-              && oldr.w = newr.w && oldr.h = newr.h ->
+          | Some oldr when oldr.x <> newr.x || oldr.y <> newr.y
+              || oldr.w <> newr.w || oldr.h <> newr.h ->
+            Printf.eprintf "[flip] diag %d %s p(%.0f,%.0f->%.0f,%.0f) s(%.0fx%.0f->%.0fx%.0f)\n%!" id
+              (Option.value (Lui_store.string_prop h.store id "accessibility-identifier") ~default:"-")
+              oldr.x oldr.y newr.x newr.y oldr.w oldr.h newr.w newr.h;
+            if oldr.w = newr.w && oldr.h = newr.h
+               && (oldr.x <> newr.x || oldr.y <> newr.y) then begin
             Printf.eprintf "[flip] move %d %s %.0f->%.0f\n%!" id
               (Option.value (Lui_store.string_prop h.store id "accessibility-identifier") ~default:"-") oldr.x newr.x;
             (match h.animation_time, transform_channel_of h.store id with
@@ -1144,6 +1148,7 @@ let detect_flips h l =
                    feasing = easing; fdx = fx0; fdy = fy0 };
                h.dirty <- true
              | _ -> ())
+            end
           | _ -> ());
          Hashtbl.replace h.flip_snapshot id newr
        | None -> Hashtbl.remove h.flip_snapshot id);
