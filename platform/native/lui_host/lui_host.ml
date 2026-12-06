@@ -1162,6 +1162,7 @@ let repaint h =
       Some mv
   in
   Hashtbl.reset h.flip_memo;
+  if Hashtbl.length h.flip_anims > 0 then Lui_retained.invalidate h.retained;
   let hooks = { h.hooks with layout = paint_layout h; hidden = hidden h } in
   prof "layout done";
   (* The window clear follows the app theme's "background" token —
