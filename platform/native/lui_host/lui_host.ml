@@ -1128,7 +1128,11 @@ let detect_flips h l =
             Printf.eprintf "[flip] diag %d %s p(%.0f,%.0f->%.0f,%.0f) s(%.0fx%.0f->%.0fx%.0f)\n%!" id
               (Option.value (Lui_store.string_prop h.store id "accessibility-identifier") ~default:"-")
               oldr.x oldr.y newr.x newr.y oldr.w oldr.h newr.w newr.h;
-            if oldr.w = newr.w && oldr.h = newr.h
+            (* flex layout rounds positions and sizes independently, so a
+               pure translation can still carry sub-pixel size noise —
+               exact float equality here would suppress nearly every
+               legitimate move *)
+            if Float.abs (oldr.w -. newr.w) < 1.5 && Float.abs (oldr.h -. newr.h) < 1.5
                && (oldr.x <> newr.x || oldr.y <> newr.y) then begin
             Printf.eprintf "[flip] move %d %s %.0f->%.0f\n%!" id
               (Option.value (Lui_store.string_prop h.store id "accessibility-identifier") ~default:"-") oldr.x newr.x;
