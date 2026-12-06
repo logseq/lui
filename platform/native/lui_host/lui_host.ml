@@ -835,11 +835,22 @@ let tick h ~now =
         end
       end) h.color_transitions;
   if Hashtbl.length h.flip_anims > 0 then begin
+    let completed = ref false in
     Hashtbl.filter_map_inplace (fun id fa ->
-      if not (Lui_store.mem h.store id) then None
+      if not (Lui_store.mem h.store id) then begin
+        completed := true;
+        None
+      end
       else begin
         let progress = min 1. ((now -. fa.fstarted) /. fa.fduration) in
-        if progress >= 1. then None
+        if progress >= 1. then begin
+          (* completing an animation must still paint one last frame:
+             without it the final decayed offset would stay frozen on
+             screen — no further frame is ever requested once the table
+             empties *)
+          completed := true;
+          None
+        end
         else begin
           let decay = 1. -. eased fa.feasing progress in
           fa.fdx <- fa.fx0 *. decay;
@@ -847,7 +858,7 @@ let tick h ~now =
           Some fa
         end
       end) h.flip_anims;
-    if Hashtbl.length h.flip_anims > 0 then h.dirty <- true
+    if Hashtbl.length h.flip_anims > 0 || !completed then h.dirty <- true
   end
 
 let set_reduced_motion h enabled =
