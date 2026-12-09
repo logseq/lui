@@ -2378,6 +2378,37 @@ let test_frozen_popover_anchor () =
     apply store [SetProp (2, property, StringValue "30 80 40 20")];
     geometry 600. 720. 8. 100. 342.) [1.; 2.]
 
+let test_vlist_inside_centered_dialog () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  apply store
+    [
+      CreateNode (1, Root);
+      CreateNode (40, Dialog);
+      InsertChild (1, 40, 0);
+      SetProp (40, WidthValue, IntValue 100);
+      SetProp (40, HeightValue, IntValue 100);
+      CreateNode (2, VirtualList);
+      InsertChild (40, 2, 0);
+    ];
+  for i = 0 to 4 do
+    let id = 10 + i in
+    apply store
+      [
+        CreateNode (id, ListItem);
+        InsertChild (2, id, i);
+        SetProp (id, KeyValue, StringValue (Printf.sprintf "row-%d" i));
+        SetProp (id, HeightValue, IntValue 20);
+      ]
+  done;
+  Lui_layout.sync ~measure:no_measure4 ~width:200. ~height:200.
+    ~vport:(vport 0. 100.) layout store;
+  check_some_rect "centered dialog" 50. 50. 100. 100.
+    (Lui_layout.rect layout 40);
+  check_some_rect "virtual list follows dialog" 50. 50. 100. 100.
+    (Lui_layout.rect layout 2);
+  check_some_rect "virtual row follows dialog" 50. 50. 100. 20.
+    (Lui_layout.rect layout 10)
+
 let test_retained_popover_target_inside_vlist () =
   let store = vlist_store ~n:8 () and layout = Lui_layout.create () in
   apply store
@@ -2387,17 +2418,6 @@ let test_retained_popover_target_inside_vlist () =
       SetProp (20, AccessibilityIdentifier, StringValue "sort-trigger");
       SetProp (20, WidthValue, IntValue 24);
       SetProp (20, HeightValue, IntValue 20);
-    ];
-  let scroll = ref 0. in
-  let anchor_shift id = if id = 20 then (0., -. !scroll) else (0., 0.) in
-  let sync () =
-    Lui_layout.sync ~measure:no_measure4 ~anchor_shift ~width:100.
-      ~height:200. ~vport:(vport 0. 200.) layout store
-  in
-  sync ();
-  check_some_rect "mounted target" 0. 60. 24. 20. (Lui_layout.rect layout 20);
-  apply store
-    [
       CreateNode (30, Popover);
       InsertChild (1, 30, 1);
       SetProp (30, AnchorValue, StringValue "below");
@@ -2407,8 +2427,15 @@ let test_retained_popover_target_inside_vlist () =
       SetProp (30, WidthValue, IntValue 50);
       SetProp (30, HeightValue, IntValue 20);
     ];
+  let scroll = ref 0. in
+  let anchor_shift id = if id = 20 then (0., -. !scroll) else (0., 0.) in
+  let sync () =
+    Lui_layout.sync ~measure:no_measure4 ~anchor_shift ~width:100.
+      ~height:200. ~vport:(vport 0. 200.) layout store
+  in
   sync ();
-  check_some_rect "virtual target popover" 0. 84. 50. 20.
+  check_some_rect "mounted target" 0. 60. 24. 20. (Lui_layout.rect layout 20);
+  check_some_rect "initially mounted virtual target popover" 0. 84. 50. 20.
     (Lui_layout.rect layout 30);
   scroll := 40.;
   sync ();
@@ -2901,6 +2928,7 @@ let () =
          test_case "root popup" `Quick test_root_popup_centered_in_frame;
          test_case "popup collision flip" `Quick test_popup_collision_flip;
          test_case "popup in centered dialog" `Quick test_popup_inside_centered_dialog;
+         test_case "vlist in centered dialog" `Quick test_vlist_inside_centered_dialog;
          test_case "menu panel" `Quick test_menu_panel;
          test_case "select menu alignment" `Quick test_select_menu_alignment;
          test_case "menu height cap" `Quick test_menu_height_cap;
