@@ -2378,6 +2378,43 @@ let test_frozen_popover_anchor () =
     apply store [SetProp (2, property, StringValue "30 80 40 20")];
     geometry 600. 720. 8. 100. 342.) [1.; 2.]
 
+let test_retained_popover_target_inside_vlist () =
+  let store = vlist_store ~n:8 () and layout = Lui_layout.create () in
+  apply store
+    [
+      CreateNode (20, Box);
+      InsertChild (13, 20, 0);
+      SetProp (20, AccessibilityIdentifier, StringValue "sort-trigger");
+      SetProp (20, WidthValue, IntValue 24);
+      SetProp (20, HeightValue, IntValue 20);
+    ];
+  let scroll = ref 0. in
+  let anchor_shift id = if id = 20 then (0., -. !scroll) else (0., 0.) in
+  let sync () =
+    Lui_layout.sync ~measure:no_measure4 ~anchor_shift ~width:100.
+      ~height:200. ~vport:(vport 0. 200.) layout store
+  in
+  sync ();
+  check_some_rect "mounted target" 0. 60. 24. 20. (Lui_layout.rect layout 20);
+  apply store
+    [
+      CreateNode (30, Popover);
+      InsertChild (1, 30, 1);
+      SetProp (30, AnchorValue, StringValue "below");
+      SetProp (30, AnchorTarget, StringValue "sort-trigger");
+      SetProp (30, AnchorAlignmentValue, StringValue "start");
+      SetProp (30, AnchorOffset, FloatValue 4.);
+      SetProp (30, WidthValue, IntValue 50);
+      SetProp (30, HeightValue, IntValue 20);
+    ];
+  sync ();
+  check_some_rect "virtual target popover" 0. 84. 50. 20.
+    (Lui_layout.rect layout 30);
+  scroll := 40.;
+  sync ();
+  check_some_rect "virtual target popover follows scroll" 0. 44. 50. 20.
+    (Lui_layout.rect layout 30)
+
 let test_retained_popover_target () =
   List.iter
     (fun scale ->
@@ -2877,6 +2914,8 @@ let () =
          test_case "fixed popup ordering" `Quick test_fixed_popup_ordering;
          test_case "frozen popover anchor" `Quick test_frozen_popover_anchor;
          test_case "retained popover target" `Quick test_retained_popover_target;
+         test_case "retained popover target in vlist" `Quick
+           test_retained_popover_target_inside_vlist;
          test_case "anchor alignment offset" `Quick test_anchor_alignment_offset;
          test_case "anchored popover side height" `Quick test_anchored_popover_side_height;
          test_case "popup collision padding" `Quick test_popup_collision_padding;
