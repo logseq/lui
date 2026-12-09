@@ -417,11 +417,19 @@ let layout_with_rects l rect_of id =
   | None -> l.lhook id
 
 (* An explicit paint hook takes precedence over the engine layout. *)
-(* Parse the [transform] segment of an element's transition prop —
-   the FLIP opt-in. Mirrors the color-channel parse in apply_batch:
-   first positive time wins, "linear" picks the linear easing and every
-   other keyworded curve maps to "standard". *)
-let transform_channel_of store id =
+(* Parse the [layout] segment of an element's transition prop —
+   the FLIP opt-in. The segment is deliberately NOT [transform]:
+   shared view code declares transform transitions for web CSS effects
+   (hover zooms, popover scaling), and on web a transform transition
+   can never animate a layout move, so treating it as a layout-move
+   opt-in would flood FLIP with elements that only meant their web
+   transform effect. [layout] is not a real CSS property, so browsers
+   harmlessly ignore the segment while the native host reads it as
+   the explicit layout-move animation opt-in.
+   Mirrors the color-channel parse in apply_batch: first positive time
+   wins, "linear" picks the linear easing and every other keyworded
+   curve maps to "standard". *)
+let layout_channel_of store id =
   match Lui_store.string_prop store id "transition" with
   | None -> None
   | Some spec ->
@@ -436,7 +444,7 @@ let transform_channel_of store id =
       let tokens = List.filter (fun t -> t <> "")
         (String.split_on_char ' ' (String.trim seg)) in
       match tokens with
-      | "transform" :: rest ->
+      | "layout" :: rest ->
         (match List.filter_map parse_time_ms rest with
          | duration :: _ when duration > 0. ->
            let easing =
@@ -1000,7 +1008,7 @@ let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
         Hashtbl.remove h.flip_anims id;
         Hashtbl.remove h.flip_snapshot id
       end
-      else match transform_channel_of h.store id with
+      else match layout_channel_of h.store id with
         | Some _ -> Hashtbl.replace h.flip_eligible id ()
         | None ->
           Hashtbl.remove h.flip_eligible id;
@@ -1128,7 +1136,7 @@ let detect_flips h l =
                legitimate move *)
             if Float.abs (oldr.w -. newr.w) < 1.5 && Float.abs (oldr.h -. newr.h) < 1.5
                && (oldr.x <> newr.x || oldr.y <> newr.y) then begin
-            (match h.animation_time, transform_channel_of h.store id with
+            (match h.animation_time, layout_channel_of h.store id with
              | Some started, Some (duration, easing) when not h.reduced_motion ->
                (* Retarget from the visual position. An in-flight anim
                   keeps its original start time so noise-level layout

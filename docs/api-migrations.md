@@ -5739,20 +5739,28 @@ exhaustively on `Lui_protocol.event` must handle `FrameChanged`; embedders
 using raw wire patches may set `frame-enabled` explicitly but should prefer
 the typed callback.
 
-## FLIP layout animation through the `transform` transition segment (native)
+## FLIP layout animation through the `layout` transition segment (native)
 
-When an element's `transition` wire property includes a `transform` segment
-(for example `"transform 150ms ease-out"`), native hosts opt the element into
+When an element's `transition` wire property includes a `layout` segment
+(for example `"layout 150ms ease-out"`), native hosts opt the element into
 FLIP layout animation: after a layout pass moves the element without resizing
 it, the host paints it at its previous position and decays the offset over the
 declared duration instead of snapping. Retargeting continues from the live
 visual position, and the final frame always repaints so no offset can freeze
-on screen. Hit-testing follows the painted position. Elements without a
-`transform` segment are unaffected, so existing applications see no behavior
-change; declare the segment only on elements whose layout moves should slide
-(tab strips, reorderable lists). Reduced-motion disables the animation. Width
-or height changes never animate — they apply immediately.
+on screen. Hit-testing follows the painted position. Reduced-motion disables
+the animation. Width or height changes never animate — they apply immediately.
+
+The opt-in segment is deliberately `layout`, not `transform`. Shared view
+code declares `transform` transitions for web CSS effects (hover zooms,
+popover scaling), and on web a transform transition can never animate a
+layout move — so treating it as the opt-in flooded FLIP with elements that
+only meant their web transform effect (editor blocks sliding on
+indent/outdent, popovers, sidebar rows). `layout` is not a real CSS
+property, so browsers harmlessly ignore the segment while native hosts
+read it as the explicit layout-move opt-in. Declare it only on elements
+whose layout moves should slide (tab strips, reorderable lists).
 
 ```ocaml
-row ~transition:"background-color 150ms ease-out, transform 150ms ease-out" []
+row ~transition:"background-color 150ms ease-out, layout 150ms ease-out" []
 ```
+
