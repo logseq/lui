@@ -979,6 +979,32 @@ let vlist_measure (v : vlist) i h =
     v.total <- v.total +. (h -. old)
   end
 
+(* Geometry inputs derived from the list's current mirror frame. Row
+   composition and transient anchor resolution both need this before the
+   post-layout pass has had a chance to republish the cached values. *)
+let vlist_frame_metrics ctx (v : vlist) list_node =
+  let ar = Lui_flex.absolute_layout list_node in
+  let s =
+    match Hashtbl.find_opt ctx.applied v.vid with
+    | Some s -> s
+    | None -> Lui_flex.default_style
+  in
+  let bl = edge_px ~owner:ar.w s.border.left s.border.horizontal s.border
+  and br = edge_px ~owner:ar.w s.border.right s.border.horizontal s.border
+  and pl = edge_px ~owner:ar.w s.padding.left s.padding.horizontal s.padding
+  and pr = edge_px ~owner:ar.w s.padding.right s.padding.horizontal s.padding in
+  let bor0 = edge_px ~owner:ar.h s.border.top s.border.vertical s.border
+  and bor1 = edge_px ~owner:ar.h s.border.bottom s.border.vertical s.border
+  and pad0 = edge_px ~owner:ar.h s.padding.top s.padding.vertical s.padding
+  and pad1 = edge_px ~owner:ar.h s.padding.bottom s.padding.vertical s.padding in
+  ( ar.y,
+    ar.x +. bl +. pl,
+    Float.max 0. (ar.w -. bl -. br -. pl -. pr),
+    bor0,
+    bor1,
+    pad0,
+    pad1 )
+
 let vlist_state ctx id =
   match Hashtbl.find_opt ctx.vlists id with
   | Some v -> v
@@ -1743,24 +1769,70 @@ let refine_popups ?fixed ctx =
      that constrained style for fixed popups; otherwise the fixed-edge
      conversion below would restore the uncapped extents. *)
   let refined_styles = Hashtbl.create 4 in
+  let displace_final sid r =
+    let rec displacement id =
+      match Hashtbl.find_opt ctx.owner id with
+      | None -> 0.,0.
+      | Some parent when parent = frame_id -> 0.,0.
+      | Some parent ->
+        match Hashtbl.find_opt placed parent with
+        | None -> displacement parent
+        | Some target ->
+          let before = Lui_flex.absolute_layout (Hashtbl.find ctx.nodes parent) in
+          target.Lui_flex.x -. before.x, target.y -. before.y
+    in
+    let dx,dy = displacement sid in
+    {r with Lui_flex.x=r.x+.dx; y=r.y+.dy}
+  in
   let final_rect sid node =
     match Hashtbl.find_opt placed sid with
     | Some r -> r
-    | None ->
-      let r = Lui_flex.absolute_layout node in
-      let rec displacement id =
-        match Hashtbl.find_opt ctx.owner id with
-        | None -> 0.,0.
-        | Some parent when parent = frame_id -> 0.,0.
-        | Some parent ->
-          match Hashtbl.find_opt placed parent with
-          | None -> displacement parent
-          | Some target ->
-            let before = Lui_flex.absolute_layout (Hashtbl.find ctx.nodes parent) in
-            target.Lui_flex.x -. before.x, target.y -. before.y
-      in
-      let dx,dy = displacement sid in
-      {r with Lui_flex.x=r.x+.dx; y=r.y+.dy}
+    | None -> displace_final sid (Lui_flex.absolute_layout node)
+  in
+  let final_virtual_rect id =
+    let rec containing_list raw =
+      match Hashtbl.find_opt ctx.sparent raw with
+      | None -> None
+      | Some parent ->
+        (match Hashtbl.find_opt ctx.vlists parent with
+         | Some v -> Some v
+         | None -> containing_list parent)
+    in
+    match containing_list id with
+    | None -> None
+    | Some v ->
+      (match Hashtbl.find_opt v.nodes id, Hashtbl.find_opt ctx.nodes v.vid with
+       | Some node, Some list_node ->
+         let rec flex_root node =
+           match Lui_flex.parent node with
+           | Some parent -> flex_root parent
+           | None -> node
+         in
+         let root = flex_root node in
+         let row =
+           Hashtbl.fold
+             (fun index row found ->
+               match found with
+               | Some _ -> found
+               | None when row.rf == root -> Some (index, row)
+               | None -> None)
+             v.rows None
+         in
+         (match row with
+          | Some (index, row) ->
+            let origin_main, origin_cross, _cross, bor0, _bor1, pad0, _pad1 =
+              vlist_frame_metrics ctx v list_node
+            in
+            let rr = Lui_flex.absolute_layout row.rf
+            and r = Lui_flex.absolute_layout node in
+            let row_y = origin_main +. bor0 +. pad0 +. bit_sum v.bit index in
+            Some
+              (displace_final id
+                 { r with
+                   Lui_flex.x = origin_cross +. (r.x -. rr.x);
+                   y = row_y +. (r.y -. rr.y) })
+          | None -> None)
+       | _ -> None)
   in
   let select_alignment sid parent (popup : Lui_flex.rect) =
     if
@@ -1852,9 +1924,13 @@ let refine_popups ?fixed ctx =
           | Some identifier ->
               (match Lui_store.find_identifier ctx.store identifier with
                | Some target ->
-                   (match Hashtbl.find_opt ctx.nodes target with
-                    | Some target_node ->
-                        let region = final_rect target target_node in
+                   (let region =
+                      match Hashtbl.find_opt ctx.nodes target with
+                      | Some target_node -> Some (final_rect target target_node)
+                      | None -> final_virtual_rect target
+                    in
+                    match region with
+                    | Some region ->
                         let tx,ty = ctx.eng.anchor_shift target
                         and px,py = ctx.eng.anchor_shift sid in
                         Some target, { region with x=region.x +. tx -. px; y=region.y +. ty -. py }
@@ -2436,23 +2512,16 @@ let vlist_geometry ctx (v : vlist) =
   match Hashtbl.find_opt ctx.nodes v.vid with
   | None -> ()
   | Some f ->
-    let ar = Lui_flex.absolute_layout f in
-    let s =
-      match Hashtbl.find_opt ctx.applied v.vid with
-      | Some s -> s
-      | None -> Lui_flex.default_style
+    let origin_main, origin_cross, cross_size, bor0, bor1, pad0, pad1 =
+      vlist_frame_metrics ctx v f
     in
-    let bl = edge_px ~owner:ar.w s.border.left s.border.horizontal s.border
-    and br = edge_px ~owner:ar.w s.border.right s.border.horizontal s.border
-    and pl = edge_px ~owner:ar.w s.padding.left s.padding.horizontal s.padding
-    and pr = edge_px ~owner:ar.w s.padding.right s.padding.horizontal s.padding in
-    v.bor0 <- edge_px ~owner:ar.h s.border.top s.border.vertical s.border;
-    v.bor1 <- edge_px ~owner:ar.h s.border.bottom s.border.vertical s.border;
-    v.pad0 <- edge_px ~owner:ar.h s.padding.top s.padding.vertical s.padding;
-    v.pad1 <- edge_px ~owner:ar.h s.padding.bottom s.padding.vertical s.padding;
-    v.origin_main <- ar.y;
-    v.origin_cross <- ar.x +. bl +. pl;
-    v.cross_size <- Float.max 0. (ar.w -. bl -. br -. pl -. pr)
+    v.bor0 <- bor0;
+    v.bor1 <- bor1;
+    v.pad0 <- pad0;
+    v.pad1 <- pad1;
+    v.origin_main <- origin_main;
+    v.origin_cross <- origin_cross;
+    v.cross_size <- cross_size
 
 (* Drop one mounted row: its shadow registrations (rows share the
    mirror's shadow tables, which is how journal ops routed to a row
@@ -3320,17 +3389,27 @@ let finish ctx (t : t) ~width ~height ~vport ~full =
     (* A table can resize a grid inside a cell. *)
     (if tables <> [] then refine_grids ctx ~relayout:(fun () ->
        Lui_flex.compute_layout root ~width:ew ~height:eh ()));
-    let fixed = refine_popups ctx in
-    t.fixed_entries <- fixed;
-    (if fixed <> [] || !(ctx.grids) <> [] || !(ctx.popups) <> [] then
-       Lui_flex.compute_layout root ~width:ew ~height:eh ());
     t.extent <- (ew, eh);
     (* Virtual lists learn their content geometry only after the frame
        layout exists: geometry comes off the fresh rects, the fed
        windows mount (a rebuilt mirror resets the side forests), and
        measured rows can still grow a leaf — [vlists_pass] re-runs the
-       frame layout itself when they do. *)
+       frame layout itself when they do. Mount them before popup
+       placement so retained anchors can resolve controls inside the
+       mounted rows. *)
     vlists_pass t ctx ~vport ~width ~height ~reset:full;
+    let fixed = refine_popups ctx in
+    t.fixed_entries <- fixed;
+    (if fixed <> [] || !(ctx.grids) <> [] || !(ctx.popups) <> [] then begin
+       (* Row measurement can grow the frame during [vlists_pass]; use
+          that updated extent rather than the pre-list offered size. *)
+       let ew, eh = t.extent in
+       Lui_flex.compute_layout root ~width:ew ~height:eh ();
+       (* Popup placement can move a list's container after the list
+          cached its frame geometry. Refresh the cached origins before
+          row composition publishes paint and hit-test rects. *)
+       Hashtbl.iter (fun _ v -> vlist_geometry ctx v) t.vlists
+     end);
     refresh_rects ctx;
     (* Row rects are composed off the final mirror geometry — always
        recomposed, never part of the scoped refresh. *)
