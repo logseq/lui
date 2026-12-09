@@ -1714,7 +1714,11 @@ module Ui = struct
       match t.wheel_hit with
       | Some (px, py, prev_revision, deadline, path)
         when px = x && py = y && prev_revision = revision
-             && t.scroll_clock_ms < deadline -> path
+             && t.scroll_clock_ms < deadline ->
+          (* The lock covers the whole burst: each wheel event extends it,
+             so continuous scrolling never re-targets mid-gesture. *)
+          t.wheel_hit <- Some (px, py, prev_revision, t.scroll_clock_ms +. 300., path);
+          path
       | _ ->
         let path = hit_path ?spatial store rects ~x ~y in
         t.wheel_hit <- Some (x, y, revision, t.scroll_clock_ms +. 300., path);
