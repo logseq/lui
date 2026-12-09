@@ -48,6 +48,7 @@ test('element constructors expose only admitted properties and events', () => {
     value_changed: 'ValueChanged', resize: 'ValueChanged', navigation_key: 'NavigationKey',
     context_menu: 'ContextMenuPress', focus_within: 'FocusWithinChanged',
     selection_change: 'SelectionChanged',
+    frame: 'FrameChanged',
   edit: 'TextEdit',
   };
   assert.equal(functions.has('apply_universal'), false, 'apply_universal must stay internal');

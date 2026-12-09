@@ -65,6 +65,7 @@ let () =
     "VirtualRetention", VirtualRetention (0, 0, "");
     "SelectionChanged", SelectionChanged (0, 0, 0);
     "TextEdit", TextEdit (0, 0, 0, "");
+    "FrameChanged", FrameChanged (0, 0., 0., 0., 0.);
   ] in
   let admitted_kinds event =
     List.filter_map (fun kind ->
