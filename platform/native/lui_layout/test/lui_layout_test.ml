@@ -2422,17 +2422,6 @@ let test_retained_popover_target_inside_vlist () =
       SetProp (20, AccessibilityIdentifier, StringValue "sort-trigger");
       SetProp (20, WidthValue, IntValue 24);
       SetProp (20, HeightValue, IntValue 20);
-    ];
-  let scroll = ref 0. in
-  let anchor_shift id = if id = 20 then (0., -. !scroll) else (0., 0.) in
-  let sync () =
-    Lui_layout.sync ~measure:no_measure4 ~anchor_shift ~width:100.
-      ~height:200. ~vport:(vport 0. 200.) layout store
-  in
-  sync ();
-  check_some_rect "mounted target" 0. 60. 24. 20. (Lui_layout.rect layout 20);
-  apply store
-    [
       CreateNode (30, Popover);
       InsertChild (1, 30, 1);
       SetProp (30, AnchorValue, StringValue "below");
@@ -2442,8 +2431,15 @@ let test_retained_popover_target_inside_vlist () =
       SetProp (30, WidthValue, IntValue 50);
       SetProp (30, HeightValue, IntValue 20);
     ];
+  let scroll = ref 0. in
+  let anchor_shift id = if id = 20 then (0., -. !scroll) else (0., 0.) in
+  let sync () =
+    Lui_layout.sync ~measure:no_measure4 ~anchor_shift ~width:100.
+      ~height:200. ~vport:(vport 0. 200.) layout store
+  in
   sync ();
-  check_some_rect "virtual target popover" 0. 84. 50. 20.
+  check_some_rect "mounted target" 0. 60. 24. 20. (Lui_layout.rect layout 20);
+  check_some_rect "initially mounted virtual target popover" 0. 84. 50. 20.
     (Lui_layout.rect layout 30);
   scroll := 40.;
   sync ();

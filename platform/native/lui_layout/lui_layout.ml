@@ -3389,17 +3389,19 @@ let finish ctx (t : t) ~width ~height ~vport ~full =
     (* A table can resize a grid inside a cell. *)
     (if tables <> [] then refine_grids ctx ~relayout:(fun () ->
        Lui_flex.compute_layout root ~width:ew ~height:eh ()));
-    let fixed = refine_popups ctx in
-    t.fixed_entries <- fixed;
-    (if fixed <> [] || !(ctx.grids) <> [] || !(ctx.popups) <> [] then
-       Lui_flex.compute_layout root ~width:ew ~height:eh ());
     t.extent <- (ew, eh);
     (* Virtual lists learn their content geometry only after the frame
        layout exists: geometry comes off the fresh rects, the fed
        windows mount (a rebuilt mirror resets the side forests), and
        measured rows can still grow a leaf — [vlists_pass] re-runs the
-       frame layout itself when they do. *)
+       frame layout itself when they do. Mount them before popup
+       placement so retained anchors can resolve controls inside the
+       mounted rows. *)
     vlists_pass t ctx ~vport ~width ~height ~reset:full;
+    let fixed = refine_popups ctx in
+    t.fixed_entries <- fixed;
+    (if fixed <> [] || !(ctx.grids) <> [] || !(ctx.popups) <> [] then
+       Lui_flex.compute_layout root ~width:ew ~height:eh ());
     refresh_rects ctx;
     (* Row rects are composed off the final mirror geometry — always
        recomposed, never part of the scoped refresh. *)
