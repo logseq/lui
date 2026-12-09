@@ -3400,8 +3400,16 @@ let finish ctx (t : t) ~width ~height ~vport ~full =
     vlists_pass t ctx ~vport ~width ~height ~reset:full;
     let fixed = refine_popups ctx in
     t.fixed_entries <- fixed;
-    (if fixed <> [] || !(ctx.grids) <> [] || !(ctx.popups) <> [] then
-       Lui_flex.compute_layout root ~width:ew ~height:eh ());
+    (if fixed <> [] || !(ctx.grids) <> [] || !(ctx.popups) <> [] then begin
+       (* Row measurement can grow the frame during [vlists_pass]; use
+          that updated extent rather than the pre-list offered size. *)
+       let ew, eh = t.extent in
+       Lui_flex.compute_layout root ~width:ew ~height:eh ();
+       (* Popup placement can move a list's container after the list
+          cached its frame geometry. Refresh the cached origins before
+          row composition publishes paint and hit-test rects. *)
+       Hashtbl.iter (fun _ v -> vlist_geometry ctx v) t.vlists
+     end);
     refresh_rects ctx;
     (* Row rects are composed off the final mirror geometry — always
        recomposed, never part of the scoped refresh. *)
