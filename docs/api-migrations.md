@@ -1,5 +1,18 @@
 # LUI API migration guide
 
+### Pointer modifier bitmask gains bit 16 for alt
+
+`pointer_detail.modifiers` (and the `PressModifiers` /
+`ToggleChangedDetail` payloads) now carry the alt/option key as bit 16
+(1=ctrl, 2=shift, 4=meta, 8=secondary button, 16=alt). The SDL/native
+input layer already tracked alt internally; it was simply never encoded
+onto the wire. Readers that masked the modifier bits are unaffected —
+bit 16 was always zero before, so existing bit tests keep their meaning.
+Applications wanting alt-click gestures can now test `modifiers land 16`.
+The Apple, Android and web backends emit their platform alt state through
+the same bit when they populate modifier details.
+
+
 ### SDL menu trigger icon opacity
 
 `MenuTrigger` accepts the float properties `IconOpacity`,

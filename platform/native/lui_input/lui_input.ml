@@ -42,13 +42,14 @@ type mods = {
 
 let mods_none = { ctrl = false; shift = false; alt = false; meta = false }
 
-(* Same bitmask the web backend emits: 1 ctrl, 2 shift, 4 meta. The
-   secondary-button bit 8 is set by the detail builder on right
-   clicks, matching press_detail's modifiers field. *)
+(* Same bitmask the web backend emits: 1 ctrl, 2 shift, 4 meta, extended
+   with 16 alt. The secondary-button bit 8 is set by the detail builder
+   on right clicks, matching press_detail's modifiers field. *)
 let mods_to_int m =
   (if m.ctrl then 1 else 0)
   lor (if m.shift then 2 else 0)
   lor (if m.meta then 4 else 0)
+  lor (if m.alt then 16 else 0)
 
 type t =
   | Move of float * float
