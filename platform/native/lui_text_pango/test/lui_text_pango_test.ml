@@ -294,14 +294,18 @@ let test_rasterize_subpixel_coverage () =
   | None -> Alcotest.fail "expected a bitmap"
 
 let test_rasterize_missing_glyph () =
-  let lines = shape sys "\xCD\xB8" (* U+0378, permanently unassigned *) in
-  let runs = all_runs lines in
-  Alcotest.(check bool) "runs" true (List.length runs >= 1);
-  let r = List.hd runs in
-  Alcotest.(check bool) "glyphs" true (Array.length r.glyphs = 1);
-  match rasterize r.font r.glyphs.(0).id with
-  | Some b -> Alcotest.(check bool) "missing glyph has ink" true (ink_count b > 0)
-  | None -> Alcotest.fail "missing glyph must not disappear"
+  let check_visible text =
+    let lines = shape sys text in
+    let runs = all_runs lines in
+    Alcotest.(check bool) "runs" true (List.length runs >= 1);
+    let r = List.hd runs in
+    Alcotest.(check bool) "glyphs" true (Array.length r.glyphs = 1);
+    match rasterize r.font r.glyphs.(0).id with
+    | Some b -> Alcotest.(check bool) "missing glyph has ink" true (ink_count b > 0)
+    | None -> Alcotest.fail "missing glyph must not disappear"
+  in
+  check_visible "\xCD\xB8" (* U+0378, permanently unassigned *);
+  check_visible "\xD8\x80" (* U+0600 ARABIC NUMBER SIGN *)
 
 let test_rasterize_invisible_missing_glyph () =
   match rasterize sys (0x10000000 lor 0x2028) with
