@@ -4815,6 +4815,41 @@ let test_assembly_menu_scroll () =
       (Popover, [ SetProp (2, RoleValue, StringValue "menu") ]);
     ]
 
+let test_menu_custom_control_keys () =
+  let asm =
+    assembly_of
+      [ CreateNode (1, Root); CreateNode (2, DropdownMenu);
+        CreateNode (3, MenuItem); CreateNode (4, Slider);
+        CreateNode (5, ListContainer); CreateNode (6, ListItem);
+        CreateNode (7, ListItem);
+        InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+        InsertChild (2, 4, 1); InsertChild (2, 5, 2);
+        InsertChild (5, 6, 0); InsertChild (5, 7, 1);
+        SetProp (3, TextValue, StringValue "Item");
+        SetProp (4, ProgressValue, FloatValue 0.5);
+        SetProp (6, TextValue, StringValue "First row");
+        SetProp (6, PressEnabled, BoolValue true);
+        SetProp (7, TextValue, StringValue "Second row");
+        SetProp (7, PressEnabled, BoolValue true) ]
+  in
+  let ui = Assembly.ui asm and store = Assembly.store asm in
+  Ui.set_focused ui store 4;
+  ignore (Assembly.handle asm (Input.Text_input "I"));
+  Alcotest.(check int) "menu typeahead keeps slider focus" 4 (Ui.focused ui);
+  (match Assembly.handle asm (key Input.Arrow_right) with
+   | [ Dispatch (ValueChanged (4, value)) ] ->
+     Alcotest.(check (float 0.001)) "focused menu slider steps" 0.55 value
+   | _ -> Alcotest.fail "focused menu slider did not receive ArrowRight");
+  let first = Rects.get (Assembly.rects asm) 6 in
+  ignore
+    (Assembly.handle asm
+       (Input.Button_down
+          (first.x +. 2., first.y +. 2., Input.Left, 1, Input.mods_none)));
+  Ui.set_focused ui store 7;
+  (match Assembly.handle asm (key Input.Return) with
+   | [ Dispatch (Press 7) ] -> ()
+   | _ -> Alcotest.fail "focused menu list row did not activate")
+
 let test_assembly_menu_keyboard () =
   List.iter
     (fun (kind, props) ->
@@ -6031,7 +6066,8 @@ let () =
           Alcotest.test_case "textarea newline" `Quick test_textarea_return_inserts_newline;
           Alcotest.test_case "controlled textarea" `Quick test_controlled_textarea;
           Alcotest.test_case "reveal controlled caret" `Quick test_reveal_textarea_caret;
-          Alcotest.test_case "control keys" `Quick test_control_keys ] );
+          Alcotest.test_case "control keys" `Quick test_control_keys;
+          Alcotest.test_case "menu custom control keys" `Quick test_menu_custom_control_keys ] );
       ( "list",
         [ Alcotest.test_case "typeahead" `Quick test_list_typeahead;
           Alcotest.test_case "focused typeahead" `Quick test_focused_list_typeahead;
