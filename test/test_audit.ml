@@ -2664,3 +2664,39 @@ let tests = existing_tests @ List.map (fun (name, test) -> Alcotest.test_case na
    "ADR 0008 keyed_range optimizations", adr0008_keyed_range_optimizations;
    "ADR 0008 polymorphic el and collision style", adr0008_polymorphic_el_and_collision_style;
    "ADR 0008 Ui composites and tokens", adr0008_ui_composites_and_tokens]
+
+let () =
+  (* replicate the real strip: dyn root IS the strip row; children are keyed
+     capture boxes each wrapping a custom-props keyed row, plus a trailing
+     nested dyn (the focus-gated action group) *)
+  let app, scope, context, emitted = boundary_fixture () in
+  let items = Signal.state context.Lui_ui.ui_scheduler [1; 2; 3] in
+  let focus = Signal.state context.Lui_ui.ui_scheduler 0 in
+  let open Lui_elements in
+  let strip ids =
+    row ~key:"tabs-2" ~height:32
+      (List.concat_map (fun id ->
+        [ box ~key:(Printf.sprintf "tdrag-2-%d" id) ~pointer_capture:true
+          [ row ~key:(Printf.sprintf "tab-2-%d" id) ~height:24
+            [ text ~key:"t" ~value:(Printf.sprintf "tab%d" id) [] ] ] ])
+        ids
+      @ [ box ~key:"spacer" ~grow:1. ~height:1 []
+        ; dyn (fun f ->
+            if f = 0 then box ~key:"act-off" ~width:0 ~height:0 []
+            else row ~key:"act" [ text ~key:"x" ~value:"act" [] ])
+          (Signal.value focus) ])
+  in
+  let parent = mount context (box ~key:"root"
+    [ dyn (fun ids -> strip ids) (Signal.value items) ]) in
+  ignore parent;
+  Signal.mount scope;
+  ignore (Lui_runtime.flush app);
+  let count_create () = List.length (List.filter (function CreateNode _ -> true | _ -> false) !emitted) in
+  let count_move () = List.length (List.filter (function MoveChild _ -> true | _ -> false) !emitted) in
+  ignore count_create; ignore count_move;
+  Signal.set items [2; 3; 1];
+  ignore (Lui_runtime.flush app);
+  Printf.printf "STRIP-REPRO creates=%d moves=%d\n%!" (count_create ()) (count_move ());
+  Signal.set focus 1;
+  ignore (Lui_runtime.flush app);
+  Printf.printf "STRIP-REPRO focus-toggle creates=%d\n%!" (count_create ())

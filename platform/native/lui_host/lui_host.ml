@@ -123,6 +123,19 @@ type scroll_placement = {
   at_scroll : scrollport:int -> x:float -> y:float -> int -> rect option;
 }
 
+(* FLIP layout animation (ADR 0008: positions interpolate, never
+   spring). An element opts in by naming [transform] in its
+   [transition] prop ("background-color 150ms, transform 150ms ease-out").
+   When a repaint finds its layout rect translated — same size, new
+   origin — the element and its subtree paint at the old origin and the
+   offset decays to zero over the declared duration. Hit-testing reads
+   the same shifted placements, so interaction follows the pixels. *)
+type flip_anim = {
+  fx0 : float; fy0 : float;  (* offset at animation start: old - new *)
+  fstarted : float; fduration : float; feasing : string;
+  mutable fdx : float; mutable fdy : float;  (* current offset *)
+}
+
 type t = {
   store : Lui_store.t;
   scene : Lui_scene.t;
@@ -138,6 +151,15 @@ type t = {
   mutable reduced_motion : bool;
   transitions : (int * Lui_protocol.property, transition) Hashtbl.t;
   color_transitions : (int * Lui_protocol.property, color_transition) Hashtbl.t;
+  flip_anims : (int, flip_anim) Hashtbl.t;
+  (* Elements whose transition prop names [layout] — the FLIP
+     opt-in set, maintained by the batch pre-scan. *)
+  flip_eligible : (int, unit) Hashtbl.t;
+  (* Layout rect each eligible element painted at last repaint — the
+     "first" of the next FLIP measurement. *)
+  flip_snapshot : (int, rect) Hashtbl.t;
+  (* Per-repaint memo of nearest-animated-ancestor offsets. *)
+  flip_memo : (int, (float * float) option) Hashtbl.t;
   retained : Lui_retained.retained;
   (* Ids whose host-side paint inputs (interaction state, async
      resources) changed since the last repaint — the fragment pass's
@@ -209,6 +231,8 @@ let create ~hooks ?layout ?(measure = no_measure) ~renderer ~width ~height ~scal
     hooks; layout; measure; renderer; width; height; scale;
     dirty = false; animation_time = None; reduced_motion = false;
     transitions = Hashtbl.create 4; color_transitions = Hashtbl.create 4;
+    flip_anims = Hashtbl.create 4; flip_eligible = Hashtbl.create 4;
+    flip_snapshot = Hashtbl.create 4; flip_memo = Hashtbl.create 4;
     retained = Lui_retained.create ();
     paint_hints = Hashtbl.create 16;
     moved_hints = Hashtbl.create 16;
@@ -419,13 +443,79 @@ let layout_with_rects l rect_of id =
   | None -> l.lhook id
 
 (* An explicit paint hook takes precedence over the engine layout. *)
+(* Parse the [layout] segment of an element's transition prop —
+   the FLIP opt-in. The segment is deliberately NOT [transform]:
+   shared view code declares transform transitions for web CSS effects
+   (hover zooms, popover scaling), and on web a transform transition
+   can never animate a layout move, so treating it as a layout-move
+   opt-in would flood FLIP with elements that only meant their web
+   transform effect. [layout] is not a real CSS property, so browsers
+   harmlessly ignore the segment while the native host reads it as
+   the explicit layout-move animation opt-in.
+   Mirrors the color-channel parse in apply_batch: first positive time
+   wins, "linear" picks the linear easing and every other keyworded
+   curve maps to "standard". *)
+let layout_channel_of store id =
+  match Lui_store.string_prop store id "transition" with
+  | None -> None
+  | Some spec ->
+    let parse_time_ms tok =
+      let len = String.length tok in
+      if len > 2 && String.sub tok (len - 2) 2 = "ms" then
+        Float.of_string_opt (String.sub tok 0 (len - 2))
+      else if len > 1 && String.sub tok (len - 1) 1 = "s" then
+        Option.map (fun s -> s *. 1000.) (Float.of_string_opt (String.sub tok 0 (len - 1)))
+      else None in
+    List.find_map (fun seg ->
+      let tokens = List.filter (fun t -> t <> "")
+        (String.split_on_char ' ' (String.trim seg)) in
+      match tokens with
+      | "layout" :: rest ->
+        (match List.filter_map parse_time_ms rest with
+         | duration :: _ when duration > 0. ->
+           let easing =
+             if List.exists (fun t -> t = "linear") rest then "linear"
+             else "standard" in
+           Some (duration /. 1000., easing)
+         | _ -> None)
+      | _ -> None) (String.split_on_char ',' spec)
+
+let flip_shift_placement (dx, dy) p =
+  let shift (r : rect) = rect (r.x +. dx) (r.y +. dy) r.w r.h in
+  { Lui_paint.p_rect = shift p.Lui_paint.p_rect;
+    p_override = Option.map shift p.Lui_paint.p_override }
+
+(* Nearest animated-ancestor-or-self FLIP offset, memoized per repaint
+   (the memo resets in [repaint]; between repaints the offsets are the
+   frame's truth). *)
+let flip_offset h id =
+  match Hashtbl.find_opt h.flip_memo id with
+  | Some v -> v
+  | None ->
+    let rec walk id =
+      match Hashtbl.find_opt h.flip_anims id with
+      | Some fa -> Some (fa.fdx, fa.fdy)
+      | None ->
+        (match Lui_store.parent h.store id with
+         | Some pid -> walk pid
+         | None -> None) in
+    let v = walk id in
+    Hashtbl.replace h.flip_memo id v;
+    v
+
 let paint_layout h =
-  match h.layout with
-  | Some l when h.hooks.layout == Lui_paint.default_hooks.layout ->
-      (match h.scroll_placement with
-       | None -> l.lhook
-       | Some p -> layout_with_rects l p.current)
-  | _ -> h.hooks.layout
+  let base =
+    match h.layout with
+    | Some l when h.hooks.layout == Lui_paint.default_hooks.layout ->
+        (match h.scroll_placement with
+         | None -> l.lhook
+         | Some p -> layout_with_rects l p.current)
+    | _ -> h.hooks.layout in
+  if Hashtbl.length h.flip_anims = 0 then base
+  else fun id ->
+    match flip_offset h id with
+    | Some (dx, dy) when dx <> 0. || dy <> 0. -> flip_shift_placement (dx, dy) (base id)
+    | _ -> base id
 
 let frame_with_layout h layout id =
   Lui_paint.frame_at ~scale:h.scale ~viewport:(viewport h) ~hidden:(hidden h)
@@ -463,6 +553,7 @@ let add_sticky_moves h moved =
     end) (sticky_ids h)
 let wants_repaint h = h.dirty || Hashtbl.length h.transitions > 0
   || Hashtbl.length h.color_transitions > 0
+  || Hashtbl.length h.flip_anims > 0
   || Lui_retained.animating h.retained
 
 let set_popup_presenter h presenter =
@@ -776,7 +867,33 @@ let tick h ~now =
           set_color_value h id ct.cproperty (string_of_color c);
           Some ct
         end
-      end) h.color_transitions
+      end) h.color_transitions;
+  if Hashtbl.length h.flip_anims > 0 then begin
+    let completed = ref false in
+    Hashtbl.filter_map_inplace (fun id fa ->
+      if not (Lui_store.mem h.store id) then begin
+        completed := true;
+        None
+      end
+      else begin
+        let progress = min 1. ((now -. fa.fstarted) /. fa.fduration) in
+        if progress >= 1. then begin
+          (* completing an animation must still paint one last frame:
+             without it the final decayed offset would stay frozen on
+             screen — no further frame is ever requested once the table
+             empties *)
+          completed := true;
+          None
+        end
+        else begin
+          let decay = 1. -. eased fa.feasing progress in
+          fa.fdx <- fa.fx0 *. decay;
+          fa.fdy <- fa.fy0 *. decay;
+          Some fa
+        end
+      end) h.flip_anims;
+    if Hashtbl.length h.flip_anims > 0 || !completed then h.dirty <- true
+  end
 
 let set_reduced_motion h enabled =
   if h.reduced_motion <> enabled then h.dirty <- true;
@@ -791,6 +908,7 @@ let set_reduced_motion h enabled =
 let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
   let previous = Hashtbl.create 4 and reset = Hashtbl.create 4 in
   let previous_colors = Hashtbl.create 4 in
+  let flip_checks = ref [] in
   let spatial = function Lui_protocol.PopupX | PopupY -> true | _ -> false in
   let positioned id = Option.map (Lui_store.kind h.store) (Lui_store.parent h.store id) = Some "overlay"
     && not (Lui_paint.popup_kind (Lui_store.kind h.store id)) in
@@ -839,7 +957,12 @@ let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
         List.find_map find_segment segments) in
   let eligible id p = if spatial p then positioned id else Lui_store.kind h.store id = "split" in
   List.iter (function
-    | Lui_protocol.CreateNode (id,_) | CreateExtension (id,_,_) | DropNode id | DetachSubtree id ->
+    | Lui_protocol.DropNode id | DetachSubtree id ->
+        Hashtbl.replace reset id ();
+        Hashtbl.remove h.flip_anims id;
+        Hashtbl.remove h.flip_eligible id;
+        Hashtbl.remove h.flip_snapshot id
+    | Lui_protocol.CreateNode (id,_) | CreateExtension (id,_,_) ->
         Hashtbl.replace reset id ()
     | SetProp (id, ((ProgressValue | FirstPaneWidth | PopupX | PopupY) as p), _)
       when not (Hashtbl.mem reset id) && eligible id p ->
@@ -849,6 +972,8 @@ let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
               Lui_store.prop h.store id (if p = PopupX then "y" else "x") <> None -> Some 0.
           | _ -> old in
         Option.iter (Hashtbl.replace previous (id,p)) from
+    | SetProp (id, Lui_protocol.Transition, _) ->
+        flip_checks := id :: !flip_checks
     | SetProp (id, ((Lui_protocol.BackgroundValue | ForegroundValue | BorderColorValue) as p),
                Lui_protocol.StringValue target)
       when not (Hashtbl.mem reset id) && css_channel_of id p <> None ->
@@ -903,6 +1028,18 @@ let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
                   upgrade, never a gate on correctness *)
                Hashtbl.remove h.color_transitions key)
       | _ -> ()) previous_colors;
+    List.iter (fun id ->
+      if not (Lui_store.mem h.store id) then begin
+        Hashtbl.remove h.flip_eligible id;
+        Hashtbl.remove h.flip_anims id;
+        Hashtbl.remove h.flip_snapshot id
+      end
+      else match layout_channel_of h.store id with
+        | Some _ -> Hashtbl.replace h.flip_eligible id ()
+        | None ->
+          Hashtbl.remove h.flip_eligible id;
+          Hashtbl.remove h.flip_anims id;
+          Hashtbl.remove h.flip_snapshot id) !flip_checks;
     Hashtbl.iter (fun ((id, property) as key) from_value ->
       let position = spatial property in
       let prefix = if position then "position-" else "resize-" in
@@ -1003,6 +1140,51 @@ let sync_layout h l =
     else moved
   end
 
+(* FLIP measurement: after the layout sync, each eligible element
+   whose origin moved at unchanged size starts (or retargets) a decay
+   animation from its previous painted position. Size changes snap —
+   resize interpolation is the resize channel's job, not FLIP's. *)
+let detect_flips h l =
+  Hashtbl.filter_map_inplace (fun id () ->
+    if not (Lui_store.mem h.store id) then begin
+      Hashtbl.remove h.flip_snapshot id;
+      None
+    end
+    else begin
+      (match l.lrect id with
+       | Some newr ->
+         (match Hashtbl.find_opt h.flip_snapshot id with
+          | Some oldr when oldr.x <> newr.x || oldr.y <> newr.y
+              || oldr.w <> newr.w || oldr.h <> newr.h ->
+            (* flex layout rounds positions and sizes independently, so a
+               pure translation can still carry sub-pixel size noise —
+               exact float equality here would suppress nearly every
+               legitimate move *)
+            if Float.abs (oldr.w -. newr.w) < 1.5 && Float.abs (oldr.h -. newr.h) < 1.5
+               && (oldr.x <> newr.x || oldr.y <> newr.y) then begin
+            (match h.animation_time, layout_channel_of h.store id with
+             | Some started, Some (duration, easing) when not h.reduced_motion ->
+               (* Retarget from the visual position. An in-flight anim
+                  keeps its original start time so noise-level layout
+                  jitter cannot reset the clock forever — the decay
+                  completes on the original schedule. *)
+               let ox, oy, fstarted =
+                 match Hashtbl.find_opt h.flip_anims id with
+                 | Some fa -> fa.fdx, fa.fdy, fa.fstarted
+                 | None -> 0., 0., started in
+               let fx0 = oldr.x +. ox -. newr.x and fy0 = oldr.y +. oy -. newr.y in
+               Hashtbl.replace h.flip_anims id
+                 { fx0; fy0; fstarted; fduration = duration;
+                   feasing = easing; fdx = fx0; fdy = fy0 };
+               h.dirty <- true
+             | _ -> ())
+            end
+          | _ -> ());
+         Hashtbl.replace h.flip_snapshot id newr
+       | None -> Hashtbl.remove h.flip_snapshot id);
+      Some ()
+    end) h.flip_eligible
+
 (* Paint the current tree and render; returns pixel bytes. *)
 let repaint h =
   prof "repaint begin";
@@ -1015,12 +1197,19 @@ let repaint h =
          paints) and the current frame size — layout is the single
          place that resolves both. *)
       let mv = sync_layout h l in
+      detect_flips h l;
       if Option.is_some h.scroll_placement then add_sticky_moves h mv;
       Hashtbl.iter
         (fun id () -> Hashtbl.replace mv id ())
         h.moved_hints;
+      (* FLIP-animated subtrees re-emit every frame while decaying. *)
+      Hashtbl.iter
+        (fun id _ -> Hashtbl.replace mv id ())
+        h.flip_anims;
       Some mv
   in
+  Hashtbl.reset h.flip_memo;
+  if Hashtbl.length h.flip_anims > 0 then Lui_retained.invalidate h.retained;
   let hooks = { h.hooks with layout = paint_layout h; hidden = hidden h } in
   prof "layout done";
   (* The window clear follows the app theme's "background" token —
