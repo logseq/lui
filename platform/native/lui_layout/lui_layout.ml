@@ -2769,7 +2769,7 @@ let vlists_patch (t : t) ctx =
 (* Composed rects for mounted row subtrees: model offset on the main
    axis, content origin on the cross axis. Stale ids from the previous
    window are dropped first. *)
-let collect_vlist t (v : vlist) =
+let collect_vlist t store (v : vlist) =
   (* Reuse the membership table across frames. The previous implementation
      removed and reinserted every mounted rect each layout pass, allocating
      hundreds of hash nodes even when no row moved. *)
@@ -2813,18 +2813,28 @@ let collect_vlist t (v : vlist) =
             | Some _ | None -> ())
          row.rids)
     v.rows;
-  (* Rows that slid out of the window lose their rect. *)
+  (* Rows that slid out of the window lose their rect. A child that
+     moved out of the virtual list entirely is now laid out by the normal
+     mirror instead, so its freshly published rect must survive here. *)
+  let rec inside_vlist id =
+    if id = v.vid then true
+    else
+      match Lui_store.parent store id with
+      | Some parent -> inside_vlist parent
+      | None -> false
+  in
   List.iter
     (fun id ->
-       if (not (Hashtbl.mem v.collect_seen id)) && Hashtbl.mem t.rects id then begin
+       let row_owned = (not (Lui_store.mem store id)) || inside_vlist id in
+       if row_owned && (not (Hashtbl.mem v.collect_seen id)) && Hashtbl.mem t.rects id then begin
          Hashtbl.remove t.rects id;
          Hashtbl.replace t.rect_changed id ()
        end)
     previous_ids;
   v.mounted_ids <- !ids
 
-let vlists_collect (t : t) =
-  Hashtbl.iter (fun _ v -> collect_vlist t v) t.vlists
+let vlists_collect (t : t) ctx =
+  Hashtbl.iter (fun _ v -> collect_vlist t ctx.store v) t.vlists
 
 (* Post-layout pass over every live list: prune dead ones (dropped,
    hidden, re-kinded or flipped to horizontal), learn geometry, mount
@@ -2926,7 +2936,7 @@ let vlists_update (t : t) ~vport =
              ignore (vlists_mount t ctx sc.sc_store ~vport)
            | None -> ())
         end;
-        vlists_collect t;
+        vlists_collect t ctx;
         collect_text_flows ctx
       end
     | None -> ()
@@ -3546,7 +3556,7 @@ let finish ctx (t : t) ~width ~height ~vport ~full =
     refresh_rects ctx;
     (* Row rects are composed off the final mirror geometry — always
        recomposed, never part of the scoped refresh. *)
-    vlists_collect t;
+    vlists_collect t ctx;
     collect_text_flows ctx
 
 let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(image_measure = no_image_measure) ?(hidden = show_all)
@@ -3783,7 +3793,7 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
       let read = absolute_reader ~capacity:16 t in
       let side_geometry id =
         if Hashtbl.mem t.flow_roots id then collect_text_flow ctx id ignore;
-        Option.iter (fun v -> vlist_geometry ctx v; collect_vlist t v)
+        Option.iter (fun v -> vlist_geometry ctx v; collect_vlist t ctx.store v)
           (Hashtbl.find_opt t.vlists id) in
       Hashtbl.iter (fun id () -> refresh_sub ctx read side_geometry id) t.rect_dirty;
       Hashtbl.reset t.rect_dirty;
