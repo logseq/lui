@@ -224,6 +224,30 @@ function setupRuntimeOwnedMenu(){
   flush();
 }
 window.audit.setupRuntimeOwnedMenu=setupRuntimeOwnedMenu;
+function setupOwnedPointPopover(){
+  const fixture=node('column',root);
+  const target=button(fixture,'Owned point target',()=>{});
+  set(target,'accessibility-identifier','owned-point-target');
+  let popup=null;
+  const state={
+    dismissals:0,
+    open(){
+      if(popup)return popup;
+      popup=node('popover',fixture,{role:'menu','anchor-target':'owned-point-target','min-width':180});
+      ops.push(Protocol.set_prop_op(popup,props.get('x'),{TAG:3,_0:64}));
+      ops.push(Protocol.set_prop_op(popup,props.get('y'),{TAG:3,_0:96}));
+      node('menu-item',popup,{text:'Owned point action','press-enabled':true});
+      handlers.set(popup,()=>state.dismissals++);
+      flush();
+      return popup;
+    },
+    close(){if(popup){drop(popup);popup=null;flush();}},
+    isOpen(){return popup!=null&&Layers.is_open(renderer.web_layers,popup)}
+  };
+  window.audit.ownedPoint=state;
+  flush();
+}
+setupOwnedPointPopover();
 function setupOrdinaryMenu(retained=false,pressable=false,popover=false){
   const owner=node('row',root);let popup=null;
   function close(){if(popup){if(retained){Menu.set_dropdown_open(renderer,popup,false);}else{drop(popup);popup=null;flush();}}}
