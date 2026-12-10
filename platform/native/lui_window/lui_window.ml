@@ -1638,6 +1638,20 @@ module Ui = struct
   let active_menu t store =
     if menu_input_active t store then Some t.menu_scope else None
 
+  let active_menu_for_keys t store =
+    match active_menu t store with
+    | None -> None
+    | Some menu ->
+      let focused = Lui_focus.focused t.focus in
+      if
+        focused <> 0
+        && Lui_query.is_desc store focused menu
+        && not
+             (kind_name store focused = "menu-item"
+              || kind_name store focused = "menu-trigger")
+      then None
+      else Some menu
+
   let visible_rect t store id =
     let rec offsets id x y =
       match Lui_store.parent store id with
@@ -2000,12 +2014,12 @@ module Ui = struct
         | _ -> ())
      | Input.Text_input _ when suppress_space || suppress_return ->
        on_component_input ()
-     | Input.Text_input s when Option.is_some (active_menu t store)
+     | Input.Text_input s when Option.is_some (active_menu_for_keys t store)
          && kind_name store (focused t) <> "combobox" ->
        on_component_input ();
        t.menu_typeahead_deadline <- t.scroll_clock_ms +. 500.;
        let g,m = Lui_gesture.menu_text store t.gesture
-         ~menu:(Option.get (active_menu t store)) s in
+         ~menu:(Option.get (active_menu_for_keys t store)) s in
        t.gesture <- g;
        run m;
        emit_all (sync_menu_focus t store ~kbd:true)
@@ -2016,7 +2030,7 @@ module Ui = struct
          Lui_text_input.feed_ime store t.session (`Commit s)
        in
        run_text ~source s' m
-     | Input.Text_editing _ when Option.is_some (active_menu t store)
+     | Input.Text_editing _ when Option.is_some (active_menu_for_keys t store)
          && kind_name store (focused t) <> "combobox" ->
        on_component_input ()
      | Input.Text_editing (text, start, len) ->
@@ -2048,7 +2062,7 @@ module Ui = struct
        t.suppress_return_commit <- key = Input.Return
      | Input.Key_down ((Input.Arrow_left | Input.Arrow_right) as key, mods, _)
        when not (mods.Input.ctrl || mods.Input.meta || mods.Input.alt)
-         && t.menu_picker = 0 && Option.is_some (active_menu t store) ->
+         && t.menu_picker = 0 && Option.is_some (active_menu_for_keys t store) ->
        let overlay =
          if key = Input.Arrow_right then
            Lui_overlay.open_owned_menu store t.overlay t.gesture.hl
@@ -2062,7 +2076,7 @@ module Ui = struct
          t.dirty <- true) overlay
      | Input.Key_down (key, mods, _repeat)
        when not (mods.Input.ctrl || mods.Input.meta || mods.Input.alt)
-         && Option.is_some (active_menu t store)
+         && Option.is_some (active_menu_for_keys t store)
          && (if kind_name store (focused t) = "combobox" then
                List.mem key [Input.Arrow_up; Input.Arrow_down; Input.Return]
              else match key with
@@ -2084,7 +2098,7 @@ module Ui = struct
             t.dirty <- true
         | None ->
             let g,m = Lui_gesture.menu_key store t.gesture
-              ~menu:(Option.get (active_menu t store))
+              ~menu:(Option.get (active_menu_for_keys t store))
               ~rect_of:(visible_rect t store) ~scale:t.scale
               ~key:(conv_key key) ~mods:(conv_mods mods) in
             t.gesture <- g;
@@ -2248,6 +2262,9 @@ module Ui = struct
             let focused_list = kind_name store (focused t) = "list-item"
               && t.gesture.list_scope <> 0
               && Lui_query.is_desc store (focused t) t.gesture.list_scope in
+            let focused_list_activation =
+              focused_list && (key = Input.Return || key = Input.Space)
+            in
             if Lui_text_input.editable store (focused t) then begin
               let s', m =
                 Lui_text_input.key (hooks t) store rects t.session
@@ -2267,7 +2284,8 @@ module Ui = struct
               then t.suppress_return_commit <- true;
               run_text s' m
             end
-            else if Lui_focus.focused t.focus <> 0 && not focused_list then begin
+            else if Lui_focus.focused t.focus <> 0
+                    && ((not focused_list) || focused_list_activation) then begin
               let node = Lui_focus.focused t.focus in
               let g', m =
                 Lui_gesture.control_key store t.gesture
