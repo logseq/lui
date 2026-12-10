@@ -737,7 +737,7 @@ private fun LuiNodeContent(
                 backend.emit(LuiEvent.ValueChanged(id, sliderValue(rawValue)))
             }
 
-            fun emitKeyboardSliderValue(direction: Double) {
+            fun adjacentSliderValue(direction: Double): Double {
                 val stepped = if (snapStep > 0.0) {
                     val rawIndex = (current - minimum) / snapStep
                     val roundedIndex = kotlin.math.round(rawIndex)
@@ -756,7 +756,11 @@ private fun LuiNodeContent(
                 } else {
                     current + direction * keyboardStep
                 }
-                backend.emit(LuiEvent.ValueChanged(id, stepped.coerceIn(minimum, maximum)))
+                return stepped.coerceIn(minimum, maximum)
+            }
+
+            fun emitKeyboardSliderValue(direction: Double) {
+                backend.emit(LuiEvent.ValueChanged(id, adjacentSliderValue(direction)))
             }
 
             val sliderModifier = Modifier.onPreviewKeyEvent { event ->
@@ -795,7 +799,13 @@ private fun LuiNodeContent(
                             if (!enabled) {
                                 false
                             } else {
-                                val target = sliderValue(targetValue.toDouble())
+                                val requested = targetValue.toDouble()
+                                var target = sliderValue(requested)
+                                if (target == current && requested != current && snapStep > 0.0) {
+                                    target = adjacentSliderValue(
+                                        if (requested > current) 1.0 else -1.0,
+                                    )
+                                }
                                 if (target == current) {
                                     false
                                 } else {
