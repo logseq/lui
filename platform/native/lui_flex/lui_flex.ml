@@ -260,14 +260,61 @@ type cached_measurement = {
   mutable computed_height : float;
 }
 
-module Measurement_cache = Hashtbl.Make (struct
-  type t = float * float * measure_mode * measure_mode * int
-  let equal (w, h, wm, hm, gen) (w', h', wm', hm', gen') =
-    gen = gen' && wm = wm' && hm = hm'
-    && (w = w' || (Float.is_nan w && Float.is_nan w'))
-    && (h = h' || (Float.is_nan h && Float.is_nan h'))
-  let hash = Hashtbl.hash
-end)
+(* Measurement offers repeat within a layout pass, but each node keeps
+   at most a small bounded set. A linear cache avoids allocating a boxed
+   float tuple and hash node for every lookup; replacement preserves the
+   same key semantics as the former hash table, including NaN keys. *)
+type measurement_offer_entry = {
+  mo_width : float;
+  mo_height : float;
+  mo_width_mode : measure_mode;
+  mo_height_mode : measure_mode;
+  mo_gen : int;
+  mutable mo_result : cached_measurement;
+}
+
+type measurement_offer_cache = {
+  mutable mo_entries : measurement_offer_entry list;
+  mutable mo_length : int;
+}
+
+let measurement_cache_create () = { mo_entries = []; mo_length = 0 }
+let measurement_cache_length c = c.mo_length
+let measurement_cache_clear c =
+  c.mo_entries <- [];
+  c.mo_length <- 0
+
+let measurement_offer_equal w h wm hm gen e =
+  e.mo_gen = gen && e.mo_width_mode = wm && e.mo_height_mode = hm
+  && (e.mo_width = w || (Float.is_nan e.mo_width && Float.is_nan w))
+  && (e.mo_height = h || (Float.is_nan e.mo_height && Float.is_nan h))
+
+let rec measurement_cache_find entries w h wm hm gen missing =
+  match entries with
+  | [] -> missing
+  | e :: rest ->
+    if measurement_offer_equal w h wm hm gen e then e.mo_result
+    else measurement_cache_find rest w h wm hm gen missing
+
+let measurement_cache_replace c w h wm hm gen result =
+  let rec replace entries =
+    match entries with
+    | [] -> None
+    | e :: rest ->
+      if measurement_offer_equal w h wm hm gen e then begin
+        e.mo_result <- result;
+        Some ()
+      end
+      else replace rest
+  in
+  match replace c.mo_entries with
+  | Some () -> ()
+  | None ->
+    if c.mo_length >= 32 then measurement_cache_clear c;
+    c.mo_entries <- { mo_width = w; mo_height = h; mo_width_mode = wm;
+                      mo_height_mode = hm; mo_gen = gen; mo_result = result }
+                    :: c.mo_entries;
+    c.mo_length <- c.mo_length + 1
 
 (* Hot mutable geometry kept in an all-float record: OCaml stores such
    records unboxed, so repeated layout writes do not allocate one boxed float
@@ -304,7 +351,7 @@ type ilayout = {
   mutable computed_flex_basis : float;
   mutable next_cached_measurements_index : int;
   cached_measurements : cached_measurement array;
-  offer_cache : cached_measurement Measurement_cache.t;
+  offer_cache : measurement_offer_cache;
   mutable natural_cache : cached_measurement option;
   mutable natural_height : cached_measurement option;
   cached_layout : cached_measurement;
@@ -514,7 +561,7 @@ let rec null_node : node = {
       [| dummy_cached_measurement; dummy_cached_measurement;
          dummy_cached_measurement; dummy_cached_measurement;
          dummy_cached_measurement; dummy_cached_measurement |];
-    offer_cache = Measurement_cache.create 8;
+    offer_cache = measurement_cache_create ();
   natural_cache = None;
   natural_height = None;
     cached_layout = dummy_cached_measurement;
@@ -595,14 +642,14 @@ let fresh_layout () : ilayout = {
     [| dummy_cached_measurement; dummy_cached_measurement;
        dummy_cached_measurement; dummy_cached_measurement;
        dummy_cached_measurement; dummy_cached_measurement |];
-  offer_cache = Measurement_cache.create 8;
+  offer_cache = measurement_cache_create ();
   natural_cache = None;
   natural_height = None;
   cached_layout = create_cached_measurement ();
 }
 
 let clear_measurement_offers (layout : ilayout) =
-  Measurement_cache.clear layout.offer_cache;
+  measurement_cache_clear layout.offer_cache;
   layout.natural_cache <- None;
   layout.natural_height <- None
 
@@ -1565,31 +1612,37 @@ let rec layout_node_internal
      also invalidate the ring; unchanged nodes retain their bounded history. *)
   if need_to_visit_node then invalidate_measurements layout
   else if layout.generation_count <> !g_current_generation_count
-          && Measurement_cache.length layout.offer_cache > 32 then
+          && measurement_cache_length layout.offer_cache > 32 then
     clear_measurement_offers layout;
   let key_dim d = if Float.is_nan d then Float.nan else d in
-  let memo = if perform_layout then None
+  let memo =
+    if perform_layout then dummy_cached_measurement
     else
-      let offer = (key_dim available_width, key_dim available_height,
-                   width_measure_mode, height_measure_mode, node.res_gen) in
-      match Measurement_cache.find_opt layout.offer_cache offer with
-      | Some _ as result -> result
-      | None when owner_independent node ->
+      let exact =
+        measurement_cache_find layout.offer_cache.mo_entries
+          (key_dim available_width) (key_dim available_height)
+          width_measure_mode height_measure_mode node.res_gen
+          dummy_cached_measurement
+      in
+      if exact != dummy_cached_measurement then exact
+      else if owner_independent node then
         (match layout.natural_cache with
          | Some result when can_use_cached_measurement
              available_width available_height
              (get_margin_axis node Row) (get_margin_axis node Column)
-             width_measure_mode height_measure_mode result -> Some result
+             width_measure_mode height_measure_mode result -> result
          | _ -> match layout.natural_height with
            | Some result when same_dim result.available_width available_width
                && result.width_measure_mode=width_measure_mode
                && (height_measure_mode=Measure_undefined
                    || (height_measure_mode=Measure_at_most
-                       && result.computed_height <= available_height -. get_margin_axis node Column)) -> Some result
-           | _ -> None)
-      | None -> None in
+                       && result.computed_height <= available_height -. get_margin_axis node Column)) -> result
+           | _ -> dummy_cached_measurement)
+      else dummy_cached_measurement
+  in
+  let memo_hit = memo != dummy_cached_measurement in
   let cached_results = ref memo in
-  if !cached_results = None then begin
+  if !cached_results == dummy_cached_measurement then begin
   (* Determine whether the results are already cached. A layout result
      modifies positions and dimensions for the whole subtree; the
      algorithm assumes each node is laid out at most once per tree pass,
@@ -1603,7 +1656,7 @@ let rec layout_node_internal
     if can_use_cached_measurement
         available_width available_height margin_row margin_col
         width_measure_mode height_measure_mode layout.cached_layout
-    then cached_results := Some layout.cached_layout
+    then cached_results := layout.cached_layout
     else begin
       (* Then the ring of measurement results. *)
       let found = ref false in
@@ -1614,7 +1667,7 @@ let rec layout_node_internal
               available_width available_height margin_row margin_col
               width_measure_mode height_measure_mode c
           then begin
-            cached_results := Some c;
+            cached_results := c;
             found := true
           end
         end
@@ -1626,7 +1679,7 @@ let rec layout_node_internal
        && same_dim layout.cached_layout.available_height available_height
        && layout.cached_layout.width_measure_mode = width_measure_mode
        && layout.cached_layout.height_measure_mode = height_measure_mode
-    then cached_results := Some layout.cached_layout
+    then cached_results := layout.cached_layout
   end
   else begin
     let found = ref false in
@@ -1638,20 +1691,16 @@ let rec layout_node_internal
            && c.width_measure_mode = width_measure_mode
            && c.height_measure_mode = height_measure_mode
         then begin
-          cached_results := Some c;
+          cached_results := c;
           found := true
         end
       end
     done
   end;
   end;
-  if (not need_to_visit_node) && !cached_results <> None then begin
+  if (not need_to_visit_node) && !cached_results != dummy_cached_measurement then begin
     if profile_enabled then incr profile_hits;
-    let cached =
-      match !cached_results with
-      | None -> invalid_arg "Not possible"
-      | Some c -> c
-    in
+    let cached = !cached_results in
     layout.floats.lf_measured_width <- cached.computed_width;
     layout.floats.lf_measured_height <- cached.computed_height
   end
@@ -1660,7 +1709,7 @@ let rec layout_node_internal
       node available_width available_height parent_direction
       width_measure_mode height_measure_mode perform_layout;
     layout.last_parent_direction <- direction_option parent_direction;
-    if !cached_results = None then begin
+    if !cached_results == dummy_cached_measurement then begin
       (if layout.next_cached_measurements_index = css_max_cached_result_count then
          layout.next_cached_measurements_index <- 0);
       let new_entry =
@@ -1682,13 +1731,16 @@ let rec layout_node_internal
       new_entry.computed_height <- layout.floats.lf_measured_height
     end
   end;
-  if not perform_layout && memo = None then begin
-    let result = { available_width; available_height; width_measure_mode; height_measure_mode;
-      computed_width=layout.floats.lf_measured_width; computed_height=layout.floats.lf_measured_height } in
-    Measurement_cache.replace layout.offer_cache
-      (key_dim available_width, key_dim available_height,
-       width_measure_mode, height_measure_mode, node.res_gen)
-      result;
+  if not perform_layout && not memo_hit then begin
+    (* Offer entries need their own record: measurement ring entries are
+       mutable and are overwritten by later measurements. *)
+    let result =
+      { available_width; available_height; width_measure_mode; height_measure_mode;
+        computed_width=layout.floats.lf_measured_width; computed_height=layout.floats.lf_measured_height }
+    in
+    measurement_cache_replace layout.offer_cache
+      (key_dim available_width) (key_dim available_height)
+      width_measure_mode height_measure_mode node.res_gen result;
     (* Intrinsic measurements can satisfy a tighter fitting offer.
        Descendant percentages would change their content dimensions,
        so only owner-independent subtrees use this representative. *)
@@ -1718,7 +1770,7 @@ let rec layout_node_internal
   node.fin_pl <- perform_layout;
   node.fin_gen <- node.res_gen;
   node.fin_set <- true;
-  need_to_visit_node || !cached_results = None
+  need_to_visit_node || !cached_results == dummy_cached_measurement
 
 and compute_child_flex_basis
     (node : node)
