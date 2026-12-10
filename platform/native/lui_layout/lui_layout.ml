@@ -140,7 +140,7 @@ type t = {
   nodes : (int, Lui_flex.node) Hashtbl.t; (* store id → flex node *)
   applied : (int, Lui_flex.style) Hashtbl.t; (* store id → applied style *)
   rects : (int, Lui_scene.rect) Hashtbl.t;
-  placements : (int, Lui_scene.rect * string option * Lui_paint.placement) Hashtbl.t;
+  placements : (int, Lui_scene.rect * bool * Lui_paint.placement) Hashtbl.t;
   rect_scratch : rect_scratch;
   ageoms : (int, absolute_geom) Hashtbl.t;
   mutable ageom_gen : int;
@@ -3946,21 +3946,35 @@ let content_extent (t : t) = t.extent
 let layout_hook (t : t) id =
   match Hashtbl.find_opt t.rects id with
   | Some r ->
-      let position = Option.bind t.vctx (fun ctx -> pstr ctx.sc_store id "position") in
-      (match Hashtbl.find_opt t.placements id with
-       | Some (cached_rect, cached_position, placement)
-         when cached_rect == r && cached_position = position -> placement
+      let positioned =
+        match t.vctx with
+        | None -> false
+        | Some ctx ->
+          Lui_store.string_prop_equal ctx.sc_store id "position" "relative"
+          || Lui_store.string_prop_equal ctx.sc_store id "position" "absolute"
+          || Lui_store.string_prop_equal ctx.sc_store id "position" "fixed"
+      in
+      (match Hashtbl.find t.placements id with
+       | cached_rect, cached_positioned, placement
+         when cached_rect = r && cached_positioned = positioned -> placement
        | _ ->
            let placement =
-             match position with
-             | Some ("relative" | "absolute" | "fixed") ->
-                 (* Flex resolved these offsets through the entire subtree.
-                    Reapplying an inset during paint would discard a scroller's
-                    translation or move a relative ancestor without its children. *)
-                 { Lui_paint.p_rect = r; p_override = Some r }
-             | _ -> Lui_paint.placement_of_rect r
+             if positioned then
+               (* Flex resolved these offsets through the entire subtree.
+                  Reapplying an inset during paint would discard a scroller's
+                  translation or move a relative ancestor without its children. *)
+               { Lui_paint.p_rect = r; p_override = Some r }
+             else Lui_paint.placement_of_rect r
            in
-           Hashtbl.replace t.placements id (r, position, placement);
+           Hashtbl.replace t.placements id (r, positioned, placement);
+           placement
+       | exception Not_found ->
+           let placement =
+             if positioned then
+               { Lui_paint.p_rect = r; p_override = Some r }
+             else Lui_paint.placement_of_rect r
+           in
+           Hashtbl.replace t.placements id (r, positioned, placement);
            placement)
   | None -> Lui_paint.placement_of_rect (Lui_scene.rect 0. 0. 0. 0.)
 

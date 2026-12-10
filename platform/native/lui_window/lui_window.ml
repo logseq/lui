@@ -1010,7 +1010,7 @@ module Ui = struct
 
   let anchor_shift t store id =
     let rec collect current x y =
-      if Lui_store.string_prop store current "position" = Some "fixed" then (-.x,-.y)
+      if Lui_store.string_prop_equal store current "position" "fixed" then (-.x,-.y)
       else match Lui_store.parent store current with
         | None -> (-.x,-.y)
         | Some ancestor -> collect ancestor
@@ -2919,8 +2919,8 @@ module Checksum = struct
     List.iter (add_op t) s.ops;
     List.iter
       (fun g ->
-        add_float t g.gx; add_float t g.gy;
-        add_float t g.gw; add_float t g.gh;
+        add_float t g.gbox.gx; add_float t g.gbox.gy;
+        add_float t g.gbox.gw; add_float t g.gbox.gh;
         add_color t g.gcolor;
         add_int t (if g.gcolored then 1 else 0))
       s.glyphs
