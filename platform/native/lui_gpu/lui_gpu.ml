@@ -281,8 +281,6 @@ type glyph_context = {
 }
 
 type cached_glyph_geometry = {
-  mutable cgg_x : float;
-  mutable cgg_y : float;
   mutable cgg_gx : float;
   mutable cgg_gy : float;
 }
@@ -295,14 +293,9 @@ type cached_glyph = {
   mutable seen : int;
 }
 
-let shifted_instance (inst : instance) ~base_x ~base_y (gl : glyph) =
+let instance_at (inst : instance) (gl : glyph) =
   let x = round gl.gx and y = round gl.gy in
-  let w = inst.rect.m2 and h = inst.rect.m3 in
-  let rect =
-    if x = base_x && y = base_y then inst.rect
-    else mf4_of_tuple (x, y, w, h)
-  in
-  { inst with rect }
+  { inst with rect = mf4_of_tuple (x, y, inst.rect.m2, inst.rect.m3) }
 
 module Fill_instances = Hashtbl.Make (struct
   type t = fill_op
@@ -710,26 +703,22 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
                    let inst = previous.instance in
                    inst.rect.m0 <- x;
                    inst.rect.m1 <- y;
-                   previous.geometry.cgg_x <- x;
-                   previous.geometry.cgg_y <- y;
                    previous.geometry.cgg_gx <- gl.gx;
                    previous.geometry.cgg_gy <- gl.gy;
                    inst
                  end
                with Not_found ->
                  let key = glyph_key gl in
-                 let base_x = round gl.gx and base_y = round gl.gy in
                  try
                    let template = Glyph_key_instances.find cache.by_key key in
                    if not (usable_cached_glyph context wide_color template) then
                      raise_notrace Not_found;
                    cache.stat_key_hits <- cache.stat_key_hits + 1;
                    template.seen <- generation;
-                   let inst = shifted_instance template.instance
-                     ~base_x:template.geometry.cgg_x ~base_y:template.geometry.cgg_y gl in
+                   let inst = instance_at template.instance gl in
                    let entry =
                      { context; wide_color; instance = inst;
-                       geometry = { cgg_x = base_x; cgg_y = base_y; cgg_gx = gl.gx; cgg_gy = gl.gy };
+                       geometry = { cgg_gx = gl.gx; cgg_gy = gl.gy };
                        seen = generation }
                    in
                    cache.identity_replacements <- cache.identity_replacements + 1;
@@ -740,7 +729,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
                    let inst = compile gl wide_color in
                    let entry =
                      { context; wide_color; instance = inst;
-                       geometry = { cgg_x = base_x; cgg_y = base_y; cgg_gx = gl.gx; cgg_gy = gl.gy };
+                       geometry = { cgg_gx = gl.gx; cgg_gy = gl.gy };
                        seen = generation }
                    in
                    cache.identity_replacements <- cache.identity_replacements + 1;
