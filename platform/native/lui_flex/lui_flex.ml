@@ -269,9 +269,35 @@ module Measurement_cache = Hashtbl.Make (struct
   let hash = Hashtbl.hash
 end)
 
+(* Hot mutable geometry kept in an all-float record: OCaml stores such
+   records unboxed, so repeated layout writes do not allocate one boxed float
+   per edge on every pass. *)
+type layout_floats = {
+  mutable lf_measured_width : float;
+  mutable lf_measured_height : float;
+  mutable lf_left : float;
+  mutable lf_top : float;
+  mutable lf_right : float;
+  mutable lf_bottom : float;
+  mutable lf_width : float;
+  mutable lf_height : float;
+}
+
+let fresh_layout_floats () = {
+  lf_measured_width = undefined;
+  lf_measured_height = undefined;
+  lf_left = zero;
+  lf_top = zero;
+  lf_right = zero;
+  lf_bottom = zero;
+  lf_width = undefined;
+  lf_height = undefined;
+}
+
 (* Layout output plus the bookkeeping that lets repeated measurements
    inside one layout pass reuse earlier results. *)
 type ilayout = {
+  floats : layout_floats;
   mutable direction : direction;
   mutable generation_count : int;
   mutable last_parent_direction : direction option;
@@ -281,15 +307,7 @@ type ilayout = {
   offer_cache : cached_measurement Measurement_cache.t;
   mutable natural_cache : cached_measurement option;
   mutable natural_height : cached_measurement option;
-  mutable measured_width : float;
-  mutable measured_height : float;
   cached_layout : cached_measurement;
-  mutable left : float;
-  mutable top : float;
-  mutable right : float;
-  mutable bottom : float;
-  mutable width : float;
-  mutable height : float;
 }
 
 type fit_axis = Horizontal | Vertical
@@ -298,6 +316,7 @@ type node = {
   mutable spec : style;
   mutable style : istyle;
   layout : ilayout;
+  mutable layout_snapshot : rect option;
   mutable line_index : int;
   mutable parent : node;
   mutable next_child : node;
@@ -485,6 +504,7 @@ let rec null_node : node = {
   spec = default_style;
   style = default_istyle;
   layout = {
+    floats = fresh_layout_floats ();
     direction = Inherit;
     generation_count = 0;
     last_parent_direction = None;
@@ -498,15 +518,8 @@ let rec null_node : node = {
   natural_cache = None;
   natural_height = None;
     cached_layout = dummy_cached_measurement;
-    measured_width = undefined;
-    measured_height = undefined;
-    left = zero;
-    top = zero;
-    right = zero;
-    bottom = zero;
-    width = undefined;
-    height = undefined;
   };
+  layout_snapshot = None;
   line_index = 0;
   parent = null_node;
   next_child = null_node;
@@ -572,6 +585,7 @@ let rec null_node : node = {
 }
 
 let fresh_layout () : ilayout = {
+  floats = fresh_layout_floats ();
   direction = Inherit;
   generation_count = 0;
   last_parent_direction = None;
@@ -585,14 +599,6 @@ let fresh_layout () : ilayout = {
   natural_cache = None;
   natural_height = None;
   cached_layout = create_cached_measurement ();
-  measured_width = undefined;
-  measured_height = undefined;
-  left = zero;
-  top = zero;
-  right = zero;
-  bottom = zero;
-  width = undefined;
-  height = undefined;
 }
 
 let clear_measurement_offers (layout : ilayout) =
@@ -1164,15 +1170,15 @@ let get_align_item (node : node) (child : node) : align =
 
 let layout_measured_dimension_for_axis (n : node) (axis : flex_direction) : float =
   match axis with
-  | Column | Column_reverse -> n.layout.measured_height
-  | Row | Row_reverse -> n.layout.measured_width
+  | Column | Column_reverse -> n.layout.floats.lf_measured_height
+  | Row | Row_reverse -> n.layout.floats.lf_measured_width
 
 let layout_pos_position_for_axis (n : node) (axis : flex_direction) : float =
   match axis with
-  | Column -> n.layout.top
-  | Column_reverse -> n.layout.bottom
-  | Row -> n.layout.left
-  | Row_reverse -> n.layout.right
+  | Column -> n.layout.floats.lf_top
+  | Column_reverse -> n.layout.floats.lf_bottom
+  | Row -> n.layout.floats.lf_left
+  | Row_reverse -> n.layout.floats.lf_right
 
 let style_dimension_for_axis (n : node) (axis : flex_direction) : float =
   match axis with
@@ -1251,37 +1257,37 @@ let bound_axis (n : node) (axis : flex_direction) (value : float) : float =
 
 let set_layout_leading_position_for_axis (n : node) (axis : flex_direction) (v : float) : unit =
   match axis with
-  | Column -> n.layout.top <- v
-  | Column_reverse -> n.layout.bottom <- v
-  | Row -> n.layout.left <- v
-  | Row_reverse -> n.layout.right <- v
+  | Column -> n.layout.floats.lf_top <- v
+  | Column_reverse -> n.layout.floats.lf_bottom <- v
+  | Row -> n.layout.floats.lf_left <- v
+  | Row_reverse -> n.layout.floats.lf_right <- v
 
 let set_layout_trailing_position_for_axis (n : node) (axis : flex_direction) (v : float) : unit =
   match axis with
-  | Column -> n.layout.bottom <- v
-  | Column_reverse -> n.layout.top <- v
-  | Row -> n.layout.right <- v
-  | Row_reverse -> n.layout.left <- v
+  | Column -> n.layout.floats.lf_bottom <- v
+  | Column_reverse -> n.layout.floats.lf_top <- v
+  | Row -> n.layout.floats.lf_right <- v
+  | Row_reverse -> n.layout.floats.lf_left <- v
 
 let set_layout_measured_dimension_for_axis (n : node) (axis : flex_direction) (v : float) : unit =
   match axis with
-  | Column | Column_reverse -> n.layout.measured_height <- v
-  | Row | Row_reverse -> n.layout.measured_width <- v
+  | Column | Column_reverse -> n.layout.floats.lf_measured_height <- v
+  | Row | Row_reverse -> n.layout.floats.lf_measured_width <- v
 
 let set_layout_position_for_axis (n : node) (axis : flex_direction) (leading : float) (trailing : float) : unit =
   match axis with
   | Column ->
-    n.layout.top <- leading;
-    n.layout.bottom <- trailing
+    n.layout.floats.lf_top <- leading;
+    n.layout.floats.lf_bottom <- trailing
   | Column_reverse ->
-    n.layout.bottom <- leading;
-    n.layout.top <- trailing
+    n.layout.floats.lf_bottom <- leading;
+    n.layout.floats.lf_top <- trailing
   | Row ->
-    n.layout.left <- leading;
-    n.layout.right <- trailing
+    n.layout.floats.lf_left <- leading;
+    n.layout.floats.lf_right <- trailing
   | Row_reverse ->
-    n.layout.right <- leading;
-    n.layout.left <- trailing
+    n.layout.floats.lf_right <- leading;
+    n.layout.floats.lf_left <- trailing
 
 let resolve_direction (n : node) (parent_direction : direction) : direction =
   match n.style.direction with
@@ -1400,16 +1406,16 @@ let measure_node_set_measured_dimensions
     let inner_height = available_height -. margin_col -. pad_border_col in
     if width_measure_mode = Measure_exactly && height_measure_mode = Measure_exactly then begin
       (* Both dimensions are already definite; skip the measure call. *)
-      node.layout.measured_width <-
+      node.layout.floats.lf_measured_width <-
         bound_axis node Row (available_width -. margin_row);
-      node.layout.measured_height <-
+      node.layout.floats.lf_measured_height <-
         bound_axis node Column (available_height -. margin_col)
     end
     else if (is_defined inner_width && inner_width <= zero)
          || (is_defined inner_height && inner_height <= zero) then begin
       (* No room to measure into; the result is the bounded zero. *)
-      node.layout.measured_width <- bound_axis node Row zero;
-      node.layout.measured_height <- bound_axis node Column zero
+      node.layout.floats.lf_measured_width <- bound_axis node Row zero;
+      node.layout.floats.lf_measured_height <- bound_axis node Column zero
     end
     else begin
       let measured =
@@ -1417,12 +1423,12 @@ let measure_node_set_measured_dimensions
           ~width:inner_width ~width_mode:width_measure_mode
           ~height:inner_height ~height_mode:height_measure_mode
       in
-      node.layout.measured_width <-
+      node.layout.floats.lf_measured_width <-
         bound_axis node Row
           (if width_measure_mode = Measure_undefined || width_measure_mode = Measure_at_most
            then measured.width +. pad_border_row
            else available_width -. margin_row);
-      node.layout.measured_height <-
+      node.layout.floats.lf_measured_height <-
         bound_axis node Column
           (if height_measure_mode = Measure_undefined || height_measure_mode = Measure_at_most
            then measured.height +. pad_border_col
@@ -1441,12 +1447,12 @@ let empty_container_set_measured_dimensions
   let pad_border_col = get_padding_and_border_axis node Column in
   let margin_row = get_margin_axis node Row in
   let margin_col = get_margin_axis node Column in
-  node.layout.measured_width <-
+  node.layout.floats.lf_measured_width <-
     bound_axis node Row
       (if width_measure_mode = Measure_undefined || width_measure_mode = Measure_at_most
        then pad_border_row
        else available_width -. margin_row);
-  node.layout.measured_height <-
+  node.layout.floats.lf_measured_height <-
     bound_axis node Column
       (if height_measure_mode = Measure_undefined || height_measure_mode = Measure_at_most
        then pad_border_col
@@ -1469,13 +1475,13 @@ let fixed_size_set_measured_dimensions
   then begin
     let margin_col = get_margin_axis node Column in
     let margin_row = get_margin_axis node Row in
-    node.layout.measured_width <-
+    node.layout.floats.lf_measured_width <-
       bound_axis node Row
         (if is_undefined available_width
             || (width_measure_mode = Measure_at_most && available_width < zero)
          then zero
          else available_width -. margin_row);
-    node.layout.measured_height <-
+    node.layout.floats.lf_measured_height <-
       bound_axis node Column
         (if is_undefined available_height
             || (height_measure_mode = Measure_at_most && available_height < zero)
@@ -1526,6 +1532,21 @@ let profile_enabled = Sys.getenv_opt "LUI_FLEX_PROFILE" = Some "1"
 let profile_calls = ref 0
 let profile_hits = ref 0
 
+let some_inherit = Some Inherit
+let some_ltr = Some Ltr
+let some_rtl = Some Rtl
+
+let direction_option = function
+  | Inherit -> some_inherit
+  | Ltr -> some_ltr
+  | Rtl -> some_rtl
+
+let same_direction_option a b =
+  match a, b with
+  | None, None -> true
+  | Some a, Some b -> a = b
+  | _ -> false
+
 let rec layout_node_internal
     (node : node)
     (available_width : float)
@@ -1538,7 +1559,7 @@ let rec layout_node_internal
   let layout = node.layout in
   let need_to_visit_node =
     (node.is_dirty && layout.generation_count <> !g_current_generation_count)
-    || layout.last_parent_direction <> Some parent_direction
+    || not (same_direction_option layout.last_parent_direction (direction_option parent_direction))
   in
   (* A new resolution has already discarded its old offers. Dirty nodes
      also invalidate the ring; unchanged nodes retain their bounded history. *)
@@ -1547,10 +1568,11 @@ let rec layout_node_internal
           && Measurement_cache.length layout.offer_cache > 32 then
     clear_measurement_offers layout;
   let key_dim d = if Float.is_nan d then Float.nan else d in
-  let offer = (key_dim available_width, key_dim available_height,
-               width_measure_mode, height_measure_mode, node.res_gen) in
   let memo = if perform_layout then None
-    else match Measurement_cache.find_opt layout.offer_cache offer with
+    else
+      let offer = (key_dim available_width, key_dim available_height,
+                   width_measure_mode, height_measure_mode, node.res_gen) in
+      match Measurement_cache.find_opt layout.offer_cache offer with
       | Some _ as result -> result
       | None when owner_independent node ->
         (match layout.natural_cache with
@@ -1630,14 +1652,14 @@ let rec layout_node_internal
       | None -> invalid_arg "Not possible"
       | Some c -> c
     in
-    layout.measured_width <- cached.computed_width;
-    layout.measured_height <- cached.computed_height
+    layout.floats.lf_measured_width <- cached.computed_width;
+    layout.floats.lf_measured_height <- cached.computed_height
   end
   else begin
     layout_node_impl
       node available_width available_height parent_direction
       width_measure_mode height_measure_mode perform_layout;
-    layout.last_parent_direction <- Some parent_direction;
+    layout.last_parent_direction <- direction_option parent_direction;
     if !cached_results = None then begin
       (if layout.next_cached_measurements_index = css_max_cached_result_count then
          layout.next_cached_measurements_index <- 0);
@@ -1656,14 +1678,17 @@ let rec layout_node_internal
       new_entry.available_height <- available_height;
       new_entry.width_measure_mode <- width_measure_mode;
       new_entry.height_measure_mode <- height_measure_mode;
-      new_entry.computed_width <- layout.measured_width;
-      new_entry.computed_height <- layout.measured_height
+      new_entry.computed_width <- layout.floats.lf_measured_width;
+      new_entry.computed_height <- layout.floats.lf_measured_height
     end
   end;
   if not perform_layout && memo = None then begin
     let result = { available_width; available_height; width_measure_mode; height_measure_mode;
-      computed_width=layout.measured_width; computed_height=layout.measured_height } in
-    Measurement_cache.replace layout.offer_cache offer result;
+      computed_width=layout.floats.lf_measured_width; computed_height=layout.floats.lf_measured_height } in
+    Measurement_cache.replace layout.offer_cache
+      (key_dim available_width, key_dim available_height,
+       width_measure_mode, height_measure_mode, node.res_gen)
+      result;
     (* Intrinsic measurements can satisfy a tighter fitting offer.
        Descendant percentages would change their content dimensions,
        so only owner-independent subtrees use this representative. *)
@@ -1678,16 +1703,16 @@ let rec layout_node_internal
     end
   end;
   if perform_layout then begin
-    node.layout.width <- node.layout.measured_width;
-    node.layout.height <- node.layout.measured_height;
+    node.layout.floats.lf_width <- node.layout.floats.lf_measured_width;
+    node.layout.floats.lf_height <- node.layout.floats.lf_measured_height;
     node.has_new_layout <- true;
     node.is_dirty <- false
   end;
   layout.generation_count <- !g_current_generation_count;
   (* Record the offer that produced the node's current measured
      dims — later calls with a provably identical offer are skippable. *)
-  node.fin_w <- available_width;
-  node.fin_h <- available_height;
+  if not (same_dim node.fin_w available_width) then node.fin_w <- available_width;
+  if not (same_dim node.fin_h available_height) then node.fin_h <- available_height;
   node.fin_wm <- width_measure_mode;
   node.fin_hm <- height_measure_mode;
   node.fin_pl <- perform_layout;
@@ -1799,8 +1824,8 @@ and compute_child_flex_basis
     in
     child.layout.computed_flex_basis <-
       fmaxf
-        (if is_main_axis_row then child.layout.measured_width
-         else child.layout.measured_height)
+        (if is_main_axis_row then child.layout.floats.lf_measured_width
+         else child.layout.floats.lf_measured_height)
         (get_padding_and_border_axis child main_axis)
   end;
 
@@ -1824,7 +1849,7 @@ and absolute_layout_child
     child_width := child.style.width +. get_margin_axis child Row
   else if is_leading_pos_defined child Row && is_trailing_pos_defined child Row then begin
     child_width :=
-      node.layout.measured_width
+      node.layout.floats.lf_measured_width
       -. (get_leading_border node Row +. get_trailing_border node Row)
       -. (get_leading_position child Row +. get_trailing_position child Row);
     child_width := bound_axis child Row !child_width
@@ -1836,7 +1861,7 @@ and absolute_layout_child
   then begin
     (* Both top and bottom defined: size follows from the offsets. *)
     child_height :=
-      node.layout.measured_height
+      node.layout.floats.lf_measured_height
       -. (get_leading_border node Column +. get_trailing_border node Column)
       -. (get_leading_position child Column +. get_trailing_position child Column);
     child_height := bound_axis child Column !child_height
@@ -1863,8 +1888,8 @@ and absolute_layout_child
         child !child_width !child_height direction
         !child_width_mode !child_height_mode false
     in
-    child_width := child.layout.measured_width +. get_margin_axis child Row;
-    child_height := child.layout.measured_height +. get_margin_axis child Column
+    child_width := child.layout.floats.lf_measured_width +. get_margin_axis child Row;
+    child_height := child.layout.floats.lf_measured_height +. get_margin_axis child Column
   end;
   let _ =
     layout_node_internal
@@ -1939,8 +1964,8 @@ and layout_node_impl
         and h, hm = measure Column height horizontal in
         ignore (layout_node_internal child w h direction wm hm false);
         let size =
-          if horizontal then child.layout.measured_width +. get_margin_axis child Row
-          else child.layout.measured_height +. get_margin_axis child Column
+          if horizontal then child.layout.floats.lf_measured_width +. get_margin_axis child Row
+          else child.layout.floats.lf_measured_height +. get_margin_axis child Column
         in
         if size <= offered then child else choose (i + 1)
       end
@@ -2131,10 +2156,22 @@ and layout_flex_node
            hit means the resolved scalars — and the cached margin
            sums — are still current. *)
         let fresh =
-          resolve_specs child
-            ~owner_w:available_inner_width
-            ~owner_h:available_inner_height
-            ~owner_main:available_inner_main_dim
+          if child.res_valid
+             && (child.res_owner_axes land 1 = 0
+                 || child.res_owner_w = available_inner_width
+                 || (Float.is_nan child.res_owner_w && Float.is_nan available_inner_width))
+             && (child.res_owner_axes land 2 = 0
+                 || child.res_owner_h = available_inner_height
+                 || (Float.is_nan child.res_owner_h && Float.is_nan available_inner_height))
+             && (child.res_owner_axes land 4 = 0
+                 || child.res_owner_main = available_inner_main_dim
+                 || (Float.is_nan child.res_owner_main && Float.is_nan available_inner_main_dim))
+          then false
+          else
+            resolve_specs child
+              ~owner_w:available_inner_width
+              ~owner_h:available_inner_height
+              ~owner_main:available_inner_main_dim
         in
         (* Context equality: the inputs every per-child derivation
            reads. [spec_clean] additionally certifies the cheap lane —
@@ -2687,23 +2724,40 @@ and layout_flex_node
             (if !relative_index > 0 then
                main_dim := !main_dim +. gap_main +. between_main_dim);
             relative_index := !relative_index + 1;
-            (if perform_layout then
-               (* Auto margins were seeded as zero before resolution, so
-                  the resolved leading share is added explicitly here.
-                  [pos_seed] is the value [set_position] seeded (or
-                  would seed) into this slot. *)
-               set_layout_leading_position_for_axis
-                 !child main_axis
-                 (pos_seed !child main_axis
-                  +. res_margin_for_edge !child
-                       (leading_edge_for_axis main_axis)
-                  +. !main_dim));
+            (if perform_layout then begin
+               (* Keep the float edge lookup and position write inline:
+                  passing them through helper boundaries boxes them on
+                  every row. *)
+               let seed =
+                 match main_axis with
+                 | Column -> (!child).pos_seed_t
+                 | Column_reverse -> (!child).pos_seed_b
+                 | Row -> (!child).pos_seed_l
+                 | Row_reverse -> (!child).pos_seed_r
+               in
+               let leading_margin =
+                 match leading_edge_for_axis main_axis with
+                 | Left -> (!child).res_margin_left
+                 | Top -> (!child).res_margin_top
+                 | Right -> (!child).res_margin_right
+                 | Bottom -> (!child).res_margin_bottom
+                 | _ -> invalid_arg "No resolved margin for non-concrete edge"
+               in
+               let leading = seed +. leading_margin +. !main_dim in
+               match main_axis with
+               | Column -> (!child).layout.floats.lf_top <- leading
+               | Column_reverse -> (!child).layout.floats.lf_bottom <- leading
+               | Row -> (!child).layout.floats.lf_left <- leading
+               | Row_reverse -> (!child).layout.floats.lf_right <- leading
+             end);
             if can_skip_flex then begin
               (* Without a flex pass the measured dims were never set;
                  accumulate the basis instead. *)
               main_dim :=
                 !main_dim
-                +. margin_axis_of !child main_axis
+                +. (if (!child).spec_clean then
+                      (if is_row_direction main_axis then (!child).marg_row else (!child).marg_col)
+                    else margin_axis_of !child main_axis)
                 +. (!child).layout.computed_flex_basis;
               (* A wrapping container's line cross is the line's largest
                  item cross; only single-line containers inherit the
@@ -2718,12 +2772,23 @@ and layout_flex_node
               (* The main dimension is the sum of the items' dimensions
                  plus the spacing. *)
               main_dim :=
-                !main_dim +. dim_with_margin_of !child main_axis;
+                !main_dim
+                +. (match main_axis with
+                    | Column | Column_reverse -> (!child).layout.floats.lf_measured_height
+                    | Row | Row_reverse -> (!child).layout.floats.lf_measured_width)
+                +. (if (!child).spec_clean then
+                      (if is_row_direction main_axis then (!child).marg_row else (!child).marg_col)
+                    else margin_axis_of !child main_axis);
               (* The cross dimension is the max of the items' cross
                  dimensions. *)
               cross_dim :=
                 fmaxf !cross_dim
-                  (dim_with_margin_of !child cross_axis)
+                  ((match cross_axis with
+                    | Column | Column_reverse -> (!child).layout.floats.lf_measured_height
+                    | Row | Row_reverse -> (!child).layout.floats.lf_measured_width)
+                   +. (if (!child).spec_clean then
+                         (if is_row_direction cross_axis then (!child).marg_row else (!child).marg_col)
+                       else margin_axis_of !child cross_axis))
             end
           end
           else if perform_layout then
@@ -2839,10 +2904,10 @@ and layout_flex_node
                 let (child_height, child_width) =
                   if is_main_axis_row then
                     (!cross_dim,
-                     (!child).layout.measured_width
+                     (!child).layout.floats.lf_measured_width
                      +. margin_axis_of !child Row)
                   else
-                    ((!child).layout.measured_height
+                    ((!child).layout.floats.lf_measured_height
                      +. margin_axis_of !child Column,
                      !cross_dim)
                 in
@@ -3001,9 +3066,9 @@ and layout_flex_node
       end;
 
       (* STEP 9: COMPUTING FINAL DIMENSIONS *)
-      node.layout.measured_width <-
+      node.layout.floats.lf_measured_width <-
         bound_axis node Row (available_width -. margin_axis_row);
-      node.layout.measured_height <-
+      node.layout.floats.lf_measured_height <-
         bound_axis node Column (available_height -. margin_axis_column);
       (* An unspecified width or height takes the size of the children. *)
       (if measure_mode_main_dim = Measure_undefined then
@@ -3097,6 +3162,7 @@ let create ?(style = default_style) ?measure (children : node list) : node =
       spec = style;
       style = style_of_spec style;
       layout = fresh_layout ();
+      layout_snapshot = None;
       measure;
       children = arr;
       children_count = Array.length arr;
@@ -3191,26 +3257,33 @@ let local_origin n =
         let start = get_leading_padding_and_border p axis in
         let space = available -. start -. get_trailing_padding_and_border p axis -. size in
         start +. (if clamp then max 0. (min space value) else value) in
-      offset Row x p.layout.width n.layout.width,
-      offset Column y p.layout.height n.layout.height
-  | _ -> n.layout.left, n.layout.top
+      offset Row x p.layout.floats.lf_width n.layout.floats.lf_width,
+      offset Column y p.layout.floats.lf_height n.layout.floats.lf_height
+  | _ -> n.layout.floats.lf_left, n.layout.floats.lf_top
 
 let layout (n : node) : rect =
-  if n.overlay_origin = None then
-    { x = n.layout.left; y = n.layout.top; w = n.layout.width; h = n.layout.height }
-  else
-    let x, y = local_origin n in { x; y; w = n.layout.width; h = n.layout.height }
+  let x, y =
+    if n.overlay_origin = None then n.layout.floats.lf_left, n.layout.floats.lf_top
+    else local_origin n
+  in
+  let w = n.layout.floats.lf_width and h = n.layout.floats.lf_height in
+  match n.layout_snapshot with
+  | Some r when r.x = x && r.y = y && r.w = w && r.h = h -> r
+  | _ ->
+    let r = { x; y; w; h } in
+    n.layout_snapshot <- Some r;
+    r
 
 (* Rect relative to the layout root: sum the offsets up the chain. *)
 let absolute_layout (n : node) : rect =
   let rec walk acc_x acc_y (cur : node) =
     if cur == null_node then (acc_x, acc_y)
     else if cur.overlay_origin = None then
-      walk (acc_x +. cur.layout.left) (acc_y +. cur.layout.top) cur.parent
+      walk (acc_x +. cur.layout.floats.lf_left) (acc_y +. cur.layout.floats.lf_top) cur.parent
     else let x, y = local_origin cur in walk (acc_x +. x) (acc_y +. y) cur.parent
   in
   let (x, y) = walk 0. 0. n in
-  { x; y; w = n.layout.width; h = n.layout.height }
+  { x; y; w = n.layout.floats.lf_width; h = n.layout.floats.lf_height }
 
 let rec iter (f : node -> unit) (n : node) : unit =
   f n;

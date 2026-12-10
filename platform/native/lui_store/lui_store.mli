@@ -56,6 +56,9 @@ val iter_tooltips : t -> (int -> unit) -> unit
 val iter_toasts : t -> (int -> unit) -> unit
 (** Visit retained toast nodes without walking the full tree. *)
 
+val has_toasts : t -> bool
+(** Whether any retained toast node is present. *)
+
 val find_opt : t -> int -> node option
 val mem : t -> int -> bool
 val node_id : node -> int
@@ -107,6 +110,16 @@ val child_count : t -> int -> int
 val child_id_at : t -> int -> int -> int
 val last_child_id : t -> int -> int option
 val prop : t -> int -> string -> Lui_protocol.wire_value option
+
+(** [mem_prop t id name] is whether [id] carries [name], without
+    materializing its value. *)
+val mem_prop : t -> int -> string -> bool
+
+(** [string_prop_equal t id name expected] compares a string-valued
+    property in place. Wrongly typed, missing, and unknown nodes are
+    false. *)
+val string_prop_equal : t -> int -> string -> string -> bool
+
 val bool_prop : t -> int -> string -> bool
 
 (** Whether the node or an ancestor suspends subtree interaction. *)

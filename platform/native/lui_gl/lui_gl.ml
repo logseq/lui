@@ -62,6 +62,22 @@ let info_log ~get ~read id =
 
 external shader_source : int -> string -> unit = "lui_gl_shader_source"
 
+external vertex_attrib_pointer_float_offset :
+  int -> int -> int -> int -> unit = "lui_gl_vertex_attrib_pointer_float_offset"
+
+external use_program_direct : int -> unit = "lui_gl_use_program"
+external bind_vertex_array_direct : int -> unit = "lui_gl_bind_vertex_array"
+external bind_buffer_direct : int -> int -> unit = "lui_gl_bind_buffer"
+external active_texture_direct : int -> unit = "lui_gl_active_texture"
+external bind_texture_direct : int -> int -> unit = "lui_gl_bind_texture"
+external enable_direct : int -> unit = "lui_gl_enable"
+external disable_direct : int -> unit = "lui_gl_disable"
+external blend_func_direct : int -> int -> unit = "lui_gl_blend_func"
+external blend_func_separate_direct : int -> int -> int -> int -> unit = "lui_gl_blend_func_separate"
+external scissor_direct : int -> int -> int -> int -> unit = "lui_gl_scissor"
+external draw_arrays_instanced_direct : int -> int -> int -> int -> unit = "lui_gl_draw_arrays_instanced"
+external viewport_direct : int -> int -> int -> int -> unit = "lui_gl_viewport"
+
 let compile_shader kind src =
   let s = Gl.create_shader kind in
   shader_source s src;
@@ -440,7 +456,7 @@ let pass_link ~header name =
     Gl.use_program prog;
     Gl.uniform1i (Gl.get_uniform_location prog "uSrc") 0;
     let loc n = Gl.get_uniform_location prog n in
-    Gl.use_program 0;
+    use_program_direct 0;
     Stdlib.Ok
       { pprog = prog;
         pu_origin = loc "uOrigin";
@@ -503,7 +519,7 @@ let init () =
         Gl.uniform1i (Gl.get_uniform_location program "uMask") 0;
         Gl.uniform1i (Gl.get_uniform_location program "uColor") 1;
         Gl.uniform1i (Gl.get_uniform_location program "uImage") 2;
-        Gl.use_program 0;
+        use_program_direct 0;
         match pass_link ~header "DOWN" with
         | Stdlib.Error _ as e ->
           Gl.delete_program program;
@@ -526,8 +542,8 @@ let init () =
               Gl.enable_vertex_attrib_array i;
               Gl.vertex_attrib_divisor i 1
             done;
-            Gl.bind_vertex_array 0;
-            Gl.bind_buffer Gl.array_buffer 0;
+            bind_vertex_array_direct 0;
+            bind_buffer_direct Gl.array_buffer 0;
             let empty =
               new_texture ~internal:Gl.rgba8 ~format:Gl.rgba ~w:1 ~h:1
                 (Some
@@ -642,9 +658,9 @@ let pass r i w h =
    (whose rows go up as GL's), average its squares and blur them. *)
 let read_backdrop r fb height (bk : backdrop) =
   let w, h = backdrop_size bk in
-  Gl.disable Gl.blend;
+  disable_direct Gl.blend;
   Gl.bind_framebuffer Gl.framebuffer fb;
-  Gl.active_texture Gl.texture0;
+  active_texture_direct Gl.texture0;
   Gl.bind_texture Gl.texture_2d r.grab.tex;
   Gl.copy_tex_sub_image2d Gl.texture_2d 0 0 0 bk.barea.x0
     (height - bk.barea.y1)
@@ -668,31 +684,30 @@ let read_backdrop r fb height (bk : backdrop) =
 let blend_func r hole =
   let src = if hole then Gl.zero else Gl.one in
   if r.dual then
-    Gl.blend_func_separate src Gl.one_minus_src1_color src
+    blend_func_separate_direct src Gl.one_minus_src1_color src
       Gl.one_minus_src1_alpha
-  else Gl.blend_func src Gl.one_minus_src_alpha
+  else blend_func_direct src Gl.one_minus_src_alpha
 
 (* The state the instances of s draw with; texture unit 2, the
    images', stays active. *)
 let bind_state r s =
-  Gl.use_program r.program;
+  use_program_direct r.program;
   Gl.uniform2f r.u_size (float s.width) (float s.height);
-  Gl.bind_vertex_array r.vao;
-  Gl.bind_buffer Gl.array_buffer r.buf;
+  bind_vertex_array_direct r.vao;
+  bind_buffer_direct Gl.array_buffer r.buf;
   let tex_of t = if t.tex <> 0 then t.tex else r.empty in
   List.iteri
     (fun unit tex ->
-      Gl.active_texture (Gl.texture0 + unit);
-      Gl.bind_texture Gl.texture_2d tex)
+      active_texture_direct (Gl.texture0 + unit);
+      bind_texture_direct Gl.texture_2d tex)
     [ tex_of r.mask; tex_of r.color; r.empty; r.empty ];
   Gl.active_texture (Gl.texture0 + 2);
-  Gl.enable Gl.blend;
+  enable_direct Gl.blend;
   blend_func r false;
-  Gl.enable Gl.scissor_test
+  enable_direct Gl.scissor_test
 
-let draw_batch r s fb pack bi (b : Lui_gpu.batch) bound program hole ~skip_first =
+let draw_batch r s fb pack bi (b : Lui_gpu.batch) bound program hole =
   let start, count = pack.Lui_gpu.spans.(bi) in
-  let start, count = if skip_first then start + 1, count - 1 else start, count in
   let sc = clamp_scissor b.Lui_gpu.scissor ~w:s.width ~h:s.height in
   if count > 0 && not (Lui_gpu.scissor_empty sc) then (
     let want =
@@ -722,7 +737,7 @@ let draw_batch r s fb pack bi (b : Lui_gpu.batch) bound program hole ~skip_first
         blend_func r !hole);
       if want <> !program then (
         program := want;
-        Gl.use_program !program;
+        use_program_direct !program;
         match b.Lui_gpu.fx with
         | Some fx ->
           let p = effect_program r fx in
@@ -733,30 +748,30 @@ let draw_batch r s fb pack bi (b : Lui_gpu.batch) bound program hole ~skip_first
          let tex = image_texture r img in
          if tex <> 0 && tex <> !bound then (
            bound := tex;
-           Gl.bind_texture Gl.texture_2d !bound)
+           bind_texture_direct Gl.texture_2d !bound)
        | None -> ());
       (* Instances draw from the batch's first: the attributes start
          there. *)
       for i = 0 to attribute_count - 1 do
-        Gl.vertex_attrib_pointer i 4 Gl.float false instance_bytes
-          (`Offset (attribute_offset start i))
+        vertex_attrib_pointer_float_offset i 4 instance_bytes
+          (attribute_offset start i)
       done;
       (* GL's scissor rectangles start at the bottom. *)
-      Gl.scissor sc.left (s.height - sc.bottom) (sc.right - sc.left)
+      scissor_direct sc.left (s.height - sc.bottom) (sc.right - sc.left)
         (sc.bottom - sc.top);
-      Gl.draw_arrays_instanced Gl.triangle_strip 0 4 count))
+      draw_arrays_instanced_direct Gl.triangle_strip 0 4 count))
 
 let teardown () =
-  Gl.disable Gl.scissor_test;
-  Gl.disable Gl.blend;
+  disable_direct Gl.scissor_test;
+  disable_direct Gl.blend;
   for unit = 0 to 3 do
-    Gl.active_texture (Gl.texture0 + unit);
-    Gl.bind_texture Gl.texture_2d 0
+    active_texture_direct (Gl.texture0 + unit);
+    bind_texture_direct Gl.texture_2d 0
   done;
-  Gl.active_texture Gl.texture0;
-  Gl.bind_buffer Gl.array_buffer 0;
-  Gl.bind_vertex_array 0;
-  Gl.use_program 0
+  active_texture_direct Gl.texture0;
+  bind_buffer_direct Gl.array_buffer 0;
+  bind_vertex_array_direct 0;
+  use_program_direct 0
 
 let gc_images r =
   if r.frame mod 120 = 0 then
@@ -771,46 +786,11 @@ let gc_images r =
         Hashtbl.remove r.images k)
       dead
 
-(* When the first visible op is an opaque fill covering the frame, the
-   framebuffer clear already produces every pixel it would draw. Clear
-   with its color instead of rasterizing the fullscreen quad. *)
-let fullscreen_clear_fill batches ~w ~h =
-  let zero4 (x, y, z, w) = x = 0. && y = 0. && z = 0. && w = 0. in
-  let covers (x, y, rw, rh) =
-    x <= 0. && y <= 0. && x +. rw >= float w && y +. rh >= float h
-  in
-  let rec find index = function
-    | [] -> None
-    | b :: rest ->
-      match b.Lui_gpu.instances with
-      | [] -> find (index + 1) rest
-      | inst :: _ ->
-        let kind, _flag, paint, opacity = inst.params in
-        let _, _, _, color_alpha = inst.color in
-        let rectangular_coverage =
-          zero4 inst.clip_radii && zero4 inst.clip2_radii
-          && zero4 inst.clip3_radii && covers inst.clip && covers inst.clip2
-          && covers inst.clip3
-        in
-        let scissor_covers =
-          b.Lui_gpu.scissor.left <= 0 && b.Lui_gpu.scissor.top <= 0
-          && b.Lui_gpu.scissor.right >= w && b.Lui_gpu.scissor.bottom >= h
-        in
-        if not b.Lui_gpu.hole && b.Lui_gpu.fx = None
-           && b.Lui_gpu.backdrop = None && kind = Lui_gpu.kind_fill
-           && paint = 0. && opacity = 1. && color_alpha = 1.
-           && zero4 inst.uv && zero4 inst.radii && covers inst.rect
-           && rectangular_coverage && scissor_covers
-        then Some (index, inst.color)
-        else None
-  in
-  find 0 batches
-
 let render r s =
   let w, h = s.width, s.height in
   if w > 0 && h > 0 then (
     r.frame <- r.frame + 1;
-    Gl.active_texture Gl.texture0;
+    active_texture_direct Gl.texture0;
     sync_atlas r r.mask s.mask_atlas ~internal:Gl.r8 ~format:Gl.red;
     sync_atlas r r.color s.color_atlas ~internal:Gl.rgba8 ~format:Gl.rgba;
     let batches, pack, rebuilt = Lui_gpu.frame r.fc s in
@@ -818,14 +798,9 @@ let render r s =
     (* The framebuffer drawn into, which the backdrop passes leave for
        their own. *)
     let fb = get_integer Gl.framebuffer_binding in
-    Gl.viewport 0 0 w h;
-    Gl.disable Gl.scissor_test;
-    let clear_fill = fullscreen_clear_fill batches ~w ~h in
-    let cr, cg, cb, ca =
-      match clear_fill with
-      | Some (_, color) -> color
-      | None -> premul s.clear 1.
-    in
+    viewport_direct 0 0 w h;
+    disable_direct Gl.scissor_test;
+    let cr, cg, cb, ca = premul s.clear 1. in
     Gl.clear_color cr cg cb ca;
     Gl.clear Gl.color_buffer_bit;
     if pack.Lui_gpu.floats > 0 then (
@@ -833,22 +808,14 @@ let render r s =
          buffer's contents as uploaded — no second upload. *)
       if rebuilt then (
         let live = A1.sub pack.data 0 pack.floats in
-        Gl.bind_buffer Gl.array_buffer r.buf;
+        bind_buffer_direct Gl.array_buffer r.buf;
         Gl.buffer_data Gl.array_buffer
           (Gl.bigarray_byte_size live) (Some live) Gl.stream_draw);
       bind_state r s;
       let bound = ref r.empty
       and program = ref r.program
       and hole = ref false in
-      List.iteri
-        (fun bi b ->
-          let skip_first =
-            match clear_fill with
-            | Some (first, _) -> first = bi
-            | None -> false
-          in
-          draw_batch r s fb pack bi b bound program hole ~skip_first)
-        batches;
+      List.iteri (fun bi b -> draw_batch r s fb pack bi b bound program hole) batches;
       teardown ();
       gc_images r);
     if Gl.get_error () <> Gl.no_error then error "drawing failed")

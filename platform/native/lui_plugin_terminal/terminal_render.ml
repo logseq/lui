@@ -225,9 +225,7 @@ let emit_glyph t scene ~pen ~baseline ~font ~gid ~g_y ~fg =
   | None -> ()
   | Some s ->
     let gl : Lui_scene.glyph =
-      { gx = ix +. float s.sl_left;
-        gy = baseline +. g_y *. scale +. float s.sl_top;
-        gw = float s.sl_w; gh = float s.sl_h;
+      { gid = Lui_scene.new_glyph_id (); gbox = { gx = ix +. float s.sl_left; gy = baseline +. g_y *. scale +. float s.sl_top; gw = float s.sl_w; gh = float s.sl_h };
         gu = s.sl_x; gv = s.sl_y;
         guw = s.sl_w; gvh = s.sl_h;
         gcolor = fg; gwide = 0;

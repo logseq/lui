@@ -36,8 +36,15 @@ type f4 = float * float * float * float
     in [rect]/[radii] and the hole it leaves in [uv]/[inner]); aux is
     the shadow's sigma (0 for none), the paint code, or the side of the
     squares an effect's backdrop averages. *)
+type mf4 = {
+  mutable m0 : float;
+  mutable m1 : float;
+  mutable m2 : float;
+  mutable m3 : float;
+}
+
 type instance = {
-  rect : f4;
+  mutable rect : mf4;
   radii : f4;
   inner : f4;
   color : f4;
@@ -45,13 +52,13 @@ type instance = {
   border : f4;
   grad : f4;
   uv : f4;
-  clip : f4;
-  clip_radii : f4;
+  mutable clip : f4;
+  mutable clip_radii : f4;
   params : f4;
-  clip2 : f4;
-  clip2_radii : f4;
-  clip3 : f4;
-  clip3_radii : f4;
+  mutable clip2 : f4;
+  mutable clip2_radii : f4;
+  mutable clip3 : f4;
+  mutable clip3_radii : f4;
 }
 
 (** Instance kinds, selected by [params] component 0. *)
@@ -62,6 +69,10 @@ val kind_color_glyph : float
 val kind_image : float
 val kind_subpixel_glyph : float
 val kind_effect : float
+
+
+val instance_rect : instance -> f4
+(** The instance's x, y, width and height as a tuple. *)
 
 val instance_floats : int
 (** Floats in the packed layout of one instance (60). *)
@@ -86,7 +97,8 @@ type batch = {
   fx : Lui_scene.fx option;
   backdrop : Lui_scene.backdrop option;
   hole : bool;
-  instances : instance list;
+  instances : instance array;
+  instance_count : int;
 }
 
 (** What a pass computing a backdrop reads: down reads the area from

@@ -13,7 +13,7 @@ let text_ops cur _id (r : rect) fg s =
   String.iter
     (fun _ ->
       scn.glyphs <-
-        { gx = r.x; gy = r.y; gw = 4.; gh = 8.; gu = 0; gv = 0;
+        { gid = Lui_scene.new_glyph_id (); gbox = { gx = r.x; gy = r.y; gw = 4.; gh = 8.  }; gu = 0; gv = 0;
           guw = 4; gvh = 8; gcolor = fg; gwide = 0; gcolored = false;
           gsubpixel = false; gthin = false }
         :: scn.glyphs)
@@ -41,7 +41,7 @@ let op_eq a b =
     a.iimage.iid = b.iimage.iid && ceq { a with iimage = b.iimage } b
   | a, b -> ceq a b
 
-let glyph_eq (a : glyph) (b : glyph) = ceq a b
+let glyph_eq (a : glyph) (b : glyph) = ceq { a with gid = b.gid } b
 
 let rec list_eq eq xs ys =
   match (xs, ys) with
@@ -330,7 +330,7 @@ let test_popup_presenter () =
     check bool "shared glyph atlas" true (child.mask_atlas == env.kept.mask_atlas);
     check int "popup-only glyphs" 4 (List.length child.glyphs);
     check bool "glyphs relative to popup" true
-      (List.for_all (fun g -> g.gx < bounds.x) child.glyphs);
+      (List.for_all (fun g -> g.gbox.gx < bounds.x) child.glyphs);
     !accepted
   in
   let paint () =
@@ -895,7 +895,7 @@ let test_composed_text_flow () =
   let owner=Option.get (Lui_layout.rect env.eng 8) and child=Option.get (Lui_layout.rect env.eng 9) in
   check (float 0.01) "Inline hit rect starts inside paragraph chrome" 5. (child.x-.owner.x);
   let glyph=List.hd env.kept.glyphs in
-  check (float 0.01) "Composed ink shares the content origin" child.x glyph.gx;
+  check (float 0.01) "Composed ink shares the content origin" child.x glyph.gbox.gx;
   apply env.store [SetProp (9,PaddingValue,IntValue 1)];
   frame ();
   check (float 0.01) "An inline widget can return to ordinary layout" 42.

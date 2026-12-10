@@ -3176,13 +3176,18 @@ let scrollable kind store id =
      | _ -> false
 
 let clips kind store id =
-  scrollable kind store id
+  let overflow = pstr store id "overflow" in
+  scroll_kind kind
+  || menu_kind store id kind
+  || (match overflow with
+      | Some ("auto" | "scroll") -> true
+      | _ -> false)
   || (* A split pane always clips: a collapsed track's content must not
         leak into the sibling pane (web resizer panes clip likewise). *)
      (match Lui_store.parent store id with
       | Some pid -> Lui_store.kind store pid = "split"
       | None -> false)
-  || match pstr store id "overflow" with
+  || match overflow with
      | Some ("hidden" | "clip" | "auto" | "scroll") -> true
      | _ -> false
 
@@ -3261,6 +3266,30 @@ let resolve_rect ~scale ~viewport store id _kind p parent_r =
     | _ -> p.p_rect) (* Both popup anchors and overlay origins are resolved by layout. *)
   in
   rect_snap r
+
+let position_is_simple store id =
+  match pstr store id "position" with
+  | None -> true
+  | Some "relative" ->
+    let side n = match pnum store id n with
+      | Some v -> Some v
+      | None -> pnum store id "inset"
+    in
+    let it, ir, ib, il =
+      (side "inset-top", side "inset-right", side "inset-bottom", side "inset-left")
+    in
+    let dx =
+      match il with
+      | Some l -> l
+      | None -> (match ir with Some v -> ~-.v | None -> 0.)
+    in
+    let dy =
+      match it with
+      | Some t -> t
+      | None -> (match ib with Some v -> ~-.v | None -> 0.)
+    in
+    dx = 0. && dy = 0.
+  | _ -> false
 
 (* The ctx-taking form {!Lui_retained} calls; the labeled-args one
    above is the shared entry point. *)
@@ -3352,7 +3381,7 @@ type 'a branch = {
    inside it can paint or be hit — except promoted popups, which
    escape to the overlay pass. *)
 let clip_dead ~viewport = function
-  | Some cr -> rect_empty (rect_intersect cr viewport)
+  | Some cr -> not (rect_overlaps cr viewport)
   | None -> false
 
 (* The geometry half of a walk step: resolved box, ancestor-clip
@@ -3726,7 +3755,7 @@ let paint_enter ctx store scene alpha f =
     let node_drawn =
       (not contents)
       && (rect_empty f.f_rect
-         || not (rect_empty (rect_intersect f.f_clipped ctx.viewport)))
+         || rect_overlaps f.f_clipped ctx.viewport)
     in
     if node_drawn then begin
       let own, down = paint_own ctx store id st kind f.f_rect rs alpha in

@@ -233,7 +233,11 @@ let test_bands () =
     s.height <- s.height * k;
     s.glyphs <-
       List.map
-        (fun gl -> { gl with gx = gl.gx *. float k; gy = gl.gy *. float k })
+        (fun gl ->
+         let copy = Lui_scene.copy_glyph gl in
+         copy.gbox.gx <- copy.gbox.gx *. float k;
+         copy.gbox.gy <- copy.gbox.gy *. float k;
+         copy)
         s.glyphs;
     s.ops <-
       List.map
@@ -493,7 +497,9 @@ let test_native_scroll_budget path () =
   ignore (Lui_raster.Renderer.render r s);
   let times = Array.init 60 (fun frame ->
     s.glyphs <- List.map (fun (g : glyph) ->
-      {g with gy = g.gy -. float (1 + frame mod 10)}) glyphs;
+      (let copy = Lui_scene.copy_glyph g in
+       copy.gbox.gy <- copy.gbox.gy -. float (1 + frame mod 10);
+       copy)) glyphs;
     Lui_scene.touch s;
     let started = Unix.gettimeofday () in
     ignore (Lui_raster.Renderer.render r s);
@@ -691,7 +697,9 @@ let test_native_tile_scroll_budget ?(workers=1) path () =
   paint s emit;
   let times = Array.init 60 (fun frame ->
     s.glyphs <- List.map (fun (g : glyph) ->
-      {g with gy=g.gy -. float (1+frame mod 10)}) glyphs;
+      (let copy = Lui_scene.copy_glyph g in
+       copy.gbox.gy <- copy.gbox.gy -. float (1+frame mod 10);
+       copy)) glyphs;
     Lui_scene.touch s;
     let started = Unix.gettimeofday () in
     paint s emit;
