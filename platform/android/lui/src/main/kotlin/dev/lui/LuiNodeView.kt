@@ -728,7 +728,14 @@ private fun LuiNodeContent(
 
             fun emitKeyboardSliderValue(direction: Double) {
                 val stepped = if (snapStep > 0.0) {
-                    val index = (current - minimum) / snapStep
+                    val rawIndex = (current - minimum) / snapStep
+                    val roundedIndex = kotlin.math.round(rawIndex)
+                    val tolerance = 1e-9 * maxOf(1.0, kotlin.math.abs(rawIndex))
+                    val index = if (kotlin.math.abs(rawIndex - roundedIndex) <= tolerance) {
+                        roundedIndex
+                    } else {
+                        rawIndex
+                    }
                     val nextIndex = if (direction > 0.0) {
                         kotlin.math.floor(index) + 1.0
                     } else {
