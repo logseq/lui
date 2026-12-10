@@ -1732,11 +1732,11 @@ let rec layout_node_internal
     end
   end;
   if not perform_layout && not memo_hit then begin
+    (* Offer entries need their own record: measurement ring entries are
+       mutable and are overwritten by later measurements. *)
     let result =
-      if !cached_results != dummy_cached_measurement then !cached_results
-      else
-        { available_width; available_height; width_measure_mode; height_measure_mode;
-          computed_width=layout.floats.lf_measured_width; computed_height=layout.floats.lf_measured_height }
+      { available_width; available_height; width_measure_mode; height_measure_mode;
+        computed_width=layout.floats.lf_measured_width; computed_height=layout.floats.lf_measured_height }
     in
     measurement_cache_replace layout.offer_cache
       (key_dim available_width) (key_dim available_height)
