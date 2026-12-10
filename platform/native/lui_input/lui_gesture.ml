@@ -55,7 +55,9 @@ let list_items store st ~scope =
   if not (list_scope_live store st ~scope) then []
   else
     List.filter
-      (fun id -> Lui_query.kind_name store id = "list-item")
+      (fun id ->
+         Lui_query.kind_name store id = "list-item"
+         && Lui_focus.chain_visible store id)
       (Lui_store.preorder ~root:st.list_scope store)
 
 (* Highlight [items.(i)] and scroll it into view. *)
