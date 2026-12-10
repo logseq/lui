@@ -444,6 +444,15 @@ final class LUINodeModel: Identifiable {
         properties[.containerRelativeFrameInset]?.intValue ?? 0
     }
     var sliderValue: Double { properties[.progressValue]?.doubleValue ?? 0.0 }
+    var sliderRange: ClosedRange<Double> {
+        let lower = properties[.minValue]?.doubleValue ?? 0.0
+        let upper = properties[.maxValue]?.doubleValue ?? 1.0
+        return lower...max(lower, upper)
+    }
+    var sliderStep: Double? {
+        guard let step = properties[.stepValue]?.doubleValue, step > 0 else { return nil }
+        return step
+    }
     var stepperValue: Double { properties[.progressValue]?.doubleValue ?? 0.0 }
     var stepperRange: ClosedRange<Double> {
         let lower = properties[.minValue]?.doubleValue ?? 0.0
