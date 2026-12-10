@@ -12,6 +12,16 @@ list highlight. Applications need no migration; custom menu content that relied 
 moving the menu highlight instead of adjusting the focused control should
 move focus back to a menu item first.
 
+### Point popovers with explicit owners
+
+Wire validation now accepts the documented `Lui_elements.At_target` popover
+shape: paired `PopupX`/`PopupY` coordinates plus `AnchorTarget` as ownership
+metadata, without `AnchorValue`. Anchored popovers still require `AnchorValue`
+when `AnchorTarget` or `AnchorRect` identifies their anchor, and point
+coordinates remain mutually exclusive with `AnchorValue`. Applications using
+`At_target` no longer need a workaround; other popover wire shapes are
+unchanged.
+
 ### Slider minimum, maximum, and step values
 
 `Lui_elements.slider` accepts optional `~min`, `~max`, and `~step` float

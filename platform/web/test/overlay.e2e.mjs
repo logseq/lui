@@ -149,6 +149,21 @@ test('a row popover uses the same pointer and keyboard opening focus as a dropdo
   await session.page.waitForFunction(() => document.activeElement?.textContent === 'Choose ordinary action')
 })
 
+test('an owned point popover treats its explicit target as inside', async () => {
+  await openLayerRegressionPage()
+  await session.page.evaluate(() => {
+    document.querySelector('#run-exit-audit').focus()
+    window.audit.setupOwnedPointPopover()
+    window.audit.ownedPoint.open()
+  })
+  await session.page.locator('[data-anchor-target="owned-point-target"]').waitFor()
+  await session.page.getByRole('button', {name: 'Owned point target', exact: true}).click()
+  await session.page.waitForTimeout(30)
+  assert.equal(await state('window.audit.ownedPoint.dismissals'), 0)
+  assert.equal(await state('window.audit.ownedPoint.isOpen()'), true)
+  await session.page.evaluate(() => window.audit.ownedPoint.close())
+})
+
 test('ordinary pointer opening navigates backward from no selection', async () => {
   await openLayerRegressionPage()
   await clickButton('Open ordinary menu')
