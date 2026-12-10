@@ -2042,8 +2042,9 @@ let node_property_presence_supported kind ~definite ~possible =
         || possible AnchorValue
       else true)
   && (if kind = Popover then
-        ((not (definite AnchorTarget || definite AnchorRect))
-         || possible AnchorValue)
+        ((not (definite AnchorRect)) || possible AnchorValue)
+        && ((not (definite AnchorTarget)) || possible AnchorValue
+            || (definite PopupX && definite PopupY))
         && exclusive AnchorTarget AnchorRect
       else true)
   && (if kind = Popover || kind = DropdownMenu then
@@ -2123,9 +2124,14 @@ let node_properties_supported kind properties =
         then Property_map.mem AnchorValue properties
         else true
       else true)
-  && (if kind = Popover && (Property_map.mem AnchorTarget properties
-                             || Property_map.mem AnchorRect properties) then
-        Property_map.mem AnchorValue properties
+  && (if kind = Popover then
+        (if Property_map.mem AnchorRect properties then
+           Property_map.mem AnchorValue properties
+         else true)
+        && (if Property_map.mem AnchorTarget properties then
+            Property_map.mem AnchorValue properties
+            || (Property_map.mem PopupX properties && Property_map.mem PopupY properties)
+          else true)
         && not (Property_map.mem AnchorTarget properties && Property_map.mem AnchorRect properties)
       else true)
   && (if kind = Popover || kind = DropdownMenu then

@@ -2813,6 +2813,12 @@ let test_vocab_batch2 () =
   let target = Property_map.add AnchorValue (StringValue "below") target_only in
   Alcotest.(check bool) "retained target and side accepted" true
     (node_properties_supported Popover target);
+  let target_point =
+    target_only |> Property_map.add PopupX (FloatValue 10.)
+    |> Property_map.add PopupY (FloatValue 20.)
+  in
+  Alcotest.(check bool) "retained target may own a point popover" true
+    (node_properties_supported Popover target_point);
   Alcotest.(check bool) "retained target and point are distinct modes" false
     (node_properties_supported Popover
        (target |> Property_map.add PopupX (FloatValue 10.)
