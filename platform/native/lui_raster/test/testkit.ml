@@ -69,7 +69,7 @@ let iglyphs ?(paint = Solid) ?(c = black) ?(c2 = black) ?(g = no4)
 
 let glyph ?(colored = false) ?(subpixel = false) ?(thin = false) ~x ~y ~w ~h
     ~u ~v ~uw ~vh c =
-  { gx = x; gy = y; gw = w; gh = h; gu = u; gv = v; guw = uw; gvh = vh;
+  { gid = Lui_scene.new_glyph_id (); gx = x; gy = y; gw = w; gh = h; gu = u; gv = v; guw = uw; gvh = vh;
     gcolor = c; gwide = 0; gcolored = colored; gsubpixel = subpixel;
     gthin = thin }
 

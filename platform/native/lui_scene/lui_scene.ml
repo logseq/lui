@@ -29,6 +29,15 @@ let rect_intersect r o =
     else if o.x=x0 && o.y=y0 && o.w=w && o.h=h then o
     else rect x0 y0 w h
 
+let rect_overlaps r o =
+  let x0 = if r.x >= o.x then r.x else o.x in
+  let y0 = if r.y >= o.y then r.y else o.y in
+  let rx1 = r.x +. r.w and ox1 = o.x +. o.w in
+  let ry1 = r.y +. r.h and oy1 = o.y +. o.h in
+  let x1 = if rx1 <= ox1 then rx1 else ox1 in
+  let y1 = if ry1 <= oy1 then ry1 else oy1 in
+  not (x1 <= x0 || y1 <= y0)
+
 let rect_contains r px py = px >= r.x && py >= r.y && px < r.x +. r.w && py < r.y +. r.h
 
 (* Pixel snapping — the single policy for the whole pipeline.
@@ -85,8 +94,10 @@ let fit_radii r (tl, tr, br, bl) =
 
 (* Corners: fitted radii, negated for continuous corners. *)
 let corners r radii continuous =
-  let (tl, tr, br, bl) = fit_radii r radii in
-  if continuous then (~-. tl, ~-. tr, ~-. br, ~-. bl) else (tl, tr, br, bl)
+  if (not continuous) && radii = (0., 0., 0., 0.) then radii
+  else
+    let (tl, tr, br, bl) = fit_radii r radii in
+    if continuous then (~-. tl, ~-. tr, ~-. br, ~-. bl) else (tl, tr, br, bl)
 
 (* InnerRadii: inner edge of a border of widths w inside the rounded rect. *)
 let inner_radii r radii (wt, wr, wb, wl) =
@@ -104,7 +115,8 @@ let inner_radii r radii (wt, wr, wb, wl) =
 
 (* Glyph: a bitmap copied from an atlas into a frame. *)
 type glyph = {
-  gx : float; gy : float; gw : float; gh : float;
+  gid : int;
+  mutable gx : float; mutable gy : float; gw : float; gh : float;
   gu : int; gv : int; guw : int; gvh : int;
   gcolor : color;
   gwide : int; (* 1 + index into scene wide colors, 0 = none *)
@@ -437,6 +449,9 @@ type image = {
   iw : int; ih : int;
   ipix : Bytes.t; (* premultiplied RGBA, 4*W per row *)
 }
+
+let last_glyph_id = Atomic.make 0
+let new_glyph_id () = Atomic.fetch_and_add last_glyph_id 1 + 1
 
 let last_image_id = Atomic.make 0
 let new_image ~w ~h pix =

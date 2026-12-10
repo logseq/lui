@@ -383,7 +383,16 @@ let layout_with_rects l rect_of id =
   match rect_of id with
   | Some r ->
       let placement = l.lhook id in
-      { Lui_paint.p_rect = r; p_override = Option.map (fun _ -> r) placement.p_override }
+      let unchanged =
+        placement.Lui_paint.p_rect == r
+        && (match placement.Lui_paint.p_override with
+            | Some override -> override == r
+            | None -> true)
+      in
+      if unchanged then placement
+      else
+        { Lui_paint.p_rect = r;
+          p_override = Option.map (fun _ -> r) placement.Lui_paint.p_override }
   | None -> l.lhook id
 
 (* An explicit paint hook takes precedence over the engine layout. *)

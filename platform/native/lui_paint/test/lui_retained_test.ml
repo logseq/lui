@@ -13,7 +13,7 @@ let text_ops cur _id (r : rect) fg s =
   String.iter
     (fun _ ->
       scn.glyphs <-
-        { gx = r.x; gy = r.y; gw = 4.; gh = 8.; gu = 0; gv = 0;
+        { gid = Lui_scene.new_glyph_id (); gx = r.x; gy = r.y; gw = 4.; gh = 8.; gu = 0; gv = 0;
           guw = 4; gvh = 8; gcolor = fg; gwide = 0; gcolored = false;
           gsubpixel = false; gthin = false }
         :: scn.glyphs)
@@ -41,7 +41,7 @@ let op_eq a b =
     a.iimage.iid = b.iimage.iid && ceq { a with iimage = b.iimage } b
   | a, b -> ceq a b
 
-let glyph_eq (a : glyph) (b : glyph) = ceq a b
+let glyph_eq (a : glyph) (b : glyph) = ceq { a with gid = b.gid } b
 
 let rec list_eq eq xs ys =
   match (xs, ys) with

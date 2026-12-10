@@ -1,5 +1,30 @@
 # LUI API migration guide
 
+### Mutable glyph positions
+
+`Lui_scene.glyph` `gx` and `gy` fields are mutable. Retained paint uses
+that ownership to move already-shaped glyphs without allocating a copy of
+every glyph record. The record also carries a `gid` identity allocated
+with `Lui_scene.new_glyph_id ()`; GPU compilation uses it to track the
+same logical glyph across movement. Constructors must populate that
+field, and code that copies a glyph as an independent visual instance
+must decide whether it is the same logical glyph (keep `gid`) or a new
+one (allocate a fresh id). Code that assumes glyph records are immutable
+must copy a glyph before retaining it across later retained-frame
+movement.
+
+### GPU instance rectangles
+
+`Lui_gpu.instance.rect` is now a mutable all-float record of type
+`Lui_gpu.mf4` instead of a tuple. Renderers that only pack instances need
+no migration because `Lui_gpu.pack_instance` and `frame` already handle
+the representation. Renderers that inspect rectangles should read `m0`,
+`m1`, `m2`, and `m3` for x, y, width, and height, or use
+`Lui_gpu.instance_rect` where allocating a tuple is acceptable. For
+example, replace `let x, y, w, h = instance.rect` with
+`let x = instance.rect.m0 and y = instance.rect.m1
+and w = instance.rect.m2 and h = instance.rect.m3`.
+
 ### Wheel scroll target locking
 
 The native window input handler memoizes the wheel hit-test result across
@@ -5570,3 +5595,19 @@ the prop already existed and validation is unchanged; hosts that do not
 declare color segments see no behavior difference. Completion restores
 the original target string so `var()` references stay theme-live;
 unresolvable endpoints snap. Spatial and resize channels are unchanged.
+
+### GPU batch instances are arrays
+
+`Lui_gpu.batch.instances` is now an `instance array` rather than an
+`instance list`, paired with `instance_count`. The array is backing storage
+whose first `instance_count` entries are the live instances in draw order;
+entries past that count are unused. This removes per-frame list construction,
+reversal and exact-copy conversion in the scene compiler. Renderers that only
+consume `pack.spans` and the packed instance buffer do not need changes.
+
+Consumers that enumerate instances directly should iterate indices below
+`instance_count` (or use `Array.sub`/`Array.to_list` in tests where the extra
+allocation is irrelevant). `Lui_gpu.instance` clip fields are mutable so
+the compiler can stamp freshly created instances without copying them;
+consumers must treat returned instances as renderer-owned values and must not
+mutate them.

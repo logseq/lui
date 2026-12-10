@@ -36,14 +36,19 @@ open Lui_scene
    child's memoized segment. References keep a child's content edits
    out of the parent's list — only emit-status flips and membership
    churn rebuild it. *)
-type piece = Own of frag * op | Sub of frag
+type piece = Own of op | Sub of frag
 
 and frag = {
   self : int;
   mutable kind : string;
   mutable pre : op list;
   mutable post : op list;
+  mutable pre_pieces : piece list;
+  mutable post_pieces : piece list;
   mutable glyphs : glyph array;
+  mutable emit_source : glyph array;
+  mutable emit_key : (float * float * int) option;
+  mutable emit_glyphs : glyph array;
   mutable wide : wide_colors array;
   mutable fx : effect_op array;
   (* Store children in paint order as (id, defers-to-overlay). *)
@@ -71,12 +76,27 @@ and frag = {
      effect isn't pure geometry — translation is only legal without
      it. *)
   mutable has_box : bool;
+  (* Whether the last exact paint proved this node is ordinary flow:
+     no positioned-box resolution and no clip of its own. Geometry-only
+     damage can then test translation without repeating those prop scans.
+     Any prop that can invalidate this is a hard repaint, which refreshes
+     the flag through the exact frame path. *)
+  mutable simple_flow : bool;
+  mutable simple_contents : bool;
+  mutable simple_clips : bool;
+  mutable paint_dx : float;
+  mutable paint_dy : float;
   mutable resolved : rect;
   mutable was_last : bool;
   mutable hard : bool;
   mutable repaint : bool;
   mutable rekids : bool;
   mutable seg_dirty : bool;
+  (* Whether the piece list itself is stale. Geometry-only damage only
+     moves buffer translation metadata; child structure and emit status
+     are unchanged, so rebuilding every segment would allocate lists
+     without changing them. *)
+  mutable pieces_stale : bool;
   (* Buffer bases assigned while materializing the current frame. *)
   mutable gen : int;
   mutable gbase : int;
@@ -141,6 +161,7 @@ type retained = {
   (* Instrumentation for tests/benchmarks. *)
   mutable stat_repaints : int;
   mutable stat_visits : int;
+  mutable stat_fast : int;
   (* Virtualized containers: the mounted window each kids list was
      last built from, and the hook answering the current one. A slid
      window re-derives that container's kids. *)
@@ -155,6 +176,7 @@ let create () =
     pend_kids = Hashtbl.create 16; pend_segs = Hashtbl.create 64;
     rev = -1; vp = rect 0. 0. 0. 0.; scale = 1.;
     dirty = false; resync = false; mgen = 0; stat_repaints = 0; stat_visits = 0;
+    stat_fast = 0;
     vwin = Hashtbl.create 4; mounted = (fun _ -> None) }
 
 let surface_easing value =
@@ -344,14 +366,17 @@ let stat_visits (rt : retained) = rt.stat_visits
 
 let fresh_frag id =
   { self = id; kind = ""; pre = []; post = [];
-    glyphs = [||]; wide = [||]; fx = [||];
+    pre_pieces = []; post_pieces = [];
+    glyphs = [||]; emit_source = [||]; emit_key = None; emit_glyphs = [||];
+    wide = [||]; fx = [||];
     kids = []; seg = []; sub_pops = []; emitted = false;
     alpha_in = 0.; parent_r = rect 0. 0. 0. 0.;
     alpha_out = 0.; child_parent = rect 0. 0. 0. 0.;
     clip_out = None; show_kids = false; born = false;
-    has_box = false; resolved = rect 0. 0. 0. 0.;
+    has_box = false; simple_flow = false; simple_contents = false; simple_clips = false;
+    paint_dx = 0.; paint_dy = 0.; resolved = rect 0. 0. 0. 0.;
     was_last = false; hard = true;
-    repaint = false; rekids = false; seg_dirty = true;
+    repaint = false; rekids = false; seg_dirty = true; pieces_stale = true;
     gen = -1; gbase = 0; wbase = 0; ebase = 0 }
 
 let frag_of (rt : retained) id =
@@ -373,9 +398,10 @@ let paint_parent rt store id =
    must never keep a fresh mark off the worklist — a dirty-but-
    unlisted fragment whose parent does not rebuild this frame would
    emit its stale pieces through the parent's memoized [Sub]. *)
-let mark_seg rt id =
+let mark_seg ?(pieces = true) rt id =
   let f = frag_of rt id in
   f.seg_dirty <- true;
+  if pieces then f.pieces_stale <- true;
   Hashtbl.replace rt.pend_segs id ()
 
 let mark_repaint rt id =
@@ -390,7 +416,7 @@ let mark_repaint rt id =
 let mark_geom rt id =
   let f = frag_of rt id in
   f.repaint <- true;
-  mark_seg rt id;
+  mark_seg ~pieces:false rt id;
   rt.dirty <- true
 
 (* A parent's child set is about to be re-derived: the store-level
@@ -631,9 +657,41 @@ let frag_has_vector f =
   List.exists (function Vector _ -> true | _ -> false) f.pre
   || List.exists (function Vector _ -> true | _ -> false) f.post
 
+(* Emptiness of two nested rectangle intersections, without allocating
+   the intermediate rects. Keeps the same comparison order as
+   [rect_intersect] so edge/Nan behavior stays aligned with the shared
+   paint path. *)
+let rect_overlaps3 a b c =
+  let x0_ab = if a.x >= b.x then a.x else b.x in
+  let y0_ab = if a.y >= b.y then a.y else b.y in
+  let ax1 = a.x +. a.w and bx1 = b.x +. b.w in
+  let ay1 = a.y +. a.h and by1 = b.y +. b.h in
+  let x1_ab = if ax1 <= bx1 then ax1 else bx1 in
+  let y1_ab = if ay1 <= by1 then ay1 else by1 in
+  let x0 = if x0_ab >= c.x then x0_ab else c.x in
+  let y0 = if y0_ab >= c.y then y0_ab else c.y in
+  let cx1 = c.x +. c.w and cy1 = c.y +. c.h in
+  let x1 = if x1_ab <= cx1 then x1_ab else cx1 in
+  let y1 = if y1_ab <= cy1 then y1_ab else cy1 in
+  not (x1 <= x0 || y1 <= y0)
+
+let rec pieces_of_ops ops =
+  match ops with [] -> [] | op :: rest -> Own op :: pieces_of_ops rest
+
+(* Concatenate immutable piece lists while sharing either side when it is
+   empty. Segment tails are immutable, so sharing is safe and avoids copying
+   the common empty-post/empty-child cases. *)
+let append_pieces xs ys =
+  match xs, ys with
+  | [], ys -> ys
+  | xs, [] -> xs
+  | _ -> xs @ ys
+
 let translate_frag (f : frag) dx dy =
   f.pre <- List.map (translate_op dx dy) f.pre;
   f.post <- List.map (translate_op dx dy) f.post;
+  f.pre_pieces <- pieces_of_ops f.pre;
+  f.post_pieces <- pieces_of_ops f.post;
   if Array.length f.glyphs > 0 then
     f.glyphs <-
       Array.map
@@ -651,36 +709,56 @@ let translate_frag (f : frag) dx dy =
    fresh buffers so every buffer index they carry is fragment-local.
    Afterwards, children whose inherited context actually moved get
    re-marked (the alpha, containing-block and clip cascades). *)
+let clear_frag_ops f =
+  f.pre <- [];
+  f.post <- [];
+  f.pre_pieces <- [];
+  f.post_pieces <- [];
+  f.glyphs <- [||];
+  f.wide <- [||];
+  f.fx <- [||];
+  f.has_box <- false;
+  f.paint_dx <- 0.;
+  f.paint_dy <- 0.
+
+let translate_glyphs dx dy glyphs =
+  for i = 0 to Array.length glyphs - 1 do
+    let g = glyphs.(i) in
+    g.gx <- g.gx +. dx;
+    g.gy <- g.gy +. dy
+  done
+
+let rec mark_repaint_kids rt = function
+  | [] -> ()
+  | (k, _) :: rest ->
+      mark_repaint rt k;
+      mark_repaint_kids rt rest
+
+let rec mark_geom_kids rt = function
+  | [] -> ()
+  | (k, _) :: rest ->
+      mark_geom rt k;
+      mark_geom_kids rt rest
+
 let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
     ~alpha_in ~clip_in =
+  (* Repaints conservatively invalidate pieces; only the pure-translation
+     reuse path below clears this again. Size/context changes can keep the
+     same geometry-only mark while requiring fresh chrome ops. *)
+  f.pieces_stale <- true;
   let old_alpha = f.alpha_out and old_cp = f.child_parent
   and old_clip = f.clip_out in
   f.alpha_in <- alpha_in;
   f.parent_r <- parent_r;
   f.kind <- kind;
-  (* Store-level sibling position, refreshed on every repaint —
-     [mark_last_flip] consumes it when the parent's child set moves.
-     Mirrors [default_chrome]'s [last_sibling] read exactly. *)
-  f.was_last <-
-    (match Lui_store.parent store id with
-     | Some pid -> (
-       match Lui_store.last_child_id store pid with
-       | Some last -> last = id
-       | None -> true)
-     | None -> true);
+  (* Store-level sibling position only matters when chrome is replanned.
+     Geometry-only reuse can keep the old value: [mark_last_flip] hard-repaints
+     the old and new last siblings whenever child order changes. *)
   let vp = ctx.Lui_paint.viewport in
-  let no_ops () =
-    f.pre <- [];
-    f.post <- [];
-    f.glyphs <- [||];
-    f.wide <- [||];
-    f.fx <- [||];
-    f.has_box <- false
-  in
   if ctx.Lui_paint.hooks.hidden id || not (Lui_paint.node_shown store id) then begin
     (* Hidden: the walk never reaches the node — no chrome, no
        children, no popup search. *)
-    no_ops ();
+    clear_frag_ops f;
     f.show_kids <- false;
     f.resolved <- rect 0. 0. 0. 0.;
     f.child_parent <- parent_r;
@@ -691,26 +769,65 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
     f.hard <- false
   end
   else begin
-    let contents = Lui_paint.unboxed store id in
+    let popup = Lui_paint.popup_kind kind in
+    let contents =
+      if f.born && f.simple_flow && not popup && not f.hard
+      then f.simple_contents
+      else Lui_paint.unboxed store id
+    in
     (* A promoted popup escapes the inherited clip entirely: the walk
        re-enters it under a fresh clip context in the overlay drain. *)
     let clip_in =
-      if Lui_paint.popup_kind kind && not contents then None
+      if popup && not contents then None
       else clip_in
     in
     let p = ctx.Lui_paint.hooks.layout id in
-    let fr, child_clip =
-      Lui_paint.frame_of ~scale:ctx.Lui_paint.scale ~viewport:vp store
-        id kind p parent_r clip_in
+    (* Most flow nodes have no positioned-box resolution and do not clip
+       their children. Their fast geometry check needs only the snapped
+       layout rect; allocating the full frame and clipped rect for every
+       shifted row dominates retained translation cost. Positioned and
+       clipping nodes keep the shared exact path. *)
+    let simple_flow = f.born && f.simple_flow && not f.hard in
+    let exact_frame, fr_rect, fr_parent_r, fr_contents, child_clip, node_visible =
+      if simple_flow then begin
+        let r =
+          Lui_scene.rect_snap
+            (match p.Lui_paint.p_override with
+             | Some r -> r
+             | None -> p.Lui_paint.p_rect)
+        in
+        let visible =
+          match clip_in with
+          | Some cr -> rect_overlaps3 r cr vp
+          | None -> rect_overlaps r vp
+        in
+        let child_clip =
+          if f.simple_clips then
+            Some
+              (match clip_in with
+               | Some cr -> Lui_scene.rect_intersect r cr
+               | None -> r)
+          else clip_in
+        in
+        (None, r, (if contents then parent_r else r), contents, child_clip, visible)
+      end
+      else begin
+        let fr, child_clip =
+          Lui_paint.frame_of ~scale:ctx.Lui_paint.scale ~viewport:vp store
+            id kind p parent_r clip_in
+        in
+        (Some fr, fr.Lui_paint.f_rect, fr.Lui_paint.f_parent_r, fr.Lui_paint.f_contents,
+         child_clip, rect_overlaps fr.Lui_paint.f_clipped vp)
+      end
     in
     if Lui_paint.clip_dead ~viewport:vp clip_in then begin
       (* Ghosted by a dead ancestor clip: no chrome, but the subtree
          still walks — a promoted popup inside can escape, and the
          ghost context keeps threading the accumulated alpha down to
          it. *)
-      no_ops ();
-      f.resolved <- fr.Lui_paint.f_rect;
-      f.child_parent <- fr.Lui_paint.f_parent_r;
+      clear_frag_ops f;
+      f.resolved <- fr_rect;
+      f.child_parent <- fr_parent_r;
       f.clip_out <- child_clip;
       f.alpha_out <-
         Lui_paint.paint_ghost_enter ctx store alpha_in id contents;
@@ -725,33 +842,53 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
          the subtree still walks. A pure translation shifts every
          absolute coordinate in the cached ops — no re-plan. *)
       let node_drawn =
-        (not fr.Lui_paint.f_contents)
-        && (rect_empty fr.Lui_paint.f_rect
-            || not
-                 (rect_empty
-                    (rect_intersect fr.Lui_paint.f_clipped vp)))
+        (not fr_contents)
+        && (rect_empty fr_rect
+            || node_visible)
+      in
+      let dx = fr_rect.x -. f.resolved.x in
+      let dy = fr_rect.y -. f.resolved.y in
+      let integral_translation =
+        dx = Float.round dx && dy = Float.round dy
       in
       if
-        node_drawn && (not f.hard) && f.has_box
+        f.born && node_drawn = f.has_box
+        && (not f.hard)
         && Array.length f.fx = 0
-        && not (frag_has_vector f)
-        && fr.Lui_paint.f_rect.w = f.resolved.w
-        && fr.Lui_paint.f_rect.h = f.resolved.h
+        && (integral_translation || not (frag_has_vector f))
+        && fr_rect.w = f.resolved.w
+        && fr_rect.h = f.resolved.h
         && not (Lui_paint.viewport_anchored kind)
       then begin
-        translate_frag f
-          (fr.Lui_paint.f_rect.x -. f.resolved.x)
-          (fr.Lui_paint.f_rect.y -. f.resolved.y);
-        f.resolved <- fr.Lui_paint.f_rect;
-        f.child_parent <- fr.Lui_paint.f_parent_r;
+        if dx <> 0. || dy <> 0. then begin
+          translate_glyphs dx dy f.glyphs;
+          f.emit_source <- [||];
+          f.emit_key <- None
+        end;
+        f.paint_dx <- f.paint_dx +. dx;
+        f.paint_dy <- f.paint_dy +. dy;
+        f.resolved <- fr_rect;
+        f.child_parent <- fr_parent_r;
         f.clip_out <- child_clip;
-        (* [alpha_out] and [show_kids] stand: the cached ops were
-           painted under them and a geom-only mark cannot have moved
-           the alpha channel. *)
+        (* [alpha_out], [show_kids] and the piece list stand: the cached
+           ops were painted under them and a geom-only mark cannot have
+           moved the alpha channel. *)
+        f.pieces_stale <- false;
         f.repaint <- false;
-        f.hard <- false
+        f.hard <- false;
+        rt.stat_fast <- rt.stat_fast + 1
       end
       else begin
+        (* Mirrors [default_chrome]'s [last_sibling] read exactly. This is
+           refreshed only when chrome is replanned; child-order churn hard-
+           repaints the affected last siblings through [mark_last_flip]. *)
+        f.was_last <-
+          (match Lui_store.parent store id with
+           | Some pid -> (
+             match Lui_store.last_child_id store pid with
+             | Some last -> last = id
+             | None -> true)
+           | None -> true);
         let saved_ops = scene.ops
         and saved_glyphs = scene.glyphs
         and saved_wide = scene.wide
@@ -760,12 +897,27 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
         scene.glyphs <- [];
         scene.wide <- [];
         scene.effects <- [];
+        let fr =
+          match exact_frame with
+          | Some fr -> fr
+          | None ->
+              fst
+                (Lui_paint.frame_of ~scale:ctx.Lui_paint.scale ~viewport:vp store
+                   id kind p parent_r clip_in)
+        in
+        f.simple_flow <-
+          (p.Lui_paint.p_override <> None || Lui_paint.position_is_simple store id)
+          && not popup;
+        f.simple_contents <- fr.Lui_paint.f_contents;
+        f.simple_clips <- fr.Lui_paint.f_clips;
         let br = Lui_paint.paint_enter ctx store scene alpha_in fr in
         f.pre <- List.rev scene.ops;
         scene.ops <- [];
         if br.Lui_paint.b_emit then
           Lui_paint.paint_leave ctx store scene br.Lui_paint.b_ctx fr;
         f.post <- List.rev scene.ops;
+        f.pre_pieces <- pieces_of_ops f.pre;
+        f.post_pieces <- pieces_of_ops f.post;
         f.glyphs <- Array.of_list (List.rev scene.glyphs);
         f.wide <- Array.of_list (List.rev scene.wide);
         f.fx <- Array.of_list scene.effects;
@@ -774,10 +926,12 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
         scene.wide <- saved_wide;
         scene.effects <- saved_fx;
         f.has_box <- br.Lui_paint.b_emit;
+        f.paint_dx <- 0.;
+        f.paint_dy <- 0.;
         f.show_kids <- br.Lui_paint.b_down;
         f.alpha_out <- br.Lui_paint.b_ctx;
-        f.resolved <- fr.Lui_paint.f_rect;
-        f.child_parent <- fr.Lui_paint.f_parent_r;
+        f.resolved <- fr_rect;
+        f.child_parent <- fr_parent_r;
         f.clip_out <- child_clip;
         f.born <- true;
         f.repaint <- false;
@@ -790,10 +944,9 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
      must re-derive when any moved — alpha moves re-plan, a pure
      containing-block or clip-context shift may only need
      re-positioning. *)
-  if f.alpha_out <> old_alpha then
-    List.iter (fun (k, _) -> mark_repaint rt k) f.kids
+  if f.alpha_out <> old_alpha then mark_repaint_kids rt f.kids
   else if f.child_parent <> old_cp || f.clip_out <> old_clip then
-    List.iter (fun (k, _) -> mark_geom rt k) f.kids
+    mark_geom_kids rt f.kids
 
 (* Parent context for a pending repaint, painting the parent first so
    the inherited alpha/containing-block/clip are current. [None]
@@ -837,6 +990,11 @@ type mat = {
   mutable wcount : int;
   mutable ecount : int;
   mutable fx_rev : effect_op list;
+  (* Glyph arrays in reverse emission order. The final display list is
+     consed once from these arrays instead of consing every glyph into a
+     reversed list and then allocating a second list when reversing it. *)
+  mutable glyph_sources : glyph array list;
+  m_collect_glyphs : bool;
 }
 
 (* Physical identity on frag lists — [sub_pops] change detection. *)
@@ -860,7 +1018,9 @@ let rec ensure_kid rt store scene m (f : frag) (k, _d) =
         ~parent_r:f.child_parent ~alpha_in:f.alpha_out
         ~clip_in:f.clip_out
   end;
-  if kf.born && kf.seg_dirty then rebuild_seg rt store scene m kf
+  if kf.born && kf.seg_dirty then
+    if kf.pieces_stale then rebuild_seg rt store scene m kf
+    else kf.seg_dirty <- false
 
 (* Rebuild [f.seg]/[f.sub_pops] from the current pieces, descending
    into dirty children first so every kid's emit-status is fresh when
@@ -869,19 +1029,21 @@ let rec ensure_kid rt store scene m (f : frag) (k, _d) =
 and rebuild_seg rt store scene m (f : frag) =
   rt.stat_visits <- rt.stat_visits + 1;
   f.seg_dirty <- false;
+  f.pieces_stale <- false;
   let old_pops = f.sub_pops in
-  let own ops = List.map (fun o -> Own (f, o)) ops in
   if f.show_kids then begin
     List.iter (ensure_kid rt store scene m f) f.kids;
+    let rec kid_pieces kids =
+      match kids with
+      | [] -> []
+      | (k, deferred) :: rest ->
+        let tail = kid_pieces rest in
+        let kf = frag_of rt k in
+        if deferred || not kf.emitted then tail else Sub kf :: tail
+    in
     f.seg <-
-      own f.pre
-      @ List.filter_map
-          (fun (k, deferred) ->
-            let kf = frag_of rt k in
-            if deferred || not kf.emitted then None
-            else Some (Sub kf))
-          f.kids
-      @ own f.post;
+      append_pieces f.pre_pieces
+        (append_pieces (kid_pieces f.kids) f.post_pieces);
     (* Only the next drain level: a deferred kid contributes itself;
        the popups *it* promotes wait behind it in the drain queue,
        exactly like the walk's deferred thunk enqueuing during the
@@ -894,7 +1056,7 @@ and rebuild_seg rt store scene m (f : frag) =
         f.kids
   end
   else begin
-    f.seg <- own f.pre @ own f.post;
+    f.seg <- append_pieces f.pre_pieces f.post_pieces;
     f.sub_pops <- []
   end;
   (* Emit-status and next-level promotion flips both re-derive the
@@ -916,12 +1078,30 @@ let push_buffers (scene : Lui_scene.t) m (f : frag) =
   Array.iter (fun e -> m.fx_rev <- e :: m.fx_rev) f.fx;
   m.ecount <- ebase + Array.length f.fx;
   let gbase = m.gcount in
-  Array.iter
-    (fun g ->
-      scene.glyphs <-
-        (if g.gwide > 0 then { g with gwide = g.gwide + wbase } else g)
-        :: scene.glyphs)
-    f.glyphs;
+  let emit_key = (f.paint_dx, f.paint_dy, wbase) in
+  let glyphs =
+    if f.emit_source == f.glyphs && f.emit_key = Some emit_key then f.emit_glyphs
+    else begin
+      let needs_wide_rebase =
+        let rec loop i = i < Array.length f.glyphs && (f.glyphs.(i).gwide > 0 || loop (i + 1)) in
+        loop 0
+      in
+      let glyphs =
+        if not needs_wide_rebase then f.glyphs
+        else
+          Array.map
+            (fun g ->
+              if g.gwide > 0 then { g with gwide = g.gwide + wbase } else g)
+            f.glyphs
+      in
+      f.emit_source <- f.glyphs;
+      f.emit_key <- Some emit_key;
+      f.emit_glyphs <- glyphs;
+      glyphs
+    end
+  in
+  if m.m_collect_glyphs then m.glyph_sources <- glyphs :: m.glyph_sources
+  else Array.iter (fun g -> scene.glyphs <- g :: scene.glyphs) glyphs;
   m.gcount <- gbase + Array.length f.glyphs;
   f.gbase <- gbase;
   f.wbase <- wbase;
@@ -931,6 +1111,10 @@ let push_buffers (scene : Lui_scene.t) m (f : frag) =
 (* Re-base a fragment-local op onto the frame buffers. Ops without
    buffer links are shared unchanged. *)
 let rebase (f : frag) (op : op) : op =
+  let op =
+    if f.paint_dx <> 0. || f.paint_dy <> 0. then translate_op f.paint_dx f.paint_dy op
+    else op
+  in
   match op with
   | Glyphs g ->
     Glyphs
@@ -951,9 +1135,9 @@ let rec emit_seg (scene : Lui_scene.t) m (f : frag) =
   List.iter
     (fun piece ->
       match piece with
-      | Own (g, op) ->
-        if g.gen <> m.m_gen then push_buffers scene m g;
-        scene.ops <- rebase g op :: scene.ops
+      | Own op ->
+        if f.gen <> m.m_gen then push_buffers scene m f;
+        scene.ops <- rebase f op :: scene.ops
       | Sub g -> emit_seg scene m g)
     f.seg
 
@@ -965,12 +1149,16 @@ let capture_surface rt scene m surface =
   in
   rt.mgen <- rt.mgen + 1;
   let local =
-    { m with m_gen = rt.mgen; gcount = 0; wcount = 0; ecount = 0; fx_rev = [] }
+    { m with m_gen = rt.mgen; gcount = 0; wcount = 0; ecount = 0; fx_rev = [];
+             glyph_sources = []; m_collect_glyphs = false }
   in
   emit_seg capture local surface;
   let snapshot = fresh_frag surface.self in
   snapshot.pre <- List.rev capture.ops;
-  snapshot.glyphs <- Array.of_list (List.rev capture.glyphs);
+  snapshot.glyphs <-
+    Array.map
+      (fun g -> { g with gx = g.gx })
+      (Array.of_list (List.rev capture.glyphs));
   snapshot.wide <- Array.of_list (List.rev capture.wide);
   snapshot.fx <- Array.of_list (List.rev local.fx_rev);
   snapshot
@@ -1226,7 +1414,8 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
             deferred = Queue.create () };
         m_gen =
           (rt.mgen <- rt.mgen + 1; rt.mgen);
-        gcount = 0; wcount = 0; ecount = 0; fx_rev = [] }
+        gcount = 0; wcount = 0; ecount = 0; fx_rev = []; glyph_sources = [];
+        m_collect_glyphs = present_popup = None }
     in
     Lui_scene.reset scene ~width ~height ~scale ~clear;
     (* Kid lists first: parent links must be current before repaints
@@ -1258,10 +1447,12 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
               let pf = frag_of rt p in
               if (not pf.born) || pf.show_kids then
                 if ensure_painted rt store m.m_ctx scene vp f then
-                  rebuild_seg rt store scene m f
+                  if f.pieces_stale then rebuild_seg rt store scene m f
+                  else f.seg_dirty <- false
             | None ->
               if ensure_painted rt store m.m_ctx scene vp f then
-                rebuild_seg rt store scene m f)
+                if f.pieces_stale then rebuild_seg rt store scene m f
+                else f.seg_dirty <- false)
           | _ -> ())
         ids
     done;
@@ -1272,7 +1463,8 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
         let f = frag_of rt id in
         if f.seg_dirty || f.repaint || not f.born then
           if ensure_painted rt store m.m_ctx scene vp f then
-            rebuild_seg rt store scene m f)
+            if f.pieces_stale then rebuild_seg rt store scene m f
+            else f.seg_dirty <- false)
       roots;
     let root_frags = List.map (frag_of rt) roots in
     (* A root that is itself a popup kind promotes like any other
@@ -1315,8 +1507,15 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
     while not (Queue.is_empty m.m_ctx.Lui_paint.deferred) do
       (Queue.pop m.m_ctx.Lui_paint.deferred) ()
     done;
+    if m.m_collect_glyphs then
+      List.iter
+        (fun glyphs ->
+          for i = Array.length glyphs - 1 downto 0 do
+            scene.glyphs <- glyphs.(i) :: scene.glyphs
+          done)
+        m.glyph_sources
+    else scene.glyphs <- List.rev scene.glyphs;
     scene.ops <- List.rev scene.ops;
-    scene.glyphs <- List.rev scene.glyphs;
     scene.wide <- List.rev scene.wide;
     scene.effects <- List.rev m.fx_rev;
     (* Marks raised while materializing were consumed through the
@@ -1325,7 +1524,7 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
        culled branches. *)
     Hashtbl.reset rt.pend_kids;
     Hashtbl.reset rt.pend_segs;
-    rt.dirty <- false
+    rt.dirty <- false;
   end
   else begin
     (* Nothing the fragments depend on moved — the buffers stand.

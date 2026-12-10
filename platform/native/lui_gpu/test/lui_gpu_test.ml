@@ -29,7 +29,7 @@ let scene ?(w = 200) ?(h = 100) () =
 let glyph ?(x = 10.4) ?(y = 20.6) ?(u = 16) ?(v = 8) ?(uw = 8) ?(vh = 9)
     ?(c = red) ?(wide = 0) ?(colored = false) ?(subpixel = false)
     ?(thin = false) () =
-  { gx = x; gy = y; gw = Float.of_int uw; gh = Float.of_int vh; gu = u; gv = v;
+  { gid = Lui_scene.new_glyph_id (); gx = x; gy = y; gw = Float.of_int uw; gh = Float.of_int vh; gu = u; gv = v;
     guw = uw; gvh = vh; gcolor = c; gwide = wide; gcolored = colored;
     gsubpixel = subpixel; gthin = thin }
 
@@ -48,7 +48,7 @@ let image_op img ?(r = rect 0. 0. 4. 4.) ?(src = rect 0. 0. 0. 0.)
     { irect2 = r; iradii = (0., 0., 0., 0.); icontinuous = false;
       iimage = img; isrc = src; igrayscale = gray; iopacity = 0. }
 
-let all_insts = List.concat_map (fun (b : G.batch) -> b.instances)
+let all_insts = List.concat_map (fun (b : G.batch) -> Array.to_list (Array.sub b.instances 0 b.instance_count))
 let scissors = List.map (fun (b : G.batch) -> b.scissor)
 let holes = List.map (fun (b : G.batch) -> b.hole)
 let sc l t r b : G.scissor = { left = l; top = t; right = r; bottom = b }
@@ -78,10 +78,10 @@ let test_vector_spans_compile () =
   check int "one rectangle instance per vector span" 2 (List.length insts);
   (match insts with
    | [ full; half ] ->
-     eq4 (2., 2., 3., 1.) full.rect;
+     eq4 (2., 2., 3., 1.) (G.instance_rect full);
      eq4 (0., 0., 0., 0.75) full.params;
      eq4 (1., 0., 0., 1.) full.color;
-     eq4 (5., 2., 1., 1.) half.rect;
+     eq4 (5., 2., 1., 1.) (G.instance_rect half);
      eq4 (1., 0., 0., 0.5) half.color
    | _ -> failwith "vector instance order")
 
@@ -142,7 +142,7 @@ let test_build () =
   eq4 (1., 0., 4., 1.) shadow_i.params;
   eq4 (0., 0., 0., 0.) shadow_i.uv;
   (* A mask glyph: origin rounded, uv normalized by the mask atlas. *)
-  eq4 (10., 21., 8., 9.) glyph_i.rect;
+  eq4 (10., 21., 8., 9.) (G.instance_rect glyph_i);
   eq4 (0.25, 0.25, 0.375, 0.53125) glyph_i.uv;
   eq4 (2., 0., 0., 1.) glyph_i.params;
   eq4 (10.5, 10., 100., 50.) glyph_i.clip;
@@ -165,7 +165,7 @@ let test_build () =
       sc 0 0 200 100 ]
     (scissors batches);
   check (list int) "counts" [ 2; 2; 1; 1 ]
-    (List.map (fun (b : G.batch) -> List.length b.instances) batches);
+    (List.map (fun (b : G.batch) -> b.instance_count) batches);
   (* The batch of a glyph and an image adopts the image's texture. *)
   check int "batch1 image" img1.iid (image_iid (List.nth batches 1));
   check int "batch2 image" img2.iid (image_iid (List.nth batches 2));
@@ -252,8 +252,8 @@ let test_holes () =
   check int "batches" 3 (List.length batches);
   check (list bool) "hole flags" [ false; true; false ] (holes batches);
   let hb = List.nth batches 1 in
-  check int "holes merge" 2 (List.length hb.instances);
-  let h1, h2 = match hb.instances with [ a; b ] -> (a, b) | _ -> failwith "holes" in
+  check int "holes merge" 2 (hb.instance_count);
+  let h1, h2 = if hb.instance_count = 2 then (hb.instances.(0), hb.instances.(1)) else failwith "holes" in
   (* A hole is an opaque fill whose coverage is taken away. *)
   eq4 (0., 0., 0., 1.) h1.color;
   eq4 (0., 0., 0., 1.) h1.params;
@@ -296,7 +296,7 @@ let test_effect_backdrop () =
   (* Fill, effect1 in its own batch, effect2 in its own, trailing fill. *)
   check int "batches" 4 (List.length batches);
   let b1 = List.nth batches 1 and b2 = List.nth batches 2 in
-  check int "effect batch size" 1 (List.length b1.instances);
+  check int "effect batch size" 1 (b1.instance_count);
   check string "effect" "glass"
     (match b1.fx with Some e -> e.ename | None -> "none");
   check string "effect2" "flat"
@@ -310,7 +310,7 @@ let test_effect_backdrop () =
      check int "radius" 8 bk.bradius;
      check (float 1e-3) "sigma" 2.4833 bk.bsigma);
   check bool "no backdrop" true (b2.backdrop = None);
-  let e1 = List.hd b1.instances and e2 = List.hd b2.instances in
+  let e1 = b1.instances.(0) and e2 = b2.instances.(0) in
   (* The effect's params fill inner/color/color2/border/grad; uv holds
      the backdrop's area origin and size in texels. *)
   eq4 (1., 2., 3., 4.) e1.inner;
@@ -458,7 +458,7 @@ let test_wide () =
 
 let test_float32_packing () =
   let inst : G.instance =
-    { rect = (0.1, 2., 3., 4.); radii = (5., 6., 7., 8.);
+    { rect = { G.m0=0.1; m1=2.; m2=3.; m3=4. }; radii = (5., 6., 7., 8.);
       inner = (9., 10., 11., 12.); color = (13., 14., 15., 16.);
       color2 = (17., 18., 19., 20.); border = (21., 22., 23., 24.);
       grad = (25., 26., 27., 28.); uv = (29., 30., 31., 32.);
@@ -487,7 +487,7 @@ let test_clip_allocations () =
     let batches = G.build s in
     let words = Gc.minor_words () -. before in
     check int "all visible instances survive clipping" 1000
-      (List.fold_left (fun count (b : G.batch) -> count + List.length b.instances) 0 batches);
+      (List.fold_left (fun count (b : G.batch) -> count + b.instance_count) 0 batches);
     words *. 8.
   in
   let plain = allocate fills in
@@ -633,7 +633,7 @@ let bench_cache () =
             ggradient = (0., 0., 0., 0.); gwide2 = 0; gopacity = 1. });
   let insts =
     List.fold_left
-      (fun n (b : G.batch) -> n + List.length b.instances)
+      (fun n (b : G.batch) -> n + b.instance_count)
       0 (G.build s)
   in
   let iters = 200 in
@@ -696,6 +696,61 @@ let test_hover_glyph_allocation () =
     true (allocated < 131072.);
   check bool "Cached hover scene changed instance values" true
     (all_insts (let b,_,_ = frame3 cache s in b) = all_insts (G.build s))
+
+
+let test_shifted_glyph_allocation () =
+  let s = scene ~w:1280 ~h:800 () in
+  let text = Glyphs {gstart=0;gend=1000;gpaint=Solid;gcolor=red;gcolor2=red;
+    ggradient=(0.,0.,0.,0.);gwide2=0;gopacity=1.} in
+  let base = List.init 1000 (fun i -> glyph ~x:(Float.of_int (i mod 100)*.10.)
+    ~y:(Float.of_int (i/100)*.20.) ()) in
+  let make dy = List.map (fun g -> { g with gy = g.gy +. dy }) base in
+  let frames = Array.init 20 (fun j -> make (Float.of_int j)) in
+  s.glyphs <- frames.(0);
+  s.ops <- [fill ();text];
+  let cache = G.batch_cache () in
+  ignore (frame3 cache s);
+  let before = Gc.allocated_bytes () in
+  for i=1 to 20 do
+    s.glyphs <- frames.(i mod 20);
+    touch s;
+    ignore (frame3 cache s)
+  done;
+  let allocated = (Gc.allocated_bytes () -. before) /. 20. in
+  Printf.printf "shifted scene with 1000 cached glyphs allocated %.0f bytes/frame
+%!" allocated;
+  check bool "Moving cached glyphs must not rebuild their instances"
+    true (allocated < 32768.)
+
+
+let test_fill_allocation () =
+  let s = scene ~w:1280 ~h:800 () in
+  s.ops <- List.init 100 (fun i -> fill ~r:(rect (Float.of_int (i mod 10) *. 20.) (Float.of_int (i / 10) *. 20.) 10. 10.) ());
+  let cache = G.batch_cache () in
+  ignore (frame3 cache s);
+  let before = Gc.allocated_bytes () in
+  for _ = 1 to 20 do
+    touch s;
+    ignore (frame3 cache s)
+  done;
+  let allocated = (Gc.allocated_bytes () -. before) /. 20. in
+  Printf.printf "scene with 100 fills allocated %.0f bytes/frame
+%!" allocated;
+  check bool "Unchanged fills reuse compiled instances" true (allocated < 32768.)
+
+let test_duplicate_glyph_identity () =
+  let s = scene () and cache = G.batch_cache () in
+  let original = glyph ~x:10. ~y:20. () in
+  let snapshot = { original with gx = 50. } in
+  s.glyphs <- [ original; snapshot ];
+  s.ops <- [ Glyphs { gstart = 0; gend = 2; gpaint = Solid; gcolor = red;
+    gcolor2 = red; ggradient = (0.,0.,0.,0.); gwide2 = 0; gopacity = 1. } ];
+  let batches, _, _ = frame3 cache s in
+  match all_insts batches with
+  | [ first; second ] ->
+    eq4 (10., 20., 8., 9.) (G.instance_rect first);
+    eq4 (50., 20., 8., 9.) (G.instance_rect second)
+  | _ -> failwith "duplicate glyph instances"
 
 let test_glyph_reuse_inputs () =
   let s = scene () and cache = G.batch_cache () in
@@ -797,6 +852,9 @@ let () =
           test_case "key inputs" `Quick test_cache_key_inputs;
           test_case "buffer growth" `Quick test_cache_buffer_growth;
           test_case "stable glyph hover allocations" `Quick test_hover_glyph_allocation;
+          test_case "shifted glyph allocations" `Quick test_shifted_glyph_allocation;
+          test_case "fill allocations" `Quick test_fill_allocation;
+          test_case "duplicate glyph identity" `Quick test_duplicate_glyph_identity;
           test_case "glyph reuse inputs" `Quick test_glyph_reuse_inputs;
           test_case "glyph reuse lifetime" `Quick test_glyph_reuse_lifetime;
           test_case "replaced glyph cache bound" `Quick test_replaced_glyph_cache_bound;

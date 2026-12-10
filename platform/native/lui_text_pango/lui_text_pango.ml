@@ -413,36 +413,51 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
     i = l.start || i = l.stop || mem_break breaks i
   in
   let cbs = Array.of_list (List.filter is_caret (Array.to_list bounds)) in
+  let count = max 0 (Array.length cbs - 1) in
+  let x0s = Array.make count Float.max_float in
+  let x1s = Array.make count (-.Float.max_float) in
+  let dirs = Array.make count rtl in
+  let nglyphs = Array.make count 0 in
+  let unit_index cluster =
+    let rec search lo hi =
+      if lo > hi then None
+      else
+        let mid = (lo + hi) / 2 in
+        if cluster < cbs.(mid) then search lo (mid - 1)
+        else if cluster >= cbs.(mid + 1) then search (mid + 1) hi
+        else Some mid
+    in
+    if count = 0 then None else search 0 (count - 1)
+  in
+  Array.iter
+    (fun (r : run) ->
+       Array.iter
+         (fun (g : glyph) ->
+            match unit_index g.cluster with
+            | Some k ->
+              if nglyphs.(k) = 0 then dirs.(k) <- r.rtl;
+              nglyphs.(k) <- nglyphs.(k) + 1;
+              let a = min g.x (g.x +. g.advance) in
+              let b = max g.x (g.x +. g.advance) in
+              if a < x0s.(k) then x0s.(k) <- a;
+              if b > x1s.(k) then x1s.(k) <- b
+            | None -> ())
+         r.glyphs)
+    l.runs;
   let units = ref [] in
-  for k = Array.length cbs - 2 downto 0 do
+  for k = count - 1 downto 0 do
     let cs = cbs.(k) and ce = cbs.(k + 1) in
-    let x0 = ref Float.max_float and x1 = ref (-.Float.max_float) in
-    let dir = ref rtl and ng = ref 0 in
-    Array.iter
-      (fun (r : run) ->
-         Array.iter
-           (fun (g : glyph) ->
-              if g.cluster >= cs && g.cluster < ce then begin
-                if !ng = 0 then dir := r.rtl;
-                incr ng;
-                let a = min g.x (g.x +. g.advance) in
-                let b = max g.x (g.x +. g.advance) in
-                if a < !x0 then x0 := a;
-                if b > !x1 then x1 := b
-              end)
-           r.glyphs)
-      l.runs;
     (* A bound with no glyph is a degenerate cluster start; give the
        unit a zero-width interval at the previous edge rather than
        dropping its bytes from caret coverage. *)
     let x0, x1 =
-      if !ng > 0 then (!x0, !x1)
+      if nglyphs.(k) > 0 then (x0s.(k), x1s.(k))
       else (match !units with
         | u :: _ -> (u.cx1, u.cx1)
         | [] -> (0., 0.))
     in
     units :=
-      { cs; ce; cx0 = x0; cx1 = x1; crtl = !dir; cnl = false }
+      { cs; ce; cx0 = x0; cx1 = x1; crtl = dirs.(k); cnl = false }
       :: !units
   done;
   let base_arr = Array.of_list !units in

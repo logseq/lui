@@ -174,7 +174,7 @@ let emit_glyph t scene ~scale ~pen ~baseline ~font ~gid ~g_y ~fg =
   | None -> false
   | Some s ->
     let gl =
-      { gx = ix +. float s.sl_left;
+      { gid = Lui_scene.new_glyph_id (); gx = ix +. float s.sl_left;
         gy = baseline +. g_y *. scale +. float s.sl_top;
         gw = float s.sl_w; gh = float s.sl_h;
         gu = s.sl_x; gv = s.sl_y;
