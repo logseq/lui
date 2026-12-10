@@ -3323,14 +3323,15 @@ let resync_vlist ctx (v : vlist) =
       | Some cid -> Hashtbl.replace previous cid (i, row)
       | None -> drop_vrow ctx v i row)
     v.rows;
-  let measured = Hashtbl.create (Hashtbl.length v.rows) in
-  Hashtbl.iter
-    (fun cid (i, _) ->
-      match Hashtbl.find_opt v.measured i with
-      | Some h -> Hashtbl.replace measured cid h
-      | None -> ())
-    previous;
   let old_kids = v.kids in
+  (* Measurements belong to logical children, not row indices. Remap
+     every measured index through the previous child array so offscreen
+     rows keep their measured extent across insertions and reorders. *)
+  let measured = Hashtbl.create (Hashtbl.length v.measured) in
+  Hashtbl.iter
+    (fun i h ->
+       if i < Array.length old_kids then Hashtbl.replace measured old_kids.(i) h)
+    v.measured;
   let result =
     match
       (Hashtbl.find_opt ctx.nodes v.vid, Hashtbl.find_opt ctx.owner v.vid)
