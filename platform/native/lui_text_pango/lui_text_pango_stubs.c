@@ -1025,10 +1025,11 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
   (void)vshade;
 
   /* The invisible glyph Pango emits (e.g. the space ending a wrapped
-     line) and the missing-glyph box are not the font's own glyphs. */
-  if (id == PANGO_GLYPH_EMPTY || (id & PANGO_GLYPH_UNKNOWN_FLAG) != 0) {
-    CAMLreturn(Val_int(0));
-  }
+     line) is not a font glyph. Pango encodes missing glyphs as virtual
+     ids; paint the face's .notdef glyph instead so unsupported text is
+     visible rather than blank. */
+  if (id == PANGO_GLYPH_EMPTY) CAMLreturn(Val_int(0));
+  if ((id & PANGO_GLYPH_UNKNOWN_FLAG) != 0) id = 0;
   if (!PANGO_IS_CAIRO_FONT(h->font)) CAMLreturn(Val_int(0));
 
   cairo_scaled_font_t *src =
