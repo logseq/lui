@@ -180,6 +180,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
@@ -713,6 +714,7 @@ private fun LuiNodeContent(
             val keyboardStep = node.propDouble("step", 0.05)
             val current = node.propDouble("value").coerceIn(minimum, maximum)
             val span = maximum - minimum
+            val layoutDirection = LocalLayoutDirection.current
 
             fun emitSliderValue(rawValue: Double) {
                 val stepped = if (snapStep > 0.0) {
@@ -727,9 +729,12 @@ private fun LuiNodeContent(
                 if (event.type != KeyEventType.KeyDown) {
                     false
                 } else {
+                    val rtl = layoutDirection == LayoutDirection.Rtl
                     val direction = when (event.key) {
-                        Key.DirectionLeft, Key.DirectionDown -> -1.0
-                        Key.DirectionRight, Key.DirectionUp -> 1.0
+                        Key.DirectionLeft -> if (rtl) 1.0 else -1.0
+                        Key.DirectionRight -> if (rtl) -1.0 else 1.0
+                        Key.DirectionDown -> -1.0
+                        Key.DirectionUp -> 1.0
                         else -> 0.0
                     }
                     if (!enabled || direction == 0.0) {
