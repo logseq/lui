@@ -1040,10 +1040,13 @@ private struct LUINodeView: View {
             return AnyView(
                 Slider(
                     value: Binding(
-                        get: { min(max(model.sliderValue, 0), 1) },
+                        get: {
+                            min(max(model.sliderValue, model.sliderRange.lowerBound), model.sliderRange.upperBound)
+                        },
                         set: { try? backend.performValueChange(node: model.id, value: $0) }
                     ),
-                    in: 0...1
+                    in: model.sliderRange,
+                    step: model.sliderStep
             )
             .tint(foregroundTint)
             .disabled(!model.isEnabled)
