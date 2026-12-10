@@ -1134,14 +1134,18 @@ let rebase (f : frag) (op : op) : op =
 (* Emit a segment: each [Sub] reference descends into the child's own
      memoized pieces — only emitting nodes are ever visited. *)
 let rec emit_seg (scene : Lui_scene.t) m (f : frag) =
-  List.iter
-    (fun piece ->
-      match piece with
-      | Own op ->
-        if f.gen <> m.m_gen then push_buffers scene m f;
-        scene.ops <- rebase f op :: scene.ops
-      | Sub g -> emit_seg scene m g)
-    f.seg
+  emit_pieces scene m f f.seg
+
+and emit_pieces scene m f pieces =
+  match pieces with
+  | [] -> ()
+  | piece :: rest ->
+    (match piece with
+     | Own op ->
+       if f.gen <> m.m_gen then push_buffers scene m f;
+       scene.ops <- rebase f op :: scene.ops
+     | Sub g -> emit_seg scene m g);
+    emit_pieces scene m f rest
 
 (* Snapshot only one promoted surface's display list, sharing atlas pixels.
    An exiting snapshot has no store nodes, handlers, or hit-test presence. *)
