@@ -2014,12 +2014,12 @@ module Ui = struct
         | _ -> ())
      | Input.Text_input _ when suppress_space || suppress_return ->
        on_component_input ()
-     | Input.Text_input s when Option.is_some (active_menu t store)
+     | Input.Text_input s when Option.is_some (active_menu_for_keys t store)
          && kind_name store (focused t) <> "combobox" ->
        on_component_input ();
        t.menu_typeahead_deadline <- t.scroll_clock_ms +. 500.;
        let g,m = Lui_gesture.menu_text store t.gesture
-         ~menu:(Option.get (active_menu t store)) s in
+         ~menu:(Option.get (active_menu_for_keys t store)) s in
        t.gesture <- g;
        run m;
        emit_all (sync_menu_focus t store ~kbd:true)
@@ -2030,7 +2030,7 @@ module Ui = struct
          Lui_text_input.feed_ime store t.session (`Commit s)
        in
        run_text ~source s' m
-     | Input.Text_editing _ when Option.is_some (active_menu t store)
+     | Input.Text_editing _ when Option.is_some (active_menu_for_keys t store)
          && kind_name store (focused t) <> "combobox" ->
        on_component_input ()
      | Input.Text_editing (text, start, len) ->
