@@ -224,11 +224,11 @@ module Scroll_placement = struct
   (* Native layout rects are in unscrolled content coordinates. Sticky
      offsets are a second layout step and must never feed scroll extents
      or change the space a node takes in flex layout. *)
-  let sticky store id = Lui_store.string_prop store id "position" = Some "sticky"
+  let sticky store id = Lui_store.string_prop_equal store id "position" "sticky"
 
   let is_scrollport store id =
     Lui_paint.scrollable (Lui_store.kind store id) store id
-    || Lui_store.string_prop store id "overflow" = Some "hidden"
+    || Lui_store.string_prop_equal store id "overflow" "hidden"
 
   let inset store id name =
     match Lui_store.float_prop store id name with
@@ -255,64 +255,75 @@ module Scroll_placement = struct
       max offset (min 0. (containing_start -. position))
 
   type placement = {
-    dx : float;
-    dy : float;
-    sticky_dx : float;
-    sticky_dy : float;
-    containing : int option;
-    scrollport : int option;
+    pa_dx : float;
+    pa_dy : float;
+    pa_sticky_dx : float;
+    pa_sticky_dy : float;
   }
 
   let create ~store ~enabled ~base ~engine_positioned ~viewport ~scale ~layout_epoch ~scroll_epoch ~scroll_x
       ~scroll_y =
     let cache = Hashtbl.create 256 in
     let stamps = ref (-1, -1, -1) in
-    let root = { dx = 0.; dy = 0.; sticky_dx = 0.; sticky_dy = 0.;
-      containing = None; scrollport = None } in
+    let root = { pa_dx = 0.; pa_dy = 0.; pa_sticky_dx = 0.; pa_sticky_dy = 0. } in
     let translate (box : rect) dx dy =
       if dx = 0. && dy = 0. then box
       else { box with x = box.x +. dx; y = box.y +. dy } in
+    let rec nearest_boxed_parent store id =
+      match Lui_store.parent store id with
+      | None -> None
+      | Some parent ->
+        if Lui_store.string_prop_equal store parent "position" "fixed" then
+          if Lui_paint.unboxed store parent then None else Some parent
+        else if Lui_paint.unboxed store parent then nearest_boxed_parent store parent
+        else Some parent
+    in
+    let rec nearest_scrollport_parent store id =
+      match Lui_store.parent store id with
+      | None -> None
+      | Some parent ->
+        if Lui_store.string_prop_equal store parent "position" "fixed" then
+          if Lui_paint.unboxed store parent then None
+          else if is_scrollport store parent then Some parent
+          else None
+        else if Lui_paint.unboxed store parent then nearest_scrollport_parent store parent
+        else if is_scrollport store parent then Some parent
+        else nearest_scrollport_parent store parent
+    in
     let rec placement cache scroll_x scroll_y store id =
-      match Hashtbl.find_opt cache id with
-      | Some result -> result
-      | None ->
+      match Hashtbl.find cache id with
+      | result -> result
+      | exception Not_found ->
           let inherited =
             match Lui_store.parent store id with
             | _ when Lui_store.string_prop_equal store id "position" "fixed" -> root
             | None -> root
             | Some parent ->
                 let above = placement cache scroll_x scroll_y store parent in
-                let boxed = not (Lui_paint.unboxed store parent) in
-                let dx = above.dx -. scroll_x parent
-                and dy = above.dy -. scroll_y parent in
-                let containing = if boxed then Some parent else above.containing in
-                let scrollport =
-                  if boxed && is_scrollport store parent
-                  then Some parent else above.scrollport
-                in
-                if dx = above.dx && dy = above.dy
-                   && containing = above.containing && scrollport = above.scrollport
-                then above
-                else { above with dx; dy; containing; scrollport } in
+                let dx = above.pa_dx -. scroll_x parent
+                and dy = above.pa_dy -. scroll_y parent in
+                if dx = above.pa_dx && dy = above.pa_dy then above
+                else { above with pa_dx = dx; pa_dy = dy } in
           let result =
             match base id with
             | Some box when sticky store id && enabled store id ->
-                let box = translate box inherited.dx inherited.dy in
+                let box = translate box inherited.pa_dx inherited.pa_dy in
                 let scale = scale () and viewport = viewport () in
                 let rec bounds = function
                   | None -> viewport
                   | Some ancestor ->
                       let p = placement cache scroll_x scroll_y store ancestor in
-                      match base ancestor with
-                      | Some r ->
-                          let raw = translate r p.dx p.dy in
-                          if engine_positioned ancestor then raw else
-                          Lui_paint.resolve_rect ~scale ~viewport store ancestor
-                            (Lui_store.kind store ancestor)
-                            (Lui_paint.placement_of_rect raw) (bounds p.containing)
-                      | None -> viewport in
-                let containing = bounds inherited.containing
-                and port = bounds inherited.scrollport in
+                      (match base ancestor with
+                       | Some r ->
+                           let raw = translate r p.pa_dx p.pa_dy in
+                           if engine_positioned ancestor then raw else
+                           Lui_paint.resolve_rect ~scale ~viewport store ancestor
+                             (Lui_store.kind store ancestor)
+                             (Lui_paint.placement_of_rect raw)
+                             (bounds (nearest_boxed_parent store ancestor))
+                       | None -> viewport) in
+                let containing = bounds (nearest_boxed_parent store id)
+                and port = bounds (nearest_scrollport_parent store id) in
                 let dx = axis ~scale ~start:(inset store id "inset-left")
                     ~finish:(inset store id "inset-right") ~size:box.w
                     ~position:box.x ~port_start:port.x ~port_end:(port.x +. port.w)
@@ -321,9 +332,10 @@ module Scroll_placement = struct
                     ~finish:(inset store id "inset-bottom") ~size:box.h
                     ~position:box.y ~port_start:port.y ~port_end:(port.y +. port.h)
                     ~containing_start:containing.y ~containing_end:(containing.y +. containing.h) in
-                { inherited with dx = inherited.dx +. dx; dy = inherited.dy +. dy;
-                  sticky_dx = inherited.sticky_dx +. dx;
-                  sticky_dy = inherited.sticky_dy +. dy }
+                { pa_dx = inherited.pa_dx +. dx;
+                  pa_dy = inherited.pa_dy +. dy;
+                  pa_sticky_dx = inherited.pa_sticky_dx +. dx;
+                  pa_sticky_dy = inherited.pa_sticky_dy +. dy }
             | _ -> inherited in
           Hashtbl.replace cache id result;
           result in
@@ -337,7 +349,7 @@ module Scroll_placement = struct
       placement cache scroll_x scroll_y store id in
     let rect_of lookup id =
       let p = lookup id in
-      Option.map (fun box -> translate box p.dx p.dy) (base id) in
+      Option.map (fun box -> translate box p.pa_dx p.pa_dy) (base id) in
     let at_scroll ~scrollport ~x ~y =
       let override value offset id = if id = scrollport then value else offset id in
       let lookup =
@@ -345,7 +357,7 @@ module Scroll_placement = struct
           (store ()) in
       rect_of lookup in
     { current = rect_of lookup; at_scroll },
-    (fun id -> let p = lookup id in p.sticky_dx, p.sticky_dy)
+    (fun id -> let p = lookup id in p.pa_sticky_dx, p.pa_sticky_dy)
 end
 
 let store h = h.store
