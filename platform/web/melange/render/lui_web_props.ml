@@ -485,6 +485,16 @@ let apply_progress_value renderer node kind dom_node value =
     W.HtmlInputElement.setValue (Util.text_control_node dom_node)
       (Js.Float.toString value)
 
+let reapply_progress_value renderer node kind dom_node =
+  match Store.property renderer.web_store node ProgressValue with
+  | Some (FloatValue value) -> apply_progress_value renderer node kind dom_node value
+  | _ -> ()
+
+let reset_range_attribute kind dom_node name default =
+  let control = text_control_element dom_node in
+  if kind = Slider then W.Element.setAttribute name default control
+  else W.Element.removeAttribute name control
+
 let inline_icon_node renderer node kind dom_node =
   if kind = BottomTab then
     Option.map (fun trigger -> Util.child_element trigger 0)
@@ -1048,13 +1058,16 @@ and apply_secondary_property renderer queue_split node kind dom_node
       apply_paint_ops renderer.web_document dom_node operations
   | MinValue, FloatValue value ->
       W.Element.setAttribute "min" (Js.Float.toString value)
-        (text_control_element dom_node)
+        (text_control_element dom_node);
+      reapply_progress_value renderer node kind dom_node
   | MaxValue, FloatValue value ->
       W.Element.setAttribute "max" (Js.Float.toString value)
-        (text_control_element dom_node)
+        (text_control_element dom_node);
+      reapply_progress_value renderer node kind dom_node
   | StepValue, FloatValue value ->
       W.Element.setAttribute "step" (Js.Float.toString value)
-        (text_control_element dom_node)
+        (text_control_element dom_node);
+      reapply_progress_value renderer node kind dom_node
   | Detents, StringValue value ->
       W.Element.setAttribute "data-detents" value dom_node;
       if kind = Sheet then apply_sheet_detents dom_node value
@@ -1483,11 +1496,14 @@ let remove_property renderer queue_split node kind dom_node property =
                 Util.child_element dom_node 0
               else dom_node)
        | MinValue ->
-           W.Element.removeAttribute "min" (text_control_element dom_node)
+           reset_range_attribute kind dom_node "min" "0";
+           reapply_progress_value renderer node kind dom_node
        | MaxValue ->
-           W.Element.removeAttribute "max" (text_control_element dom_node)
+           reset_range_attribute kind dom_node "max" "1";
+           reapply_progress_value renderer node kind dom_node
        | StepValue ->
-           W.Element.removeAttribute "step" (text_control_element dom_node)
+           reset_range_attribute kind dom_node "step" "any";
+           reapply_progress_value renderer node kind dom_node
        | Detents ->
            W.Element.removeAttribute "data-detents" dom_node;
            if kind = Sheet then set_style dom_node "max-height" ""
