@@ -1268,6 +1268,18 @@ module Ui = struct
         then
           t.gesture <-
             { t.gesture with list_scope = t.menu_scope; hl = id }
+        else if kind_name store id = "list-item" then begin
+          let rec nearest_list_scope node =
+            match Lui_store.parent store node with
+            | None -> 0
+            | Some parent ->
+              if Lui_scroll.scrollable store parent then parent
+              else nearest_list_scope parent
+          in
+          let scope = nearest_list_scope id in
+          if scope <> 0 then
+            t.gesture <- { t.gesture with list_scope = scope; hl = id }
+        end
       end;
       t.dirty <- true
     end;

@@ -4863,7 +4863,10 @@ let test_menu_custom_control_keys () =
    | _ -> Alcotest.fail "focused menu list row did not activate");
   Ui.set_focused ui store 3;
   Alcotest.(check bool) "focused menu item activates after list navigation" true
-    (List.mem (Press 3) (press_actions (Assembly.handle asm (key Input.Return))))
+    (List.mem (Press 3) (press_actions (Assembly.handle asm (key Input.Return))));
+  Ui.set_focused ui store 6;
+  ignore (Assembly.handle asm (key Input.Arrow_down));
+  Alcotest.(check int) "refocused menu list row restores list navigation" 7 (Ui.hl_item ui)
 
 let test_context_menu_highlight_activation_after_focus () =
   let asm =
