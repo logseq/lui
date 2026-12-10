@@ -4684,6 +4684,23 @@ let test_assembly_menu_scroll () =
       (Popover, [ SetProp (2, RoleValue, StringValue "menu") ]);
     ]
 
+let test_menu_custom_control_keys () =
+  let asm =
+    assembly_of
+      [ CreateNode (1, Root); CreateNode (2, DropdownMenu);
+        CreateNode (3, MenuItem); CreateNode (4, Slider);
+        InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+        InsertChild (2, 4, 1);
+        SetProp (3, TextValue, StringValue "Item");
+        SetProp (4, ProgressValue, FloatValue 0.5) ]
+  in
+  let ui = Assembly.ui asm and store = Assembly.store asm in
+  Ui.set_focused ui store 4;
+  (match Assembly.handle asm (key Input.Arrow_right) with
+   | [ Dispatch (ValueChanged (4, value)) ] ->
+     Alcotest.(check (float 0.001)) "focused menu slider steps" 0.55 value
+   | _ -> Alcotest.fail "focused menu slider did not receive ArrowRight")
+
 let test_assembly_menu_keyboard () =
   List.iter
     (fun (kind, props) ->
@@ -5894,7 +5911,8 @@ let () =
           Alcotest.test_case "submit on blur" `Quick test_submit_on_blur;
           Alcotest.test_case "controlled textarea" `Quick test_controlled_textarea;
           Alcotest.test_case "reveal controlled caret" `Quick test_reveal_textarea_caret;
-          Alcotest.test_case "control keys" `Quick test_control_keys ] );
+          Alcotest.test_case "control keys" `Quick test_control_keys;
+          Alcotest.test_case "menu custom control keys" `Quick test_menu_custom_control_keys ] );
       ( "list",
         [ Alcotest.test_case "typeahead" `Quick test_list_typeahead;
           Alcotest.test_case "focused typeahead" `Quick test_focused_list_typeahead;

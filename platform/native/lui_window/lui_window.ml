@@ -1638,6 +1638,20 @@ module Ui = struct
   let active_menu t store =
     if menu_input_active t store then Some t.menu_scope else None
 
+  let active_menu_for_keys t store =
+    match active_menu t store with
+    | None -> None
+    | Some menu ->
+      let focused = Lui_focus.focused t.focus in
+      if
+        focused <> 0
+        && Lui_query.is_desc store focused menu
+        && not
+             (kind_name store focused = "menu-item"
+              || kind_name store focused = "menu-trigger")
+      then None
+      else Some menu
+
   let visible_rect t store id =
     let rec offsets id x y =
       match Lui_store.parent store id with
@@ -2048,7 +2062,7 @@ module Ui = struct
        t.suppress_return_commit <- key = Input.Return
      | Input.Key_down ((Input.Arrow_left | Input.Arrow_right) as key, mods, _)
        when not (mods.Input.ctrl || mods.Input.meta || mods.Input.alt)
-         && t.menu_picker = 0 && Option.is_some (active_menu t store) ->
+         && t.menu_picker = 0 && Option.is_some (active_menu_for_keys t store) ->
        let overlay =
          if key = Input.Arrow_right then
            Lui_overlay.open_owned_menu store t.overlay t.gesture.hl
@@ -2062,7 +2076,7 @@ module Ui = struct
          t.dirty <- true) overlay
      | Input.Key_down (key, mods, _repeat)
        when not (mods.Input.ctrl || mods.Input.meta || mods.Input.alt)
-         && Option.is_some (active_menu t store)
+         && Option.is_some (active_menu_for_keys t store)
          && (if kind_name store (focused t) = "combobox" then
                List.mem key [Input.Arrow_up; Input.Arrow_down; Input.Return]
              else match key with
@@ -2084,7 +2098,7 @@ module Ui = struct
             t.dirty <- true
         | None ->
             let g,m = Lui_gesture.menu_key store t.gesture
-              ~menu:(Option.get (active_menu t store))
+              ~menu:(Option.get (active_menu_for_keys t store))
               ~rect_of:(visible_rect t store) ~scale:t.scale
               ~key:(conv_key key) ~mods:(conv_mods mods) in
             t.gesture <- g;
