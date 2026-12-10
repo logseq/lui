@@ -143,6 +143,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -704,22 +709,45 @@ private fun LuiNodeContent(
         LuiNodeKind.slider -> {
             val minimum = node.propDouble("min", 0.0)
             val maximum = node.propDouble("max", 1.0).coerceAtLeast(minimum)
-            val step = node.propDouble("step", 0.0)
-            Slider(
-                value = node.propDouble("value").toFloat().coerceIn(minimum.toFloat(), maximum.toFloat()),
-                onValueChange = { value ->
-                    if (enabled) {
-                        val stepped = if (step > 0.0) {
-                            minimum + kotlin.math.round((value.toDouble() - minimum) / step) * step
-                        } else {
-                            value.toDouble()
-                        }
-                        backend.emit(LuiEvent.ValueChanged(id, stepped.coerceIn(minimum, maximum)))
+            val snapStep = if (node.prop("step") == null) 0.0 else node.propDouble("step")
+            val keyboardStep = node.propDouble("step", 0.05)
+            val current = node.propDouble("value").coerceIn(minimum, maximum)
+            val span = maximum - minimum
+
+            fun emitSliderValue(rawValue: Double) {
+                val stepped = if (snapStep > 0.0) {
+                    minimum + kotlin.math.round((rawValue - minimum) / snapStep) * snapStep
+                } else {
+                    rawValue
+                }
+                backend.emit(LuiEvent.ValueChanged(id, stepped.coerceIn(minimum, maximum)))
+            }
+
+            val sliderModifier = modifier.onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) {
+                    false
+                } else {
+                    val direction = when (event.key) {
+                        Key.DirectionLeft, Key.DirectionDown -> -1.0
+                        Key.DirectionRight, Key.DirectionUp -> 1.0
+                        else -> 0.0
                     }
+                    if (!enabled || direction == 0.0) {
+                        false
+                    } else {
+                        emitSliderValue(current + direction * keyboardStep)
+                        true
+                    }
+                }
+            }
+            Slider(
+                value = (current - minimum).toFloat().coerceIn(0f, span.toFloat()),
+                onValueChange = { value ->
+                    if (enabled) emitSliderValue(minimum + value.toDouble())
                 },
-                modifier = modifier,
+                modifier = sliderModifier,
                 enabled = enabled,
-                valueRange = minimum.toFloat()..maximum.toFloat(),
+                valueRange = 0f..span.toFloat(),
             )
         }
 
