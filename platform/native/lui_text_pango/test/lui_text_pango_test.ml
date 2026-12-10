@@ -293,6 +293,28 @@ let test_rasterize_subpixel_coverage () =
       (frac > 0.01 && frac < 0.95)
   | None -> Alcotest.fail "expected a bitmap"
 
+let test_rasterize_missing_glyph () =
+  let check_visible text =
+    let lines = shape sys text in
+    let runs = all_runs lines in
+    Alcotest.(check bool) "runs" true (List.length runs >= 1);
+    let r = List.hd runs in
+    Alcotest.(check bool) "glyphs" true (Array.length r.glyphs = 1);
+    match rasterize r.font r.glyphs.(0).id with
+    | Some b -> Alcotest.(check bool) "missing glyph has ink" true (ink_count b > 0)
+    | None -> Alcotest.fail "missing glyph must not disappear"
+  in
+  check_visible "\xCD\xB8" (* U+0378, permanently unassigned *);
+  check_visible "\xD8\x80" (* U+0600 ARABIC NUMBER SIGN *)
+
+let test_rasterize_invisible_missing_glyph () =
+  List.iter
+    (fun ch ->
+      match rasterize sys (0x10000000 lor ch) with
+      | None -> ()
+      | Some _ -> Alcotest.fail "invisible character must not gain a fallback box")
+    [ 0x2028; 0x1BCA0 ]
+
 let test_rasterize_determinism () =
   let f = create ~families:[ "DejaVu Sans" ] ~size:20. () in
   let id = glyph_id_of f 'e' in
@@ -988,6 +1010,9 @@ let () =
           test_case "fallback" `Quick test_fallback_font;
           test_case "subpixel coverage" `Quick
             test_rasterize_subpixel_coverage;
+          test_case "missing glyph" `Quick test_rasterize_missing_glyph;
+          test_case "invisible missing glyph" `Quick
+            test_rasterize_invisible_missing_glyph;
           test_case "determinism" `Quick test_rasterize_determinism;
           test_case "subpixel" `Quick test_rasterize_subpixel;
           test_case "gray fractional position" `Quick test_rasterize_gray_fractional_position;
