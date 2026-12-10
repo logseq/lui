@@ -658,10 +658,6 @@ let translate_op dx dy (op : op) : op =
                vspans = Array.map (fun span -> { span with vsrect = shift span.vsrect dx dy }) v.vspans }
   | Glyphs _ | Pop_clip -> op
 
-let frag_has_vector f =
-  List.exists (function Vector _ -> true | _ -> false) f.pre
-  || List.exists (function Vector _ -> true | _ -> false) f.post
-
 (* Emptiness of two nested rectangle intersections, without allocating
    the intermediate rects. Keeps the same comparison order as
    [rect_intersect] so edge/Nan behavior stays aligned with the shared
@@ -844,14 +840,10 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
       in
       let dx = fr_rect.x -. f.resolved.x in
       let dy = fr_rect.y -. f.resolved.y in
-      let integral_translation =
-        dx = Float.round dx && dy = Float.round dy
-      in
       if
         f.born && node_drawn = f.has_box
         && (not f.hard)
         && Array.length f.fx = 0
-        && (integral_translation || not (frag_has_vector f))
         && fr_rect.w = f.resolved.w
         && fr_rect.h = f.resolved.h
         && not (Lui_paint.viewport_anchored kind)
