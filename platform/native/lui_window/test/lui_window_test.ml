@@ -2896,12 +2896,17 @@ let test_control_keys () =
     store_of
       [ CreateNode (1, Root); CreateNode (2, Column);
         CreateNode (3, NumberStepper); CreateNode (4, Slider);
+        CreateNode (5, Slider);
         InsertChild (1, 2, 0); InsertChild (2, 3, 0);
-        InsertChild (2, 4, 1);
+        InsertChild (2, 4, 1); InsertChild (2, 5, 2);
         SetProp (3, MinValue, FloatValue 0.);
         SetProp (3, MaxValue, FloatValue 10.);
         SetProp (3, StepValue, FloatValue 0.5);
-        SetProp (4, ProgressValue, FloatValue 0.5) ]
+        SetProp (4, ProgressValue, FloatValue 0.5);
+        SetProp (5, MinValue, FloatValue 0.);
+        SetProp (5, MaxValue, FloatValue 10.);
+        SetProp (5, StepValue, FloatValue 3.);
+        SetProp (5, ProgressValue, FloatValue 10.) ]
   in
   let rects = Rects.create () in
   Layout.refresh s rects ~width:200 ~height:100 ~scale:1.
@@ -2917,6 +2922,11 @@ let test_control_keys () =
    | [ Dispatch (ValueChanged (4, v)) ] ->
      Alcotest.(check (float 0.001)) "slider" 0.45 v
    | _ -> Alcotest.fail "slider arrow");
+  Ui.set_focused ui s 5;
+  (match Ui.handle ui s rects (key Input.Arrow_left) with
+   | [ Dispatch (ValueChanged (5, v)) ] ->
+     Alcotest.(check (float 0.001)) "off-grid maximum steps to adjacent detent" 9. v
+   | _ -> Alcotest.fail "off-grid slider arrow");
   (* radio arrows move inside the group *)
   let s' =
     store_of
