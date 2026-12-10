@@ -2161,6 +2161,13 @@ module Ui = struct
              | _ -> false) ->
        on_component_input ();
        t.suppress_space_commit <- key = Input.Space;
+       let menu = Option.get (active_menu_for_keys t store) in
+       if
+         (kind_name store (focused t) = "menu-item"
+          || kind_name store (focused t) = "menu-trigger")
+         && Lui_query.is_desc store (focused t) menu
+         && t.gesture.hl <> focused t
+       then t.gesture <- { t.gesture with hl = focused t };
        let submenu =
          match key with
          | Input.Return | Input.Space ->
@@ -2173,7 +2180,7 @@ module Ui = struct
             t.dirty <- true
         | None ->
             let g,m = Lui_gesture.menu_key store t.gesture
-              ~menu:(Option.get (active_menu_for_keys t store))
+              ~menu
               ~rect_of:(visible_rect t store) ~scale:t.scale
               ~key:(conv_key key) ~mods:(conv_mods mods) in
             t.gesture <- g;

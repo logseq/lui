@@ -4829,8 +4829,10 @@ let test_menu_custom_control_keys () =
         SetProp (4, ProgressValue, FloatValue 0.5);
         SetProp (6, TextValue, StringValue "First row");
         SetProp (6, PressEnabled, BoolValue true);
+        SetProp (6, HeightValue, IntValue 30);
         SetProp (7, TextValue, StringValue "Second row");
-        SetProp (7, PressEnabled, BoolValue true) ]
+        SetProp (7, PressEnabled, BoolValue true);
+        SetProp (7, HeightValue, IntValue 30) ]
   in
   let ui = Assembly.ui asm and store = Assembly.store asm in
   Ui.set_focused ui store 4;
@@ -4845,10 +4847,14 @@ let test_menu_custom_control_keys () =
     (Assembly.handle asm
        (Input.Button_down
           (first.x +. 2., first.y +. 2., Input.Left, 1, Input.mods_none)));
+  Alcotest.(check int) "menu list press highlights row" 6 (Ui.hl_item ui);
   Ui.set_focused ui store 7;
   (match Assembly.handle asm (key Input.Return) with
    | [ Dispatch (Press 7) ] -> ()
-   | _ -> Alcotest.fail "focused menu list row did not activate")
+   | _ -> Alcotest.fail "focused menu list row did not activate");
+  Ui.set_focused ui store 3;
+  Alcotest.(check bool) "focused menu item activates after list navigation" true
+    (List.mem (Press 3) (press_actions (Assembly.handle asm (key Input.Return))))
 
 let test_assembly_menu_keyboard () =
   List.iter
