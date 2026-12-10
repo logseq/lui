@@ -2343,6 +2343,9 @@ module Ui = struct
             let focused_list = kind_name store (focused t) = "list-item"
               && t.gesture.list_scope <> 0
               && Lui_query.is_desc store (focused t) t.gesture.list_scope in
+            let focused_list_activation =
+              focused_list && (key = Input.Return || key = Input.Space)
+            in
             if Lui_text_input.editable store (focused t) then begin
               let s', m =
                 Lui_text_input.key (hooks t) store rects t.session
@@ -2362,7 +2365,8 @@ module Ui = struct
               then t.suppress_return_commit <- true;
               run_text s' m
             end
-            else if Lui_focus.focused t.focus <> 0 && not focused_list then begin
+            else if Lui_focus.focused t.focus <> 0
+                    && ((not focused_list) || focused_list_activation) then begin
               let node = Lui_focus.focused t.focus in
               let g', m =
                 Lui_gesture.control_key store t.gesture
