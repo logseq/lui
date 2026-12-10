@@ -1526,9 +1526,9 @@ let frac_of store id =
   match pnum store id "value" with
   | None -> 0.
   | Some v -> (
-    match (pnum store id "min", pnum store id "max") with
-    | Some lo, Some hi when hi > lo -> clamp01 ((v -. lo) /. (hi -. lo))
-    | _ -> clamp01 v)
+    let lo = Option.value ~default:0. (pnum store id "min") in
+    let hi = Option.value ~default:1. (pnum store id "max") in
+    if hi > lo then clamp01 ((v -. lo) /. (hi -. lo)) else clamp01 v)
 
 (* ---------- kind visuals ---------- *)
 
