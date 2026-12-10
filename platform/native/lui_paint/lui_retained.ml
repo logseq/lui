@@ -396,10 +396,11 @@ let frag_of (rt : retained) id =
 
 (* The paint-parent of [id] — whoever last listed it as a child — or
    the live store parent when paint never saw it. *)
-let paint_parent rt store id =
-  match Hashtbl.find_opt rt.fparent id with
-  | Some p when p <> 0 -> Some p
-  | _ -> Lui_store.parent store id
+let paint_parent_id rt store id =
+  match Hashtbl.find rt.fparent id with
+  | p when p <> 0 -> p
+  | _ -> Lui_store.parent_id store id
+  | exception Not_found -> Lui_store.parent_id store id
 
 (* [seg_dirty] and [pend_segs] diverge on purpose: the flag persists
    for branches under a culled ancestor until they surface, while the
@@ -411,7 +412,7 @@ let mark_seg ?(pieces = true) rt id =
   let f = frag_of rt id in
   f.seg_dirty <- true;
   if pieces then f.pieces_stale <- true;
-  Hashtbl.replace rt.pend_segs id ()
+  if not (Hashtbl.mem rt.pend_segs id) then Hashtbl.replace rt.pend_segs id ()
 
 let mark_repaint rt id =
   let f = frag_of rt id in
@@ -451,41 +452,43 @@ let mark_rekids rt store id =
   let f = frag_of rt id in
   if not f.rekids then begin
     f.rekids <- true;
-    Hashtbl.replace rt.pend_kids id ()
+    if not (Hashtbl.mem rt.pend_kids id) then Hashtbl.replace rt.pend_kids id ()
   end;
   mark_seg rt id;
   rt.dirty <- true
 
 let mark_parent_rekids rt store id =
-  match paint_parent rt store id with
-  | Some p -> mark_rekids rt store p
-  | None -> ()
+  let p = paint_parent_id rt store id in
+  if p <> 0 then mark_rekids rt store p
 
 (* A composed surface paints its descendants in its own fragment. Child
    mutations must invalidate that owner even when its outer rect stays put. *)
 let mark_composed_ancestor rt store id =
   let mark owner =
-    match Hashtbl.find_opt rt.frags owner with
-     | Some owner when owner.born && owner.has_box && not owner.show_kids ->
-       mark_repaint rt owner.self
-     | _ -> () in
+    match Hashtbl.find rt.frags owner with
+    | owner when owner.born && owner.has_box && not owner.show_kids ->
+      mark_repaint rt owner.self
+    | _ -> ()
+    | exception Not_found -> ()
+  in
   let rec above parent =
-    if parent <> id then begin
+    if parent <> 0 && parent <> id then begin
       mark parent;
-      Option.iter above (Lui_store.parent store parent)
-    end in
+      above (Lui_store.parent_id store parent)
+    end
+  in
   mark id;
-  Option.iter above (paint_parent rt store id)
+  above (paint_parent_id rt store id)
 
 (* [f]'s emit-status moved — its slot in the parent's piece list is
    stale. Culled parents carry no child slots to update: when they
    surface, their own rebuild enumerates children fresh. *)
 let flip_to_parent rt store f =
-  match paint_parent rt store f.self with
-  | Some p ->
+  let p = paint_parent_id rt store f.self in
+  if p <> 0 then begin
     let pf = frag_of rt p in
     if pf.show_kids then mark_seg rt p
-  | None -> ()
+  end
 
 (* Props whose value a *different* node's paint reads: "foreground"
    inherits down the ancestor chain, a tooltip/alert/bubble parent's
@@ -945,13 +948,14 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
    while the parent's subtree is culled — the child keeps its marks
    for when the branch surfaces. *)
 let rec parent_ctx rt store ctx scene vp id =
-  match paint_parent rt store id with
-  | Some p -> (
+  let p = paint_parent_id rt store id in
+  if p <> 0 then begin
     let pf = frag_of rt p in
     ignore (ensure_painted rt store ctx scene vp pf);
     if pf.show_kids then Some (pf.child_parent, pf.ff.ff_alpha_out, pf.clip_out)
-    else None)
-  | None -> Some (vp, 1., None)
+    else None
+  end
+  else Some (vp, 1., None)
 
 (* Paint [f] if it is marked or unborn — parent context first so the
    inherited values are current. Returns whether [f] holds fresh ops
@@ -1040,12 +1044,21 @@ and rebuild_seg rt store scene m (f : frag) =
        the popups *it* promotes wait behind it in the drain queue,
        exactly like the walk's deferred thunk enqueuing during the
        drain. *)
-    f.sub_pops <-
-      List.concat_map
-        (fun (k, deferred) ->
-          let kf = frag_of rt k in
-          if deferred then [ kf ] else kf.sub_pops)
-        f.kids
+    let rec collect_sub_pops = function
+      | [] -> []
+      | (k, deferred) :: rest ->
+        let tail = collect_sub_pops rest in
+        let kf = frag_of rt k in
+        if deferred then kf :: tail
+        else
+          let rec append_front xs tail =
+            match xs with
+            | [] -> tail
+            | x :: xs -> x :: append_front xs tail
+          in
+          append_front kf.sub_pops tail
+    in
+    f.sub_pops <- collect_sub_pops f.kids
   end
   else begin
     f.seg <- append_pieces f.pre_pieces f.post_pieces;
@@ -1447,20 +1460,21 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
       Hashtbl.reset rt.pend_segs;
       List.iter
         (fun id ->
-          match Hashtbl.find_opt rt.frags id with
-          | Some f when f.seg_dirty -> (
-            match paint_parent rt store id with
-            | Some p ->
+          match Hashtbl.find rt.frags id with
+          | f when f.seg_dirty ->
+            let p = paint_parent_id rt store id in
+            if p <> 0 then begin
               let pf = frag_of rt p in
               if (not pf.born) || pf.show_kids then
                 if ensure_painted rt store m.m_ctx scene vp f then
                   if f.pieces_stale then rebuild_seg rt store scene m f
                   else f.seg_dirty <- false
-            | None ->
-              if ensure_painted rt store m.m_ctx scene vp f then
-                if f.pieces_stale then rebuild_seg rt store scene m f
-                else f.seg_dirty <- false)
-          | _ -> ())
+            end
+            else if ensure_painted rt store m.m_ctx scene vp f then
+              if f.pieces_stale then rebuild_seg rt store scene m f
+              else f.seg_dirty <- false
+          | _ -> ()
+          | exception Not_found -> ())
         ids
     done;
     (* Clean roots need no rebuild — their piece lists hold [Sub]

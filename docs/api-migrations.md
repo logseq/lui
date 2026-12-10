@@ -45,7 +45,9 @@ and w = instance.rect.m2 and h = instance.rect.m3`.
 existence and string-equality checks that do not allocate an option
 for the property value. Existing `prop` and `string_prop` readers are
 unchanged; use the new probes only when the caller does not need the
-value itself.
+value itself. `parent_id` similarly returns zero at the root or for a
+missing node, avoiding an option allocation in frame-hot paint paths;
+use `parent` when the caller needs to distinguish those cases.
 
 ### Toast presence probe
 

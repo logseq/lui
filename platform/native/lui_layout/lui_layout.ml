@@ -3954,8 +3954,8 @@ let virtual_index_of_id (t : t) _store id cid =
 let content_extent (t : t) = t.extent
 
 let layout_hook (t : t) id =
-  match Hashtbl.find_opt t.rects id with
-  | Some r ->
+  match Hashtbl.find t.rects id with
+  | r ->
       let positioned =
         match t.vctx with
         | None -> false
@@ -3989,7 +3989,7 @@ let layout_hook (t : t) id =
            Hashtbl.replace t.placements id
              { pe_rect = r; pe_positioned = positioned; pe_placement = placement };
            placement)
-  | None -> Lui_paint.placement_of_rect (Lui_scene.rect 0. 0. 0. 0.)
+  | exception Not_found -> Lui_paint.placement_of_rect (Lui_scene.rect 0. 0. 0. 0.)
 
 let rect (t : t) id = Hashtbl.find_opt t.rects id
 

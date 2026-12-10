@@ -98,6 +98,10 @@ val is_editable_text_kind : string -> bool
 
 val ext_id : t -> int -> string option
 val parent : t -> int -> int option
+
+(** Parent id, or zero at the root/for a missing node. This sentinel
+    form avoids an option allocation in frame-hot paint paths. *)
+val parent_id : t -> int -> int
 val children : t -> int -> node list
 val child_ids : t -> int -> int list
 val child_count : t -> int -> int
