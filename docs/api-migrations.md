@@ -1,5 +1,59 @@
 # LUI API migration guide
 
+### Slider minimum, maximum, and step values
+
+`Lui_elements.slider` accepts optional `~min`, `~max`, and `~step` float
+arguments. The values use the same units as `~value` and default to the
+previous normalized range of `0.0` to `1.0` with a keyboard step of `0.05`:
+
+```ocaml
+slider ~label:"Width" ~value:160. ~min:100. ~max:1024. ~step:1.
+  ~on_change:(fun width -> set_width width) []
+```
+
+Native keyboard and pointer input, native painting, web, Apple and Android
+renderers, and JSON view construction all honor these properties. Existing
+normalized sliders need no migration.
+
+### Mutable glyph positions
+
+`Lui_scene.glyph` geometry now lives in its `gbox` field, a
+`Lui_scene.glyph_box` record with mutable `gx` and `gy` fields. Retained
+paint uses that ownership to move already-shaped glyphs without boxing
+every coordinate write. Constructors must populate `gbox` and the glyph's
+`gid` identity with `Lui_scene.new_glyph_id ()`; GPU compilation uses the
+identity to track the same logical glyph across movement. Code that copies
+a glyph as an independent visual instance must copy the box as well;
+`Lui_scene.copy_glyph` does this while preserving `gid`. Use a fresh `gid`
+only when the copy represents a different logical glyph.
+
+### GPU instance rectangles
+
+`Lui_gpu.instance.rect` is now a mutable all-float record of type
+`Lui_gpu.mf4` instead of a tuple. Renderers that only pack instances need
+no migration because `Lui_gpu.pack_instance` and `frame` already handle
+the representation. Renderers that inspect rectangles should read `m0`,
+`m1`, `m2`, and `m3` for x, y, width, and height, or use
+`Lui_gpu.instance_rect` where allocating a tuple is acceptable. For
+example, replace `let x, y, w, h = instance.rect` with
+`let x = instance.rect.m0 and y = instance.rect.m1
+and w = instance.rect.m2 and h = instance.rect.m3`.
+
+### Direct native property probes
+
+`Lui_store` adds `mem_prop` and `string_prop_equal` for hot-path
+existence and string-equality checks that do not allocate an option
+for the property value. Existing `prop` and `string_prop` readers are
+unchanged; use the new probes only when the caller does not need the
+value itself.
+
+### Toast presence probe
+
+`Lui_store.has_toasts` reports whether any retained toast node exists.
+It lets window hosts skip toast hover/focus maintenance on frames with
+no toasts; `iter_toasts` behavior is unchanged.
+
+
 ### Menu control keyboard ownership
 
 When focus is inside custom menu content that is not a `menu-item` or
