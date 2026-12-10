@@ -151,7 +151,7 @@ enum LUIWireValue: Decodable, Equatable {
     func matches(_ property: LUIProperty, on kind: LUINodeKind) -> Bool {
         switch property {
         case .layer: return intValue != nil
-        case .focusWithinEnabled, .pointerDownEnabled, .clampToOverlay:
+        case .focusWithinEnabled, .pointerDownEnabled, .clampToOverlay, .frameEnabled:
             return boolValue != nil
         case .virtualTotalCount:
             return intValue.map { $0 >= 0 } ?? false
