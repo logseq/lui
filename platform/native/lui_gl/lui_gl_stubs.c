@@ -99,7 +99,11 @@ static void *lui_gl_proc(const char *name)
   HMODULE library = GetModuleHandleA("opengl32.dll");
   typedef PROC (WINAPI *get_proc_fn)(LPCSTR);
   get_proc_fn get_proc = library ? (get_proc_fn)GetProcAddress(library, "wglGetProcAddress") : NULL;
-  return get_proc ? (void *)get_proc(name) : NULL;
+  void *proc = get_proc ? (void *)get_proc(name) : NULL;
+  /* wglGetProcAddress only serves extension entry points. Core OpenGL
+     1.1 calls such as glEnable and glViewport are exported by the DLL. */
+  if (!proc && library) proc = (void *)GetProcAddress(library, name);
+  return proc;
 #else
   return dlsym(RTLD_DEFAULT, name);
 #endif
