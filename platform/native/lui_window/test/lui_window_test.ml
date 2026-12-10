@@ -4856,6 +4856,26 @@ let test_menu_custom_control_keys () =
   Alcotest.(check bool) "focused menu item activates after list navigation" true
     (List.mem (Press 3) (press_actions (Assembly.handle asm (key Input.Return))))
 
+let test_context_menu_highlight_activation_after_focus () =
+  let asm =
+    assembly_of
+      [ CreateNode (1, Root); CreateNode (2, ContextMenu);
+        CreateNode (3, MenuItem); CreateNode (4, MenuItem);
+        InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 4, 1);
+        SetProp (2, HeightValue, IntValue 100);
+        SetProp (3, TextValue, StringValue "First");
+        SetProp (3, HeightValue, IntValue 30);
+        SetProp (4, TextValue, StringValue "Second");
+        SetProp (4, HeightValue, IntValue 30) ]
+  in
+  let ui = Assembly.ui asm and store = Assembly.store asm in
+  ignore (Assembly.repaint asm);
+  Ui.set_focused ui store 3;
+  ignore (Assembly.handle asm (key Input.Arrow_down));
+  Alcotest.(check int) "context-menu arrow moves highlight" 4 (Ui.hl_item ui);
+  Alcotest.(check bool) "context-menu activation uses moved highlight" true
+    (List.mem (Press 4) (press_actions (Assembly.handle asm (key Input.Return))))
+
 let test_assembly_menu_keyboard () =
   List.iter
     (fun (kind, props) ->
@@ -6073,7 +6093,9 @@ let () =
           Alcotest.test_case "controlled textarea" `Quick test_controlled_textarea;
           Alcotest.test_case "reveal controlled caret" `Quick test_reveal_textarea_caret;
           Alcotest.test_case "control keys" `Quick test_control_keys;
-          Alcotest.test_case "menu custom control keys" `Quick test_menu_custom_control_keys ] );
+          Alcotest.test_case "menu custom control keys" `Quick test_menu_custom_control_keys;
+          Alcotest.test_case "context menu focused highlight activation" `Quick
+            test_context_menu_highlight_activation_after_focus ] );
       ( "list",
         [ Alcotest.test_case "typeahead" `Quick test_list_typeahead;
           Alcotest.test_case "focused typeahead" `Quick test_focused_list_typeahead;
