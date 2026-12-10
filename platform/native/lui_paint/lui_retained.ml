@@ -742,9 +742,11 @@ let rec mark_geom_kids rt = function
 
 let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
     ~alpha_in ~clip_in =
-  (* Repaints conservatively invalidate pieces; only the pure-translation
-     reuse path below clears this again. Size/context changes can keep the
-     same geometry-only mark while requiring fresh chrome ops. *)
+  (* Geometry-only repaints invalidate pieces conservatively. Preserve an
+     existing stale flag, though: a child-order rebuild may coincide with
+     the parent's pure translation, and translation must not erase that
+     structural invalidation. *)
+  let pieces_were_stale = f.pieces_stale in
   f.pieces_stale <- true;
   let old_alpha = f.alpha_out and old_cp = f.child_parent
   and old_clip = f.clip_out in
@@ -873,7 +875,7 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
         (* [alpha_out], [show_kids] and the piece list stand: the cached
            ops were painted under them and a geom-only mark cannot have
            moved the alpha channel. *)
-        f.pieces_stale <- false;
+        f.pieces_stale <- pieces_were_stale;
         f.repaint <- false;
         f.hard <- false;
         rt.stat_fast <- rt.stat_fast + 1
