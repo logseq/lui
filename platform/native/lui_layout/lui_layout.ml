@@ -2422,22 +2422,26 @@ let absolute_reader ?capacity:_ (t : t) =
         g.agr.agr_x <- 0.; g.agr.agr_y <- 0.; g.agr.agr_w <- 0.; g.agr.agr_h <- 0.
       end else begin
         let owner = Hashtbl.find t.owner id in
-        let hidden, px, py =
-          if owner = frame_id then false, frame.Lui_flex.x, frame.Lui_flex.y
-          else
-            let parent = read owner in
-            parent.ag_hidden, parent.agr.agr_x, parent.agr.agr_y
-        in
-        if hidden then begin
-          g.ag_hidden <- true;
-          g.agr.agr_x <- 0.; g.agr.agr_y <- 0.; g.agr.agr_w <- 0.; g.agr.agr_h <- 0.
-        end else begin
+        if owner = frame_id then begin
           let local = Lui_flex.layout node in
           g.ag_hidden <- false;
-          g.agr.agr_x <- px +. local.Lui_flex.x;
-          g.agr.agr_y <- py +. local.Lui_flex.y;
+          g.agr.agr_x <- frame.Lui_flex.x +. local.Lui_flex.x;
+          g.agr.agr_y <- frame.Lui_flex.y +. local.Lui_flex.y;
           g.agr.agr_w <- local.Lui_flex.w;
           g.agr.agr_h <- local.Lui_flex.h
+        end else begin
+          let parent = read owner in
+          if parent.ag_hidden then begin
+            g.ag_hidden <- true;
+            g.agr.agr_x <- 0.; g.agr.agr_y <- 0.; g.agr.agr_w <- 0.; g.agr.agr_h <- 0.
+          end else begin
+            let local = Lui_flex.layout node in
+            g.ag_hidden <- false;
+            g.agr.agr_x <- parent.agr.agr_x +. local.Lui_flex.x;
+            g.agr.agr_y <- parent.agr.agr_y +. local.Lui_flex.y;
+            g.agr.agr_w <- local.Lui_flex.w;
+            g.agr.agr_h <- local.Lui_flex.h
+          end
         end
       end
     end;
