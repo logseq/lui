@@ -1,5 +1,20 @@
 # LUI API migration guide
 
+### Slider minimum, maximum, and step values
+
+`Lui_elements.slider` accepts optional `~min`, `~max`, and `~step` float
+arguments. The values use the same units as `~value` and default to the
+previous normalized range of `0.0` to `1.0` with a keyboard step of `0.05`:
+
+```ocaml
+slider ~label:"Width" ~value:160. ~min:100. ~max:1024. ~step:1.
+  ~on_change:(fun width -> set_width width) []
+```
+
+Native keyboard and pointer input, native painting, the web range input, and
+JSON view construction all honor these properties. Existing normalized
+sliders need no migration.
+
 ### Application zoom shortcuts in WebView2
 
 Register a host callback if Ctrl+Plus/Equals, Ctrl+Minus and Ctrl+0 should
