@@ -1,5 +1,17 @@
 # LUI API migration guide
 
+### Wheel scroll target locking
+
+The native window input handler memoizes the wheel hit-test result across
+a continuous scroll burst: while the pointer position and store revision
+are unchanged, consecutive `Wheel`/`Wheel_mods` events reuse the first
+event's hit path instead of re-walking the tree, expiring 300 ms after
+the last event. This matches native scroll-gesture target locking. Most
+applications need no migration; code that depends on mid-burst
+re-targeting under a stationary pointer (e.g. nested scrollports that
+scroll themselves out from under the pointer) now re-targets only after
+the burst pauses, the pointer moves, or the store changes.
+
 ### Metal window presentation
 
 Native hosts that do not read pixels from their window can pass

@@ -605,6 +605,11 @@ module Ui = struct
     mutable gesture : Lui_gesture.state;
     mutable scroll : Lui_scroll.state;
     mutable scroll_clock_ms : float;
+    (* Burst-scoped wheel hit memo: high-frequency wheel input re-walks the
+       tree per event only to find the same scroll target under a stationary
+       pointer. The target is locked like a native scroll gesture and
+       re-resolved after the burst pauses. *)
+    mutable wheel_hit : (float * float * int * float * int list) option;
     scrollbar_deadlines : (int, float) Hashtbl.t;
     toast_timers : (int, toast_timer) Hashtbl.t;
     mutable toast_rev : int;
@@ -684,6 +689,7 @@ module Ui = struct
       gesture = Lui_gesture.initial;
       scroll = Lui_scroll.initial;
       scroll_clock_ms = 0.;
+      wheel_hit = None;
       scrollbar_deadlines = Hashtbl.create 8;
       toast_timers = Hashtbl.create 4;
       toast_rev = -1;
@@ -1696,6 +1702,28 @@ module Ui = struct
 
   let handle ?spatial ?(on_component_input = fun () -> ()) t store rects input =
     let hit_path = Lui_query.hit_path ~hidden:t.fit_child_hidden in
+    (* The scroll target under a stationary pointer stays fixed across a
+       wheel burst, like a native scroll gesture. Re-resolve after 300 ms
+       of quiet, on pointer movement, or when a store edit reflows the
+       content — the revision check keeps the memo honest without
+       re-walking the tree per event. *)
+    let wheel_hit t ?spatial store rects =
+      let sx, sy = Lui_pointer.position t.pointer in
+      let x, y = sx *. t.scale, sy *. t.scale in
+      let revision = Lui_store.revision store in
+      match t.wheel_hit with
+      | Some (px, py, prev_revision, deadline, path)
+        when px = x && py = y && prev_revision = revision
+             && t.scroll_clock_ms < deadline ->
+          (* The lock covers the whole burst: each wheel event extends it,
+             so continuous scrolling never re-targets mid-gesture. *)
+          t.wheel_hit <- Some (px, py, prev_revision, t.scroll_clock_ms +. 300., path);
+          path
+      | _ ->
+        let path = hit_path ?spatial store rects ~x ~y in
+        t.wheel_hit <- Some (x, y, revision, t.scroll_clock_ms +. 300., path);
+        path
+    in
     (match input with
      | Input.Key_down (key, _, false) ->
          t.held_text_activation_keys <-
@@ -2353,11 +2381,7 @@ module Ui = struct
        end
      | Input.Resize (w, h) -> acts := Resize_host (w, h) :: !acts
      | Input.Wheel (dx, dy) ->
-       let sx, sy = Lui_pointer.position t.pointer in
-       let path =
-         hit_path ?spatial store rects ~x:(sx *. t.scale)
-           ~y:(sy *. t.scale)
-       in
+       let path = wheel_hit t ?spatial store rects in
        let s', m =
          Lui_scroll.wheel (senv t) store t.scroll ~path
            ~scale:t.scale ~dx ~dy ~mods:Lui_input.mods_none
@@ -2365,11 +2389,7 @@ module Ui = struct
        set_scroll t s';
        run m
      | Input.Wheel_mods (dx, dy, mods) ->
-       let sx, sy = Lui_pointer.position t.pointer in
-       let path =
-         hit_path ?spatial store rects ~x:(sx *. t.scale)
-           ~y:(sy *. t.scale)
-       in
+       let path = wheel_hit t ?spatial store rects in
        let s', m =
          Lui_scroll.wheel (senv t) store t.scroll ~path
            ~scale:t.scale ~dx ~dy ~mods:(conv_mods mods)
