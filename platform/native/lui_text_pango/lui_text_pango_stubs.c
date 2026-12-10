@@ -1025,11 +1025,21 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
   (void)vshade;
 
   /* The invisible glyph Pango emits (e.g. the space ending a wrapped
-     line) is not a font glyph. Pango encodes missing glyphs as virtual
-     ids; paint the face's .notdef glyph instead so unsupported text is
-     visible rather than blank. */
+     line) is not a font glyph. Missing glyphs are virtual ids carrying
+     their character; characters whose Unicode role is invisible keep
+     that role instead of gaining a fallback box. */
   if (id == PANGO_GLYPH_EMPTY) CAMLreturn(Val_int(0));
-  if ((id & PANGO_GLYPH_UNKNOWN_FLAG) != 0) id = 0;
+  int missing = (id & PANGO_GLYPH_UNKNOWN_FLAG) != 0;
+  if (missing) {
+    gunichar ch = id & ~PANGO_GLYPH_UNKNOWN_FLAG;
+    GUnicodeType type = g_unichar_type(ch);
+    if (pango_is_zero_width(ch) || type == G_UNICODE_CONTROL ||
+        type == G_UNICODE_FORMAT || type == G_UNICODE_LINE_SEPARATOR ||
+        type == G_UNICODE_PARAGRAPH_SEPARATOR ||
+        type == G_UNICODE_SPACE_SEPARATOR) {
+      CAMLreturn(Val_int(0));
+    }
+  }
   if (!PANGO_IS_CAIRO_FONT(h->font)) CAMLreturn(Val_int(0));
 
   cairo_scaled_font_t *src =
@@ -1069,10 +1079,25 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
 
   cairo_glyph_t g = { .index = id, .x = 0, .y = 0 };
   cairo_text_extents_t ext;
-  cairo_scaled_font_glyph_extents(sf, &g, 1, &ext);
-  if (ext.width <= 0 || ext.height <= 0) {
-    cairo_scaled_font_destroy(sf);
-    CAMLreturn(Val_int(0));
+  if (missing) {
+    /* A missing glyph is not necessarily present as a visible .notdef
+       outline in the resolved face. Draw a simple fallback box instead:
+       visible on every font and close to the browser's missing-glyph
+       affordance. [h->size] is in points and [s] is device pixels per
+       point, so these extents are already in device units. */
+    double em = h->size * s;
+    ext.width = fmax(4.0, em * 0.55);
+    ext.height = fmax(6.0, em * 0.78);
+    ext.x_bearing = 0.;
+    ext.y_bearing = -ext.height;
+    ext.x_advance = ext.width;
+    ext.y_advance = 0.;
+  } else {
+    cairo_scaled_font_glyph_extents(sf, &g, 1, &ext);
+    if (ext.width <= 0 || ext.height <= 0) {
+      cairo_scaled_font_destroy(sf);
+      CAMLreturn(Val_int(0));
+    }
   }
 
   int subpixel = aa == CAIRO_ANTIALIAS_SUBPIXEL && !color_font;
@@ -1092,9 +1117,21 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
     cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, hgt);
   g.x = dx - (double)left;
   g.y = -(double)top;
-  /* Cairo's cached grayscale masks snap to integer x coordinates.
-     Filling the outline preserves the atlas slot's fractional x. */
-  if (!(gray_outline && lui_draw_gray_outline(surface, sf, &g))) {
+  if (missing) {
+    cairo_t *cr = cairo_create(surface);
+    double line_width = fmax(1.0, fmin(ext.width, ext.height) / 10.0);
+    cairo_set_source_rgba(cr, 1., 1., 1., 1.);
+    cairo_set_line_width(cr, line_width);
+    cairo_rectangle(cr,
+                    g.x + ext.x_bearing + line_width / 2.0,
+                    g.y + ext.y_bearing + line_width / 2.0,
+                    ext.width - line_width,
+                    ext.height - line_width);
+    cairo_stroke(cr);
+    cairo_destroy(cr);
+  } else if (!(gray_outline && lui_draw_gray_outline(surface, sf, &g))) {
+    /* Cairo's cached grayscale masks snap to integer x coordinates.
+       Filling the outline preserves the atlas slot's fractional x. */
     cairo_t *cr = cairo_create(surface);
     cairo_set_scaled_font(cr, sf);
     cairo_set_source_rgba(cr, 1., 1., 1., 1.);

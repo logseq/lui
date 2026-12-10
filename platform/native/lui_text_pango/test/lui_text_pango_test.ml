@@ -303,6 +303,11 @@ let test_rasterize_missing_glyph () =
   | Some b -> Alcotest.(check bool) "missing glyph has ink" true (ink_count b > 0)
   | None -> Alcotest.fail "missing glyph must not disappear"
 
+let test_rasterize_invisible_missing_glyph () =
+  match rasterize sys (0x10000000 lor 0x2028) with
+  | None -> ()
+  | Some _ -> Alcotest.fail "line separator must stay invisible"
+
 let test_rasterize_determinism () =
   let f = create ~families:[ "DejaVu Sans" ] ~size:20. () in
   let id = glyph_id_of f 'e' in
@@ -999,6 +1004,8 @@ let () =
           test_case "subpixel coverage" `Quick
             test_rasterize_subpixel_coverage;
           test_case "missing glyph" `Quick test_rasterize_missing_glyph;
+          test_case "invisible missing glyph" `Quick
+            test_rasterize_invisible_missing_glyph;
           test_case "determinism" `Quick test_rasterize_determinism;
           test_case "subpixel" `Quick test_rasterize_subpixel;
           test_case "gray fractional position" `Quick test_rasterize_gray_fractional_position;
