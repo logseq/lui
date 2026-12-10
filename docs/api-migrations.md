@@ -33,6 +33,12 @@ for the property value. Existing `prop` and `string_prop` readers are
 unchanged; use the new probes only when the caller does not need the
 value itself.
 
+### Toast presence probe
+
+`Lui_store.has_toasts` reports whether any retained toast node exists.
+It lets window hosts skip toast hover/focus maintenance on frames with
+no toasts; `iter_toasts` behavior is unchanged.
+
 ### Wheel scroll target locking
 
 The native window input handler memoizes the wheel hit-test result across

@@ -353,6 +353,7 @@ let find_identifier t identifier = Hashtbl.find_opt t.identifiers identifier
 let iter_anchor_targets t f = Hashtbl.iter (fun id _ -> f id) t.anchor_targets
 let iter_tooltips t f = Hashtbl.iter (fun id _ -> f id) t.tooltips
 let iter_toasts t f = Hashtbl.iter (fun id _ -> f id) t.toasts
+let has_toasts t = Hashtbl.length t.toasts > 0
 
 let forget_identifier t node =
   match Hashtbl.find_opt node.props "accessibility-identifier" with

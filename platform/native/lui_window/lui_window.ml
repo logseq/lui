@@ -1052,14 +1052,16 @@ module Ui = struct
     let active id =
       kind_name store id = "toast" && Lui_focus.chain_visible store id
       && not (Lui_store.inert_in_chain store id) in
-    let hovered_toast =
-      if pointer_in_window then toast_ancestor store (hovered t) else None
-    and focused_toast = toast_ancestor store (Lui_focus.focused t.focus) in
     let duration id =
       Option.value ~default:5000 (Lui_store.int_prop store id "duration") in
     Hashtbl.filter_map_inplace (fun id timer ->
       if active id && duration id = timer.duration then Some timer else None)
       t.toast_timers;
+    if not (Lui_store.has_toasts store) then []
+    else begin
+    let hovered_toast =
+      if pointer_in_window then toast_ancestor store (hovered t) else None
+    and focused_toast = toast_ancestor store (Lui_focus.focused t.focus) in
     let actions = ref [] in
     Lui_store.iter_toasts store (fun id ->
       let duration = duration id in
@@ -1080,6 +1082,7 @@ module Ui = struct
         Hashtbl.replace t.toast_timers id timer
       end);
     List.rev !actions
+    end
 
   let next_input_deadline t =
     let initial =

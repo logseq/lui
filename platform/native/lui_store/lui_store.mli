@@ -56,6 +56,9 @@ val iter_tooltips : t -> (int -> unit) -> unit
 val iter_toasts : t -> (int -> unit) -> unit
 (** Visit retained toast nodes without walking the full tree. *)
 
+val has_toasts : t -> bool
+(** Whether any retained toast node is present. *)
+
 val find_opt : t -> int -> node option
 val mem : t -> int -> bool
 val node_id : node -> int
