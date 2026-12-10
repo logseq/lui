@@ -389,21 +389,27 @@ let opaque_instance (i : Lui_gpu.instance) =
   let zero = (0., 0., 0., 0.) in
   let aligned (x, y, w, h) =
     List.for_all (fun v -> Float.is_finite v && v = Float.floor v) [x; y; w; h] in
+  let aligned_rect (r : Lui_gpu.mf4) =
+    Float.is_finite r.m0 && r.m0 = Float.floor r.m0
+    && Float.is_finite r.m1 && r.m1 = Float.floor r.m1
+    && Float.is_finite r.m2 && r.m2 = Float.floor r.m2
+    && Float.is_finite r.m3 && r.m3 = Float.floor r.m3
+  in
   let kind, _, paint, opacity = i.params in
   let _, _, _, alpha = i.color in
   kind = Lui_gpu.kind_fill && paint = 0. && opacity = 1. && alpha = 1.
   && i.uv = zero && i.radii = zero
   && i.clip_radii = zero && i.clip2_radii = zero && i.clip3_radii = zero
-  && aligned i.rect && aligned i.clip && aligned i.clip2 && aligned i.clip3
+  && aligned_rect i.rect && aligned i.clip && aligned i.clip2 && aligned i.clip3
 
 let outset_scissors (i : Lui_gpu.instance) (sc : Lui_gpu.scissor) =
   let kind, inset, _, _ = i.params in
   let _,_,_,alpha = i.color in
   let x,y,w,h =
     if kind = Lui_gpu.kind_fill && alpha = 0. then
-      let x,y,w,h = i.rect in
       let top,right,bottom,left = i.uv in
-      x +. left, y +. top, w -. left -. right, h -. top -. bottom
+      i.rect.m0 +. left, i.rect.m1 +. top,
+      i.rect.m2 -. left -. right, i.rect.m3 -. top -. bottom
     else i.uv in
   let transparent_border = kind = Lui_gpu.kind_fill && alpha = 0.
     && let _,_,paint,_ = i.params in paint = 0. in
@@ -438,7 +444,7 @@ let fill_interior (i : Lui_gpu.instance) (sc : Lui_gpu.scissor) =
         right=min sc.right (int_of_float (Float.floor (x +. w -. margin)));
         bottom=min sc.bottom (int_of_float (Float.floor (y +. h -. margin))) } in
     let inner = List.fold_left inset sc
-      [i.rect,i.radii; i.clip,i.clip_radii; i.clip2,i.clip2_radii; i.clip3,i.clip3_radii] in
+      [(Lui_gpu.instance_rect i),i.radii; i.clip,i.clip_radii; i.clip2,i.clip2_radii; i.clip3,i.clip3_radii] in
     if inner.left >= inner.right || inner.top >= inner.bottom then None else Some inner
 
 let render_with ~present (t : t) (s : Lui_scene.t) : unit =
@@ -470,8 +476,8 @@ let render_with ~present (t : t) (s : Lui_scene.t) : unit =
         | Some previous when previous == current -> ()
         | Some _ | None -> textures_changed := true) batches;
     if t.frame = 30 && Sys.getenv_opt "LUI_METAL_DEBUG" = Some "1" then
-      List.iter (fun (b : Lui_gpu.batch) -> List.iter (fun (i : Lui_gpu.instance) ->
-        let x,y,w,h = i.rect in
+      List.iter (fun (b : Lui_gpu.batch) -> Array.iter (fun (i : Lui_gpu.instance) ->
+        let x,y,w,h = Lui_gpu.instance_rect i in
         if w *. h > 100000. then
           let k,_,_,_ = i.params in
           Printf.eprintf "large: kind=%.0f opaque=%b %.0f,%.0f %.0fx%.0f\n%!"
@@ -479,7 +485,7 @@ let render_with ~present (t : t) (s : Lui_scene.t) : unit =
           let a,b,c,d = i.radii in let ca,cb,cc,cd = i.color in
           let ba,bb,bc,bd = i.uv in
           Printf.eprintf "  radii=%g,%g,%g,%g color=%g,%g,%g,%g border=%g,%g,%g,%g\n%!"
-            a b c d ca cb cc cd ba bb bc bd) b.instances) batches;
+            a b c d ca cb cc cd ba bb bc bd) (Array.sub b.instances 0 b.instance_count)) batches;
     (* Drop the image textures unseen for 64 frames. *)
     Hashtbl.filter_map_inplace
       (fun _i (m : mtex) ->
@@ -518,18 +524,21 @@ let render_with ~present (t : t) (s : Lui_scene.t) : unit =
                   let draw first count pipe = draw_at sc first count pipe in
                   if b.hole || b.fx <> None then [draw first count pipe]
                   else begin
-                    let rec runs offset current length acc = function
-                      | [] -> List.rev (if length = 0 then acc else draw offset length current :: acc)
-                      | (instance : Lui_gpu.instance) :: rest ->
+                    let instances = b.instances in
+                    let rec runs i offset current length acc =
+                      if i >= b.instance_count then
+                        List.rev (if length = 0 then acc else draw offset length current :: acc)
+                      else begin
+                        let instance = instances.(i) in
                         let kind, _, _, _ = instance.params in
                         let next = if opaque_instance instance then t.pipe_opaque
                           else if kind = Lui_gpu.kind_fill then t.pipe_fill
                           else if kind = Lui_gpu.kind_mask_glyph then t.pipe_mask else pipe in
                         let strips = outset_scissors instance sc in
+                        let index = first + i in
                         match fill_interior instance sc with
                         | Some inner when next != t.pipe_opaque ->
                           let acc = if length = 0 then acc else draw offset length current :: acc in
-                          let index = offset + length in
                           let strips =
                             [ {sc with bottom=inner.top}; {sc with top=inner.bottom};
                               {sc with top=inner.top; bottom=inner.bottom; right=inner.left};
@@ -542,17 +551,17 @@ let render_with ~present (t : t) (s : Lui_scene.t) : unit =
                           let acc = List.fold_left (fun acc strip ->
                             if strip.Lui_gpu.left < strip.right && strip.top < strip.bottom
                             then draw_at strip index 1 next :: acc else acc) acc strips in
-                          runs (index + 1) pipe 0 acc rest
+                          runs (i + 1) (index + 1) pipe 0 acc
                         | Some _ | None -> if strips <> [sc] then begin
                           let acc = if length = 0 then acc else draw offset length current :: acc in
-                          let index = offset + length in
                           let acc = List.fold_left (fun acc strip -> draw_at strip index 1 next :: acc) acc strips in
-                          runs (index + 1) pipe 0 acc rest
+                          runs (i + 1) (index + 1) pipe 0 acc
                         end else if length = 0 || next == current then
-                          runs offset next (length + 1) acc rest
-                        else runs (offset + length) next 1 (draw offset length current :: acc) rest
+                          runs (i + 1) offset next (length + 1) acc
+                        else runs (i + 1) index next 1 (draw offset length current :: acc)
+                      end
                     in
-                    runs first pipe 0 [] b.instances
+                    runs 0 first pipe 0 []
                   end
               | None -> [] )
            batches |> List.fold_left (fun acc draws -> List.rev_append draws acc) [] |> List.rev)

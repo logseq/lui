@@ -142,7 +142,7 @@ let test_parity name build expect () =
                  Printf.printf " %g" v)
                f;
              print_newline ())
-           b.Lui_gpu.instances)
+           (Array.to_list (Array.sub b.Lui_gpu.instances 0 b.Lui_gpu.instance_count)))
        (Lui_gpu.build s)
    | _ -> ());
   with_vk s.width s.height (fun r ->

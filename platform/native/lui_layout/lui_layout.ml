@@ -71,6 +71,7 @@ type vlist = {
   rows : (int, vrow) Hashtbl.t;   (* index → mounted row subtree *)
   nodes : (int, Lui_flex.node) Hashtbl.t; (* store id → flex node, rows *)
   mutable mounted_ids : int list; (* ids whose rects are registered *)
+  collect_seen : (int, unit) Hashtbl.t; (* reusable membership for rect collection *)
   mutable key_index : (string, int) Hashtbl.t option; (* lazy key → index *)
   mutable id_index : (int, int) Hashtbl.t option; (* lazy store id → index *)
   mutable built_cross : float; (* cross size the mounted rows laid out at *)
@@ -103,11 +104,39 @@ type pkid = { raw : int; mutable gens : int list }
    [pkids]. Real store ids are >= 0. *)
 let frame_id = -1
 
+type absolute_geom_rect = {
+  mutable agr_x : float;
+  mutable agr_y : float;
+  mutable agr_w : float;
+  mutable agr_h : float;
+}
+
+(* Geometry stays in an all-float record so refreshing a node does not box
+   every coordinate; hidden/generation bookkeeping lives in the outer record. *)
+type absolute_geom = {
+  agr : absolute_geom_rect;
+  mutable ag_hidden : bool;
+  mutable ag_gen : int;
+}
+
+type rect_scratch = {
+  mutable rs_x : float;
+  mutable rs_y : float;
+  mutable rs_w : float;
+  mutable rs_h : float;
+}
+
 type table = {
   mutable rows : int array array;
   mutable natural : float array option;
   mutable minima : float array;
   mutable assigned_width : float;
+}
+
+type placement_entry = {
+  mutable pe_rect : Lui_scene.rect;
+  mutable pe_positioned : bool;
+  mutable pe_placement : Lui_paint.placement;
 }
 
 type t = {
@@ -118,6 +147,10 @@ type t = {
   nodes : (int, Lui_flex.node) Hashtbl.t; (* store id → flex node *)
   applied : (int, Lui_flex.style) Hashtbl.t; (* store id → applied style *)
   rects : (int, Lui_scene.rect) Hashtbl.t;
+  placements : (int, placement_entry) Hashtbl.t;
+  rect_scratch : rect_scratch;
+  ageoms : (int, absolute_geom) Hashtbl.t;
+  mutable ageom_gen : int;
   vlists : (int, vlist) Hashtbl.t; (* store id → virtual-list state *)
   mutable vctx : saved_ctx option; (* inputs of the last full sync *)
   (* Store ids whose produced subtree needs a rect re-read after the
@@ -178,6 +211,10 @@ let create () =
     nodes = Hashtbl.create 64;
     applied = Hashtbl.create 64;
     rects = Hashtbl.create 64;
+    placements = Hashtbl.create 64;
+    rect_scratch = { rs_x = 0.; rs_y = 0.; rs_w = 0.; rs_h = 0. };
+    ageoms = Hashtbl.create 64;
+    ageom_gen = 0;
     vlists = Hashtbl.create 4;
     vctx = None;
     rect_dirty = Hashtbl.create 16;
@@ -457,7 +494,7 @@ let scroll_kind = function
   | "scroll" | "list" | "virtual-list" -> true
   | _ -> false
 
-let has_prop store id name = Lui_store.prop store id name <> None
+let has_prop store id name = Lui_store.mem_prop store id name
 
 (* Popups carrying explicit inset/position edges keep them; everything
    else in the family goes through [refine_popups]: anchor props place
@@ -1036,6 +1073,7 @@ let vlist_state ctx id =
         rows = Hashtbl.create 16;
         nodes = Hashtbl.create 64;
         mounted_ids = [];
+        collect_seen = Hashtbl.create 64;
         key_index = None;
         id_index = None;
         built_cross = 0.;
@@ -1179,7 +1217,10 @@ let status_of ctx id =
   else if display_contents ctx.store id then N_contents
   else N_normal
 
-let pkids_of ctx p = Option.value ~default:[] (Hashtbl.find_opt ctx.pkids p)
+let pkids_of ctx p =
+  match Hashtbl.find ctx.pkids p with
+  | produced -> produced
+  | exception Not_found -> []
 
 (* Produced gens from mirror state only — never builds. *)
 let peek_produced ctx id =
@@ -1701,6 +1742,16 @@ let anchored_xy ?resolved_side ctx store sid ar (prp : Lui_flex.rect) =
    the child's layout position), so the center of the border box is
    [parent.w/2 - border - margin]. *)
 let refine_popups ?fixed ctx =
+  let fixed_present =
+    match fixed with
+    | Some entries -> entries <> []
+    | None ->
+      Hashtbl.fold
+        (fun id _ acc ->
+          acc || Lui_store.string_prop_equal ctx.store id "position" "fixed")
+        ctx.nodes false
+  in
+  if !(ctx.popups) = [] && not fixed_present then [] else begin
   (* Bottom y of the last placed toast per containing block, so a
      viewport's toasts stack downward like the web viewport. *)
   let toast_next = Hashtbl.create 2 in
@@ -2322,6 +2373,7 @@ let refine_popups ?fixed ctx =
      as toast stacking cannot drift. *)
   List.iter visit ordered;
   fixed_entries
+  end
 
 (* Union of the frame children's absolute rect edges — the extent the
    laid-out content actually occupies. *)
@@ -2335,51 +2387,107 @@ let extent_of root : float * float =
 
 (* ---------- layout ---------- *)
 
-(* The snap boundary of the pixel-snapping contract: flex math stays
-   fractional, the exported rect is edge-snapped once here so paint,
-   hit-test, scroll extents and damage bounds all share the same
-   device-pixel geometry. *)
-let scene_rect (r : Lui_flex.rect) : Lui_scene.rect =
-  Lui_scene.rect_snap { x = r.x; y = r.y; w = r.w; h = r.h }
-
 (* Re-read [id]'s absolute rect into [t.rects], marking it changed when
      it differs from what consumers last saw. *)
-let update_rect (t : t) id r =
-  let r' = scene_rect r in
-  (match Hashtbl.find t.rects id with
-   | old when old = r' -> ()
-   | _ | exception Not_found -> Hashtbl.replace t.rect_changed id ());
-  Hashtbl.replace t.rects id r'
+let commit_rect_scratch (t : t) id =
+  let scratch = t.rect_scratch in
+  match Hashtbl.find t.rects id with
+  | old when old.Lui_scene.x = scratch.rs_x && old.Lui_scene.y = scratch.rs_y
+             && old.Lui_scene.w = scratch.rs_w && old.Lui_scene.h = scratch.rs_h -> ()
+  | _ ->
+    Hashtbl.replace t.rect_changed id ();
+    Hashtbl.replace t.rects id
+      { Lui_scene.x = scratch.rs_x; y = scratch.rs_y;
+        w = scratch.rs_w; h = scratch.rs_h }
+  | exception Not_found ->
+    Hashtbl.replace t.rect_changed id ();
+    Hashtbl.replace t.rects id
+      { Lui_scene.x = scratch.rs_x; y = scratch.rs_y;
+        w = scratch.rs_w; h = scratch.rs_h }
 
-(* A private sentinel lets the geometry refresh cache hidden descendants
-   without allocating an option for every visible node. *)
-let hidden_rect : Lui_flex.rect = { x = 0.; y = 0.; w = 0.; h = 0. }
+let update_rect (t : t) id (r : Lui_flex.rect) =
+  (* Compare snapped edges through reusable scratch storage before
+     allocating the exported rect. Most refreshed nodes keep their
+     geometry across input frames; allocating a candidate rect for each
+     of them dominated layout allocation on large virtualized pages. *)
+  let scratch = t.rect_scratch in
+  scratch.rs_x <- Float.round r.Lui_flex.x;
+  scratch.rs_y <- Float.round r.Lui_flex.y;
+  scratch.rs_w <- Float.max 0.
+    (Float.round (r.Lui_flex.x +. r.Lui_flex.w) -. scratch.rs_x);
+  scratch.rs_h <- Float.max 0.
+    (Float.round (r.Lui_flex.y +. r.Lui_flex.h) -. scratch.rs_y);
+  commit_rect_scratch t id
 
-let absolute_reader ?capacity (t : t) =
-  let resolved = Hashtbl.create (Option.value ~default:(Hashtbl.length t.nodes) capacity) in
+let update_absolute_geom (t : t) id (g : absolute_geom) =
+  let scratch = t.rect_scratch in
+  scratch.rs_x <- Float.round g.agr.agr_x;
+  scratch.rs_y <- Float.round g.agr.agr_y;
+  scratch.rs_w <- Float.max 0.
+    (Float.round (g.agr.agr_x +. g.agr.agr_w) -. scratch.rs_x);
+  scratch.rs_h <- Float.max 0.
+    (Float.round (g.agr.agr_y +. g.agr.agr_h) -. scratch.rs_y);
+  commit_rect_scratch t id
+
+(* Absolute geometry scratch is persistent across refreshes, but every
+   entry carries the refresh generation that computed it. Reusing the
+   mutable storage avoids allocating two rect records and one hash node
+   for every visible node on every input frame; stale entries are never
+   read because a read either sees the current generation or recomputes
+   the whole owner chain first. *)
+let absolute_reader ?capacity:_ (t : t) =
+  t.ageom_gen <- t.ageom_gen + 1;
+  let generation = t.ageom_gen in
   let frame = Lui_flex.layout (Option.get t.root) in
   let rec read id =
-    match Hashtbl.find resolved id with
-    | rect -> rect
-    | exception Not_found ->
+    let g =
+      match Hashtbl.find t.ageoms id with
+      | g -> g
+      | exception Not_found ->
+        let g =
+          { agr = { agr_x = 0.; agr_y = 0.; agr_w = 0.; agr_h = 0. };
+            ag_hidden = false; ag_gen = 0 }
+        in
+        Hashtbl.add t.ageoms id g;
+        g
+    in
+    if g.ag_gen <> generation then begin
+      g.ag_gen <- generation;
       let node = Hashtbl.find t.nodes id in
-      let rect =
-        if Lui_flex.fit_child_hidden node then hidden_rect
-        else
-          let owner = Hashtbl.find t.owner id in
-          let parent = if owner=frame_id then frame else read owner in
-          if parent == hidden_rect then hidden_rect
-          else
-            (* Keep ancestor positions unsnapped until the rect is exported. *)
+      if Lui_flex.fit_child_hidden node then begin
+        g.ag_hidden <- true;
+        g.agr.agr_x <- 0.; g.agr.agr_y <- 0.; g.agr.agr_w <- 0.; g.agr.agr_h <- 0.
+      end else begin
+        let owner = Hashtbl.find t.owner id in
+        if owner = frame_id then begin
+          let local = Lui_flex.layout node in
+          g.ag_hidden <- false;
+          g.agr.agr_x <- frame.Lui_flex.x +. local.Lui_flex.x;
+          g.agr.agr_y <- frame.Lui_flex.y +. local.Lui_flex.y;
+          g.agr.agr_w <- local.Lui_flex.w;
+          g.agr.agr_h <- local.Lui_flex.h
+        end else begin
+          let parent = read owner in
+          if parent.ag_hidden then begin
+            g.ag_hidden <- true;
+            g.agr.agr_x <- 0.; g.agr.agr_y <- 0.; g.agr.agr_w <- 0.; g.agr.agr_h <- 0.
+          end else begin
             let local = Lui_flex.layout node in
-            {local with Lui_flex.x=parent.x +. local.x; y=parent.y +. local.y}
-      in
-      Hashtbl.add resolved id rect;
-      rect in
+            g.ag_hidden <- false;
+            g.agr.agr_x <- parent.agr.agr_x +. local.Lui_flex.x;
+            g.agr.agr_y <- parent.agr.agr_y +. local.Lui_flex.y;
+            g.agr.agr_w <- local.Lui_flex.w;
+            g.agr.agr_h <- local.Lui_flex.h
+          end
+        end
+      end
+    end;
+    g
+  in
   read
 
-let collect_rect t id rect =
-  if rect != hidden_rect then update_rect t id rect
+let collect_rect t id (g : absolute_geom) =
+  if not g.ag_hidden then update_absolute_geom t id g
   else if Hashtbl.mem t.rects id then begin
     Hashtbl.remove t.rects id;
     Hashtbl.replace t.rect_changed id ()
@@ -2460,6 +2568,8 @@ let rec purge ctx id =
   Hashtbl.remove ctx.sparent id;
   Hashtbl.remove ctx.owner id;
   Hashtbl.remove ctx.eng.rects id;
+  Hashtbl.remove ctx.eng.placements id;
+  Hashtbl.remove ctx.eng.ageoms id;
   Hashtbl.remove ctx.eng.flow_roots id;
   Hashtbl.remove ctx.eng.flow_owners id;
   (* A dropped rect is a geometry change too: paint consumers holding
@@ -2538,10 +2648,50 @@ let drop_vrow ctx (v : vlist) i (row : vrow) =
   List.iter (fun id -> Hashtbl.remove v.nodes id) row.rids;
   Hashtbl.remove v.rows i
 
+(* Build one mounted row. A row is a standalone flex tree measured
+   against the list's content width; its laid-out main extent refines
+   the model ([vlist_measure]). *)
+let build_vrow ctx store (v : vlist) i =
+  let cid = if i < Array.length v.kids then v.kids.(i) else -1 in
+  if cid >= 0 then begin
+    (* Row-local context: registrations land in the list's own node
+       table so [collect] stays a mirror-only pass. The shadow tables
+       are shared with the mirror — row roots point their [sparent] at
+       the list so incremental ops can find the row they belong to. *)
+    let rctx =
+      { ctx with
+        nodes = v.nodes;
+        applied = Hashtbl.create 8;
+        grids = ref [];
+        popups = ref [] }
+    in
+    let pairs =
+      build rctx ~owner_id:v.vid ~pkind:"virtual-list" ~pid:v.vid
+        ~index:i cid
+    in
+    Hashtbl.replace ctx.sparent cid v.vid;
+    let kids = List.map fst pairs in
+    let root =
+      match kids with
+      | [ n ] -> n
+      | _ -> Lui_flex.create kids
+    in
+    Lui_flex.compute_layout root ~width:v.cross_size
+      ~height:Lui_flex.undefined ();
+    refine_grids rctx ~relayout:(fun () ->
+      Lui_flex.compute_layout root ~width:v.cross_size
+        ~height:Lui_flex.undefined ());
+    let fixed = refine_popups rctx in
+    (if fixed <> [] || !(rctx.grids) <> [] || !(rctx.popups) <> [] then
+       Lui_flex.compute_layout root ~width:v.cross_size
+         ~height:Lui_flex.undefined ());
+    vlist_measure v i (Lui_flex.absolute_layout root).h;
+    Hashtbl.replace v.rows i
+      { rf = root; rids = Lui_store.preorder ~root:cid store }
+  end
+
 (* Mount the row subtrees for [first, last): drop the ones that left
-   the window, build the ones that entered. A row is a standalone flex
-   tree measured against the list's content width; its laid-out main
-   extent refines the model ([vlist_measure]). *)
+   the window, build the ones that entered. *)
 let build_vrows _t ctx store (v : vlist) ~first ~last =
   let stale = ref [] in
   Hashtbl.iter
@@ -2555,47 +2705,23 @@ let build_vrows _t ctx store (v : vlist) ~first ~last =
     !stale;
   v.built_cross <- v.cross_size;
   for i = first to last - 1 do
-    if not (Hashtbl.mem v.rows i) then begin
-      let cid = if i < Array.length v.kids then v.kids.(i) else -1 in
-      if cid >= 0 then begin
-        (* Row-local context: registrations land in the list's own
-           node table so [collect] stays a mirror-only pass. The shadow
-           tables are shared with the mirror — row roots point their
-           [sparent] at the list so incremental ops on row descendants
-           resolve to a virtual-list resync. *)
-        let rctx =
-          { ctx with
-            nodes = v.nodes;
-            applied = Hashtbl.create 8;
-            grids = ref [];
-            popups = ref [] }
-        in
-        let pairs =
-          build rctx ~owner_id:v.vid ~pkind:"virtual-list" ~pid:v.vid
-            ~index:i cid
-        in
-        Hashtbl.replace ctx.sparent cid v.vid;
-        let kids = List.map fst pairs in
-        let root =
-          match kids with
-          | [ n ] -> n
-          | _ -> Lui_flex.create kids
-        in
-        Lui_flex.compute_layout root ~width:v.cross_size
-          ~height:Lui_flex.undefined ();
-        refine_grids rctx ~relayout:(fun () ->
-          Lui_flex.compute_layout root ~width:v.cross_size
-            ~height:Lui_flex.undefined ());
-        let fixed = refine_popups rctx in
-        (if fixed <> [] || !(rctx.grids) <> [] || !(rctx.popups) <> [] then
-           Lui_flex.compute_layout root ~width:v.cross_size
-             ~height:Lui_flex.undefined ());
-        vlist_measure v i (Lui_flex.absolute_layout root).h;
-        Hashtbl.replace v.rows i
-          { rf = root; rids = Lui_store.preorder ~root:cid store }
-      end
-    end
+    if not (Hashtbl.mem v.rows i) then build_vrow ctx store v i
   done
+
+let vrow_index_containing (v : vlist) id =
+  Hashtbl.fold
+    (fun i (row : vrow) acc ->
+      match acc with
+      | Some _ -> acc
+      | None -> if List.exists ((=) id) row.rids then Some i else None)
+    v.rows None
+
+let rebuild_vrow ctx store (v : vlist) i =
+  match Hashtbl.find_opt v.rows i with
+  | Some row ->
+    drop_vrow ctx v i row;
+    build_vrow ctx store v i
+  | None -> ()
 
 (* Feed the viewport accessor and remount any list whose window moved.
    Returns true when row sets changed. *)
@@ -2623,7 +2749,12 @@ let vlists_mount (t : t) ctx store ~vport =
             idx
         end);
        let f, l = vlist_range v in
-       if f <> v.first || l <> v.last || Hashtbl.length v.rows < l - f
+       let mounted =
+         Hashtbl.fold
+           (fun i _ acc -> if i >= f && i < l then acc + 1 else acc)
+           v.rows 0
+       in
+       if f <> v.first || l <> v.last || mounted < l - f
        then begin
          (* Anchor the item at the viewport top: measuring freshly
             mounted overscan rows above it shifts every offset below —
@@ -2682,17 +2813,12 @@ let vlists_patch (t : t) ctx =
 (* Composed rects for mounted row subtrees: model offset on the main
    axis, content origin on the cross axis. Stale ids from the previous
    window are dropped first. *)
-let collect_vlist t (v : vlist) =
-  (* Remember the previous window's boxes so the paint pass only sees
-     rows whose rect actually moved, appeared or vanished. *)
-  let prev = Hashtbl.create (List.length v.mounted_ids) in
-  List.iter
-    (fun id ->
-       (match Hashtbl.find_opt t.rects id with
-        | Some r -> Hashtbl.replace prev id r
-        | None -> ());
-       Hashtbl.remove t.rects id)
-    v.mounted_ids;
+let collect_vlist t store (v : vlist) =
+  (* Reuse the membership table across frames. The previous implementation
+     removed and reinserted every mounted rect each layout pass, allocating
+     hundreds of hash nodes even when no row moved. *)
+  Hashtbl.clear v.collect_seen;
+  let previous_ids = v.mounted_ids in
   let ids = ref [] in
   let rec candidate_hidden f =
     Lui_flex.fit_child_hidden f
@@ -2709,33 +2835,50 @@ let collect_vlist t (v : vlist) =
             match Hashtbl.find_opt v.nodes id with
             | Some f when not (candidate_hidden f) ->
               let r = Lui_flex.absolute_layout f in
-              (* Row rects share the engine's snapped scene_rect —
-                 paint, hit-test and retained pieces all read the same
-                 device-pixel geometry. *)
-              let r' =
-                Lui_scene.rect_snap
-                  {
-                    Lui_scene.x = v.origin_cross +. (r.x -. rr.x);
-                    y = ry +. (r.y -. rr.y);
-                    w = r.w;
-                    h = r.h;
-                  }
-              in
-              (match Hashtbl.find_opt prev id with
-               | Some old when old = r' -> ()
-               | _ -> Hashtbl.replace t.rect_changed id ());
-              Hashtbl.remove prev id;
-              Hashtbl.replace t.rects id r';
+              let x = v.origin_cross +. (r.x -. rr.x) in
+              let y = ry +. (r.y -. rr.y) in
+              (* Snap the edges without allocating a candidate rect first.
+                 A fractional raw movement that lands on the same device-pixel
+                 edges is not a rect change, matching the previous path. *)
+              let sx = Lui_scene.snap x and sy = Lui_scene.snap y in
+              let sw = Float.max 0. (Lui_scene.snap (x +. r.w) -. sx) in
+              let sh = Float.max 0. (Lui_scene.snap (y +. r.h) -. sy) in
+              let previous = Hashtbl.find_opt t.rects id in
+              (match previous with
+               | Some old when old.Lui_scene.x = sx && old.y = sy && old.w = sw && old.h = sh -> ()
+               | _ ->
+                 let r' = Lui_scene.rect sx sy sw sh in
+                 (match previous with
+                  | Some old when old = r' -> ()
+                  | _ -> Hashtbl.replace t.rect_changed id ());
+                 Hashtbl.replace t.rects id r');
+              Hashtbl.replace v.collect_seen id ();
               ids := id :: !ids
             | Some _ | None -> ())
          row.rids)
     v.rows;
-  (* Rows that slid out of the window lost their rect. *)
-  Hashtbl.iter (fun id _ -> Hashtbl.replace t.rect_changed id ()) prev;
+  (* Rows that slid out of the window lose their rect. A child that
+     moved out of the virtual list entirely is now laid out by the normal
+     mirror instead, so its freshly published rect must survive here. *)
+  let rec inside_vlist id =
+    if id = v.vid then true
+    else
+      match Lui_store.parent store id with
+      | Some parent -> inside_vlist parent
+      | None -> false
+  in
+  List.iter
+    (fun id ->
+       let row_owned = (not (Lui_store.mem store id)) || inside_vlist id in
+       if row_owned && (not (Hashtbl.mem v.collect_seen id)) && Hashtbl.mem t.rects id then begin
+         Hashtbl.remove t.rects id;
+         Hashtbl.replace t.rect_changed id ()
+       end)
+    previous_ids;
   v.mounted_ids <- !ids
 
-let vlists_collect (t : t) =
-  Hashtbl.iter (fun _ v -> collect_vlist t v) t.vlists
+let vlists_collect (t : t) ctx =
+  Hashtbl.iter (fun _ v -> collect_vlist t ctx.store v) t.vlists
 
 (* Post-layout pass over every live list: prune dead ones (dropped,
    hidden, re-kinded or flipped to horizontal), learn geometry, mount
@@ -2837,7 +2980,7 @@ let vlists_update (t : t) ~vport =
              ignore (vlists_mount t ctx sc.sc_store ~vport)
            | None -> ())
         end;
-        vlists_collect t;
+        vlists_collect t ctx;
         collect_text_flows ctx
       end
     | None -> ()
@@ -3206,32 +3349,76 @@ let restyle_children ctx id =
     mark_affected ctx o
   end
 
-(* A journal op landed on a live virtual list or inside one: rows
-   index a logical model that may have changed and row subtrees are
-   never edited in place, so the mounted forest drops wholesale and the
-   leaf is restyled/reconfigured — the post-layout pass remounts the
-   window. Subtrees that moved out of the list mid-batch keep their new
-   mirror slot. *)
+(* A journal op landed on a live virtual list: restyle/reconfigure the
+   leaf and remap the mounted forest by logical child identity. Rows
+   whose content did not change keep their flex subtrees across insertion,
+   removal and reordering; only missing rows mount in the post-layout
+   pass. *)
 let resync_vlist ctx (v : vlist) =
-  let idx = Hashtbl.fold (fun i row acc -> (i, row) :: acc) v.rows [] in
-  List.iter (fun (i, row) -> drop_vrow ctx v i row) idx;
-  Hashtbl.reset v.nodes;
-  v.mounted_ids <- [];
-  match
-    (Hashtbl.find_opt ctx.nodes v.vid, Hashtbl.find_opt ctx.owner v.vid)
-  with
-  | Some f, Some o ->
-    let index = produced_index ctx o v.vid in
-    let style =
-      style_of ~scale:ctx.scale ~viewport:(ctx.vw, ctx.vh) ctx.store v.vid
-      |> adjust ~scale:ctx.scale ~pkind:(kind_of ctx o) ~pid:o ~index ctx.store v.vid
-    in
-    vlist_configure ctx ctx.store v style;
-    let style = vlist_leaf_style ctx v style in
-    Lui_flex.set_style f style;
-    Hashtbl.replace ctx.applied v.vid style;
-    mark_affected ctx o
-  | _ -> ()
+  let row_cid (row : vrow) =
+    match row.rids with
+    | cid :: _ -> Some cid
+    | [] -> None
+  in
+  let previous = Hashtbl.create (Hashtbl.length v.rows) in
+  Hashtbl.iter
+    (fun i row ->
+      match row_cid row with
+      | Some cid -> Hashtbl.replace previous cid (i, row)
+      | None -> drop_vrow ctx v i row)
+    v.rows;
+  let old_kids = v.kids in
+  (* Measurements belong to logical children, not row indices. Remap
+     every measured index through the previous child array so offscreen
+     rows keep their measured extent across insertions and reorders. *)
+  let measured = Hashtbl.create (Hashtbl.length v.measured) in
+  Hashtbl.iter
+    (fun i h ->
+       if i < Array.length old_kids then Hashtbl.replace measured old_kids.(i) h)
+    v.measured;
+  let result =
+    match
+      (Hashtbl.find_opt ctx.nodes v.vid, Hashtbl.find_opt ctx.owner v.vid)
+    with
+    | Some f, Some o ->
+      let index = produced_index ctx o v.vid in
+      let style =
+        style_of ~scale:ctx.scale ~viewport:(ctx.vw, ctx.vh) ctx.store v.vid
+        |> adjust ~scale:ctx.scale ~pkind:(kind_of ctx o) ~pid:o ~index ctx.store v.vid
+      in
+      vlist_configure ctx ctx.store v style;
+      let style = vlist_leaf_style ctx v style in
+      Lui_flex.set_style f style;
+      Hashtbl.replace ctx.applied v.vid style;
+      mark_affected ctx o;
+      true
+    | _ -> false
+  in
+  if result && old_kids <> v.kids then begin
+    let positions = Hashtbl.create (Array.length v.kids) in
+    Array.iteri (fun i cid -> Hashtbl.replace positions cid i) v.kids;
+    let reused = Hashtbl.create (Hashtbl.length previous) in
+    Hashtbl.iter
+      (fun cid (i, row) ->
+        if Hashtbl.mem positions cid then Hashtbl.replace reused cid row
+        else drop_vrow ctx v i row)
+      previous;
+    Hashtbl.reset v.rows;
+    Hashtbl.iter
+      (fun cid row ->
+        match Hashtbl.find_opt positions cid with
+        | Some i -> Hashtbl.replace v.rows i row
+        | None -> ())
+      reused;
+    Hashtbl.reset v.measured;
+    Hashtbl.iter
+      (fun cid h ->
+        match Hashtbl.find_opt positions cid with
+        | Some i -> Hashtbl.replace v.measured i h
+        | None -> ())
+      measured;
+    vlist_rebuild_bit v
+  end
 
 let move_overlay_origin ctx id =
   match Hashtbl.find_opt ctx.nodes id, overlay_origin ~scale:ctx.scale ctx.store id with
@@ -3324,9 +3511,21 @@ let apply_journal_op ctx (op : patch_op) =
    parent — not the changed node). [frame_id] dirties everything. *)
 let rec refresh_sub ctx read visit sid =
   if Hashtbl.mem ctx.nodes sid then begin collect_rect ctx.eng sid (read sid); visit sid end;
-  List.iter
-    (fun e -> List.iter (refresh_sub ctx read visit) e.gens)
-    (pkids_of ctx sid)
+  refresh_sub_exps ctx read visit (pkids_of ctx sid)
+
+and refresh_sub_exps ctx read visit exps =
+  match exps with
+  | [] -> ()
+  | e :: rest ->
+    refresh_sub_ids ctx read visit e.gens;
+    refresh_sub_exps ctx read visit rest
+
+and refresh_sub_ids ctx read visit ids =
+  match ids with
+  | [] -> ()
+  | sid :: rest ->
+    refresh_sub ctx read visit sid;
+    refresh_sub_ids ctx read visit rest
 
 let refresh_rects ctx =
   if Hashtbl.mem ctx.eng.rect_dirty frame_id then collect ctx.eng
@@ -3354,6 +3553,8 @@ let rebuild ctx (t : t) ~width ~height =
      the rebuild produces reads as changed to {!take_rect_changes}
      consumers. *)
   Hashtbl.reset t.rects;
+  Hashtbl.reset t.placements;
+  Hashtbl.reset t.ageoms;
   Hashtbl.reset t.pkids;
   Hashtbl.reset t.sparent;
   Hashtbl.reset t.owner;
@@ -3413,7 +3614,7 @@ let finish ctx (t : t) ~width ~height ~vport ~full =
     refresh_rects ctx;
     (* Row rects are composed off the final mirror geometry — always
        recomposed, never part of the scoped refresh. *)
-    vlists_collect t;
+    vlists_collect t ctx;
     collect_text_flows ctx
 
 let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(image_measure = no_image_measure) ?(hidden = show_all)
@@ -3477,11 +3678,34 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
         | Some ops ->
           t.stat_steps <- t.stat_steps + 1;
           let flow_dirty = Hashtbl.create 4 in
+          let rebuilt_rows = Hashtbl.create 4 in
           let rec flow_root id =
             if Hashtbl.mem t.flow_roots id || Option.is_some (text_flow id Float.nan) then Some id
             else match Hashtbl.find_opt t.flow_owners id with
               | Some root -> Some root
               | None -> Option.bind (Lui_store.parent store id) flow_root in
+          let row_containing id =
+            match vlist_ancestor ctx id with
+            | Some vid -> (
+              match Hashtbl.find_opt ctx.vlists vid with
+              | Some v -> (
+                match vrow_index_containing v id with
+                | Some i -> Some (v, i)
+                | None -> None)
+              | None -> None)
+            | None -> None
+          in
+          let rebuild_row_containing id =
+            match row_containing id with
+            | Some (v, i) ->
+              let key = (v.vid, i) in
+              if not (Hashtbl.mem rebuilt_rows key) then begin
+                Hashtbl.replace rebuilt_rows key ();
+                rebuild_vrow ctx store v i
+              end;
+              true
+            | None -> false
+          in
           let apply op =
             let primary, related = match op with
               | SetProp (id,_,_) | RemoveProp (id,_) | SetExtensionProp (id,_,_)
@@ -3489,13 +3713,31 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
               | DropNode id | DetachSubtree id -> id,[]
               | InsertChild (parent,child,_) | MoveChild (parent,child,_)
               | RemoveChild (parent,child) -> parent,[child] in
-            let owner = flow_root primary in
-            List.iter (fun id -> Option.iter (fun root ->
-              if Lui_store.mem store root then Hashtbl.replace flow_dirty root ()) (flow_root id))
-              (primary::related);
-            match owner with
-            | Some root when Lui_store.mem store root -> ()
-            | _ -> apply_journal_op ctx op in
+            let row_local =
+              match op with
+              | SetProp (id, _, _) | RemoveProp (id, _)
+              | SetExtensionProp (id, _, _) | RemoveExtensionProp (id, _)
+              | DropNode id | DetachSubtree id ->
+                rebuild_row_containing id
+              | InsertChild (parent, _, _) | RemoveChild (parent, _) ->
+                rebuild_row_containing parent
+              | MoveChild (parent, child, _) -> (
+                match row_containing parent, row_containing child with
+                | Some (pv, pi), Some (cv, ci) when pv.vid = cv.vid && pi = ci ->
+                  ignore (rebuild_row_containing parent);
+                  true
+                | _ -> false)
+              | _ -> false
+            in
+            if not row_local then begin
+              let owner = flow_root primary in
+              List.iter (fun id -> Option.iter (fun root ->
+                if Lui_store.mem store root then Hashtbl.replace flow_dirty root ()) (flow_root id))
+                (primary::related);
+              match owner with
+              | Some root when Lui_store.mem store root -> ()
+              | _ -> apply_journal_op ctx op
+            end in
           (* The store already contains the final batch tree. Building a
              newly inserted ancestor also builds its new descendants.
              Purge old identities first so later create records cannot
@@ -3609,7 +3851,7 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
       let read = absolute_reader ~capacity:16 t in
       let side_geometry id =
         if Hashtbl.mem t.flow_roots id then collect_text_flow ctx id ignore;
-        Option.iter (fun v -> vlist_geometry ctx v; collect_vlist t v)
+        Option.iter (fun v -> vlist_geometry ctx v; collect_vlist t ctx.store v)
           (Hashtbl.find_opt t.vlists id) in
       Hashtbl.iter (fun id () -> refresh_sub ctx read side_geometry id) t.rect_dirty;
       Hashtbl.reset t.rect_dirty;
@@ -3746,13 +3988,39 @@ let content_extent (t : t) = t.extent
 let layout_hook (t : t) id =
   match Hashtbl.find_opt t.rects id with
   | Some r ->
-      (match Option.bind t.vctx (fun ctx -> pstr ctx.sc_store id "position") with
-       | Some ("relative" | "absolute" | "fixed") ->
-           (* Flex resolved these offsets through the entire subtree.
-              Reapplying an inset during paint would discard a scroller's
-              translation or move a relative ancestor without its children. *)
-           { Lui_paint.p_rect = r; p_override = Some r }
-       | _ -> Lui_paint.placement_of_rect r)
+      let positioned =
+        match t.vctx with
+        | None -> false
+        | Some ctx ->
+          Lui_store.string_prop_equal ctx.sc_store id "position" "relative"
+          || Lui_store.string_prop_equal ctx.sc_store id "position" "absolute"
+          || Lui_store.string_prop_equal ctx.sc_store id "position" "fixed"
+      in
+      (match Hashtbl.find t.placements id with
+       | entry when entry.pe_rect = r && entry.pe_positioned = positioned ->
+         entry.pe_placement
+       | entry ->
+           let placement =
+             if positioned then
+               (* Flex resolved these offsets through the entire subtree.
+                  Reapplying an inset during paint would discard a scroller's
+                  translation or move a relative ancestor without its children. *)
+               { Lui_paint.p_rect = r; p_override = Some r }
+             else Lui_paint.placement_of_rect r
+           in
+           entry.pe_rect <- r;
+           entry.pe_positioned <- positioned;
+           entry.pe_placement <- placement;
+           placement
+       | exception Not_found ->
+           let placement =
+             if positioned then
+               { Lui_paint.p_rect = r; p_override = Some r }
+             else Lui_paint.placement_of_rect r
+           in
+           Hashtbl.replace t.placements id
+             { pe_rect = r; pe_positioned = positioned; pe_placement = placement };
+           placement)
   | None -> Lui_paint.placement_of_rect (Lui_scene.rect 0. 0. 0. 0.)
 
 let rect (t : t) id = Hashtbl.find_opt t.rects id

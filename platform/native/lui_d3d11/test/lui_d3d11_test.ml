@@ -115,7 +115,7 @@ let dump_diff name (s : Lui_scene.t) gpu cpu =
   List.iteri
     (fun i (g : Lui_scene.glyph) ->
       Printf.printf "  glyph %d (%.1f,%.1f %.0fx%.0f) uv(%d,%d %dx%d)\n%!"
-        i g.gx g.gy g.gw g.gh g.gu g.gv g.guw g.gvh)
+        i g.gbox.gx g.gbox.gy g.gbox.gw g.gbox.gh g.gu g.gv g.guw g.gvh)
     s.glyphs;
   for gy = 0 to (h + 15) / 16 - 1 do
     for gx = 0 to (w + 15) / 16 - 1 do

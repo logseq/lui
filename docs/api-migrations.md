@@ -1,5 +1,43 @@
 # LUI API migration guide
 
+### Mutable glyph positions
+
+`Lui_scene.glyph` geometry now lives in its `gbox` field, a
+`Lui_scene.glyph_box` record with mutable `gx` and `gy` fields. Retained
+paint uses that ownership to move already-shaped glyphs without boxing
+every coordinate write. Constructors must populate `gbox` and the glyph's
+`gid` identity with `Lui_scene.new_glyph_id ()`; GPU compilation uses the
+identity to track the same logical glyph across movement. Code that copies
+a glyph as an independent visual instance must copy the box as well;
+`Lui_scene.copy_glyph` does this while preserving `gid`. Use a fresh `gid`
+only when the copy represents a different logical glyph.
+
+### GPU instance rectangles
+
+`Lui_gpu.instance.rect` is now a mutable all-float record of type
+`Lui_gpu.mf4` instead of a tuple. Renderers that only pack instances need
+no migration because `Lui_gpu.pack_instance` and `frame` already handle
+the representation. Renderers that inspect rectangles should read `m0`,
+`m1`, `m2`, and `m3` for x, y, width, and height, or use
+`Lui_gpu.instance_rect` where allocating a tuple is acceptable. For
+example, replace `let x, y, w, h = instance.rect` with
+`let x = instance.rect.m0 and y = instance.rect.m1
+and w = instance.rect.m2 and h = instance.rect.m3`.
+
+### Direct native property probes
+
+`Lui_store` adds `mem_prop` and `string_prop_equal` for hot-path
+existence and string-equality checks that do not allocate an option
+for the property value. Existing `prop` and `string_prop` readers are
+unchanged; use the new probes only when the caller does not need the
+value itself.
+
+### Toast presence probe
+
+`Lui_store.has_toasts` reports whether any retained toast node exists.
+It lets window hosts skip toast hover/focus maintenance on frames with
+no toasts; `iter_toasts` behavior is unchanged.
+
 ### Wheel scroll target locking
 
 The native window input handler memoizes the wheel hit-test result across
@@ -5647,7 +5685,6 @@ instance format, so GL, Metal, Direct3D 11 and Vulkan consume the same coverage
 geometry without a backend-specific curve approximation. This is additive for
 applications: the `paint-ops` wire contract is unchanged, but native embedders
 that pattern-match exhaustively on `Lui_scene.op` must handle `Vector`.
-<<<<<<< HEAD
 
 
 ## Element frame reporting events
@@ -5683,8 +5720,7 @@ Existing applications are source-compatible. Applications that pattern-match
 exhaustively on `Lui_protocol.event` must handle `FrameChanged`; embedders
 using raw wire patches may set `frame-enabled` explicitly but should prefer
 the typed callback.
-||||||| 75a2dda9
-=======
+
 
 ## Native color transitions
 
@@ -5697,4 +5733,20 @@ the prop already existed and validation is unchanged; hosts that do not
 declare color segments see no behavior difference. Completion restores
 the original target string so `var()` references stay theme-live;
 unresolvable endpoints snap. Spatial and resize channels are unchanged.
->>>>>>> origin/main
+
+
+### GPU batch instances are arrays
+
+`Lui_gpu.batch.instances` is now an `instance array` rather than an
+`instance list`, paired with `instance_count`. The array is backing storage
+whose first `instance_count` entries are the live instances in draw order;
+entries past that count are unused. This removes per-frame list construction,
+reversal and exact-copy conversion in the scene compiler. Renderers that only
+consume `pack.spans` and the packed instance buffer do not need changes.
+
+Consumers that enumerate instances directly should iterate indices below
+`instance_count` (or use `Array.sub`/`Array.to_list` in tests where the extra
+allocation is irrelevant). `Lui_gpu.instance` clip fields are mutable so
+the compiler can stamp freshly created instances without copying them;
+consumers must treat returned instances as renderer-owned values and must not
+mutate them.

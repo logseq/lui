@@ -85,8 +85,8 @@ let margin_ignores s =
             else
               let gl = List.nth s.Lui_scene.glyphs (g.Lui_scene.gstart + k) in
               loop (k + 1)
-                (ring (Lui_scene.rect gl.Lui_scene.gx gl.Lui_scene.gy
-                          gl.Lui_scene.gw gl.Lui_scene.gh)
+                (ring (Lui_scene.rect gl.Lui_scene.gbox.gx gl.Lui_scene.gbox.gy
+                          gl.Lui_scene.gbox.gw gl.Lui_scene.gbox.gh)
                  :: acc)
           in
           loop 0 []

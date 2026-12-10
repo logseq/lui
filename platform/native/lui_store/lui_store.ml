@@ -353,6 +353,7 @@ let find_identifier t identifier = Hashtbl.find_opt t.identifiers identifier
 let iter_anchor_targets t f = Hashtbl.iter (fun id _ -> f id) t.anchor_targets
 let iter_tooltips t f = Hashtbl.iter (fun id _ -> f id) t.tooltips
 let iter_toasts t f = Hashtbl.iter (fun id _ -> f id) t.toasts
+let has_toasts t = Hashtbl.length t.toasts > 0
 
 let forget_identifier t node =
   match Hashtbl.find_opt node.props "accessibility-identifier" with
@@ -816,6 +817,20 @@ let prop t id name =
   match find_prop t id name with
   | value -> Some value
   | exception Not_found -> None
+
+let mem_prop t id name =
+  match Hashtbl.find t.nodes id with
+  | node -> Hashtbl.mem node.props name
+  | exception Not_found -> false
+
+let string_prop_equal t id name expected =
+  match Hashtbl.find t.nodes id with
+  | node -> (
+    match Hashtbl.find node.props name with
+    | StringValue actual -> actual = expected
+    | BoolValue _ | FloatValue _ | IntValue _ | PaintOpsValue _ -> false
+    | exception Not_found -> false)
+  | exception Not_found -> false
 
 let bool_prop t id name =
   match find_prop t id name with

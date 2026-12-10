@@ -59,8 +59,17 @@ type f4 = float * float * float * float
    and the hole it leaves in UV and Inner (none when empty); the
    shadow's sigma (0 for none), the paint code or the size of the
    squares an effect's backdrop averages; and the opacity. *)
+type mf4 = {
+  mutable m0 : float;
+  mutable m1 : float;
+  mutable m2 : float;
+  mutable m3 : float;
+}
+
+let mf4_of_tuple (x, y, z, w) = { m0 = x; m1 = y; m2 = z; m3 = w }
+
 type instance = {
-  rect : f4;
+  mutable rect : mf4;
   radii : f4;
   inner : f4;
   color : f4;
@@ -68,14 +77,16 @@ type instance = {
   border : f4;
   grad : f4;
   uv : f4;
-  clip : f4;
-  clip_radii : f4;
+  mutable clip : f4;
+  mutable clip_radii : f4;
   params : f4;
-  clip2 : f4;
-  clip2_radii : f4;
-  clip3 : f4;
-  clip3_radii : f4;
+  mutable clip2 : f4;
+  mutable clip2_radii : f4;
+  mutable clip3 : f4;
+  mutable clip3_radii : f4;
 }
+
+let instance_rect i = (i.rect.m0, i.rect.m1, i.rect.m2, i.rect.m3)
 
 (* The clip fields of an instance stamped later: the everything
    rectangle, zero radii, which covers every pixel. *)
@@ -116,7 +127,8 @@ type batch = {
   fx : fx option;
   backdrop : backdrop option;
   hole : bool;
-  instances : instance list;
+  instances : instance array;
+  instance_count : int;
 }
 
 (* Pass: what a pass computing a backdrop reads: down reads the area
@@ -204,17 +216,63 @@ type work_batch = {
   w_fx : fx option;
   w_backdrop : backdrop option;
   w_hole : bool;
-  mutable w_insts : instance list;
+  mutable w_insts : instance array;
+  mutable w_count : int;
 }
 
-(* Only the current compiled frame owns glyph instances. Dropping entries
-   at frame replacement also bounds memory when old text snapshots live
-   elsewhere, without depending on completion of a major collection. *)
-module Glyph_instances = Hashtbl.Make (struct
-  type t = glyph
-  let equal a b = a == b
+let zero4 = (0., 0., 0., 0.)
+
+let empty_instance =
+  { rect = mf4_of_tuple zero4; radii = zero4; inner = zero4; color = zero4;
+    color2 = zero4; border = zero4; grad = zero4; uv = zero4;
+    clip = zero4; clip_radii = zero4; params = zero4;
+    clip2 = zero4; clip2_radii = zero4; clip3 = zero4;
+    clip3_radii = zero4 }
+
+let work_batch ?(capacity = 16) scissor image fx backdrop hole =
+  { w_scissor = scissor; w_image = image; w_fx = fx;
+    w_backdrop = backdrop; w_hole = hole;
+    w_insts = Array.make (max 16 capacity) empty_instance; w_count = 0 }
+
+let work_add ?(remaining = 1) wb inst =
+  let required = wb.w_count + max 1 remaining in
+  if Array.length wb.w_insts < required then begin
+    let capacity =
+      if remaining > 1 then required
+      else max required (Array.length wb.w_insts * 2)
+    in
+    let next = Array.make capacity empty_instance in
+    Array.blit wb.w_insts 0 next 0 wb.w_count;
+    wb.w_insts <- next
+  end;
+  wb.w_insts.(wb.w_count) <- inst;
+  wb.w_count <- wb.w_count + 1
+
+(* Glyph positions change wholesale for scrolling and outliner row
+   insertion while the shaped atlas bitmap, colors and coverage mode stay
+   identical. Key the compile cache by everything except position, and
+   store the position the cached instance was compiled at: a translated
+   row then reuses the instance template and only shifts its rect. Only
+   the current compiled frame owns entries. *)
+type glyph_key =
+  float * float * int * int * int * int * color * int * bool * bool * bool
+
+let glyph_key (g : glyph) : glyph_key =
+  ( g.gbox.gw, g.gbox.gh, g.gu, g.gv, g.guw, g.gvh, g.gcolor, g.gwide
+  , g.gcolored, g.gsubpixel, g.gthin )
+
+module Glyph_key_instances = Hashtbl.Make (struct
+  type t = glyph_key
+  let equal a b = a = b
   let hash = Hashtbl.hash
 end)
+
+module Glyph_identity_instances = Hashtbl.Make (struct
+  type t = int
+  let equal a b = a = b
+  let hash x = x
+end)
+
 
 type glyph_context = {
   gc_text : text_params;
@@ -227,11 +285,47 @@ type glyph_context = {
   gc_clips : (f4 * f4) * (f4 * f4) * (f4 * f4);
 }
 
+type cached_glyph_geometry = {
+  mutable cgg_gx : float;
+  mutable cgg_gy : float;
+}
+
 type cached_glyph = {
   context : glyph_context;
   wide_color : f4 option;
   instance : instance;
+  geometry : cached_glyph_geometry;
   mutable seen : int;
+}
+
+let instance_at (inst : instance) (gl : glyph) =
+  let x = round gl.gbox.gx and y = round gl.gbox.gy in
+  { inst with rect = mf4_of_tuple (x, y, inst.rect.m2, inst.rect.m3) }
+
+module Fill_instances = Hashtbl.Make (struct
+  type t = fill_op
+  let equal (a : fill_op) b = a = b
+  let hash = Hashtbl.hash
+end)
+
+type cached_fill = {
+  fill_clips : (f4 * f4) * (f4 * f4) * (f4 * f4);
+  fill_wide : wide_colors option;
+  fill_instance : instance;
+  mutable fill_seen : int;
+}
+
+type glyph_instance_cache = {
+  fills : cached_fill Fill_instances.t;
+  by_identity : cached_glyph Glyph_identity_instances.t;
+  by_key : cached_glyph Glyph_key_instances.t;
+  mutable identity_replacements : int;
+  mutable key_replacements : int;
+  mutable stat_identity_hits : int;
+  mutable stat_key_hits : int;
+  mutable stat_misses : int;
+  mutable glyph_scratch : glyph array;
+  mutable glyph_scratch_live : int;
 }
 
 let same_glyph_context a b =
@@ -239,8 +333,38 @@ let same_glyph_context a b =
   && a.gc_paint=b.gc_paint && a.gc_colors=b.gc_colors && a.gc_gradient=b.gc_gradient
   && a.gc_opacity=b.gc_opacity && a.gc_clips=b.gc_clips
 
+let usable_cached_glyph context wide_color previous =
+  same_glyph_context previous.context context
+  && previous.wide_color = wide_color
+
+let scratch_empty_glyph =
+  { gid = 0; gbox = { gx = 0.; gy = 0.; gw = 0.; gh = 0.  }; gu = 0; gv = 0;
+    guw = 0; gvh = 0; gcolor = { r = 0; g = 0; b = 0; a = 0 };
+    gwide = 0; gcolored = false; gsubpixel = false; gthin = false }
+
 let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
-  let glyphs = Array.of_list s.glyphs in
+  let glyphs =
+    match glyph_cache with
+    | Some (cache, _) ->
+      let needed = List.length s.glyphs in
+      if needed > 0 then (
+        let first = List.hd s.glyphs in
+        if Array.length cache.glyph_scratch < needed then
+          cache.glyph_scratch <- Array.make (needed + (needed / 2)) first;
+        let rec fill i = function
+          | [] -> ()
+          | g :: rest ->
+            cache.glyph_scratch.(i) <- g;
+            fill (i + 1) rest
+        in
+        fill 0 s.glyphs);
+      for i = needed to min cache.glyph_scratch_live (Array.length cache.glyph_scratch) - 1 do
+        cache.glyph_scratch.(i) <- scratch_empty_glyph
+      done;
+      cache.glyph_scratch_live <- needed;
+      if needed = 0 then [||] else cache.glyph_scratch
+    | None -> Array.of_list s.glyphs
+  in
   let effects = Array.of_list s.effects in
   let wides = Array.of_list s.wide in
   let everything = { x = -1e6; y = -1e6; w = 2e6; h = 2e6 } in
@@ -259,7 +383,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
        done_ :=
          { scissor = wb.w_scissor; image = wb.w_image; fx = wb.w_fx;
            backdrop = wb.w_backdrop; hole = wb.w_hole;
-           instances = List.rev wb.w_insts }
+           instances = wb.w_insts; instance_count = wb.w_count }
          :: !done_);
     open_batch := None
   in
@@ -294,13 +418,18 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
   refresh_clips ();
   let with_clip inst =
     let (c1, r1), (c2, r2), (c3, r3) = !clips in
-    { inst with clip = c1; clip_radii = r1; clip2 = c2;
-                clip2_radii = r2; clip3 = c3; clip3_radii = r3 }
+    inst.clip <- c1;
+    inst.clip_radii <- r1;
+    inst.clip2 <- c2;
+    inst.clip2_radii <- r2;
+    inst.clip3 <- c3;
+    inst.clip3_radii <- r3;
+    inst
   in
   (* add appends an instance within the current clip, starting a batch
      when the scissor rectangle or the image changes, or after an
      effect's or a hole batch. *)
-  let add ?(clipped=false) inst img =
+  let add ?(remaining = 1) ?(clipped=false) inst img =
     let cur = top () in
     let kind, _, paint, opacity = inst.params in
     let _, _, _, alpha = inst.color in
@@ -313,9 +442,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
       let inst = if clipped then inst else with_clip inst in
       let wb =
         match !open_batch with
-        | None -> start { w_scissor = cur.cf_scissor; w_image = img;
-                          w_fx = None; w_backdrop = None; w_hole = false;
-                          w_insts = [] }
+        | None -> start (work_batch ~capacity:remaining cur.cf_scissor img None None false)
         | Some wb ->
           let same_image =
             match img, wb.w_image with
@@ -327,11 +454,9 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
           then (
             (match img with Some _ -> wb.w_image <- img | None -> ());
             wb)
-          else start { w_scissor = cur.cf_scissor; w_image = img;
-                       w_fx = None; w_backdrop = None; w_hole = false;
-                       w_insts = [] }
+          else start (work_batch ~capacity:remaining cur.cf_scissor img None None false)
       in
-      wb.w_insts <- inst :: wb.w_insts)
+      work_add ~remaining wb inst)
   in
   (* add_effect appends an effect within the current clip, in a batch
      of its own, which reads its backdrop first when it reads one. *)
@@ -359,7 +484,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
           | None -> ((0., 0., 0., 0.), 1., None)
         in
         let inst =
-          { rect = f4_of_rect ed.edrect;
+          { rect = mf4_of_tuple (f4_of_rect ed.edrect);
             radii = corners ed.edrect ed.edradii ed.edcontinuous;
             inner = p.(0); color = p.(1); color2 = p.(2); border = p.(3);
             grad = p.(4); uv;
@@ -369,10 +494,8 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
             clip3 = no_clip; clip3_radii = no_clip_radii }
         in
         let inst = with_clip inst in
-        ignore
-          (start { w_scissor = cur.cf_scissor; w_image = None;
-                   w_fx = Some eff.ee; w_backdrop = backdrop;
-                   w_hole = false; w_insts = [ inst ] })
+        let wb = start (work_batch cur.cf_scissor None (Some eff.ee) backdrop false) in
+        work_add wb inst
   in
   (* add_hole appends a hole within the current clip, in a batch of
      holes: an opaque fill whose coverage the renderers take away. *)
@@ -381,7 +504,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
     if not (scissor_empty cur.cf_scissor) then
       let inst =
         with_clip
-          { rect = f4_of_rect ho.hrect;
+          { rect = mf4_of_tuple (f4_of_rect ho.hrect);
             radii = corners ho.hrect ho.hradii ho.hcontinuous;
             inner = (0., 0., 0., 0.); color = (0., 0., 0., 1.);
             color2 = (0., 0., 0., 0.); border = (0., 0., 0., 0.);
@@ -395,10 +518,9 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
         match !open_batch with
         | Some wb when wb.w_hole && wb.w_scissor = cur.cf_scissor -> wb
         | _ ->
-          start { w_scissor = cur.cf_scissor; w_image = None; w_fx = None;
-                  w_backdrop = None; w_hole = true; w_insts = [] }
+          start (work_batch cur.cf_scissor None None None true)
       in
-      wb.w_insts <- inst :: wb.w_insts
+      work_add wb inst
   in
   List.iter
     (fun op ->
@@ -421,32 +543,51 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
           let bw =
             if f.fborder_color.a = 0 then (0., 0., 0., 0.) else f.fborder
           in
-          let radii = corners f.frect f.fradii f.fcontinuous in
-          let inner =
-            if has_border bw then snd (inner_radii f.frect radii bw)
-            else (0., 0., 0., 0.)
-          in
           let w = wide_of f.fwide in
-          add
-            { rect = f4_of_rect f.frect; radii; inner;
-              color = wide_col w Lui_scene.wide_color f.fcolor;
-              color2 = wide_col w Lui_scene.wide_color2 f.fcolor2;
-              border = wide_col w Lui_scene.wide_border f.fborder_color;
-              grad = f.fgradient; uv = bw;
-              clip = no_clip; clip_radii = no_clip_radii;
-              params =
-                (kind_fill, (if f.fdashed then 1. else 0.),
-                 paint_code f.fpaint, opacity f.fopacity);
-              clip2 = no_clip; clip2_radii = no_clip_radii;
-              clip3 = no_clip; clip3_radii = no_clip_radii }
-            None)
+          let compile_fill () =
+            let radii = corners f.frect f.fradii f.fcontinuous in
+            let inner =
+              if has_border bw then snd (inner_radii f.frect radii bw)
+              else (0., 0., 0., 0.)
+            in
+            with_clip
+              { rect = mf4_of_tuple (f4_of_rect f.frect); radii; inner;
+                color = wide_col w Lui_scene.wide_color f.fcolor;
+                color2 = wide_col w Lui_scene.wide_color2 f.fcolor2;
+                border = wide_col w Lui_scene.wide_border f.fborder_color;
+                grad = f.fgradient; uv = bw;
+                clip = no_clip; clip_radii = no_clip_radii;
+                params =
+                  (kind_fill, (if f.fdashed then 1. else 0.),
+                   paint_code f.fpaint, opacity f.fopacity);
+                clip2 = no_clip; clip2_radii = no_clip_radii;
+                clip3 = no_clip; clip3_radii = no_clip_radii }
+          in
+          let inst =
+            match glyph_cache with
+            | None -> compile_fill ()
+            | Some (cache, generation) ->
+              (try
+                 let previous = Fill_instances.find cache.fills f in
+                 if previous.fill_clips <> !clips || previous.fill_wide <> w then
+                   raise_notrace Not_found;
+                 previous.fill_seen <- generation;
+                 previous.fill_instance
+               with Not_found ->
+                 let inst = compile_fill () in
+                 Fill_instances.replace cache.fills f
+                   { fill_clips = !clips; fill_wide = w; fill_instance = inst;
+                     fill_seen = generation };
+                 inst)
+          in
+          add ~clipped:true inst None)
       | Shadow sh -> (
         if sh.sinset then (
           (* The box in Rect, the hole in UV and Inner, which an inner
              shadow's 1 in params1 tells. *)
           if not (rect_empty sh.scast) then (
             let inst =
-              { rect = f4_of_rect sh.scast;
+              { rect = mf4_of_tuple (f4_of_rect sh.scast);
                 radii = corners sh.scast sh.scast_radii sh.scast_continuous;
                 inner = (0., 0., 0., 0.);
                 color = wide_col (wide_of sh.swide) Lui_scene.wide_color sh.scolor;
@@ -467,7 +608,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
             add inst None))
         else if not (rect_empty sh.srect) then (
           let inst =
-            { rect = f4_of_rect sh.srect;
+            { rect = mf4_of_tuple (f4_of_rect sh.srect);
               radii = corners sh.srect sh.sradii sh.scontinuous;
               inner = (0., 0., 0., 0.);
               color = wide_col (wide_of sh.swide) Lui_scene.wide_color sh.scolor;
@@ -511,7 +652,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
           let boost = if gl.gthin then thin_boost else 0. in
           let aw = float atlas.w and ah = float atlas.h in
           let inst =
-            { rect = (round gl.gx, round gl.gy, float gl.guw, float gl.gvh);
+            { rect = mf4_of_tuple (round gl.gbox.gx, round gl.gbox.gy, float gl.guw, float gl.gvh);
               radii = s.text.gamma_ratios;
               inner = (contrast, boost, 0., 0.);
               color = straight gl.gcolor; color2 = (0., 0., 0., 0.);
@@ -543,17 +684,65 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
           let inst = match glyph_cache with
             | None -> compile gl wide_color
             | Some (cache, generation) ->
-              (match Glyph_instances.find_opt cache gl with
-               | Some previous
-                 when same_glyph_context previous.context context && previous.wide_color=wide_color ->
+              (try
+                 let previous = Glyph_identity_instances.find cache.by_identity gl.gid in
+                 (* A retained motion snapshot can carry the same logical glyph
+                    as the live text in one frame. The identity cache owns one
+                    mutable instance per frame, so a repeated id must compile a
+                    second instance instead of moving the first one. *)
+                 if previous.seen = generation
+                 || not (usable_cached_glyph context wide_color previous) then
+                   raise_notrace Not_found;
+                 cache.stat_identity_hits <- cache.stat_identity_hits + 1;
                  previous.seen <- generation;
-                 previous.instance
-               | _ ->
-                 let inst = compile gl wide_color in
-                 Glyph_instances.replace cache gl
-                   {context;wide_color;instance=inst;seen=generation};
-                 inst) in
-          add ~clipped:true inst None
+                 if previous.geometry.cgg_gx = gl.gbox.gx && previous.geometry.cgg_gy = gl.gbox.gy then
+                   previous.instance
+                 else begin
+                   let x =
+                     if gl.gbox.gx >= 0. then Float.floor (gl.gbox.gx +. 0.5)
+                     else Float.ceil (gl.gbox.gx -. 0.5)
+                   and y =
+                     if gl.gbox.gy >= 0. then Float.floor (gl.gbox.gy +. 0.5)
+                     else Float.ceil (gl.gbox.gy -. 0.5)
+                   in
+                   let inst = previous.instance in
+                   inst.rect.m0 <- x;
+                   inst.rect.m1 <- y;
+                   previous.geometry.cgg_gx <- gl.gbox.gx;
+                   previous.geometry.cgg_gy <- gl.gbox.gy;
+                   inst
+                 end
+               with Not_found ->
+                 let key = glyph_key gl in
+                 try
+                   let template = Glyph_key_instances.find cache.by_key key in
+                   if not (usable_cached_glyph context wide_color template) then
+                     raise_notrace Not_found;
+                   cache.stat_key_hits <- cache.stat_key_hits + 1;
+                   template.seen <- generation;
+                   let inst = instance_at template.instance gl in
+                   let entry =
+                     { context; wide_color; instance = inst;
+                       geometry = { cgg_gx = gl.gbox.gx; cgg_gy = gl.gbox.gy };
+                       seen = generation }
+                   in
+                   cache.identity_replacements <- cache.identity_replacements + 1;
+                   Glyph_identity_instances.replace cache.by_identity gl.gid entry;
+                   inst
+                 with Not_found ->
+                   cache.stat_misses <- cache.stat_misses + 1;
+                   let inst = compile gl wide_color in
+                   let entry =
+                     { context; wide_color; instance = inst;
+                       geometry = { cgg_gx = gl.gbox.gx; cgg_gy = gl.gbox.gy };
+                       seen = generation }
+                   in
+                   cache.identity_replacements <- cache.identity_replacements + 1;
+                   Glyph_identity_instances.replace cache.by_identity gl.gid entry;
+                   cache.key_replacements <- cache.key_replacements + 1;
+                   Glyph_key_instances.replace cache.by_key key entry;
+                   inst) in
+          add ~remaining:(g1 - i) ~clipped:true inst None
         done
       | Image io ->
         let img = io.iimage in
@@ -572,7 +761,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
                        (img.ih - 1)) )
           in
           add
-            { rect = f4_of_rect io.irect2;
+            { rect = mf4_of_tuple (f4_of_rect io.irect2);
               radii = corners io.irect2 io.iradii io.icontinuous;
               inner; color = (0., 0., 0., 0.);
               color2 = (0., 0., 0., 0.); border = (0., 0., 0., 0.);
@@ -594,7 +783,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
               if span.vsalpha > 0. && not (rect_empty span.vsrect) then begin
                 let cr, cg, cb, ca = straight v.vcolor in
                 add
-                  { rect = f4_of_rect span.vsrect;
+                  { rect = mf4_of_tuple (f4_of_rect span.vsrect);
                     radii = (0., 0., 0., 0.); inner = (0., 0., 0., 0.);
                     color = (cr, cg, cb, ca *. span.vsalpha);
                     color2 = (0., 0., 0., 0.); border = (0., 0., 0., 0.);
@@ -624,16 +813,19 @@ let build ?wide s = build_with_cache ?wide s
    one big instance buffer, so the field list lives here exactly once
    with no staging array. *)
 let put_float4 dst ofs (x, y, z, w) =
-  Bigarray.Array1.set dst ofs x;
-  Bigarray.Array1.set dst (ofs + 1) y;
-  Bigarray.Array1.set dst (ofs + 2) z;
-  Bigarray.Array1.set dst (ofs + 3) w
+  Bigarray.Array1.unsafe_set dst ofs x;
+  Bigarray.Array1.unsafe_set dst (ofs + 1) y;
+  Bigarray.Array1.unsafe_set dst (ofs + 2) z;
+  Bigarray.Array1.unsafe_set dst (ofs + 3) w
 
 let pack_instance (i : instance)
     (dst :
       (float, Bigarray.float32_elt, Bigarray.c_layout)
       Bigarray.Array1.t) ~ofs =
-  put_float4 dst ofs i.rect;
+  Bigarray.Array1.unsafe_set dst ofs i.rect.m0;
+  Bigarray.Array1.unsafe_set dst (ofs + 1) i.rect.m1;
+  Bigarray.Array1.unsafe_set dst (ofs + 2) i.rect.m2;
+  Bigarray.Array1.unsafe_set dst (ofs + 3) i.rect.m3;
   put_float4 dst (ofs + 4) i.radii;
   put_float4 dst (ofs + 8) i.inner;
   put_float4 dst (ofs + 12) i.color;
@@ -686,7 +878,7 @@ type batch_cache = {
   mutable c_pack : pack;
   mutable c_rebuilds : int;
   mutable c_reuses : int;
-  c_glyphs : cached_glyph Glyph_instances.t;
+  c_glyphs : glyph_instance_cache;
 }
 
 let batch_cache () =
@@ -695,7 +887,15 @@ let batch_cache () =
       { data = Bigarray.(Array1.create float32 c_layout 0);
         floats = 0; spans = [||] };
     c_rebuilds = 0; c_reuses = 0;
-    c_glyphs = Glyph_instances.create 1024 }
+    c_glyphs =
+      { fills = Fill_instances.create 256;
+        by_identity = Glyph_identity_instances.create 1024;
+        by_key = Glyph_key_instances.create 1024;
+        identity_replacements = 0;
+        key_replacements = 0;
+        stat_identity_hits = 0;
+        stat_key_hits = 0; stat_misses = 0; glyph_scratch = [||];
+        glyph_scratch_live = 0 } }
 
 let stat_rebuilds c = c.c_rebuilds
 let stat_reuses c = c.c_reuses
@@ -716,12 +916,11 @@ let pack_into (batches : batch list) (data : f32_ba) =
   List.iteri
     (fun bi b ->
       let start = !ofs / instance_floats in
-      List.iter
-        (fun inst ->
-          pack_instance inst data ~ofs:!ofs;
-          ofs := !ofs + instance_floats)
-        b.instances;
-      spans.(bi) <- (start, List.length b.instances))
+      for ii = 0 to b.instance_count - 1 do
+        pack_instance b.instances.(ii) data ~ofs:!ofs;
+        ofs := !ofs + instance_floats
+      done;
+      spans.(bi) <- (start, b.instance_count))
     batches;
   spans
 
@@ -729,19 +928,42 @@ let pack_into (batches : batch list) (data : f32_ba) =
    cache to grow into (tests). *)
 let pack_batches (batches : batch list) : pack =
   let total =
-    List.fold_left (fun n b -> n + List.length b.instances) 0 batches
+    List.fold_left (fun n b -> n + b.instance_count) 0 batches
   in
   let floats = total * instance_floats in
   let data = Bigarray.(Array1.create float32 c_layout floats) in
   { data; floats; spans = pack_into batches data }
 
+let has_unseen generation table =
+  let stale = ref false in
+  Glyph_identity_instances.iter (fun _ entry -> if entry.seen <> generation then stale := true) table;
+  !stale
+
+let has_unseen_key generation table =
+  let stale = ref false in
+  Glyph_key_instances.iter (fun _ entry -> if entry.seen <> generation then stale := true) table;
+  !stale
+
 let rebuild c ~wide s =
   let generation = c.c_rebuilds + 1 in
   let batches = build_with_cache ~wide ~glyph_cache:(c.c_glyphs,generation) s in
-  Glyph_instances.filter_map_inplace (fun _ entry ->
-    if entry.seen=generation then Some entry else None) c.c_glyphs;
+  let keep _ entry =
+    if entry.seen = generation then Some entry else None
+  in
+  if has_unseen generation c.c_glyphs.by_identity then
+    Glyph_identity_instances.filter_map_inplace keep c.c_glyphs.by_identity;
+  if has_unseen_key generation c.c_glyphs.by_key then
+    Glyph_key_instances.filter_map_inplace keep c.c_glyphs.by_key;
+  let stale_fill = ref false in
+  Fill_instances.iter
+    (fun _ entry -> if entry.fill_seen <> generation then stale_fill := true)
+    c.c_glyphs.fills;
+  if !stale_fill then
+    Fill_instances.filter_map_inplace
+      (fun _ entry -> if entry.fill_seen = generation then Some entry else None)
+      c.c_glyphs.fills;
   let total =
-    List.fold_left (fun n b -> n + List.length b.instances) 0 batches
+    List.fold_left (fun n b -> n + b.instance_count) 0 batches
   in
   let floats = total * instance_floats in
   let data =
