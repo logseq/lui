@@ -229,14 +229,19 @@ let empty_instance =
     clip2 = zero4; clip2_radii = zero4; clip3 = zero4;
     clip3_radii = zero4 }
 
-let work_batch scissor image fx backdrop hole =
+let work_batch ?(capacity = 16) scissor image fx backdrop hole =
   { w_scissor = scissor; w_image = image; w_fx = fx;
     w_backdrop = backdrop; w_hole = hole;
-    w_insts = Array.make 16 empty_instance; w_count = 0 }
+    w_insts = Array.make (max 16 capacity) empty_instance; w_count = 0 }
 
-let work_add wb inst =
-  if wb.w_count = Array.length wb.w_insts then begin
-    let next = Array.make (wb.w_count * 2) empty_instance in
+let work_add ?(remaining = 1) wb inst =
+  let required = wb.w_count + max 1 remaining in
+  if Array.length wb.w_insts < required then begin
+    let capacity =
+      if remaining > 1 then required
+      else max required (Array.length wb.w_insts * 2)
+    in
+    let next = Array.make capacity empty_instance in
     Array.blit wb.w_insts 0 next 0 wb.w_count;
     wb.w_insts <- next
   end;
@@ -424,7 +429,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
   (* add appends an instance within the current clip, starting a batch
      when the scissor rectangle or the image changes, or after an
      effect's or a hole batch. *)
-  let add ?(clipped=false) inst img =
+  let add ?(remaining = 1) ?(clipped=false) inst img =
     let cur = top () in
     let kind, _, paint, opacity = inst.params in
     let _, _, _, alpha = inst.color in
@@ -437,7 +442,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
       let inst = if clipped then inst else with_clip inst in
       let wb =
         match !open_batch with
-        | None -> start (work_batch cur.cf_scissor img None None false)
+        | None -> start (work_batch ~capacity:remaining cur.cf_scissor img None None false)
         | Some wb ->
           let same_image =
             match img, wb.w_image with
@@ -449,9 +454,9 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
           then (
             (match img with Some _ -> wb.w_image <- img | None -> ());
             wb)
-          else start (work_batch cur.cf_scissor img None None false)
+          else start (work_batch ~capacity:remaining cur.cf_scissor img None None false)
       in
-      work_add wb inst)
+      work_add ~remaining wb inst)
   in
   (* add_effect appends an effect within the current clip, in a batch
      of its own, which reads its backdrop first when it reads one. *)
@@ -737,7 +742,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
                    cache.key_replacements <- cache.key_replacements + 1;
                    Glyph_key_instances.replace cache.by_key key entry;
                    inst) in
-          add ~clipped:true inst None
+          add ~remaining:(g1 - i) ~clipped:true inst None
         done
       | Image io ->
         let img = io.iimage in
