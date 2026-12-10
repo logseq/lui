@@ -726,6 +726,21 @@ private fun LuiNodeContent(
                 backend.emit(LuiEvent.ValueChanged(id, stepped.coerceIn(minimum, maximum)))
             }
 
+            fun emitKeyboardSliderValue(direction: Double) {
+                val stepped = if (snapStep > 0.0) {
+                    val index = (current - minimum) / snapStep
+                    val nextIndex = if (direction > 0.0) {
+                        kotlin.math.floor(index) + 1.0
+                    } else {
+                        kotlin.math.ceil(index) - 1.0
+                    }
+                    minimum + nextIndex * snapStep
+                } else {
+                    current + direction * keyboardStep
+                }
+                backend.emit(LuiEvent.ValueChanged(id, stepped.coerceIn(minimum, maximum)))
+            }
+
             val sliderModifier = modifier.onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) {
                     false
@@ -741,7 +756,7 @@ private fun LuiNodeContent(
                     if (!enabled || direction == 0.0) {
                         false
                     } else {
-                        emitSliderValue(current + direction * keyboardStep)
+                        emitKeyboardSliderValue(direction)
                         true
                     }
                 }
