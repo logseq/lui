@@ -53,6 +53,19 @@ value itself.
 It lets window hosts skip toast hover/focus maintenance on frames with
 no toasts; `iter_toasts` behavior is unchanged.
 
+
+### Menu control keyboard ownership
+
+When focus is inside custom menu content that is not a `menu-item` or
+`menu-trigger`, the native window host no longer treats arrow, activation,
+or typeahead keys as menu-wide navigation. Those keys now reach the focused
+control through the same keyboard ownership path used outside menus. Focused
+menu items and submenu triggers keep the existing menu navigation behavior.
+Return and Space activate the focused custom list row rather than a stale
+list highlight. Applications need no migration; custom menu content that relied on arrows
+moving the menu highlight instead of adjusting the focused control should
+move focus back to a menu item first.
+
 ### Wheel scroll target locking
 
 The native window input handler memoizes the wheel hit-test result across
