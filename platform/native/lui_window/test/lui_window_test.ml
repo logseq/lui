@@ -4821,11 +4821,13 @@ let test_menu_custom_control_keys () =
       [ CreateNode (1, Root); CreateNode (2, DropdownMenu);
         CreateNode (3, MenuItem); CreateNode (4, Slider);
         CreateNode (5, ListContainer); CreateNode (6, ListItem);
-        CreateNode (7, ListItem);
+        CreateNode (7, ListItem); CreateNode (8, MenuItem);
         InsertChild (1, 2, 0); InsertChild (2, 3, 0);
-        InsertChild (2, 4, 1); InsertChild (2, 5, 2);
+        InsertChild (2, 8, 1); InsertChild (2, 4, 2);
+        InsertChild (2, 5, 3);
         InsertChild (5, 6, 0); InsertChild (5, 7, 1);
         SetProp (3, TextValue, StringValue "Item");
+        SetProp (8, TextValue, StringValue "Other item");
         SetProp (4, ProgressValue, FloatValue 0.5);
         SetProp (6, TextValue, StringValue "First row");
         SetProp (6, PressEnabled, BoolValue true);
@@ -4842,6 +4844,13 @@ let test_menu_custom_control_keys () =
    | [ Dispatch (ValueChanged (4, value)) ] ->
      Alcotest.(check (float 0.001)) "focused menu slider steps" 0.55 value
    | _ -> Alcotest.fail "focused menu slider did not receive ArrowRight");
+  Ui.set_focused ui store 3;
+  ignore (Assembly.handle asm (key Input.Arrow_down));
+  Alcotest.(check int) "menu arrow highlights second item" 8 (Ui.hl_item ui);
+  Ui.set_focused ui store 4;
+  Ui.set_focused ui store 3;
+  Alcotest.(check bool) "refocused menu item activates over stale menu highlight" true
+    (List.mem (Press 3) (press_actions (Assembly.handle asm (key Input.Return))));
   let first = Rects.get (Assembly.rects asm) 6 in
   ignore
     (Assembly.handle asm

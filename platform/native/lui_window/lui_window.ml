@@ -1259,7 +1259,15 @@ module Ui = struct
           (textarea t store previous);
         Option.iter (fun controller -> controller.focus_changed true)
           (textarea t store id);
-        sync_textarea t store ~node:id
+        sync_textarea t store ~node:id;
+        if
+          t.menu_scope <> 0
+          && (kind_name store id = "menu-item"
+              || kind_name store id = "menu-trigger")
+          && Lui_query.is_desc store id t.menu_scope
+        then
+          t.gesture <-
+            { t.gesture with list_scope = t.menu_scope; hl = id }
       end;
       t.dirty <- true
     end;
@@ -2162,17 +2170,6 @@ module Ui = struct
        on_component_input ();
        t.suppress_space_commit <- key = Input.Space;
        let menu = Option.get (active_menu_for_keys t store) in
-       let menu_row id =
-         (kind_name store id = "menu-item"
-          || kind_name store id = "menu-trigger")
-         && Lui_query.is_desc store id menu
-       in
-       if
-         (key = Input.Return || key = Input.Space)
-         && menu_row (focused t)
-         && not (menu_row t.gesture.hl)
-         && t.gesture.hl <> focused t
-       then t.gesture <- { t.gesture with hl = focused t };
        let submenu =
          match key with
          | Input.Return | Input.Space ->
