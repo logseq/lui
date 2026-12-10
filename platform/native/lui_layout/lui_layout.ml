@@ -133,6 +133,12 @@ type table = {
   mutable assigned_width : float;
 }
 
+type placement_entry = {
+  mutable pe_rect : Lui_scene.rect;
+  mutable pe_positioned : bool;
+  mutable pe_placement : Lui_paint.placement;
+}
+
 type t = {
   mutable root : Lui_flex.node option;
   (* The mirror is persistent: maps below live across syncs and the
@@ -140,7 +146,7 @@ type t = {
   nodes : (int, Lui_flex.node) Hashtbl.t; (* store id → flex node *)
   applied : (int, Lui_flex.style) Hashtbl.t; (* store id → applied style *)
   rects : (int, Lui_scene.rect) Hashtbl.t;
-  placements : (int, Lui_scene.rect * bool * Lui_paint.placement) Hashtbl.t;
+  placements : (int, placement_entry) Hashtbl.t;
   rect_scratch : rect_scratch;
   ageoms : (int, absolute_geom) Hashtbl.t;
   mutable ageom_gen : int;
@@ -3959,9 +3965,9 @@ let layout_hook (t : t) id =
           || Lui_store.string_prop_equal ctx.sc_store id "position" "fixed"
       in
       (match Hashtbl.find t.placements id with
-       | cached_rect, cached_positioned, placement
-         when cached_rect = r && cached_positioned = positioned -> placement
-       | _ ->
+       | entry when entry.pe_rect = r && entry.pe_positioned = positioned ->
+         entry.pe_placement
+       | entry ->
            let placement =
              if positioned then
                (* Flex resolved these offsets through the entire subtree.
@@ -3970,7 +3976,9 @@ let layout_hook (t : t) id =
                { Lui_paint.p_rect = r; p_override = Some r }
              else Lui_paint.placement_of_rect r
            in
-           Hashtbl.replace t.placements id (r, positioned, placement);
+           entry.pe_rect <- r;
+           entry.pe_positioned <- positioned;
+           entry.pe_placement <- placement;
            placement
        | exception Not_found ->
            let placement =
@@ -3978,7 +3986,8 @@ let layout_hook (t : t) id =
                { Lui_paint.p_rect = r; p_override = Some r }
              else Lui_paint.placement_of_rect r
            in
-           Hashtbl.replace t.placements id (r, positioned, placement);
+           Hashtbl.replace t.placements id
+             { pe_rect = r; pe_positioned = positioned; pe_placement = placement };
            placement)
   | None -> Lui_paint.placement_of_rect (Lui_scene.rect 0. 0. 0. 0.)
 
