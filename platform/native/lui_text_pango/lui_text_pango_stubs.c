@@ -1034,7 +1034,7 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
     gunichar ch = id & ~PANGO_GLYPH_UNKNOWN_FLAG;
     GUnicodeType type = g_unichar_type(ch);
     if (pango_is_zero_width(ch) || type == G_UNICODE_CONTROL ||
-        type == G_UNICODE_FORMAT || type == G_UNICODE_LINE_SEPARATOR ||
+        type == G_UNICODE_LINE_SEPARATOR ||
         type == G_UNICODE_PARAGRAPH_SEPARATOR ||
         type == G_UNICODE_SPACE_SEPARATOR) {
       CAMLreturn(Val_int(0));
@@ -1121,6 +1121,7 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
     cairo_t *cr = cairo_create(surface);
     double line_width = fmax(1.0, fmin(ext.width, ext.height) / 10.0);
     cairo_set_source_rgba(cr, 1., 1., 1., 1.);
+    cairo_set_antialias(cr, aa);
     cairo_set_line_width(cr, line_width);
     cairo_rectangle(cr,
                     g.x + ext.x_bearing + line_width / 2.0,
