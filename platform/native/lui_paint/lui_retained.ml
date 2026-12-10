@@ -41,6 +41,8 @@ type frag_floats = {
   mutable ff_alpha_out : float;
   mutable ff_paint_dx : float;
   mutable ff_paint_dy : float;
+  mutable ff_emit_dx : float;
+  mutable ff_emit_dy : float;
 }
 
 type piece = Own of op | Sub of frag
@@ -54,7 +56,8 @@ and frag = {
   mutable post_pieces : piece list;
   mutable glyphs : glyph array;
   mutable emit_source : glyph array;
-  mutable emit_key : (float * float * int) option;
+  mutable emit_valid : bool;
+  mutable emit_wbase : int;
   mutable emit_glyphs : glyph array;
   mutable wide : wide_colors array;
   mutable fx : effect_op array;
@@ -371,10 +374,11 @@ let stat_visits (rt : retained) = rt.stat_visits
 let fresh_frag id =
   { self = id; kind = ""; pre = []; post = [];
     pre_pieces = []; post_pieces = [];
-    glyphs = [||]; emit_source = [||]; emit_key = None; emit_glyphs = [||];
+    glyphs = [||]; emit_source = [||]; emit_valid = false; emit_wbase = 0; emit_glyphs = [||];
     wide = [||]; fx = [||];
     kids = []; seg = []; sub_pops = []; emitted = false;
-    ff = { ff_alpha_in = 0.; ff_alpha_out = 0.; ff_paint_dx = 0.; ff_paint_dy = 0. };
+    ff = { ff_alpha_in = 0.; ff_alpha_out = 0.; ff_paint_dx = 0.; ff_paint_dy = 0.;
+      ff_emit_dx = 0.; ff_emit_dy = 0. };
     parent_r = rect 0. 0. 0. 0.;
     child_parent = rect 0. 0. 0. 0.;
     clip_out = None; show_kids = false; born = false;
@@ -851,7 +855,7 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
         if dx <> 0. || dy <> 0. then begin
           translate_glyphs dx dy f.glyphs;
           f.emit_source <- [||];
-          f.emit_key <- None
+          f.emit_valid <- false
         end;
         f.ff.ff_paint_dx <- f.ff.ff_paint_dx +. dx;
         f.ff.ff_paint_dy <- f.ff.ff_paint_dy +. dy;
@@ -1066,9 +1070,12 @@ let push_buffers (scene : Lui_scene.t) m (f : frag) =
   Array.iter (fun e -> m.fx_rev <- e :: m.fx_rev) f.fx;
   m.ecount <- ebase + Array.length f.fx;
   let gbase = m.gcount in
-  let emit_key = (f.ff.ff_paint_dx, f.ff.ff_paint_dy, wbase) in
   let glyphs =
-    if f.emit_source == f.glyphs && f.emit_key = Some emit_key then f.emit_glyphs
+    if f.emit_source == f.glyphs && f.emit_valid
+       && f.ff.ff_emit_dx = f.ff.ff_paint_dx
+       && f.ff.ff_emit_dy = f.ff.ff_paint_dy
+       && f.emit_wbase = wbase
+    then f.emit_glyphs
     else begin
       let needs_wide_rebase =
         let rec loop i = i < Array.length f.glyphs && (f.glyphs.(i).gwide > 0 || loop (i + 1)) in
@@ -1083,7 +1090,10 @@ let push_buffers (scene : Lui_scene.t) m (f : frag) =
             f.glyphs
       in
       f.emit_source <- f.glyphs;
-      f.emit_key <- Some emit_key;
+      f.emit_valid <- true;
+      f.ff.ff_emit_dx <- f.ff.ff_paint_dx;
+      f.ff.ff_emit_dy <- f.ff.ff_paint_dy;
+      f.emit_wbase <- wbase;
       f.emit_glyphs <- glyphs;
       glyphs
     end
