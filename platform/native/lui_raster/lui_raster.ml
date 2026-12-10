@@ -1731,6 +1731,8 @@ type damage = {
   mutable dclear : color;
   mutable prev_ops : op array;
   mutable prev_glyphs : glyph array;
+  mutable prev_gx : float array;
+  mutable prev_gy : float array;
   mutable prev_effects : effect_op array;
   mutable bounds : irect array; (* where each op of the last scene drew *)
   mutable next : irect array; (* where each op of the new scene draws *)
@@ -1767,7 +1769,8 @@ let op_same prev_effects d ops_a i _s ops_b j glyphs_a glyphs_b fxs_b mask_rects
             let ga = glyphs_a.(a.gstart + k) and gb = glyphs_b.(b.gstart + k) in
             (* The glyphs match except perhaps the wide-gamut color they
                point at, and none of their atlas pixels changed. *)
-            ga.gx = gb.gx && ga.gy = gb.gy && ga.gw = gb.gw && ga.gh = gb.gh
+            d.prev_gx.(a.gstart + k) = gb.gx && d.prev_gy.(a.gstart + k) = gb.gy
+            && ga.gw = gb.gw && ga.gh = gb.gh
             && ga.gu = gb.gu && ga.gv = gb.gv && ga.guw = gb.guw && ga.gvh = gb.gvh
             && ga.gcolor = gb.gcolor && ga.gcolored = gb.gcolored
             && ga.gsubpixel = gb.gsubpixel && ga.gthin = gb.gthin
@@ -1903,6 +1906,19 @@ let remember d s ops glyphs effects =
   d.dclear <- s.clear;
   d.prev_ops <- ops;
   d.prev_glyphs <- glyphs;
+  (* Retained paint owns mutable glyph positions. Keep the previous
+     positions in reusable flat arrays: copying whole glyph records every
+     frame would dominate CPU-renderer damage allocation, while sharing
+     the mutable coordinates makes moved text invisible to the diff. *)
+  if Array.length d.prev_gx < Array.length glyphs then begin
+    d.prev_gx <- Array.make (Array.length glyphs + (Array.length glyphs / 2)) 0.;
+    d.prev_gy <- Array.make (Array.length glyphs + (Array.length glyphs / 2)) 0.
+  end;
+  Array.iteri
+    (fun i g ->
+      d.prev_gx.(i) <- g.gx;
+      d.prev_gy.(i) <- g.gy)
+    glyphs;
   d.prev_effects <-
     Array.map (fun e -> { e with eparams = Array.copy e.eparams }) effects;
   let t = d.bounds in
@@ -1918,7 +1934,8 @@ module Damage = struct
 
   let create () = {
     valid = false; dw = 0; dh = 0; dclear = color 0 0 0 0;
-    prev_ops = [||]; prev_glyphs = [||]; prev_effects = [||];
+    prev_ops = [||]; prev_glyphs = [||]; prev_gx = [||]; prev_gy = [||];
+    prev_effects = [||];
     bounds = [||]; next = [||]; versions = [||];
     mask_mark = None; color_mark = None; damage = []; is_whole = true;
   }
