@@ -2049,7 +2049,7 @@ let node_property_presence_supported kind ~definite ~possible =
   && (if kind = Popover then
         ((not (definite AnchorRect)) || possible AnchorValue)
         && ((not (definite AnchorTarget)) || possible AnchorValue
-            || (definite PopupX && definite PopupY))
+            || (possible PopupX && possible PopupY))
         && exclusive AnchorTarget AnchorRect
       else true)
   && (if kind = Popover || kind = DropdownMenu then
