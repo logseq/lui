@@ -1037,20 +1037,25 @@ private struct LUINodeView: View {
                 .accessibilityAddTraits(model.isChecked ? .isSelected : [])
             )
         case .slider:
-            return AnyView(
-                Slider(
-                    value: Binding(
-                        get: {
-                            min(max(model.sliderValue, model.sliderRange.lowerBound), model.sliderRange.upperBound)
-                        },
-                        set: { try? backend.performValueChange(node: model.id, value: $0) }
-                    ),
-                    in: model.sliderRange,
-                    step: model.sliderStep
+            let value = Binding<Double>(
+                get: {
+                    min(max(model.sliderValue, model.sliderRange.lowerBound), model.sliderRange.upperBound)
+                },
+                set: { try? backend.performValueChange(node: model.id, value: $0) }
             )
-            .tint(foregroundTint)
-            .disabled(!model.isEnabled)
-            .frame(minHeight: minimumTouchHeight)
+            if let step = model.sliderStep {
+                return AnyView(
+                    Slider(value: value, in: model.sliderRange, step: step)
+                        .tint(foregroundTint)
+                        .disabled(!model.isEnabled)
+                        .frame(minHeight: minimumTouchHeight)
+                )
+            }
+            return AnyView(
+                Slider(value: value, in: model.sliderRange)
+                    .tint(foregroundTint)
+                    .disabled(!model.isEnabled)
+                    .frame(minHeight: minimumTouchHeight)
             )
         case .numberStepper:
             return AnyView(LUINumberStepperView(model: model, backend: backend))
