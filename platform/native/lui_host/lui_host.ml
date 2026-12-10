@@ -278,17 +278,22 @@ module Scroll_placement = struct
       | None ->
           let inherited =
             match Lui_store.parent store id with
-            | _ when Lui_store.string_prop store id "position" = Some "fixed" -> root
+            | _ when Lui_store.string_prop_equal store id "position" "fixed" -> root
             | None -> root
             | Some parent ->
                 let above = placement cache scroll_x scroll_y store parent in
                 let boxed = not (Lui_paint.unboxed store parent) in
-                { above with dx = above.dx -. scroll_x parent;
-                  dy = above.dy -. scroll_y parent;
-                  containing = (if boxed then Some parent else above.containing);
-                  scrollport =
-                    (if boxed && is_scrollport store parent
-                     then Some parent else above.scrollport) } in
+                let dx = above.dx -. scroll_x parent
+                and dy = above.dy -. scroll_y parent in
+                let containing = if boxed then Some parent else above.containing in
+                let scrollport =
+                  if boxed && is_scrollport store parent
+                  then Some parent else above.scrollport
+                in
+                if dx = above.dx && dy = above.dy
+                   && containing = above.containing && scrollport = above.scrollport
+                then above
+                else { above with dx; dy; containing; scrollport } in
           let result =
             match base id with
             | Some box when sticky store id && enabled store id ->
