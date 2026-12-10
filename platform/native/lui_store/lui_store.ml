@@ -105,9 +105,7 @@ let paint_sem_props =
    selected prop moves it in and out of popup flow). *)
 let state_prefixes = [ "hover-"; "pressed-"; "selected-"; "disabled-"; "focus-" ]
 
-let has_prefix s p =
-  let n = String.length p in
-  String.length s >= n && String.sub s 0 n = p
+let has_prefix s p = String.starts_with ~prefix:p s
 
 (* Semantics-only props: the a11y tree cares, paint and layout do not. *)
 let semantics_prop_names =
@@ -739,6 +737,14 @@ let parent t id =
   match Hashtbl.find t.nodes id with
   | n -> n.parent
   | exception Not_found -> None
+
+(* Parent lookup without an option allocation for callers that already
+   treat the root as no parent. Node ids are positive; zero is the
+   paint-parent sentinel. *)
+let parent_id t id =
+  match Hashtbl.find t.nodes id with
+  | n -> (match n.parent with Some p -> p | None -> 0)
+  | exception Not_found -> 0
 
 let children t id =
   match find_opt t id with
