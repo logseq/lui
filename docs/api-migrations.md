@@ -11,9 +11,9 @@ slider ~label:"Width" ~value:160. ~min:100. ~max:1024. ~step:1.
   ~on_change:(fun width -> set_width width) []
 ```
 
-Native keyboard and pointer input, native painting, the web range input, and
-JSON view construction all honor these properties. Existing normalized
-sliders need no migration.
+Native keyboard and pointer input, native painting, web, Apple and Android
+renderers, and JSON view construction all honor these properties. Existing
+normalized sliders need no migration.
 
 ### Application zoom shortcuts in WebView2
 

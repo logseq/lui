@@ -549,14 +549,27 @@ private fun LuiNodeContent(
             Text(node.text(), Modifier.alpha(node.propDouble("label-opacity", 1.0).toFloat()))
         }
 
-        LuiNodeKind.slider -> Slider(
-            value = node.propDouble("value").toFloat().coerceIn(0f, 1f),
-            onValueChange = { value ->
-                if (enabled) backend.emit(LuiEvent.ValueChanged(id, value.toDouble()))
-            },
-            modifier = modifier,
-            enabled = enabled,
-        )
+        LuiNodeKind.slider -> {
+            val minimum = node.propDouble("min", 0.0)
+            val maximum = node.propDouble("max", 1.0).coerceAtLeast(minimum)
+            val step = node.propDouble("step", 0.0)
+            Slider(
+                value = node.propDouble("value").toFloat().coerceIn(minimum.toFloat(), maximum.toFloat()),
+                onValueChange = { value ->
+                    if (enabled) {
+                        val stepped = if (step > 0.0) {
+                            minimum + kotlin.math.round((value.toDouble() - minimum) / step) * step
+                        } else {
+                            value.toDouble()
+                        }
+                        backend.emit(LuiEvent.ValueChanged(id, stepped.coerceIn(minimum, maximum)))
+                    }
+                },
+                modifier = modifier,
+                enabled = enabled,
+                valueRange = minimum.toFloat()..maximum.toFloat(),
+            )
+        }
 
         LuiNodeKind.numberStepper -> Row(
             modifier,
