@@ -1007,6 +1007,29 @@ static int lui_draw_gray_outline(cairo_surface_t *surface,
   return has_outline;
 }
 
+/* Unicode Default_Ignorable_Code_Point: characters that should remain
+   invisible when no font supports them (soft hyphen, join controls,
+   variation selectors, shorthand controls, tags, and similar). Visible
+   format signs such as U+0600 and U+06DD deliberately are not in this
+   set. */
+static int lui_default_ignorable(gunichar ch)
+{
+  return ch == 0x00AD || ch == 0x034F || ch == 0x061C
+    || (ch >= 0x115F && ch <= 0x1160)
+    || (ch >= 0x17B4 && ch <= 0x17B5)
+    || (ch >= 0x180B && ch <= 0x180F)
+    || (ch >= 0x200B && ch <= 0x200F)
+    || (ch >= 0x202A && ch <= 0x202E)
+    || (ch >= 0x2060 && ch <= 0x206F)
+    || ch == 0x3164
+    || (ch >= 0xFE00 && ch <= 0xFE0F)
+    || ch == 0xFEFF || ch == 0xFFA0
+    || (ch >= 0xFFF0 && ch <= 0xFFF8)
+    || (ch >= 0x1BCA0 && ch <= 0x1BCA3)
+    || (ch >= 0x1D173 && ch <= 0x1D17A)
+    || (ch >= 0xE0000 && ch <= 0xE0FFF);
+}
+
 /* rasterize : font -> glyph id -> scale -> dx -> shade -> bitmap option
    A bitmap is (left, top, w, h, color, bytes): the pixel box relative to
    the glyph's origin, and coverage (1 byte per pixel) or premultiplied
@@ -1033,7 +1056,7 @@ CAMLprim value lui_pango_rasterize(value vfont, value vid, value vscale,
   if (missing) {
     gunichar ch = id & ~PANGO_GLYPH_UNKNOWN_FLAG;
     GUnicodeType type = g_unichar_type(ch);
-    if (pango_is_zero_width(ch) || type == G_UNICODE_CONTROL ||
+    if (lui_default_ignorable(ch) || type == G_UNICODE_CONTROL ||
         type == G_UNICODE_LINE_SEPARATOR ||
         type == G_UNICODE_PARAGRAPH_SEPARATOR ||
         type == G_UNICODE_SPACE_SEPARATOR) {

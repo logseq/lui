@@ -308,9 +308,12 @@ let test_rasterize_missing_glyph () =
   check_visible "\xD8\x80" (* U+0600 ARABIC NUMBER SIGN *)
 
 let test_rasterize_invisible_missing_glyph () =
-  match rasterize sys (0x10000000 lor 0x2028) with
-  | None -> ()
-  | Some _ -> Alcotest.fail "line separator must stay invisible"
+  List.iter
+    (fun ch ->
+      match rasterize sys (0x10000000 lor ch) with
+      | None -> ()
+      | Some _ -> Alcotest.fail "invisible character must not gain a fallback box")
+    [ 0x2028; 0x1BCA0 ]
 
 let test_rasterize_determinism () =
   let f = create ~families:[ "DejaVu Sans" ] ~size:20. () in
