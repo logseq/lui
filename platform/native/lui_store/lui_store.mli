@@ -107,6 +107,16 @@ val child_count : t -> int -> int
 val child_id_at : t -> int -> int -> int
 val last_child_id : t -> int -> int option
 val prop : t -> int -> string -> Lui_protocol.wire_value option
+
+(** [mem_prop t id name] is whether [id] carries [name], without
+    materializing its value. *)
+val mem_prop : t -> int -> string -> bool
+
+(** [string_prop_equal t id name expected] compares a string-valued
+    property in place. Wrongly typed, missing, and unknown nodes are
+    false. *)
+val string_prop_equal : t -> int -> string -> string -> bool
+
 val bool_prop : t -> int -> string -> bool
 
 (** Whether the node or an ancestor suspends subtree interaction. *)

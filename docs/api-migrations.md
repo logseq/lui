@@ -25,6 +25,14 @@ example, replace `let x, y, w, h = instance.rect` with
 `let x = instance.rect.m0 and y = instance.rect.m1
 and w = instance.rect.m2 and h = instance.rect.m3`.
 
+### Direct native property probes
+
+`Lui_store` adds `mem_prop` and `string_prop_equal` for hot-path
+existence and string-equality checks that do not allocate an option
+for the property value. Existing `prop` and `string_prop` readers are
+unchanged; use the new probes only when the caller does not need the
+value itself.
+
 ### Wheel scroll target locking
 
 The native window input handler memoizes the wheel hit-test result across

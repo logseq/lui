@@ -791,6 +791,20 @@ let prop t id name =
   | value -> Some value
   | exception Not_found -> None
 
+let mem_prop t id name =
+  match Hashtbl.find t.nodes id with
+  | node -> Hashtbl.mem node.props name
+  | exception Not_found -> false
+
+let string_prop_equal t id name expected =
+  match Hashtbl.find t.nodes id with
+  | node -> (
+    match Hashtbl.find node.props name with
+    | StringValue actual -> actual = expected
+    | BoolValue _ | FloatValue _ | IntValue _ | PaintOpsValue _ -> false
+    | exception Not_found -> false)
+  | exception Not_found -> false
+
 let bool_prop t id name =
   match find_prop t id name with
   | BoolValue b -> b

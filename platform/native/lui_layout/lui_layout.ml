@@ -457,7 +457,7 @@ let scroll_kind = function
   | "scroll" | "list" | "virtual-list" -> true
   | _ -> false
 
-let has_prop store id name = Lui_store.prop store id name <> None
+let has_prop store id name = Lui_store.mem_prop store id name
 
 (* Popups carrying explicit inset/position edges keep them; everything
    else in the family goes through [refine_popups]: anchor props place
@@ -1180,7 +1180,10 @@ let status_of ctx id =
   else if display_contents ctx.store id then N_contents
   else N_normal
 
-let pkids_of ctx p = Option.value ~default:[] (Hashtbl.find_opt ctx.pkids p)
+let pkids_of ctx p =
+  match Hashtbl.find ctx.pkids p with
+  | produced -> produced
+  | exception Not_found -> []
 
 (* Produced gens from mirror state only — never builds. *)
 let peek_produced ctx id =
@@ -1708,7 +1711,7 @@ let refine_popups ?fixed ctx =
     | None ->
       Hashtbl.fold
         (fun id _ acc ->
-          acc || pstr ctx.store id "position" = Some "fixed")
+          acc || Lui_store.string_prop_equal ctx.store id "position" "fixed")
         ctx.nodes false
   in
   if !(ctx.popups) = [] && not fixed_present then [] else begin
