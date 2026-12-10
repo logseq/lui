@@ -247,7 +247,7 @@ function setupOwnedPointPopover(){
   window.audit.ownedPoint=state;
   flush();
 }
-setupOwnedPointPopover();
+window.audit.setupOwnedPointPopover=setupOwnedPointPopover;
 function setupOrdinaryMenu(retained=false,pressable=false,popover=false){
   const owner=node('row',root);let popup=null;
   function close(){if(popup){if(retained){Menu.set_dropdown_open(renderer,popup,false);}else{drop(popup);popup=null;flush();}}}
