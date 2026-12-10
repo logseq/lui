@@ -1626,6 +1626,11 @@ public final class LUIAppleBackend {
             ))
         } else if model.kind == .split, model.splitFirstPaneWidth != nil {
             emit(.valueChanged(node: node, value: max(value, 0)))
+        } else if model.kind == .slider {
+            emit(.valueChanged(
+                node: node,
+                value: min(max(value, model.sliderRange.lowerBound), model.sliderRange.upperBound)
+            ))
         } else {
             emit(.valueChanged(node: node, value: min(max(value, 0.0), 1.0)))
         }
