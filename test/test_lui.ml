@@ -3352,13 +3352,11 @@ let test_number_stepper_schema () =
                  (Lui_wire_schema.node_kind_name kind))
               true (property_supported kind property))
          kinds)
-    [ (MinValue, [ NumberStepper ]);
-      (MaxValue, [ NumberStepper ]);
-      (StepValue, [ NumberStepper ]);
+    [ (MinValue, [ NumberStepper; Slider ]);
+      (MaxValue, [ NumberStepper; Slider ]);
+      (StepValue, [ NumberStepper; Slider ]);
       (Detents, [ Sheet ]);
       (Sizing, [ Sheet ]) ];
-  Alcotest.(check bool) "min off slider" false
-    (property_supported Slider MinValue);
   Alcotest.(check bool) "detents off stepper" false
     (property_supported NumberStepper Detents);
   Alcotest.(check bool) "value on stepper" true

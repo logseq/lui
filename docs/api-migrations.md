@@ -10,6 +10,33 @@ coordinates remain mutually exclusive with `AnchorValue`. Applications using
 `At_target` no longer need a workaround; other popover wire shapes are
 unchanged.
 
+### Slider minimum, maximum, and step values
+
+`Lui_elements.slider` accepts optional `~min`, `~max`, and `~step` float
+arguments. The values use the same units as `~value` and default to the
+previous normalized range of `0.0` to `1.0` with a keyboard step of `0.05`:
+
+```ocaml
+slider ~label:"Width" ~value:160. ~min:100. ~max:1024. ~step:1.
+  ~on_change:(fun width -> set_width width) []
+```
+
+Native keyboard and pointer input, native painting, web, Apple and Android
+renderers, and JSON view construction all honor these properties. Existing
+normalized sliders need no migration.
+
+### Menu control keyboard ownership
+
+When focus is inside custom menu content that is not a `menu-item` or
+`menu-trigger`, the native window host no longer treats arrow, activation,
+or typeahead keys as menu-wide navigation. Those keys now reach the focused
+control through the same keyboard ownership path used outside menus. Focused
+menu items and submenu triggers keep the existing menu navigation behavior.
+Return and Space activate the focused custom list row rather than a stale
+list highlight. Applications need no migration; custom menu content that relied on arrows
+moving the menu highlight instead of adjusting the focused control should
+move focus back to a menu item first.
+
 ### Mutable glyph positions
 
 `Lui_scene.glyph` geometry now lives in its `gbox` field, a
