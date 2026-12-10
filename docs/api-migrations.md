@@ -1,54 +1,26 @@
 # LUI API migration guide
 
-### SDL menu trigger icon opacity
+### Wheel scroll target locking
 
-`MenuTrigger` accepts the float properties `IconOpacity`,
-`HoverIconOpacity`, and `PressedIconOpacity` from 0 to 1. The experimental
-SDL host applies them to the inline glyph. Press takes precedence over
-hover, with the resting value as a fallback. Keyboard focus and an open
-dropdown use full icon opacity. Labels, backgrounds, and dropdown
-contents keep their own alpha. Omitting the properties keeps the
-existing glyph opacity. Web, Apple, and Android accept these properties
-and continue to use their platform appearance rules.
+The native window input handler memoizes the wheel hit-test result across
+a continuous scroll burst: while the pointer position and store revision
+are unchanged, consecutive `Wheel`/`Wheel_mods` events reuse the first
+event's hit path instead of re-walking the tree, expiring 300 ms after
+the last event. This matches native scroll-gesture target locking. Most
+applications need no migration; code that depends on mid-burst
+re-targeting under a stationary pointer (e.g. nested scrollports that
+scroll themselves out from under the pointer) now re-targets only after
+the burst pauses, the pointer moves, or the store changes.
 
-For example, to dim the icon of an SDL trigger at rest, set
-`Lui_ui.float_property ctx trigger IconOpacity 0.4`, then add
-`HoverIconOpacity` at `0.8` and `PressedIconOpacity` at `1.`.
+### Metal window presentation
 
-### Menu trigger background
-
-The experimental SDL host accepts `BackgroundValue` on `MenuTrigger`.
-For example, a native host mounting the trigger can call
-`Lui_ui.string_property ctx trigger BackgroundValue "transparent"`
-to show the surface behind an icon-only trigger through pointer hover
-and press. Omitting the property keeps the default trigger chrome.
-On Web this property sets the resting background. The menu styles
-continue to control the foreground and background during highlighting.
-
-### Native background gradient endpoints
-
-The experimental SDL renderer resolves gradient backgrounds against the
-device-pixel box and moves the endpoints with the box in retained paint.
-Existing view code needs no changes. For example,
-`~background:"linear-gradient(0deg, #f7f7f7, #eaeaea)"` now places the
-first color at the bottom and the second at the top. Code constructing
-`Lui_scene.Fill` directly continues to supply absolute device-pixel
-endpoints for `Linear` and `Oklab` paints.
-
-### Replay after a seek to the end
-
-`Lui_media.video_seek video (Lui_media.video_duration video)` now displays the
-last frame on macOS. The reported position stays at the duration. Call
-`Lui_media.video_play video` once to replay from the beginning. Callers can
-remove their explicit rewind when handling Play at the end.
-
-### macOS video track orientation
-
-`Lui_media.video_natural_size` and `Lui_media.current_frame` now include
-quarter-turn and mirror transforms from the video track on macOS. Size
-player surfaces from the returned frame dimensions and remove any separate
-rotation for these transforms. For example, a 480 × 270 track with a
-90° display rotation now returns a 270 × 480 frame.
+Native hosts that do not read pixels from their window can pass
+`~readback:false` to `Lui_metal.init_window`. This lets Metal use
+display-optimized drawables when no backdrop effect samples the frame.
+Window readback remains enabled by default and offscreen rendering is
+unchanged. Call `Lui_metal.render_and_present` after checking `ready` to
+queue a window render and its presentation in one command buffer. Existing
+callers can continue to use `render` with `present` or `present_async`.
 
 ### macOS contextual menu action
 
@@ -91,33 +63,6 @@ Continue passing the inline placement to `Lui_webview.layout_webview_clipped`
 while fullscreen is active. WebKit owns the presentation frame until the
 content returns to the inline view.
 
-### Dismiss native menus on host-owned pointer presses
-
-Custom window hosts handling a primary pointer press outside
-`Lui_window.Ui.handle` can apply the same menu dismissal with the current
-hit path before processing the press.
-
-```ocaml
-Lui_window.Ui.dismiss_menu_on_outside_press ui store path;
-handle_host_press ()
-```
-
-Hosts that pass primary presses to `Ui.handle` already get this behavior.
-
-### WebKitGTK overlay clipping on X11
-
-On X11 servers with window shaping, `Lui_webview.layout_webview_clipped`
-keeps WebKitGTK at the full viewport size and clips painting and pointer
-targeting to the visible intersection. Pass the full layout rectangle as
-`frame` and the visible intersection as `clip`.
-
-```ocaml
-Lui_webview.layout_webview_clipped view ~frame:embed_rect ~clip:visible_rect
-```
-
-Hide the view with `Lui_webview.set_visible view false` when the intersection
-is empty. X11 servers without window shaping keep sizing the view to `clip`.
-
 ### Idle tiled renderer staging
 
 A host that keeps its own copies of presented tiles can call
@@ -158,7 +103,6 @@ and retains keyboard focus. Other keys continue through the normal input
 path. Registration is opt-in. Pass `None` to restore default behavior.
 Check the registration result if the feature is required. Other backends
 return `false` and their input routing is unaffected.
-
 ### Typed vector paint node
 
 `Lui_elements.paint` adds a leaf node for retained vector paint operations.
@@ -5703,6 +5647,7 @@ instance format, so GL, Metal, Direct3D 11 and Vulkan consume the same coverage
 geometry without a backend-specific curve approximation. This is additive for
 applications: the `paint-ops` wire contract is unchanged, but native embedders
 that pattern-match exhaustively on `Lui_scene.op` must handle `Vector`.
+<<<<<<< HEAD
 
 
 ## Element frame reporting events
@@ -5738,3 +5683,18 @@ Existing applications are source-compatible. Applications that pattern-match
 exhaustively on `Lui_protocol.event` must handle `FrameChanged`; embedders
 using raw wire patches may set `frame-enabled` explicitly but should prefer
 the typed callback.
+||||||| 75a2dda9
+=======
+
+## Native color transitions
+
+The native host now honors the `transition` prop for color channels:
+segments naming `background`/`background-color`, `color`/`foreground` or
+`border-color` (e.g. `transition:"background-color 150ms ease-out"`)
+interpolate matching `SetProp` changes over the declared duration with
+the timed easing curve instead of snapping. No wire-contract change —
+the prop already existed and validation is unchanged; hosts that do not
+declare color segments see no behavior difference. Completion restores
+the original target string so `var()` references stay theme-live;
+unresolvable endpoints snap. Spatial and resize channels are unchanged.
+>>>>>>> origin/main

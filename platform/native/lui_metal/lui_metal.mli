@@ -31,14 +31,20 @@ val init_offscreen : w:int -> h:int -> (t, string) result
 (** [init_offscreen ~w ~h] creates a device, queue and [w]×[h] target
     texture, and compiles the shaders. *)
 
-val init_window : nativeint -> (t, string) result
+val init_window : ?readback:bool -> nativeint -> (t, string) result
 (** [init_window win] creates a renderer presenting on the SDL window
     whose address [win] is (an [SDL_Window *], e.g. obtained with
-    [SDL_Metal_CreateView]'s conventions; see lui_window). *)
+    [SDL_Metal_CreateView]'s conventions; see lui_window). Set [readback]
+    to [false] to allow display-optimized drawables. Backdrop effects still
+    work. [read_frame] requires a window created with readback enabled. *)
 
 val render : t -> Lui_scene.t -> unit
 (** [render r scene] draws [scene] into the offscreen target or queues a
     window frame. Check [ready] before submitting a window frame. *)
+
+val render_and_present : t -> Lui_scene.t -> unit
+(** Queue a window frame and its presentation in one command buffer.
+    Check [ready] before submitting. This function requires a window. *)
 
 val present : t -> unit
 (** [present r] presents the queued window frame and waits for completion. *)

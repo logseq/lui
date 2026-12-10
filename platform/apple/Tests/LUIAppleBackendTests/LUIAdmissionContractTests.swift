@@ -59,6 +59,11 @@ struct LUIAdmissionContractTests {
                     case "string": value = .string(try #require(entry["value"] as? String))
                     case "bool": value = .bool(try #require(entry["value"] as? Bool))
                     case "int": value = .int(try #require(entry["value"] as? Int))
+                    case "paint-ops":
+                        let payload = try #require(entry["value"] as? String)
+                        let operations = try JSONDecoder().decode(
+                            [LUIPaintOperation].self, from: Data(payload.utf8))
+                        value = .paintOps(operations)
                     default: value = .double(try #require(entry["value"] as? Double))
                     }
                     if !value.normalized(for: property).matches(property, on: kind) {

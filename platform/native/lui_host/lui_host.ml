@@ -102,6 +102,22 @@ type transition = {
   mutable advanced : float;
 }
 
+(* Timed color interpolation driven by the element's "transition" prop
+   (CSS syntax: "background-color 150ms ease-out, ..."). Endpoints resolve
+   once at start through the paint resolver; the completion write restores
+   the original target string so var() references stay live for theme
+   switches. *)
+type color_transition = {
+  cproperty : Lui_protocol.property;
+  ctarget_string : string;
+  cfrom : color;
+  cto : color;
+  cstarted : float;
+  cduration : float;
+  ceasing : string;
+  mutable ccurrent : color;
+}
+
 type scroll_placement = {
   current : int -> rect option;
   at_scroll : scrollport:int -> x:float -> y:float -> int -> rect option;
@@ -121,6 +137,7 @@ type t = {
   mutable animation_time : float option;
   mutable reduced_motion : bool;
   transitions : (int * Lui_protocol.property, transition) Hashtbl.t;
+  color_transitions : (int * Lui_protocol.property, color_transition) Hashtbl.t;
   retained : Lui_retained.retained;
   (* Ids whose host-side paint inputs (interaction state, async
      resources) changed since the last repaint — the fragment pass's
@@ -191,7 +208,8 @@ let create ~hooks ?layout ?(measure = no_measure) ~renderer ~width ~height ~scal
     scene = Lui_scene.create ~mask_atlas ~color_atlas;
     hooks; layout; measure; renderer; width; height; scale;
     dirty = false; animation_time = None; reduced_motion = false;
-    transitions = Hashtbl.create 4; retained = Lui_retained.create ();
+    transitions = Hashtbl.create 4; color_transitions = Hashtbl.create 4;
+    retained = Lui_retained.create ();
     paint_hints = Hashtbl.create 16;
     moved_hints = Hashtbl.create 16;
     hidden = (fun _ -> false);
@@ -418,6 +436,7 @@ let add_sticky_moves h moved =
         Hashtbl.replace moved child ())
     end) (sticky_ids h)
 let wants_repaint h = h.dirty || Hashtbl.length h.transitions > 0
+  || Hashtbl.length h.color_transitions > 0
   || Lui_retained.animating h.retained
 
 let set_popup_presenter h presenter =
@@ -655,6 +674,18 @@ let set_transition_value h id property value =
     (id,property,Lui_protocol.FloatValue value));
   h.dirty <- true
 
+let lerp_color a b t =
+  let mix x y = int_of_float (Float.of_int x +. ((Float.of_int y -. Float.of_int x) *. t)) in
+  color (mix a.r b.r) (mix a.g b.g) (mix a.b b.b) (mix a.a b.a)
+
+let string_of_color c =
+  if c.a >= 255 then Printf.sprintf "rgb(%d,%d,%d)" c.r c.g c.b
+  else Printf.sprintf "rgba(%d,%d,%d,%.3f)" c.r c.g c.b (Float.of_int c.a /. 255.)
+
+let set_color_value h id p str =
+  Lui_store.apply_op h.store (Lui_protocol.SetProp (id, p, Lui_protocol.StringValue str));
+  h.dirty <- true
+
 let tick h ~now =
   if not (Float.is_finite now) then invalid_arg "Invalid native animation time";
   (match h.animation_time with
@@ -701,7 +732,25 @@ let tick h ~now =
                 (motion.target -. motion.from_value) *. eased motion.easing progress in
             set_transition_value h id motion.property (clamped value);
             if progress >= 1. then None else Some motion
-      end) h.transitions
+      end) h.transitions;
+  if Hashtbl.length h.color_transitions > 0 then
+    Hashtbl.filter_map_inplace (fun (id, _) ct ->
+      if not (Lui_store.mem h.store id) then None
+      else begin
+        let progress = min 1. ((now -. ct.cstarted) /. ct.cduration) in
+        if progress >= 1. then begin
+          (* completion restores the original target string — var()
+             references must stay live for theme switches *)
+          set_color_value h id ct.cproperty ct.ctarget_string;
+          None
+        end
+        else begin
+          let c = lerp_color ct.cfrom ct.cto (eased ct.ceasing progress) in
+          ct.ccurrent <- c;
+          set_color_value h id ct.cproperty (string_of_color c);
+          Some ct
+        end
+      end) h.color_transitions
 
 let set_reduced_motion h enabled =
   if h.reduced_motion <> enabled then h.dirty <- true;
@@ -715,9 +764,53 @@ let set_reduced_motion h enabled =
 
 let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
   let previous = Hashtbl.create 4 and reset = Hashtbl.create 4 in
+  let previous_colors = Hashtbl.create 4 in
   let spatial = function Lui_protocol.PopupX | PopupY -> true | _ -> false in
   let positioned id = Option.map (Lui_store.kind h.store) (Lui_store.parent h.store id) = Some "overlay"
     && not (Lui_paint.popup_kind (Lui_store.kind h.store id)) in
+  (* CSS transition parsing: map a color-capable protocol property to its
+     declared (duration, easing) when the element's transition string
+     covers it. Only the first time token is the duration; a second would
+     be the delay, which this backend does not schedule — segments with a
+     delay still animate immediately, matching the reduced behavior of
+     other channels. *)
+  let css_names_of_property = function
+    | Lui_protocol.BackgroundValue -> [ "background"; "background-color" ]
+    | ForegroundValue -> [ "color"; "foreground" ]
+    | BorderColorValue -> [ "border-color" ]
+    | _ -> [] in
+  let parse_time_ms token =
+    let len = String.length token in
+    if len > 2 && String.sub token (len - 2) 2 = "ms" then
+      float_of_string_opt (String.sub token 0 (len - 2))
+    else if len > 1 && token.[len - 1] = 's' then
+      Option.map (fun v -> v *. 1000.)
+        (float_of_string_opt (String.sub token 0 (len - 1)))
+    else None in
+  let css_channel_of id p =
+    match css_names_of_property p with
+    | [] -> None
+    | names -> (
+      match Lui_store.string_prop h.store id "transition" with
+      | None -> None
+      | Some spec ->
+        let segments = String.split_on_char ',' spec in
+        let find_segment seg =
+          let tokens = List.filter (fun t -> t <> "")
+            (String.split_on_char ' ' (String.trim seg)) in
+          match tokens with
+          | prop_token :: rest when List.mem prop_token names ->
+            let times = List.filter_map parse_time_ms rest in
+            (match times with
+             | duration :: _ when duration > 0. ->
+               let easing =
+                 if List.exists (fun t -> t = "linear") rest then "linear"
+                 else "standard" in
+               Some (duration /. 1000., easing)
+             | _ -> None)
+          | _ -> None
+        in
+        List.find_map find_segment segments) in
   let eligible id p = if spatial p then positioned id else Lui_store.kind h.store id = "split" in
   List.iter (function
     | Lui_protocol.CreateNode (id,_) | CreateExtension (id,_,_) | DropNode id | DetachSubtree id ->
@@ -730,6 +823,13 @@ let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
               Lui_store.prop h.store id (if p = PopupX then "y" else "x") <> None -> Some 0.
           | _ -> old in
         Option.iter (Hashtbl.replace previous (id,p)) from
+    | SetProp (id, ((Lui_protocol.BackgroundValue | ForegroundValue | BorderColorValue) as p),
+               Lui_protocol.StringValue target)
+      when not (Hashtbl.mem reset id) && css_channel_of id p <> None ->
+        (* pre-batch value: the store still holds the outgoing color *)
+        (match Lui_store.string_prop h.store id (Lui_wire_schema.property_name p) with
+         | Some old when old <> target -> Hashtbl.replace previous_colors (id, p) (old, target)
+         | _ -> ())
     | _ -> ()) batch.ops;
   match
     try Lui_store.apply_batch h.store batch; Ok ()
@@ -745,6 +845,38 @@ let apply_batch ?(animate_resize=true) h (batch : Lui_protocol.patch_batch) =
         if not (Hashtbl.mem previous (id,p)) then set_transition_value h id p motion.target;
         None
       end else Some motion) h.transitions;
+    Hashtbl.filter_map_inplace (fun (id,p) ct ->
+      if Hashtbl.mem reset id || not (Lui_store.mem h.store id)
+         || Lui_store.prop h.store id (Lui_wire_schema.property_name p) = None then None
+      else Some ct) h.color_transitions;
+    Hashtbl.iter (fun ((id, property) as key) (from_str, target_str) ->
+      match h.animation_time, css_channel_of id property with
+      | Some started, Some (duration, easing)
+        when (not h.reduced_motion) && Lui_store.mem h.store id ->
+          let resolve s =
+            let mapped = if property = Lui_protocol.ForegroundValue
+              then Lui_paint.foreground_token s else s in
+            (match Lui_paint.color_of_value h.hooks.Lui_paint.color_of mapped with
+             | Some _ as c -> c
+             | None -> Lui_paint.color_of_value h.hooks.Lui_paint.color_of s) in
+          (* retargeting continues from the in-flight interpolated color,
+             the color analogue of carrying spring velocity *)
+          let from_color =
+            match Hashtbl.find_opt h.color_transitions key with
+            | Some ct -> Some ct.ccurrent
+            | None -> resolve from_str in
+          (match from_color, resolve target_str with
+           | Some cf, Some ct when cf <> ct ->
+               Hashtbl.replace h.color_transitions key
+                 { cproperty = property; ctarget_string = target_str;
+                   cfrom = cf; cto = ct; cstarted = started;
+                   cduration = duration; ceasing = easing; ccurrent = cf };
+               set_color_value h id property (string_of_color cf)
+           | _ ->
+               (* unresolvable endpoints (or a no-op) snap: animation is an
+                  upgrade, never a gate on correctness *)
+               Hashtbl.remove h.color_transitions key)
+      | _ -> ()) previous_colors;
     Hashtbl.iter (fun ((id, property) as key) from_value ->
       let position = spatial property in
       let prefix = if position then "position-" else "resize-" in

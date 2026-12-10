@@ -59,6 +59,7 @@ struct lui_mtl_draw {
     struct lui_mtl_draw *draws;
     NSUInteger count;
     NSArray *resources;
+    BOOL has_backdrop;
 }
 @end
 @implementation LuiMtlFrame
@@ -112,6 +113,7 @@ static bool lui_in_live_resize;
     id<MTLSamplerState> smp;
     CAMetalLayer *layer;
     SDL_MetalView sdl_view;
+    BOOL readback;
     id<MTLTexture> target;
     id<CAMetalDrawable> frame_drawable;
     id<MTLTexture> bd0;
@@ -276,9 +278,9 @@ CAMLprim value lui_metal_create_offscreen(value vw, value vh)
     CAMLreturn(ok_box((void *)CFBridgingRetain(m)));
 }
 
-CAMLprim value lui_metal_create_layer(value vwin)
+CAMLprim value lui_metal_create_layer(value vwin, value vreadback)
 {
-    CAMLparam1(vwin);
+    CAMLparam2(vwin, vreadback);
     SDL_Window *win = (SDL_Window *)Nativeint_val(vwin);
     if (!win) CAMLreturn(err_str("null SDL window"));
     SDL_MetalView sv = SDL_Metal_CreateView(win);
@@ -292,15 +294,20 @@ CAMLprim value lui_metal_create_layer(value vwin)
     MTD("layer: sync=%d transaction=%d\n", layer.displaySyncEnabled, layer.presentsWithTransaction);
     layer.device = dev;
     layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-    layer.framebufferOnly = NO;
+    layer.framebufferOnly = !Bool_val(vreadback);
     layer.maximumDrawableCount = 2;
     layer.displaySyncEnabled = YES;
     CGSize sz = layer.drawableSize;
     int w = sz.width > 1 ? (int)sz.width : 1;
     int h = sz.height > 1 ? (int)sz.height : 1;
     LuiMtlCtx *m = new_ctx(dev, w, h, NO);
+    if (!m->queue) {
+        SDL_Metal_DestroyView(sv);
+        CAMLreturn(err_str("Metal command queue creation failed"));
+    }
     m->layer = layer;
     m->sdl_view = sv;
+    m->readback = Bool_val(vreadback);
     m->window_id = SDL_GetWindowID(win);
     /* Reserve window-sized surfaces only for a submitted frame.
        Rendering already acquires its drawable off the input thread;
@@ -554,6 +561,7 @@ static LuiMtlFrame *copy_frame(LuiMtlCtx *m, value request)
         if (draw->image) [resources addObject:draw->image];
         draw->backdrop = Is_block(backdrop);
         if (draw->backdrop) {
+            frame->has_backdrop = YES;
             value b = Field(backdrop, 0);
             draw->bx0 = Int_val(Field(b, 0)); draw->by0 = Int_val(Field(b, 1));
             draw->bx1 = Int_val(Field(b, 2)); draw->by1 = Int_val(Field(b, 3));
@@ -566,7 +574,27 @@ static LuiMtlFrame *copy_frame(LuiMtlCtx *m, value request)
     return frame;
 }
 
-static void render_frame(LuiMtlCtx *m, LuiMtlFrame *frame, id<MTLTexture> target)
+static void enqueue_presentation(LuiMtlCtx *m, id<MTLCommandBuffer> command,
+                                 id<CAMetalDrawable> drawable)
+{
+    [drawable addPresentedHandler:^(id<MTLDrawable> completed) {
+        double now = completed.presentedTime;
+        if (now <= 0.) return;
+        @synchronized (m) {
+            if (m->last_presented_time > 0. && now >= m->last_presented_time) {
+                m->presentation_intervals[m->presentation_count % 240] =
+                    (now - m->last_presented_time) * 1000.;
+                m->presentation_count++;
+            }
+            m->last_presented_time = now;
+            atomic_fetch_add(&m->presented_frames, 1);
+        }
+    }];
+    [command presentDrawable:drawable];
+}
+
+static void render_frame(LuiMtlCtx *m, LuiMtlFrame *frame, id<MTLTexture> target,
+                         id<CAMetalDrawable> drawable)
 {
     int w = frame->w, h = frame->h;
     float cr = frame->clear.red, cg = frame->clear.green;
@@ -692,21 +720,27 @@ static void render_frame(LuiMtlCtx *m, LuiMtlFrame *frame, id<MTLTexture> target
                 fprintf(stderr, "lui_metal render: %s\n",
                         [[c.error localizedDescription] UTF8String]);
         }];
+        if (drawable) enqueue_presentation(m, cmd, drawable);
         [cmd commit];
         MTP("render commit", _pt);
         MTD("render: committed\n");
 }
 
-CAMLprim value lui_metal_render(value vctx, value vreq)
+CAMLprim value lui_metal_render(value vctx, value vreq, value vpresent)
 {
-    CAMLparam2(vctx, vreq);
+    CAMLparam3(vctx, vreq, vpresent);
     LuiMtlCtx *m = (__bridge LuiMtlCtx *)Lui_ref_val(vctx);
     if (!m) caml_failwith("lui_metal: released context");
+    BOOL present = Bool_val(vpresent);
+    if (present && !m->layer) caml_invalid_argument("lui_metal: presentation requires a window");
     if (m->layer && atomic_load(&m->render_pending))
         caml_invalid_argument("lui_metal: wait for readiness before rendering");
     @autoreleasepool {
         LuiMtlFrame *frame = copy_frame(m, vreq);
         if (m->layer) {
+            BOOL framebuffer_only = !m->readback && !frame->has_backdrop;
+            if (m->layer.framebufferOnly != framebuffer_only)
+                m->layer.framebufferOnly = framebuffer_only;
             CGSize wanted = CGSizeMake(frame->w, frame->h);
             if (!CGSizeEqualToSize(m->layer.drawableSize, wanted)) m->layer.drawableSize = wanted;
             atomic_store(&m->render_pending, true);
@@ -719,12 +753,12 @@ CAMLprim value lui_metal_render(value vctx, value vreq)
                         return;
                     }
                     @synchronized (m) {
-                        m->frame_drawable = drawable;
-                        m->target = drawable.texture;
+                        if (!present) m->frame_drawable = drawable;
+                        if (m->readback) m->target = drawable.texture;
                         m->tw = (int)drawable.texture.width;
                         m->th = (int)drawable.texture.height;
                     }
-                    render_frame(m, frame, drawable.texture);
+                    render_frame(m, frame, drawable.texture, present ? drawable : nil);
                 }
             });
         } else {
@@ -733,7 +767,7 @@ CAMLprim value lui_metal_render(value vctx, value vreq)
                 if (!m->target) caml_failwith("lui_metal: target resize failed");
                 m->tw = frame->w; m->th = frame->h;
             }
-            render_frame(m, frame, m->target);
+            render_frame(m, frame, m->target, nil);
         }
     }
     CAMLreturn(Val_unit);
@@ -745,6 +779,7 @@ CAMLprim value lui_metal_read(value vctx, value vw, value vh)
     CAMLlocal1(out);
     LuiMtlCtx *m = (__bridge LuiMtlCtx *)Lui_ref_val(vctx);
     if (!m) caml_failwith("lui_metal: released context");
+    if (m->layer && !m->readback) caml_invalid_argument("lui_metal: window readback is disabled");
     if (m->layer) dispatch_sync(m->present_queue, ^{});
     id<MTLTexture> target;
     @synchronized (m) { target = m->target; }
@@ -851,21 +886,7 @@ static void present_frame(LuiMtlCtx *m, BOOL wait)
         }
         if (drawable) {
             id<MTLCommandBuffer> command = [m->queue commandBuffer];
-            [drawable addPresentedHandler:^(id<MTLDrawable> completed) {
-                @synchronized (m) {
-                    double now = completed.presentedTime;
-                    if (now > 0.) {
-                        if (m->last_presented_time > 0. && now >= m->last_presented_time) {
-                            m->presentation_intervals[m->presentation_count % 240] =
-                                (now - m->last_presented_time) * 1000.;
-                            m->presentation_count++;
-                        }
-                        m->last_presented_time = now;
-                        atomic_fetch_add(&m->presented_frames, 1);
-                    }
-                }
-            }];
-            [command presentDrawable:drawable];
+            enqueue_presentation(m, command, drawable);
             [command commit];
             if (wait) [command waitUntilCompleted];
         }
@@ -1046,12 +1067,12 @@ CAMLprim value lui_metal_release(value v)
 #define NO_METAL() caml_failwith("lui_metal is only available on macOS")
 
 CAMLprim value lui_metal_create_offscreen(value a, value b) { NO_METAL(); }
-CAMLprim value lui_metal_create_layer(value a) { NO_METAL(); }
+CAMLprim value lui_metal_create_layer(value a, value b) { NO_METAL(); }
 CAMLprim value lui_metal_compile(value a, value b) { NO_METAL(); }
 CAMLprim value lui_metal_pipeline(value a, value b, value c, value d, value e) { NO_METAL(); }
 CAMLprim value lui_metal_texture(value a, value b, value c, value d) { NO_METAL(); }
 CAMLprim value lui_metal_upload(value a, value b, value c, value d, value e) { NO_METAL(); }
-CAMLprim value lui_metal_render(value a, value b) { NO_METAL(); }
+CAMLprim value lui_metal_render(value a, value b, value c) { NO_METAL(); }
 CAMLprim value lui_metal_read(value a, value b, value c) { NO_METAL(); }
 CAMLprim value lui_metal_present(value a) { NO_METAL(); }
 CAMLprim value lui_metal_ready(value a) { NO_METAL(); }

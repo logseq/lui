@@ -95,7 +95,7 @@ type req =
 
 external metal_create_offscreen : int -> int -> (ctx, string) result
   = "lui_metal_create_offscreen"
-external metal_create_layer : nativeint -> (ctx, string) result
+external metal_create_layer : nativeint -> bool -> (ctx, string) result
   = "lui_metal_create_layer"
 external metal_compile : ctx -> string -> (lib, string) result
   = "lui_metal_compile"
@@ -105,7 +105,7 @@ external metal_texture : ctx -> int -> int -> int -> tex
   = "lui_metal_texture"
 external metal_upload : tex -> int * int * int * int -> Bytes.t -> int -> int -> unit
   = "lui_metal_upload"
-external metal_render : ctx -> req -> unit = "lui_metal_render"
+external metal_render : ctx -> req -> bool -> unit = "lui_metal_render"
 external metal_read : ctx -> int -> int -> bytes = "lui_metal_read"
 external metal_gpu_ms : ctx -> float = "lui_metal_gpu_ms"
 external metal_ready : ctx -> bool = "lui_metal_ready"
@@ -372,9 +372,9 @@ let init_offscreen ~w ~h : (t, string) result =
   | Error _ as e -> e
   | Ok ctx -> init_ctx_releasing ctx
 
-let init_window (win : nativeint) : (t, string) result =
+let init_window ?(readback = true) (win : nativeint) : (t, string) result =
   prof "create_layer";
-  match metal_create_layer win with
+  match metal_create_layer win readback with
   | Error _ as e -> prof "create_layer done"; e
   | Ok ctx -> prof "create_layer done"; init_ctx_releasing ctx
 
@@ -441,7 +441,7 @@ let fill_interior (i : Lui_gpu.instance) (sc : Lui_gpu.scissor) =
       [i.rect,i.radii; i.clip,i.clip_radii; i.clip2,i.clip2_radii; i.clip3,i.clip3_radii] in
     if inner.left >= inner.right || inner.top >= inner.bottom then None else Some inner
 
-let render (t : t) (s : Lui_scene.t) : unit =
+let render_with ~present (t : t) (s : Lui_scene.t) : unit =
   let w, h = s.width, s.height in
   if w > 0 && h > 0 then begin
     t.frame <- t.frame + 1;
@@ -565,8 +565,11 @@ let render (t : t) (s : Lui_scene.t) : unit =
     metal_render t.ctx
       ( w, h, clear, A1.sub pack.data 0 pack.floats, draws,
         mask_tex, color_tex, t.empty,
-        t.pipe_down, t.pipe_blur )
+        t.pipe_down, t.pipe_blur ) present
   end
+
+let render = render_with ~present:false
+let render_and_present = render_with ~present:true
 
 let gpu_ms (t : t) = metal_gpu_ms t.ctx
 let ready (t : t) = metal_ready t.ctx
