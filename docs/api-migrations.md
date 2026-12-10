@@ -1,5 +1,15 @@
 # LUI API migration guide
 
+### Point popovers with explicit owners
+
+Wire validation now accepts the documented `Lui_elements.At_target` popover
+shape: paired `PopupX`/`PopupY` coordinates plus `AnchorTarget` as ownership
+metadata, without `AnchorValue`. Anchored popovers still require `AnchorValue`
+when `AnchorTarget` or `AnchorRect` identifies their anchor, and point
+coordinates remain mutually exclusive with `AnchorValue`. Applications using
+`At_target` no longer need a workaround; other popover wire shapes are
+unchanged.
+
 ### Mutable glyph positions
 
 `Lui_scene.glyph` geometry now lives in its `gbox` field, a
