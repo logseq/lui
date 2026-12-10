@@ -18,6 +18,7 @@
  * 5 script message.
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -521,7 +522,6 @@ static void lui_wv_mac_pump(void)
 #include <dlfcn.h>
 #include <limits.h>
 #include <math.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 /* Public WPEBackend-fdo exportable-client ABI. */
