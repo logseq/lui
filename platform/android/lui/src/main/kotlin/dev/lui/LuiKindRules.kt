@@ -416,10 +416,11 @@ internal object LuiKindRules {
                         kind == LuiNodeKind.numberStepper ||
                         kind == LuiNodeKind.split)
             "min", "max" ->
-                value.numberValue?.isFinite() == true && kind == LuiNodeKind.numberStepper
+                value.numberValue?.isFinite() == true &&
+                    (kind == LuiNodeKind.numberStepper || kind == LuiNodeKind.slider)
             "step" ->
                 value.numberValue?.let { it.isFinite() && it > 0 } == true &&
-                    kind == LuiNodeKind.numberStepper
+                    (kind == LuiNodeKind.numberStepper || kind == LuiNodeKind.slider)
             "detents" -> value is LuiWireValue.Str && kind == LuiNodeKind.sheet
             "sizing" ->
                 value.stringValue in setOf("form", "fitted", "page") &&

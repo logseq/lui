@@ -1200,7 +1200,7 @@ let common_property_supported kind property =
   | EdgeValue -> kind = SwipeAction || kind = EdgeInset
   | ResizeDuration | ResizeEasing | ResizeOrigin -> kind = Split
   | FirstPaneWidth | ResizeHandleWidth | ResizeHandleOffset -> kind = Split
-  | MinValue | MaxValue | StepValue -> kind = NumberStepper
+  | MinValue | MaxValue | StepValue -> kind = NumberStepper || kind = Slider
   | Detents | Sizing -> kind = Sheet
   | ThemeValue | ThemeMode -> can_contain_children kind
   | TextValue ->

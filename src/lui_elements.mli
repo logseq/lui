@@ -2535,6 +2535,9 @@ val slider :
   ?on_pointer_leave:(unit -> unit) ->
   value:float ->
   ?value_signal:float Signal.signal ->
+  ?min:float ->
+  ?max:float ->
+  ?step:float ->
   label:string ->
   ?disabled:bool ->
   ?disabled_signal:bool Signal.signal ->
