@@ -715,7 +715,6 @@ private fun LuiNodeContent(
             val snapStep = if (node.prop("step") == null) 0.0 else node.propDouble("step")
             val keyboardStep = node.propDouble("step", 0.05)
             val current = node.propDouble("value").coerceIn(minimum, maximum)
-            val span = maximum - minimum
             val layoutDirection = LocalLayoutDirection.current
 
             fun emitSliderValue(rawValue: Double) {
@@ -748,13 +747,13 @@ private fun LuiNodeContent(
                 }
             }
             Slider(
-                value = (current - minimum).toFloat().coerceIn(0f, span.toFloat()),
+                value = current.toFloat(),
                 onValueChange = { value ->
-                    if (enabled) emitSliderValue(minimum + value.toDouble())
+                    if (enabled) emitSliderValue(value.toDouble())
                 },
                 modifier = sliderModifier,
                 enabled = enabled,
-                valueRange = 0f..span.toFloat(),
+                valueRange = minimum.toFloat()..maximum.toFloat(),
             )
         }
 
