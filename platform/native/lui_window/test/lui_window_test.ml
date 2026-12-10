@@ -4798,6 +4798,8 @@ let test_menu_custom_control_keys () =
   in
   let ui = Assembly.ui asm and store = Assembly.store asm in
   Ui.set_focused ui store 4;
+  ignore (Assembly.handle asm (Input.Text_input "I"));
+  Alcotest.(check int) "menu typeahead keeps slider focus" 4 (Ui.focused ui);
   (match Assembly.handle asm (key Input.Arrow_right) with
    | [ Dispatch (ValueChanged (4, value)) ] ->
      Alcotest.(check (float 0.001)) "focused menu slider steps" 0.55 value
