@@ -258,7 +258,7 @@ type glyph_key =
   float * float * int * int * int * int * color * int * bool * bool * bool
 
 let glyph_key (g : glyph) : glyph_key =
-  ( g.gw, g.gh, g.gu, g.gv, g.guw, g.gvh, g.gcolor, g.gwide
+  ( g.gbox.gw, g.gbox.gh, g.gu, g.gv, g.guw, g.gvh, g.gcolor, g.gwide
   , g.gcolored, g.gsubpixel, g.gthin )
 
 module Glyph_key_instances = Hashtbl.Make (struct
@@ -299,7 +299,7 @@ type cached_glyph = {
 }
 
 let instance_at (inst : instance) (gl : glyph) =
-  let x = round gl.gx and y = round gl.gy in
+  let x = round gl.gbox.gx and y = round gl.gbox.gy in
   { inst with rect = mf4_of_tuple (x, y, inst.rect.m2, inst.rect.m3) }
 
 module Fill_instances = Hashtbl.Make (struct
@@ -338,7 +338,7 @@ let usable_cached_glyph context wide_color previous =
   && previous.wide_color = wide_color
 
 let scratch_empty_glyph =
-  { gid = 0; gx = 0.; gy = 0.; gw = 0.; gh = 0.; gu = 0; gv = 0;
+  { gid = 0; gbox = { gx = 0.; gy = 0.; gw = 0.; gh = 0.  }; gu = 0; gv = 0;
     guw = 0; gvh = 0; gcolor = { r = 0; g = 0; b = 0; a = 0 };
     gwide = 0; gcolored = false; gsubpixel = false; gthin = false }
 
@@ -652,7 +652,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
           let boost = if gl.gthin then thin_boost else 0. in
           let aw = float atlas.w and ah = float atlas.h in
           let inst =
-            { rect = mf4_of_tuple (round gl.gx, round gl.gy, float gl.guw, float gl.gvh);
+            { rect = mf4_of_tuple (round gl.gbox.gx, round gl.gbox.gy, float gl.guw, float gl.gvh);
               radii = s.text.gamma_ratios;
               inner = (contrast, boost, 0., 0.);
               color = straight gl.gcolor; color2 = (0., 0., 0., 0.);
@@ -695,21 +695,21 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
                    raise_notrace Not_found;
                  cache.stat_identity_hits <- cache.stat_identity_hits + 1;
                  previous.seen <- generation;
-                 if previous.geometry.cgg_gx = gl.gx && previous.geometry.cgg_gy = gl.gy then
+                 if previous.geometry.cgg_gx = gl.gbox.gx && previous.geometry.cgg_gy = gl.gbox.gy then
                    previous.instance
                  else begin
                    let x =
-                     if gl.gx >= 0. then Float.floor (gl.gx +. 0.5)
-                     else Float.ceil (gl.gx -. 0.5)
+                     if gl.gbox.gx >= 0. then Float.floor (gl.gbox.gx +. 0.5)
+                     else Float.ceil (gl.gbox.gx -. 0.5)
                    and y =
-                     if gl.gy >= 0. then Float.floor (gl.gy +. 0.5)
-                     else Float.ceil (gl.gy -. 0.5)
+                     if gl.gbox.gy >= 0. then Float.floor (gl.gbox.gy +. 0.5)
+                     else Float.ceil (gl.gbox.gy -. 0.5)
                    in
                    let inst = previous.instance in
                    inst.rect.m0 <- x;
                    inst.rect.m1 <- y;
-                   previous.geometry.cgg_gx <- gl.gx;
-                   previous.geometry.cgg_gy <- gl.gy;
+                   previous.geometry.cgg_gx <- gl.gbox.gx;
+                   previous.geometry.cgg_gy <- gl.gbox.gy;
                    inst
                  end
                with Not_found ->
@@ -723,7 +723,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
                    let inst = instance_at template.instance gl in
                    let entry =
                      { context; wide_color; instance = inst;
-                       geometry = { cgg_gx = gl.gx; cgg_gy = gl.gy };
+                       geometry = { cgg_gx = gl.gbox.gx; cgg_gy = gl.gbox.gy };
                        seen = generation }
                    in
                    cache.identity_replacements <- cache.identity_replacements + 1;
@@ -734,7 +734,7 @@ let build_with_cache ?(wide = false) ?glyph_cache (s : t) : batch list =
                    let inst = compile gl wide_color in
                    let entry =
                      { context; wide_color; instance = inst;
-                       geometry = { cgg_gx = gl.gx; cgg_gy = gl.gy };
+                       geometry = { cgg_gx = gl.gbox.gx; cgg_gy = gl.gbox.gy };
                        seen = generation }
                    in
                    cache.identity_replacements <- cache.identity_replacements + 1;

@@ -69,7 +69,7 @@ let iglyphs ?(paint = Solid) ?(c = black) ?(c2 = black) ?(g = no4)
 
 let glyph ?(colored = false) ?(subpixel = false) ?(thin = false) ~x ~y ~w ~h
     ~u ~v ~uw ~vh c =
-  { gid = Lui_scene.new_glyph_id (); gx = x; gy = y; gw = w; gh = h; gu = u; gv = v; guw = uw; gvh = vh;
+  { gid = Lui_scene.new_glyph_id (); gbox = { gx = x; gy = y; gw = w; gh = h  }; gu = u; gv = v; guw = uw; gvh = vh;
     gcolor = c; gwide = 0; gcolored = colored; gsubpixel = subpixel;
     gthin = thin }
 
@@ -441,7 +441,11 @@ module Maker = struct
          s.glyphs <-
            List.mapi
              (fun i gl ->
-               if i = g.gstart then { gl with gx = gl.gx +. 3. } else gl)
+               if i = g.gstart then begin
+                 let copy = Lui_scene.copy_glyph gl in
+                 copy.gbox.gx <- copy.gbox.gx +. 3.;
+                 copy
+               end else gl)
              s.glyphs
        | Fill f -> ops.(idx) <- Fill { f with frect = { f.frect with x = f.frect.x +. shift } }
        | Shadow sh -> ops.(idx) <- Shadow { sh with srect = { sh.srect with x = sh.srect.x +. shift } }

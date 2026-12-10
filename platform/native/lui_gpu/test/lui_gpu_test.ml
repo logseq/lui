@@ -29,7 +29,7 @@ let scene ?(w = 200) ?(h = 100) () =
 let glyph ?(x = 10.4) ?(y = 20.6) ?(u = 16) ?(v = 8) ?(uw = 8) ?(vh = 9)
     ?(c = red) ?(wide = 0) ?(colored = false) ?(subpixel = false)
     ?(thin = false) () =
-  { gid = Lui_scene.new_glyph_id (); gx = x; gy = y; gw = Float.of_int uw; gh = Float.of_int vh; gu = u; gv = v;
+  { gid = Lui_scene.new_glyph_id (); gbox = { gx = x; gy = y; gw = Float.of_int uw; gh = Float.of_int vh  }; gu = u; gv = v;
     guw = uw; gvh = vh; gcolor = c; gwide = wide; gcolored = colored;
     gsubpixel = subpixel; gthin = thin }
 
@@ -704,7 +704,14 @@ let test_shifted_glyph_allocation () =
     ggradient=(0.,0.,0.,0.);gwide2=0;gopacity=1.} in
   let base = List.init 1000 (fun i -> glyph ~x:(Float.of_int (i mod 100)*.10.)
     ~y:(Float.of_int (i/100)*.20.) ()) in
-  let make dy = List.map (fun g -> { g with gy = g.gy +. dy }) base in
+  let make dy =
+    List.map
+      (fun g ->
+        let copy = Lui_scene.copy_glyph g in
+        copy.gbox.gy <- copy.gbox.gy +. dy;
+        copy)
+      base
+  in
   let frames = Array.init 20 (fun j -> make (Float.of_int j)) in
   s.glyphs <- frames.(0);
   s.ops <- [fill ();text];
@@ -741,7 +748,8 @@ let test_fill_allocation () =
 let test_duplicate_glyph_identity () =
   let s = scene () and cache = G.batch_cache () in
   let original = glyph ~x:10. ~y:20. () in
-  let snapshot = { original with gx = 50. } in
+  let snapshot = Lui_scene.copy_glyph original in
+  snapshot.gbox.gx <- 50.;
   s.glyphs <- [ original; snapshot ];
   s.ops <- [ Glyphs { gstart = 0; gend = 2; gpaint = Solid; gcolor = red;
     gcolor2 = red; ggradient = (0.,0.,0.,0.); gwide2 = 0; gopacity = 1. } ];

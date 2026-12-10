@@ -114,9 +114,16 @@ let inner_radii r radii (wt, wr, wb, wl) =
   (inner, corners inner (out_tl, out_tr, out_br, out_bl) continuous)
 
 (* Glyph: a bitmap copied from an atlas into a frame. *)
+type glyph_box = {
+  mutable gx : float;
+  mutable gy : float;
+  gw : float;
+  gh : float;
+}
+
 type glyph = {
   gid : int;
-  mutable gx : float; mutable gy : float; gw : float; gh : float;
+  gbox : glyph_box;
   gu : int; gv : int; guw : int; gvh : int;
   gcolor : color;
   gwide : int; (* 1 + index into scene wide colors, 0 = none *)
@@ -124,6 +131,12 @@ type glyph = {
   gsubpixel : bool; (* ColorAtlas, per-channel coverage *)
   gthin : bool;
 }
+
+let copy_glyph g =
+  {
+    g with
+    gbox = { gx = g.gbox.gx; gy = g.gbox.gy; gw = g.gbox.gw; gh = g.gbox.gh };
+  }
 
 (* Colors outside the sRGB gamut, kept separately for wide-gamut
    render targets. *)

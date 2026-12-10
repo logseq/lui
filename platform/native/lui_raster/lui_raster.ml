@@ -1114,7 +1114,7 @@ let r_glyphs r (op : glyphs_op) s glyphs =
   for gi = Int.max op.gstart 0 to gend - 1 do
     let g = glyphs.(gi) in
     let atlas = if g.gcolored || g.gsubpixel then s.color_atlas else s.mask_atlas in
-    let gx = iround g.gx and gy = iround g.gy in
+    let gx = iround g.gbox.gx and gy = iround g.gbox.gy in
     let x0 = Int.max gx r.rx0 and y0 = Int.max gy r.ry0 in
     let x1 = Int.min (gx + g.guw) r.rx1 and y1 = Int.min (gy + g.gvh) r.ry1 in
     if x0 < x1 && y0 < y1 then begin
@@ -1657,9 +1657,9 @@ let op_bounds_arrays ~prefix ~previous s ops glyphs =
         let x0=ref 0 and y0=ref 0 and x1=ref 0 and y1=ref 0 in
         for gi = max f.gstart 0 to gend - 1 do
           let g = glyphs.(gi) in
-          let left=ifloor (g.gx -. 1.) and top=ifloor (g.gy -. 1.)
-          and right=iceil (g.gx +. g.gw +. 1.)
-          and bottom=iceil (g.gy +. g.gh +. 1.) in
+          let left=ifloor (g.gbox.gx -. 1.) and top=ifloor (g.gbox.gy -. 1.)
+          and right=iceil (g.gbox.gx +. g.gbox.gw +. 1.)
+          and bottom=iceil (g.gbox.gy +. g.gbox.gh +. 1.) in
           if left < right && top < bottom then
             if !x1 <= !x0 || !y1 <= !y0 then begin
               x0 := left; y0 := top; x1 := right; y1 := bottom
@@ -1769,8 +1769,8 @@ let op_same prev_effects d ops_a i _s ops_b j glyphs_a glyphs_b fxs_b mask_rects
             let ga = glyphs_a.(a.gstart + k) and gb = glyphs_b.(b.gstart + k) in
             (* The glyphs match except perhaps the wide-gamut color they
                point at, and none of their atlas pixels changed. *)
-            d.prev_gx.(a.gstart + k) = gb.gx && d.prev_gy.(a.gstart + k) = gb.gy
-            && ga.gw = gb.gw && ga.gh = gb.gh
+            d.prev_gx.(a.gstart + k) = gb.gbox.gx && d.prev_gy.(a.gstart + k) = gb.gbox.gy
+            && ga.gbox.gw = gb.gbox.gw && ga.gbox.gh = gb.gbox.gh
             && ga.gu = gb.gu && ga.gv = gb.gv && ga.guw = gb.guw && ga.gvh = gb.gvh
             && ga.gcolor = gb.gcolor && ga.gcolored = gb.gcolored
             && ga.gsubpixel = gb.gsubpixel && ga.gthin = gb.gthin
@@ -1916,8 +1916,8 @@ let remember d s ops glyphs effects =
   end;
   Array.iteri
     (fun i g ->
-      d.prev_gx.(i) <- g.gx;
-      d.prev_gy.(i) <- g.gy)
+      d.prev_gx.(i) <- g.gbox.gx;
+      d.prev_gy.(i) <- g.gbox.gy)
     glyphs;
   d.prev_effects <-
     Array.map (fun e -> { e with eparams = Array.copy e.eparams }) effects;

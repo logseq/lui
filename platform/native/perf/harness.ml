@@ -132,10 +132,7 @@ let quad_text_ops gcount scene slot _id r c s =
   let mine =
     List.init n (fun i ->
         {
-          gid = Lui_scene.new_glyph_id (); gx = r.x +. (float_of_int i *. 8.);
-          gy = r.y;
-          gw = float_of_int gw;
-          gh = float_of_int gh;
+          gid = Lui_scene.new_glyph_id (); gbox = { gx = r.x +. (float_of_int i *. 8.); gy = r.y; gw = float_of_int gw; gh = float_of_int gh };
           gu;
           gv;
           guw = gw;

@@ -2,16 +2,15 @@
 
 ### Mutable glyph positions
 
-`Lui_scene.glyph` `gx` and `gy` fields are mutable. Retained paint uses
-that ownership to move already-shaped glyphs without allocating a copy of
-every glyph record. The record also carries a `gid` identity allocated
-with `Lui_scene.new_glyph_id ()`; GPU compilation uses it to track the
-same logical glyph across movement. Constructors must populate that
-field, and code that copies a glyph as an independent visual instance
-must decide whether it is the same logical glyph (keep `gid`) or a new
-one (allocate a fresh id). Code that assumes glyph records are immutable
-must copy a glyph before retaining it across later retained-frame
-movement.
+`Lui_scene.glyph` geometry now lives in its `gbox` field, a
+`Lui_scene.glyph_box` record with mutable `gx` and `gy` fields. Retained
+paint uses that ownership to move already-shaped glyphs without boxing
+every coordinate write. Constructors must populate `gbox` and the glyph's
+`gid` identity with `Lui_scene.new_glyph_id ()`; GPU compilation uses the
+identity to track the same logical glyph across movement. Code that copies
+a glyph as an independent visual instance must copy the box as well;
+`Lui_scene.copy_glyph` does this while preserving `gid`. Use a fresh `gid`
+only when the copy represents a different logical glyph.
 
 ### GPU instance rectangles
 

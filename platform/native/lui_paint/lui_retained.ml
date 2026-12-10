@@ -36,6 +36,13 @@ open Lui_scene
    child's memoized segment. References keep a child's content edits
    out of the parent's list — only emit-status flips and membership
    churn rebuild it. *)
+type frag_floats = {
+  mutable ff_alpha_in : float;
+  mutable ff_alpha_out : float;
+  mutable ff_paint_dx : float;
+  mutable ff_paint_dy : float;
+}
+
 type piece = Own of op | Sub of frag
 
 and frag = {
@@ -62,9 +69,8 @@ and frag = {
   (* Inherited inputs the fragment was painted under, and the results
      children resolve against — containing block, alpha and the clip
      context the shared walk threads down. *)
-  mutable alpha_in : float;
+  ff : frag_floats;
   mutable parent_r : rect;
-  mutable alpha_out : float;
   mutable child_parent : rect;
   mutable clip_out : rect option;
   mutable show_kids : bool;
@@ -84,8 +90,6 @@ and frag = {
   mutable simple_flow : bool;
   mutable simple_contents : bool;
   mutable simple_clips : bool;
-  mutable paint_dx : float;
-  mutable paint_dy : float;
   mutable resolved : rect;
   mutable was_last : bool;
   mutable hard : bool;
@@ -370,11 +374,12 @@ let fresh_frag id =
     glyphs = [||]; emit_source = [||]; emit_key = None; emit_glyphs = [||];
     wide = [||]; fx = [||];
     kids = []; seg = []; sub_pops = []; emitted = false;
-    alpha_in = 0.; parent_r = rect 0. 0. 0. 0.;
-    alpha_out = 0.; child_parent = rect 0. 0. 0. 0.;
+    ff = { ff_alpha_in = 0.; ff_alpha_out = 0.; ff_paint_dx = 0.; ff_paint_dy = 0. };
+    parent_r = rect 0. 0. 0. 0.;
+    child_parent = rect 0. 0. 0. 0.;
     clip_out = None; show_kids = false; born = false;
     has_box = false; simple_flow = false; simple_contents = false; simple_clips = false;
-    paint_dx = 0.; paint_dy = 0.; resolved = rect 0. 0. 0. 0.;
+    resolved = rect 0. 0. 0. 0.;
     was_last = false; hard = true;
     repaint = false; rekids = false; seg_dirty = true; pieces_stale = true;
     gen = -1; gbase = 0; wbase = 0; ebase = 0 }
@@ -687,17 +692,6 @@ let append_pieces xs ys =
   | xs, [] -> xs
   | _ -> xs @ ys
 
-let translate_frag (f : frag) dx dy =
-  f.pre <- List.map (translate_op dx dy) f.pre;
-  f.post <- List.map (translate_op dx dy) f.post;
-  f.pre_pieces <- pieces_of_ops f.pre;
-  f.post_pieces <- pieces_of_ops f.post;
-  if Array.length f.glyphs > 0 then
-    f.glyphs <-
-      Array.map
-        (fun g -> { g with gx = g.gx +. dx; gy = g.gy +. dy })
-        f.glyphs
-
 (* The node's own emission, captured into [f]: the same decisions the
    shared stacking walk makes for one node — shown, popup promotion,
    dead-clip ghosting, state/alpha, chrome, clip brackets — minus the
@@ -718,14 +712,14 @@ let clear_frag_ops f =
   f.wide <- [||];
   f.fx <- [||];
   f.has_box <- false;
-  f.paint_dx <- 0.;
-  f.paint_dy <- 0.
+  f.ff.ff_paint_dx <- 0.;
+  f.ff.ff_paint_dy <- 0.
 
 let translate_glyphs dx dy glyphs =
   for i = 0 to Array.length glyphs - 1 do
     let g = glyphs.(i) in
-    g.gx <- g.gx +. dx;
-    g.gy <- g.gy +. dy
+    g.gbox.gx <- g.gbox.gx +. dx;
+    g.gbox.gy <- g.gbox.gy +. dy
   done
 
 let rec mark_repaint_kids rt = function
@@ -748,9 +742,9 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
      structural invalidation. *)
   let pieces_were_stale = f.pieces_stale in
   f.pieces_stale <- true;
-  let old_alpha = f.alpha_out and old_cp = f.child_parent
+  let old_alpha = f.ff.ff_alpha_out and old_cp = f.child_parent
   and old_clip = f.clip_out in
-  f.alpha_in <- alpha_in;
+  f.ff.ff_alpha_in <- alpha_in;
   f.parent_r <- parent_r;
   f.kind <- kind;
   (* Store-level sibling position only matters when chrome is replanned.
@@ -765,7 +759,7 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
     f.resolved <- rect 0. 0. 0. 0.;
     f.child_parent <- parent_r;
     f.clip_out <- clip_in;
-    f.alpha_out <- alpha_in;
+    f.ff.ff_alpha_out <- alpha_in;
     f.born <- true;
     f.repaint <- false;
     f.hard <- false
@@ -831,7 +825,7 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
       f.resolved <- fr_rect;
       f.child_parent <- fr_parent_r;
       f.clip_out <- child_clip;
-      f.alpha_out <-
+      f.ff.ff_alpha_out <-
         Lui_paint.paint_ghost_enter ctx store alpha_in id contents;
       f.show_kids <- true;
       f.born <- true;
@@ -867,8 +861,8 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
           f.emit_source <- [||];
           f.emit_key <- None
         end;
-        f.paint_dx <- f.paint_dx +. dx;
-        f.paint_dy <- f.paint_dy +. dy;
+        f.ff.ff_paint_dx <- f.ff.ff_paint_dx +. dx;
+        f.ff.ff_paint_dy <- f.ff.ff_paint_dy +. dy;
         f.resolved <- fr_rect;
         f.child_parent <- fr_parent_r;
         f.clip_out <- child_clip;
@@ -928,10 +922,10 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
         scene.wide <- saved_wide;
         scene.effects <- saved_fx;
         f.has_box <- br.Lui_paint.b_emit;
-        f.paint_dx <- 0.;
-        f.paint_dy <- 0.;
+        f.ff.ff_paint_dx <- 0.;
+        f.ff.ff_paint_dy <- 0.;
         f.show_kids <- br.Lui_paint.b_down;
-        f.alpha_out <- br.Lui_paint.b_ctx;
+        f.ff.ff_alpha_out <- br.Lui_paint.b_ctx;
         f.resolved <- fr_rect;
         f.child_parent <- fr_parent_r;
         f.clip_out <- child_clip;
@@ -946,7 +940,7 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
      must re-derive when any moved — alpha moves re-plan, a pure
      containing-block or clip-context shift may only need
      re-positioning. *)
-  if f.alpha_out <> old_alpha then mark_repaint_kids rt f.kids
+  if f.ff.ff_alpha_out <> old_alpha then mark_repaint_kids rt f.kids
   else if f.child_parent <> old_cp || f.clip_out <> old_clip then
     mark_geom_kids rt f.kids
 
@@ -959,7 +953,7 @@ let rec parent_ctx rt store ctx scene vp id =
   | Some p -> (
     let pf = frag_of rt p in
     ignore (ensure_painted rt store ctx scene vp pf);
-    if pf.show_kids then Some (pf.child_parent, pf.alpha_out, pf.clip_out)
+    if pf.show_kids then Some (pf.child_parent, pf.ff.ff_alpha_out, pf.clip_out)
     else None)
   | None -> Some (vp, 1., None)
 
@@ -1017,7 +1011,7 @@ let rec ensure_kid rt store scene m (f : frag) (k, _d) =
     if Lui_store.mem store k then
       repaint_frag rt m.m_ctx store scene kf k
         (Lui_store.kind store k)
-        ~parent_r:f.child_parent ~alpha_in:f.alpha_out
+        ~parent_r:f.child_parent ~alpha_in:f.ff.ff_alpha_out
         ~clip_in:f.clip_out
   end;
   if kf.born && kf.seg_dirty then
@@ -1080,7 +1074,7 @@ let push_buffers (scene : Lui_scene.t) m (f : frag) =
   Array.iter (fun e -> m.fx_rev <- e :: m.fx_rev) f.fx;
   m.ecount <- ebase + Array.length f.fx;
   let gbase = m.gcount in
-  let emit_key = (f.paint_dx, f.paint_dy, wbase) in
+  let emit_key = (f.ff.ff_paint_dx, f.ff.ff_paint_dy, wbase) in
   let glyphs =
     if f.emit_source == f.glyphs && f.emit_key = Some emit_key then f.emit_glyphs
     else begin
@@ -1093,7 +1087,7 @@ let push_buffers (scene : Lui_scene.t) m (f : frag) =
         else
           Array.map
             (fun g ->
-              if g.gwide > 0 then { g with gwide = g.gwide + wbase } else g)
+              if g.gwide > 0 then { (Lui_scene.copy_glyph g) with gwide = g.gwide + wbase } else g)
             f.glyphs
       in
       f.emit_source <- f.glyphs;
@@ -1114,7 +1108,7 @@ let push_buffers (scene : Lui_scene.t) m (f : frag) =
    buffer links are shared unchanged. *)
 let rebase (f : frag) (op : op) : op =
   let op =
-    if f.paint_dx <> 0. || f.paint_dy <> 0. then translate_op f.paint_dx f.paint_dy op
+    if f.ff.ff_paint_dx <> 0. || f.ff.ff_paint_dy <> 0. then translate_op f.ff.ff_paint_dx f.ff.ff_paint_dy op
     else op
   in
   match op with
@@ -1162,8 +1156,7 @@ let capture_surface rt scene m surface =
   let snapshot = fresh_frag surface.self in
   snapshot.pre <- List.rev capture.ops;
   snapshot.glyphs <-
-    Array.map
-      (fun g -> { g with gx = g.gx })
+    Array.map Lui_scene.copy_glyph
       (Array.of_list (List.rev capture.glyphs));
   snapshot.wide <- Array.of_list (List.rev capture.wide);
   snapshot.fx <- Array.of_list (List.rev local.fx_rev);
@@ -1180,7 +1173,12 @@ let popup_scene rt parent material surface =
   scene.text <- parent.text;
   scene.ops <- List.map (translate_op dx dy) part.pre;
   scene.glyphs <- Array.to_list (Array.map
-    (fun g -> { g with gx = g.gx +. dx; gy = g.gy +. dy }) part.glyphs);
+    (fun g ->
+       let copy = Lui_scene.copy_glyph g in
+       copy.gbox.gx <- copy.gbox.gx +. dx;
+       copy.gbox.gy <- copy.gbox.gy +. dy;
+       copy)
+    part.glyphs);
   scene.wide <- Array.to_list part.wide;
   scene.effects <- Array.to_list part.fx;
   scene
@@ -1268,13 +1266,14 @@ let emit_surface scene m viewport motion alpha zoom_progress =
         glyphs =
           Array.map
             (fun g ->
-              {
-                g with
-                gx = point_x g.gx;
-                gy = point_y g.gy;
-                gw = g.gw *. zoom;
-                gh = g.gh *. zoom;
-              })
+              let copy = Lui_scene.copy_glyph g in
+              { copy with
+                gbox = {
+                  gx = point_x g.gbox.gx;
+                  gy = point_y g.gbox.gy;
+                  gw = g.gbox.gw *. zoom;
+                  gh = g.gbox.gh *. zoom;
+                } })
             snapshot.glyphs;
       }
   in
