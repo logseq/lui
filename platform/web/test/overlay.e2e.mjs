@@ -153,6 +153,7 @@ test('an owned point popover treats its explicit target as inside', async () => 
   await openLayerRegressionPage()
   await session.page.evaluate(() => {
     document.querySelector('#run-exit-audit').focus()
+    window.audit.setupOwnedPointPopover()
     window.audit.ownedPoint.open()
   })
   await session.page.locator('[data-anchor-target="owned-point-target"]').waitFor()
