@@ -3470,9 +3470,21 @@ let apply_journal_op ctx (op : patch_op) =
    parent — not the changed node). [frame_id] dirties everything. *)
 let rec refresh_sub ctx read visit sid =
   if Hashtbl.mem ctx.nodes sid then begin collect_rect ctx.eng sid (read sid); visit sid end;
-  List.iter
-    (fun e -> List.iter (refresh_sub ctx read visit) e.gens)
-    (pkids_of ctx sid)
+  refresh_sub_exps ctx read visit (pkids_of ctx sid)
+
+and refresh_sub_exps ctx read visit exps =
+  match exps with
+  | [] -> ()
+  | e :: rest ->
+    refresh_sub_ids ctx read visit e.gens;
+    refresh_sub_exps ctx read visit rest
+
+and refresh_sub_ids ctx read visit ids =
+  match ids with
+  | [] -> ()
+  | sid :: rest ->
+    refresh_sub ctx read visit sid;
+    refresh_sub_ids ctx read visit rest
 
 let refresh_rects ctx =
   if Hashtbl.mem ctx.eng.rect_dirty frame_id then collect ctx.eng
