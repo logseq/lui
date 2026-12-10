@@ -2705,7 +2705,12 @@ let vlists_mount (t : t) ctx store ~vport =
             idx
         end);
        let f, l = vlist_range v in
-       if f <> v.first || l <> v.last || Hashtbl.length v.rows < l - f
+       let mounted =
+         Hashtbl.fold
+           (fun i _ acc -> if i >= f && i < l then acc + 1 else acc)
+           v.rows 0
+       in
+       if f <> v.first || l <> v.last || mounted < l - f
        then begin
          (* Anchor the item at the viewport top: measuring freshly
             mounted overscan rows above it shifts every offset below —
