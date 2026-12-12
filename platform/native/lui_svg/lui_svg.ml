@@ -1768,6 +1768,48 @@ let redges_of_poly (pts : pt array) (closed : bool) (m : mat) : redge list =
     !acc
   end
 
+(* Clip a closed polygon to an axis-aligned device-space rectangle.
+   Sutherland-Hodgman preserves the geometry exactly at fractional root
+   viewport edges, unlike multiplying finished pixel coverage. *)
+let clip_poly_rect pts (x0, y0, x1, y1) =
+  let clip_edge pts inside intersect =
+    let n = Array.length pts in
+    if n = 0 then [||]
+    else begin
+      let out = ref [] in
+      for i = 0 to n - 1 do
+        let s = pts.((i + n - 1) mod n) and e = pts.(i) in
+        let sin = inside s and ein = inside e in
+        if ein then begin
+          if not sin then out := intersect s e :: !out;
+          out := e :: !out
+        end
+        else if sin then out := intersect s e :: !out
+      done;
+      Array.of_list (List.rev !out)
+    end
+  in
+  let intersect_x x (sx, sy) (ex, ey) =
+    let t = (x -. sx) /. (ex -. sx) in
+    (x, sy +. t *. (ey -. sy))
+  in
+  let intersect_y y (sx, sy) (ex, ey) =
+    let t = (y -. sy) /. (ey -. sy) in
+    (sx +. t *. (ex -. sx), y)
+  in
+  pts
+  |> fun pts -> clip_edge pts (fun (x, _) -> x >= x0) (intersect_x x0)
+  |> fun pts -> clip_edge pts (fun (x, _) -> x <= x1) (intersect_x x1)
+  |> fun pts -> clip_edge pts (fun (_, y) -> y >= y0) (intersect_y y0)
+  |> fun pts -> clip_edge pts (fun (_, y) -> y <= y1) (intersect_y y1)
+
+let redges_of_poly_root_clipped pts ctm clipf =
+  match clipf with
+  | None -> redges_of_poly pts true ctm
+  | Some rect ->
+    let pts = Array.map (mat_map ctm) pts in
+    redges_of_poly (clip_poly_rect pts rect) true mat_id
+
 (* Fill [edges] into [surf] under the winding/evenodd rule. AA is the
    coverage-span scheme: [ss] vertical sub-scanlines per pixel row,
    exact horizontal interval coverage — the same half-pixel edge
@@ -1775,7 +1817,7 @@ let redges_of_poly (pts : pt array) (closed : bool) (m : mat) : redge list =
 let ss = 8
 
 let fill_edges ~(surf : Bytes.t) ~w ~h ~(cmask : float array)
-    ~clipr:(clipx0, clipy0, clipx1, clipy1) ~clipf
+    ~clipr:(clipx0, clipy0, clipx1, clipy1)
     (edges : redge list) (evenodd : bool)
     (paint : float -> float -> color)
     (paint_a : float) (inv_ctm : mat option) =
@@ -1826,27 +1868,14 @@ let fill_edges ~(surf : Bytes.t) ~w ~h ~(cmask : float array)
             (* build interior runs and add horizontal coverage *)
             let wind = ref 0. and inside = ref false in
             let run_x = ref Float.nan in
-            let vertical_weight =
-              match clipf with
-              | None -> 1. /. float ss
-              | Some (_, fy0, _, fy1) ->
-                let strip_y0 = float y +. float s /. float ss in
-                let strip_y1 = float y +. float (s + 1) /. float ss in
-                fmax 0. (fmin strip_y1 fy1 -. fmax strip_y0 fy0)
-            in
             let add_cov xa xb =
-              let xa, xb =
-                match clipf with
-                | Some (fx0, _, fx1, _) -> fmax xa fx0, fmin xb fx1
-                | None -> xa, xb
-              in
               (* overlap of [xa,xb] with pixel columns px0..px1 *)
               let a = fmax xa (float px0) and b = fmin xb (float px1) in
               if b > a then begin
                 let i0 = max px0 (ifloor a) and i1 = min px1 (iceil b) in
                 for x = i0 to i1 - 1 do
                   let l = fmax a (float x) and r = fmin b (float x +. 1.) in
-                  if r > l then cov.(x) <- cov.(x) +. (r -. l) *. vertical_weight
+                  if r > l then cov.(x) <- cov.(x) +. (r -. l) /. float ss
                 done
               end
             in
@@ -2301,7 +2330,7 @@ let rec render_elem env ~surf ~cmask ~clipr ~ctm ~pst ~ancs ~depth (e : xml) : u
                let tmp = Bytes.make (4 * env.ew * env.eh) '\000' in
                let ones = Array.make (env.ew * env.eh) 1. in
                List.iter
-                 (render_elem env ~surf:tmp ~cmask:ones
+                 (render_elem { env with clipf = None } ~surf:tmp ~cmask:ones
                     ~clipr:(0, 0, env.ew, env.eh)
                     ~ctm:cctm ~pst:(default_style ())
                     ~ancs:[ cpe ] ~depth:(depth + 1))
@@ -2350,7 +2379,7 @@ let rec render_elem env ~surf ~cmask ~clipr ~ctm ~pst ~ancs ~depth (e : xml) : u
                let tmp = Bytes.make (4 * env.ew * env.eh) '\000' in
                let ones = Array.make (env.ew * env.eh) 1. in
                List.iter
-                 (render_elem env ~surf:tmp ~cmask:ones
+                 (render_elem { env with clipf = None } ~surf:tmp ~cmask:ones
                     ~clipr:(0, 0, env.ew, env.eh)
                     ~ctm:cctm ~pst:(default_style ())
                     ~ancs:[ me ] ~depth:(depth + 1))
@@ -2446,10 +2475,10 @@ and draw_shape env ~surf ~cmask ~clipr ~ctm ~st (e : xml) : unit =
        | Some paint ->
          let edges =
            List.concat_map
-             (fun p -> redges_of_poly p.pts true ctm) polys
+             (fun p -> redges_of_poly_root_clipped p.pts ctm env.clipf) polys
          in
          fill_edges ~surf ~w:env.ew ~h:env.eh ~cmask ~clipr
-           ~clipf:env.clipf edges (st.st_fill_rule = `Evenodd) paint st.st_fill_a inv
+           edges (st.st_fill_rule = `Evenodd) paint st.st_fill_a inv
        | None -> ());
       (* stroke *)
       if st.st_stroke_w > 0. then begin
@@ -2485,11 +2514,11 @@ and draw_shape env ~surf ~cmask ~clipr ~ctm ~st (e : xml) : unit =
           in
           let edges =
             List.concat_map
-              (fun pts -> redges_of_poly pts true ctm)
+              (fun pts -> redges_of_poly_root_clipped pts ctm env.clipf)
               (List.map Array.of_list stroke_polys)
           in
           fill_edges ~surf ~w:env.ew ~h:env.eh ~cmask ~clipr
-            ~clipf:env.clipf edges false paint st.st_stroke_a inv
+            edges false paint st.st_stroke_a inv
         | None -> ()
       end
     end
