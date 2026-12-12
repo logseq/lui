@@ -6,13 +6,24 @@ import SwiftUI
 struct LUIHoverTracking: NSViewRepresentable {
     let changed: (Bool) -> Void
 
+    final class Coordinator {
+        var changed: (Bool) -> Void = { _ in }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> LUIHoverTrackingView {
+        context.coordinator.changed = changed
         let view = LUIHoverTrackingView()
-        view.configure(changed)
+        view.configure { inside in
+            context.coordinator.changed(inside)
+        }
         return view
     }
-    func updateNSView(_ view: LUIHoverTrackingView, context: Context) { view.configure(changed) }
-    static func dismantleNSView(_ view: LUIHoverTrackingView, coordinator: ()) { view.invalidate() }
+    func updateNSView(_ view: LUIHoverTrackingView, context: Context) {
+        context.coordinator.changed = changed
+    }
+    static func dismantleNSView(_ view: LUIHoverTrackingView, coordinator: Coordinator) { view.invalidate() }
 }
 
 final class LUIHoverTrackingView: NSView {
@@ -23,7 +34,11 @@ final class LUIHoverTrackingView: NSView {
 
     func configure(_ changed: @escaping (Bool) -> Void) {
         self.changed = changed
-        if sampled == nil { scheduleSample() }
+        if let sampled {
+            if sampled { changed(true) }
+        } else {
+            scheduleSample()
+        }
     }
     func invalidate() {
         changed = nil
