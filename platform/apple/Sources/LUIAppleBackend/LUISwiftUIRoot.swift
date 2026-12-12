@@ -765,6 +765,9 @@ private struct LUINodeView: View {
             }
         }
         view = AnyView(view.zIndex(Double(model.derived.zIndex)))
+        if model.supportsPointer {
+            view = AnyView(view.modifier(LUIHoverEventsModifier(model: model, backend: backend)))
+        }
         if model.isTreeItem {
             view = AnyView(view.modifier(LUITreeItemModifier(model: model, backend: backend, context: treeContext)))
         }
@@ -2031,6 +2034,7 @@ private struct LUITableRowView: View {
             }
         }
         .background(model.isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+        .modifier(LUIHoverEventsModifier(model: model, backend: backend))
         .overlay(alignment: .bottom) {
             if !isLast {
                 Divider()
@@ -4983,6 +4987,7 @@ private struct LUIListItemView: View {
             }
         }
         .modifier(LUIRowVisibilityModifier(rowID: model.id))
+        .modifier(LUIHoverEventsModifier(model: model, backend: backend, isActive: isNativeListRow))
         .padding(.horizontal, usesSystemListInsets || hasExplicitPadding ? 0 : 12)
         .padding(.vertical, usesSystemListInsets || hasExplicitPadding ? 0 : verticalPadding)
         .frame(minHeight: LUIListItemLayoutPolicy.minimumHeight(
@@ -8900,9 +8905,34 @@ private struct LUIPlainContainerSurfaceModifier: ViewModifier {
     }
 }
 
-private struct LUIHoverOpacityModifier: ViewModifier {
+private struct LUIHoverEventsModifier: ViewModifier {
     let model: LUINodeModel
     let backend: LUIAppleBackend
+    var isActive = true
+
+    @ViewBuilder func body(content: Content) -> some View {
+        #if os(macOS)
+        if isActive && model.supportsPointer {
+            content.background {
+                LUIHoverTracking { inside in
+                    if inside {
+                        try? backend.performPointerEnter(node: model.id)
+                    } else {
+                        try? backend.performPointerLeave(node: model.id)
+                    }
+                }
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+private struct LUIHoverOpacityModifier: ViewModifier {
+    let model: LUINodeModel
     @Environment(\.isEnabled) private var isEnabled
     @State private var hoveredModel: LUINodeModel?
 
@@ -8916,17 +8946,10 @@ private struct LUIHoverOpacityModifier: ViewModifier {
             .opacity(opacity)
             .onChange(of: identity) { hoveredModel = nil }
             .background {
-                if hoverOpacity != nil || model.supportsPointer {
+                if hoverOpacity != nil {
                     #if os(macOS)
                     LUIHoverTracking { inside in
                         hoveredModel = inside ? model : nil
-                        if model.supportsPointer {
-                            if inside {
-                                try? backend.performPointerEnter(node: model.id)
-                            } else {
-                                try? backend.performPointerLeave(node: model.id)
-                            }
-                        }
                     }
                     .onDisappear { if hoveredModel === model { hoveredModel = nil } }
                     #else
@@ -8970,7 +8993,7 @@ private struct LUISurfaceModifier: ViewModifier {
         if LUIPlainContainerSurfacePolicy.applies(kind: model.kind, properties: model.properties, styleClass: model.derived.styleClass) {
             content
                 .modifier(LUIPlainContainerSurfaceModifier(model: model))
-                .modifier(LUIHoverOpacityModifier(model: model, backend: backend))
+                .modifier(LUIHoverOpacityModifier(model: model))
                 .modifier(LUIContainerPressModifier(model: model, backend: backend))
         } else {
             decorated(content: content)
@@ -9115,7 +9138,7 @@ private struct LUISurfaceModifier: ViewModifier {
                 isEnabled: model.isEnabled,
                 hasExplicitBackground: backgroundName != nil
             ))
-            .modifier(LUIHoverOpacityModifier(model: model, backend: backend))
+            .modifier(LUIHoverOpacityModifier(model: model))
             .modifier(LUIOptionalClipModifier(
                 cornerRadius: radius,
                 clipsContent: clipsContent && !clipsInsideGlass
