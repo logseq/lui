@@ -61,6 +61,26 @@ test("rejected batch consumes its generation, next batch still applies", () => {
   assert.notEqual(Store.node(store, 2), undefined)
 })
 
+test("prior distinguishes new nodes from unchanged nodes across repeated writes", () => {
+  const store = Store.create_store()
+  Store.apply_batch(store, platform, batch(1, [
+    createNode(1, Button), setProp(1, TextValue, stringValue("first")),
+  ]))
+  const first = Store.node(store, 1)
+  assert.equal(Store.prior(store, 1), undefined)
+  Store.apply_batch(store, platform, batch(2, [
+    createNode(2, Button), setProp(2, TextValue, stringValue("second")),
+    setProp(2, TextValue, stringValue("updated")),
+  ]))
+  assert.equal(Store.prior(store, 1), first)
+  assert.equal(Store.prior(store, 2), undefined)
+  Store.apply_batch(store, platform, batch(3, [
+    setProp(1, TextValue, stringValue("draft")), setProp(1, TextValue, stringValue("final")),
+  ]))
+  assert.equal(Store.prior(store, 1), first)
+  assert.notEqual(Store.node(store, 1), first)
+})
+
 test("mid-batch op failure rolls back earlier ops", () => {
   const store = Store.create_store()
 
@@ -238,4 +258,23 @@ test("wide Web child reordering scales subquadratically", () => {
   measure(200)
   const small = measure(1000), large = measure(8000)
   assert.ok(large < small * 14 + 20, `wide moves are quadratic: ${small}ms -> ${large}ms`)
+})
+
+test("a rejected detach restores the parent, descendants and earlier values", () => {
+  const store = Store.create_store()
+  Store.apply_batch(store, platform, batch(1, [
+    createNode(1, Column), createNode(2, Column), createNode(3, Text),
+    setProp(3, TextValue, stringValue("first")),
+    insertChild(1, 2, 0), insertChild(2, 3, 0),
+  ]))
+  const before = [1, 2, 3].map(id => Store.node(store, id))
+  assert.throws(() => Store.apply_batch(store, platform, batch(2, [
+    setProp(3, TextValue, stringValue("draft")),
+    Protocol.detach_subtree_op(2),
+    createNode(4, Text), insertChild(99, 4, 0),
+  ])), invalidArgument("unknown parent"))
+  for (const id of [1, 2, 3]) assert.equal(Store.node(store, id), before[id - 1])
+  assert.equal(Store.node(store, 4), undefined)
+  assert.equal(Store.children(store, 1).hd, 2)
+  assert.equal(Store.children(store, 2).hd, 3)
 })

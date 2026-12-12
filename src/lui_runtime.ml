@@ -1125,9 +1125,10 @@ let index_map children =
   List.iteri (fun index child -> Hashtbl.replace result child index) children;
   result
 
-let extension_wire_fingerprint application identifier fingerprint =
+let extension_wire_fingerprint application identifier encode schema =
   if Hashtbl.mem application.runtime_fingerprint_sent identifier then ""
   else begin
+    let fingerprint = encode schema in
     Hashtbl.replace application.runtime_fingerprint_sent identifier ();
     fingerprint
   end
@@ -1846,14 +1847,14 @@ let reconcile_forest ?range application saved parent old_roots candidate_roots =
                if
                  Lui_extension.is_tweak
                    application.runtime_extension_registry identifier
-               then Lui_extension.tweak_fingerprint extension_schema
-               else Lui_extension.fingerprint extension_schema
+               then Lui_extension.tweak_fingerprint
+               else Lui_extension.fingerprint
              in
              enqueue
                application
                (create_extension_op candidate identifier
                   (extension_wire_fingerprint application identifier
-                     fingerprint))
+                     fingerprint extension_schema))
            | None -> ()))
     candidate_nodes;
   List.iter
@@ -2061,7 +2062,7 @@ let create_extension_node application identifier =
     application
     (create_extension_op node identifier
        (extension_wire_fingerprint application identifier
-          (Lui_extension.fingerprint extension_schema)));
+          Lui_extension.fingerprint extension_schema));
   node
 
 let create_tweak_node application identifier =
@@ -2088,7 +2089,7 @@ let create_tweak_node application identifier =
     application
     (create_extension_op node identifier
        (extension_wire_fingerprint application identifier
-          (Lui_extension.tweak_fingerprint extension_schema)));
+          Lui_extension.tweak_fingerprint extension_schema));
   node
 
 let set_reload_key application node key =
