@@ -753,6 +753,9 @@ private struct LUINodeView: View {
         let _ = LUIDirectRevisionObservationPolicy.requiresRevision(model.kind)
             ? model.revision : 0
         var view = content
+        if model.supportsPointer {
+            view = AnyView(view.modifier(LUIHoverEventsModifier(model: model, backend: backend)))
+        }
         if model.kind != .root && model.kind != .drawer && !model.kind.isModalSurface && model.kind != .filePreview {
             if !LUIUnmodifiedNodePolicy.bypassesSurface(kind: model.kind) && model.kind != .resizable {
                 view = AnyView(view.modifier(LUISurfaceModifier(model: model, backend: backend)))
@@ -765,9 +768,6 @@ private struct LUINodeView: View {
             }
         }
         view = AnyView(view.zIndex(Double(model.derived.zIndex)))
-        if model.supportsPointer {
-            view = AnyView(view.modifier(LUIHoverEventsModifier(model: model, backend: backend)))
-        }
         if model.isTreeItem {
             view = AnyView(view.modifier(LUITreeItemModifier(model: model, backend: backend, context: treeContext)))
         }
