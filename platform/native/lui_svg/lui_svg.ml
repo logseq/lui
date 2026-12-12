@@ -2609,6 +2609,20 @@ let rasterize doc ~w ~h : Bytes.t =
         mat_id, (0, 0, clip_dimension w vw, clip_dimension h vh)
     in
     let cmask = Array.make (w * h) 1. in
+    (match doc.vb with
+     | Some _ -> ()
+     | None when vw < float w || vh < float h ->
+       let coverage limit index =
+         let start = float index in
+         min 1. (max 0. (min limit (start +. 1.) -. start))
+       in
+       for y = 0 to h - 1 do
+         let yc = coverage vh y in
+         for x = 0 to w - 1 do
+           cmask.(y * w + x) <- coverage vw x *. yc
+         done
+       done
+     | None -> ());
     let root = doc.root in
     let st = style_of doc.rules ~parent:(default_style ()) [] root env.pct in
     if st.st_display && st.st_visible then begin
