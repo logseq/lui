@@ -230,6 +230,16 @@ let test_api () =
   Alcotest.(check int) "empty" 0 (total_alpha pix ~w:4 ~h:4);
   Alcotest.(check int) "zero size" 0 (Bytes.length (Lui_svg.rasterize d ~w:0 ~h:4))
 
+let test_percentage_root_viewport () =
+  let d = parse_exn
+    {|<svg width="100%" height="100%"><circle cx="50%" cy="50%" r="1.5" fill="#000"/></svg>|}
+  in
+  (match Lui_svg.intrinsic_size d with
+   | None -> ()
+   | Some _ -> Alcotest.fail "percentage intrinsic size");
+  let pix = Lui_svg.rasterize d ~w:8 ~h:4 in
+  Alcotest.(check bool) "percentage viewport center" true (pix_a pix ~w:8 3 1 > 0)
+
 (* ---------- fixtures ---------- *)
 
 let test_subpath_moves () =
@@ -452,6 +462,7 @@ let () =
       ]);
     ("api", [
         Alcotest.test_case "api" `Quick test_api;
+        Alcotest.test_case "percentage root viewport" `Quick test_percentage_root_viewport;
       ]);
     ("fixtures", [
         Alcotest.test_case "hash" `Quick test_fixtures;

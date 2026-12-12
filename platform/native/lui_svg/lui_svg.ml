@@ -1356,8 +1356,10 @@ let parse_dim e name =
   match xattr e name with
   | None -> None
   | Some v ->
-    let f = parse_length ~default:Float.nan v in
-    if finite f && f > 0. then Some f else None
+    if String.ends_with ~suffix:"%" (trim v) then None
+    else
+      let f = parse_length ~default:Float.nan v in
+      if finite f && f > 0. then Some f else None
 
 (* Validate the path data eagerly: malformed [d] is the one hard parse
    error we honour. *)
@@ -2583,9 +2585,14 @@ let rasterize doc ~w ~h : Bytes.t =
       match doc.vb with
       | Some (_, _, vw, vh) -> (vw, vh)
       | None ->
-        (match doc.dwidth, doc.dheight with
-         | Some dw, Some dh -> (dw, dh)
-         | _ -> (float w, float h))
+        let root_dim name fallback =
+          match xattr doc.root name with
+          | Some value ->
+            let parsed = parse_length ~pct_base:fallback ~default:Float.nan value in
+            if finite parsed && parsed > 0. then parsed else fallback
+          | None -> fallback
+        in
+        (root_dim "width" (float w), root_dim "height" (float h))
     in
     let env = {
       d = doc; ew = w; eh = h;
