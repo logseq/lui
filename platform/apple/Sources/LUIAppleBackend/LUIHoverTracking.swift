@@ -23,8 +23,7 @@ final class LUIHoverTrackingView: NSView {
 
     func configure(_ changed: @escaping (Bool) -> Void) {
         self.changed = changed
-        sampled = nil
-        scheduleSample()
+        if sampled == nil { scheduleSample() }
     }
     func invalidate() {
         changed = nil
@@ -48,9 +47,15 @@ final class LUIHoverTrackingView: NSView {
     override func mouseExited(with event: NSEvent) { deliver(false) }
 
     private func deliver(_ inside: Bool) {
-        guard changed != nil, sampled != inside else { return }
-        sampled = inside
-        changed?(inside)
+        guard changed != nil else { return }
+        if let previous = sampled {
+            guard previous != inside else { return }
+            sampled = inside
+            changed?(inside)
+        } else {
+            sampled = inside
+            if inside { changed?(true) }
+        }
     }
     private func scheduleSample() {
         guard !scheduled else { return }
