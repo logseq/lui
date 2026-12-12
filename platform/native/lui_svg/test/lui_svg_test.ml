@@ -243,7 +243,14 @@ let test_percentage_root_viewport () =
     {|<svg width="50%" height="50%"><rect width="8" height="4" fill="#000"/></svg>|}
   in
   let pix = Lui_svg.rasterize clipped ~w:8 ~h:4 in
-  Alcotest.(check int) "percentage viewport clips" 0 (pix_a pix ~w:8 4 1)
+  Alcotest.(check int) "percentage viewport clips" 0 (pix_a pix ~w:8 4 1);
+  let fractional = parse_exn
+    {|<svg width="56.25%" height="100%"><rect width="8" height="4" fill="#000"/></svg>|}
+  in
+  let pix = Lui_svg.rasterize fractional ~w:8 ~h:4 in
+  let boundary = pix_a pix ~w:8 4 1 in
+  Alcotest.(check bool) "fractional viewport boundary" true (boundary > 0 && boundary < 255);
+  Alcotest.(check int) "fractional viewport outside" 0 (pix_a pix ~w:8 5 1)
 
 (* ---------- fixtures ---------- *)
 
