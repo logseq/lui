@@ -1775,7 +1775,7 @@ let redges_of_poly (pts : pt array) (closed : bool) (m : mat) : redge list =
 let ss = 8
 
 let fill_edges ~(surf : Bytes.t) ~w ~h ~(cmask : float array)
-    ~clipr:(clipx0, clipy0, clipx1, clipy1)
+    ~clipr:(clipx0, clipy0, clipx1, clipy1) ~clipf
     (edges : redge list) (evenodd : bool)
     (paint : float -> float -> color)
     (paint_a : float) (inv_ctm : mat option) =
@@ -1826,14 +1826,27 @@ let fill_edges ~(surf : Bytes.t) ~w ~h ~(cmask : float array)
             (* build interior runs and add horizontal coverage *)
             let wind = ref 0. and inside = ref false in
             let run_x = ref Float.nan in
+            let vertical_weight =
+              match clipf with
+              | None -> 1. /. float ss
+              | Some (_, fy0, _, fy1) ->
+                let strip_y0 = float y +. float s /. float ss in
+                let strip_y1 = float y +. float (s + 1) /. float ss in
+                fmax 0. (fmin strip_y1 fy1 -. fmax strip_y0 fy0)
+            in
             let add_cov xa xb =
+              let xa, xb =
+                match clipf with
+                | Some (fx0, _, fx1, _) -> fmax xa fx0, fmin xb fx1
+                | None -> xa, xb
+              in
               (* overlap of [xa,xb] with pixel columns px0..px1 *)
               let a = fmax xa (float px0) and b = fmin xb (float px1) in
               if b > a then begin
                 let i0 = max px0 (ifloor a) and i1 = min px1 (iceil b) in
                 for x = i0 to i1 - 1 do
                   let l = fmax a (float x) and r = fmin b (float x +. 1.) in
-                  if r > l then cov.(x) <- cov.(x) +. (r -. l) /. float ss
+                  if r > l then cov.(x) <- cov.(x) +. (r -. l) *. vertical_weight
                 done
               end
             in
@@ -2114,6 +2127,8 @@ type env = {
   d : doc;
   ew : int; eh : int;             (* device pixels *)
   pct : float;                    (* percent base: viewport diagonal *)
+  clipf : (float * float * float * float) option;
+                                  (* fractional device-space root clip *)
 }
 
 let no_render = [
@@ -2434,7 +2449,7 @@ and draw_shape env ~surf ~cmask ~clipr ~ctm ~st (e : xml) : unit =
              (fun p -> redges_of_poly p.pts true ctm) polys
          in
          fill_edges ~surf ~w:env.ew ~h:env.eh ~cmask ~clipr
-           edges (st.st_fill_rule = `Evenodd) paint st.st_fill_a inv
+           ~clipf:env.clipf edges (st.st_fill_rule = `Evenodd) paint st.st_fill_a inv
        | None -> ());
       (* stroke *)
       if st.st_stroke_w > 0. then begin
@@ -2474,7 +2489,7 @@ and draw_shape env ~surf ~cmask ~clipr ~ctm ~st (e : xml) : unit =
               (List.map Array.of_list stroke_polys)
           in
           fill_edges ~surf ~w:env.ew ~h:env.eh ~cmask ~clipr
-            edges false paint st.st_stroke_a inv
+            ~clipf:env.clipf edges false paint st.st_stroke_a inv
         | None -> ()
       end
     end
@@ -2596,7 +2611,12 @@ let rasterize doc ~w ~h : Bytes.t =
     in
     let env = {
       d = doc; ew = w; eh = h;
-      pct = sqrt (vw *. vw +. vh *. vh) /. sqrt 2.
+      pct = sqrt (vw *. vw +. vh *. vh) /. sqrt 2.;
+      clipf =
+        (match doc.vb with
+         | Some _ -> None
+         | None when vw < float w || vh < float h -> Some (0., 0., vw, vh)
+         | None -> None)
     } in
     (* root viewport: the pixel surface; viewBox fits inside it *)
     let ctm, root_clip =
@@ -2609,20 +2629,6 @@ let rasterize doc ~w ~h : Bytes.t =
         mat_id, (0, 0, clip_dimension w vw, clip_dimension h vh)
     in
     let cmask = Array.make (w * h) 1. in
-    (match doc.vb with
-     | Some _ -> ()
-     | None when vw < float w || vh < float h ->
-       let coverage limit index =
-         let start = float index in
-         min 1. (max 0. (min limit (start +. 1.) -. start))
-       in
-       for y = 0 to h - 1 do
-         let yc = coverage vh y in
-         for x = 0 to w - 1 do
-           cmask.(y * w + x) <- coverage vw x *. yc
-         done
-       done
-     | None -> ());
     let root = doc.root in
     let st = style_of doc.rules ~parent:(default_style ()) [] root env.pct in
     if st.st_display && st.st_visible then begin

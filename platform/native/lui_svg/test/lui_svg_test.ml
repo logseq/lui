@@ -250,7 +250,27 @@ let test_percentage_root_viewport () =
   let pix = Lui_svg.rasterize fractional ~w:8 ~h:4 in
   let boundary = pix_a pix ~w:8 4 1 in
   Alcotest.(check bool) "fractional viewport boundary" true (boundary > 0 && boundary < 255);
-  Alcotest.(check int) "fractional viewport outside" 0 (pix_a pix ~w:8 5 1)
+  Alcotest.(check int) "fractional viewport outside" 0 (pix_a pix ~w:8 5 1);
+  let interior width =
+    parse_exn
+      (Printf.sprintf
+         {|<svg width="%s" height="100%%"><rect x="4" width="0.25" height="4" fill="#000"/></svg>|}
+         width)
+  in
+  let reference = Lui_svg.rasterize (interior "5") ~w:8 ~h:4 in
+  let clipped_interior = Lui_svg.rasterize (interior "56.25%") ~w:8 ~h:4 in
+  Alcotest.(check int) "fractional clip preserves interior" (pix_a reference ~w:8 4 1)
+    (pix_a clipped_interior ~w:8 4 1);
+  let vertical_interior height =
+    parse_exn
+      (Printf.sprintf
+         {|<svg width="100%%" height="%s"><rect width="8" y="2" height="0.25" fill="#000"/></svg>|}
+         height)
+  in
+  let reference = Lui_svg.rasterize (vertical_interior "3") ~w:8 ~h:4 in
+  let clipped_interior = Lui_svg.rasterize (vertical_interior "62.5%") ~w:8 ~h:4 in
+  Alcotest.(check int) "vertical fractional clip preserves interior" (pix_a reference ~w:8 1 2)
+    (pix_a clipped_interior ~w:8 1 2)
 
 (* ---------- fixtures ---------- *)
 
