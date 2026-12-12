@@ -2599,10 +2599,14 @@ let rasterize doc ~w ~h : Bytes.t =
       pct = sqrt (vw *. vw +. vh *. vh) /. sqrt 2.
     } in
     (* root viewport: the pixel surface; viewBox fits inside it *)
-    let ctm =
+    let ctm, root_clip =
       match doc.vb with
-      | Some vb -> fit_mat vb (float w, float h) doc.par
-      | None -> mat_id
+      | Some vb -> fit_mat vb (float w, float h) doc.par, (0, 0, w, h)
+      | None ->
+        let clip_dimension limit value =
+          if value >= float limit then limit else max 0 (iceil value)
+        in
+        mat_id, (0, 0, clip_dimension w vw, clip_dimension h vh)
     in
     let cmask = Array.make (w * h) 1. in
     let root = doc.root in
@@ -2610,7 +2614,7 @@ let rasterize doc ~w ~h : Bytes.t =
     if st.st_display && st.st_visible then begin
       (* the root svg clips to its viewport *)
       List.iter
-        (render_elem env ~surf ~cmask ~clipr:(0, 0, w, h)
+        (render_elem env ~surf ~cmask ~clipr:root_clip
            ~ctm ~pst:st ~ancs:[ root ] ~depth:0)
         root.xkids
     end;

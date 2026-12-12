@@ -238,7 +238,12 @@ let test_percentage_root_viewport () =
    | None -> ()
    | Some _ -> Alcotest.fail "percentage intrinsic size");
   let pix = Lui_svg.rasterize d ~w:8 ~h:4 in
-  Alcotest.(check bool) "percentage viewport center" true (pix_a pix ~w:8 3 1 > 0)
+  Alcotest.(check bool) "percentage viewport center" true (pix_a pix ~w:8 3 1 > 0);
+  let clipped = parse_exn
+    {|<svg width="50%" height="50%"><rect width="8" height="4" fill="#000"/></svg>|}
+  in
+  let pix = Lui_svg.rasterize clipped ~w:8 ~h:4 in
+  Alcotest.(check int) "percentage viewport clips" 0 (pix_a pix ~w:8 4 1)
 
 (* ---------- fixtures ---------- *)
 

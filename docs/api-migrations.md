@@ -5671,6 +5671,9 @@ a percentage has no absolute px intrinsic size. `Lui_svg.rasterize` resolves
 percentage root dimensions against the requested output viewport instead of
 the previous 1 px fallback, so standalone SVG source such as
 `<svg width="100%" height="100%">` keeps percentage-positioned artwork in the
-correct coordinate space. Applications that inspect SVGs through
-`intrinsic_size` should use `view_box` or their normal default dimensions when
-it returns `None`; no source migration is otherwise required.
+correct coordinate space. When no `viewBox` is present, the resolved root
+viewport also clips the artwork; content outside explicit or percentage root
+bounds no longer spills into the rest of the requested output bitmap.
+Applications that inspect SVGs through `intrinsic_size` should use `view_box`
+or their normal default dimensions when it returns `None`; no source migration
+is otherwise required.
