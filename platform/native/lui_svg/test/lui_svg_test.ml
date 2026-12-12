@@ -270,7 +270,26 @@ let test_percentage_root_viewport () =
   let reference = Lui_svg.rasterize (vertical_interior "3") ~w:8 ~h:4 in
   let clipped_interior = Lui_svg.rasterize (vertical_interior "62.5%") ~w:8 ~h:4 in
   Alcotest.(check int) "vertical fractional clip preserves interior" (pix_a reference ~w:8 1 2)
-    (pix_a clipped_interior ~w:8 1 2)
+    (pix_a clipped_interior ~w:8 1 2);
+  let strip_interior height =
+    parse_exn
+      (Printf.sprintf
+         {|<svg width="100%%" height="%s"><rect width="8" y="2" height="0.15" fill="#000"/></svg>|}
+         height)
+  in
+  let reference = Lui_svg.rasterize (strip_interior "3") ~w:8 ~h:4 in
+  let clipped_interior = Lui_svg.rasterize (strip_interior "55%") ~w:8 ~h:4 in
+  Alcotest.(check int) "fractional clip preserves scanline-strip interior" (pix_a reference ~w:8 1 2)
+    (pix_a clipped_interior ~w:8 1 2);
+  let unmasked_edge = parse_exn
+    {|<svg width="56.25%" height="100%"><rect width="8" height="4" fill="#000"/></svg>|}
+  in
+  let masked_edge = parse_exn
+    {|<svg width="56.25%" height="100%"><defs><mask id="m"><rect width="8" height="4" fill="#fff"/></mask></defs><rect width="8" height="4" fill="#000" mask="url(#m)"/></svg>|}
+  in
+  Alcotest.(check int) "fractional clip does not double through masks"
+    (pix_a (Lui_svg.rasterize unmasked_edge ~w:8 ~h:4) ~w:8 4 1)
+    (pix_a (Lui_svg.rasterize masked_edge ~w:8 ~h:4) ~w:8 4 1)
 
 (* ---------- fixtures ---------- *)
 
