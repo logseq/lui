@@ -183,7 +183,7 @@ let update_tree_roving renderer tree =
 let update_tree_roving_bang = update_tree_roving
 
 let update_all_tree_roving renderer =
-  Hashtbl.iter
+  Node_table.iter
     (fun node current ->
        if Store.standard_kind_is current Tree then
          update_tree_roving renderer node)
@@ -569,7 +569,7 @@ let horizontal_focus_kind kind =
   || kind = Breadcrumb || kind = Pagination
 
 let update_all_horizontal_group_roving renderer =
-  Hashtbl.iter
+  Node_table.iter
     (fun node current ->
        match Store.standard_kind current with
        | Some kind ->
@@ -787,7 +787,7 @@ let refresh_toolbar_roving renderer toolbar =
 let refresh_toolbar_roving_bang = refresh_toolbar_roving
 
 let update_all_toolbar_roving renderer =
-  Hashtbl.iter
+  Node_table.iter
     (fun node current ->
        if Store.standard_kind_is current Toolbar then
          ignore (refresh_toolbar_roving renderer node))

@@ -2561,6 +2561,16 @@ let test_data_attrs_protocol () =
     (data_attrs_value_ok "data-x\x1f1\x1eonclick\x1fy");
   Alcotest.(check bool) "malformed payload rejected" false
     (data_attrs_value_ok "data-x");
+  List.iter (fun payload ->
+      let expected =
+        try List.for_all (fun (key, _) -> data_attr_name_ok key)
+              (data_attrs_decode payload)
+        with Invalid_argument _ -> false
+      in
+      Alcotest.(check bool) "validation agrees with decoding" expected
+        (data_attrs_value_ok payload))
+    [ ""; "data-\x1fvalue"; "aria-\x1f"; "data-x\x1f\x1earia-label\x1f你好";
+      "data-x\x1fa\x1fb"; "style\x1f\x1e"; "\x1erole\x1fx"; "role\x1f\x1etabindex" ];
   (* prop admit/deny per kind *)
   Alcotest.(check bool) "data-attrs on text" true
     (property_supported Text DataAttrs);

@@ -856,13 +856,21 @@ let alignment_supported value =
    it lands via setAttribute on web and rides the attrs record on
    native hosts. It is a web DOM contract: native hosts parse-ignore
    the rest. *)
-let data_attr_name_ok name =
-  let has_prefix prefix =
-    String.length name > String.length prefix
-    && String.sub name 0 (String.length prefix) = prefix
+let data_attr_name_range_ok text start stop =
+  let matches value =
+    let rec loop i =
+      i = String.length value
+      || (text.[start + i] = value.[i] && loop (i + 1))
+    in
+    loop 0
   in
-  name = "role" || name = "tabindex" || name = "draggable" || name = "style"
-  || has_prefix "data-" || has_prefix "aria-"
+  let exact value = stop - start = String.length value && matches value in
+  let prefix value = stop - start > String.length value && matches value in
+  exact "role" || exact "tabindex" || exact "draggable" || exact "style"
+  || prefix "data-" || prefix "aria-"
+
+let data_attr_name_ok name =
+  data_attr_name_range_ok name 0 (String.length name)
 
 (* String.contains compiles to try/index/with — every miss allocates
    and unwinds an exception, and data-attrs validation runs it 4x per
@@ -899,12 +907,21 @@ let data_attrs_decode payload =
          | _ -> invalid_arg "data-attrs: malformed payload")
       (String.split_on_char '\x1e' payload)
 
+(* Validation runs before both reconciliation and DOM application. Check
+   the wire format without materializing the attribute pairs each time. *)
 let data_attrs_value_ok payload =
-  try
-    List.for_all
-      (fun (name, _value) -> data_attr_name_ok name)
-      (data_attrs_decode payload)
-  with Invalid_argument _ -> false
+  let len = String.length payload in
+  let rec scan start in_value i =
+    if i = len then in_value
+    else
+      match payload.[i] with
+      | '\x1e' -> in_value && scan (i + 1) false (i + 1)
+      | '\x1f' ->
+          not in_value && data_attr_name_range_ok payload start i
+          && scan start true (i + 1)
+      | _ -> scan start in_value (i + 1)
+  in
+  len = 0 || scan 0 false 0
 
 (* [as] overrides the element tag a kind emits on web. The vocabulary is
    checked per kind — a phrasing kind may only emit phrasing-adjacent
@@ -1001,7 +1018,10 @@ let common_property_supported kind property =
   | PaintOps -> kind = Paint
   | VirtualViewportEpoch | VirtualRetentions | VirtualRetentionReleases -> kind = Scroll
   | VirtualOwnerNode | VirtualOwnerEpoch | VirtualRowKeys -> kind = VirtualList
-  | ReadOnly -> List.mem kind [TextField; SecureField; Input; SearchField; Textarea; Combobox]
+  | ReadOnly ->
+    (match kind with
+    | TextField | SecureField | Input | SearchField | Textarea | Combobox -> true
+    | _ -> false)
   | VirtualOverscan | VirtualItemExtent | VirtualTotalCount | VirtualGeneration
   | VirtualIndices | VirtualScrollIndex -> kind = VirtualList
   | MainAlignment | CrossAlignment ->
@@ -1194,7 +1214,7 @@ let common_property_supported kind property =
   | SubmitEnabled -> event_supported kind (Submit 0)
   | DoublePressEnabled -> kind = ListItem
   | AppearEnabled | FrameEnabled -> kind <> Root
-  | FocusWithinEnabled -> List.mem kind [Row; Column; Box]
+  | FocusWithinEnabled -> (match kind with Row | Column | Box -> true | _ -> false)
   | PointerEnabled -> kind <> Root
   | ImageIdValue | SourceX | SourceY | SourceWidth | SourceHeight ->
     kind = Avatar || kind = Image
@@ -1337,7 +1357,8 @@ let common_property_supported kind property =
     || kind = EdgeInset
     || horizontal_container kind
   | Visible -> kind = EdgeInset
-  | LineClamp -> List.mem kind [Text;Heading;Paragraph;Label]
+  | LineClamp ->
+    (match kind with Text | Heading | Paragraph | Label -> true | _ -> false)
   | WhiteSpace | TextOverflow ->
     (* Kinds that render their own inline text; containers clip via
        [overflow] instead. *)
@@ -1373,18 +1394,23 @@ let common_property_supported kind property =
   | MinHeightViewport | MaxHeightViewport -> kind <> Tooltip
 
 let property_supported kind property =
-  if List.mem property [VirtualViewportEpoch; VirtualRetentions; VirtualRetentionReleases] then kind = Scroll
-  else if List.mem property [VirtualOwnerNode; VirtualOwnerEpoch; VirtualRowKeys] then kind = VirtualList
-  else if property = ReadOnly then List.mem kind [TextField; SecureField; Input; SearchField; Textarea; Combobox]
-  else if List.mem property [VirtualOverscan; VirtualItemExtent; VirtualTotalCount;
-    VirtualGeneration; VirtualIndices; VirtualScrollIndex] then kind = VirtualList
-  else if property = AccessibilityIdentifier then true
+  match property with
+  | VirtualViewportEpoch | VirtualRetentions | VirtualRetentionReleases -> kind = Scroll
+  | VirtualOwnerNode | VirtualOwnerEpoch | VirtualRowKeys -> kind = VirtualList
+  | ReadOnly ->
+    (match kind with
+    | TextField | SecureField | Input | SearchField | Textarea | Combobox -> true
+    | _ -> false)
+  | VirtualOverscan | VirtualItemExtent | VirtualTotalCount
+  | VirtualGeneration | VirtualIndices | VirtualScrollIndex -> kind = VirtualList
+  | AccessibilityIdentifier -> true
   (* Position hint honored on [overlay] children and on [overlay] itself;
      admitted before the restrictive arms so e.g. an aligned [menu_trigger]
      child still carries it. Inert elsewhere, like [container-relative-frame]. *)
-  else if List.mem property [AlignmentValue; PopupX; PopupY; Layer; ClampToOverlay;
-    PositionDuration; PositionEasing; SpringResponse; SpringDamping; PointerDownEnabled] then kind <> Root
-  else
+  | AlignmentValue | PopupX | PopupY | Layer | ClampToOverlay
+  | PositionDuration | PositionEasing | SpringResponse | SpringDamping
+  | PointerDownEnabled -> kind <> Root
+  | _ ->
     (* The restrictive arms below mirror schema/components.json
        kindProperties; test/property_matrix asserts the two stay in sync. *)
     match kind with
@@ -1483,22 +1509,21 @@ let property_supported kind property =
       || property = SelectedHoverShadow || property = DisabledOpacity
       || property = Transition
     | SwipeAction ->
-      List.mem
-        property
-        [ TextValue
-        ; InlineIconName
-        ; VariantValue
-        ; EdgeValue
-        ; Enabled
-        ; BackgroundValue
-        ; PressEnabled
-        ; PointerEnabled
-        ]
+      (match property with
+      | TextValue
+      | InlineIconName
+      | VariantValue
+      | EdgeValue
+      | Enabled
+      | BackgroundValue
+      | PressEnabled
+      | PointerEnabled -> true
+      | _ -> false)
     | Dialog ->
-      List.mem property
-        [ AccessibilityLabel; DescriptionValue; BackgroundValue; ForegroundValue
-        ; BorderColorValue; BorderWidth; CornerRadius; Gap ]
-      || common_property_supported kind property
+      (match property with
+      | AccessibilityLabel | DescriptionValue | BackgroundValue | ForegroundValue
+      | BorderColorValue | BorderWidth | CornerRadius | Gap -> true
+      | _ -> common_property_supported kind property)
     | FilePreview ->
       property = PathValue || property = PointerEnabled
     | _ -> common_property_supported kind property
@@ -1591,7 +1616,7 @@ let transition_segments value =
   in
   List.map css_tokens (split_segments 0 0 [] 0)
 
-let transition_supported value =
+let transition_supported_uncached value =
   let segment_supported tokens =
     match tokens with
     | property :: rest when rest <> [] ->
@@ -1620,6 +1645,22 @@ let transition_supported value =
   in
   String.trim value <> ""
   && List.for_all segment_supported (transition_segments value)
+
+(* Transition shorthands repeat across many rows. Melange allocates an
+   Error even on a successful float conversion. Bound both slot count and
+   key length, and compare the full key before reusing a verdict. *)
+let transition_supported =
+  let slots = Array.init 16 (fun _ -> Atomic.make None) in
+  fun value ->
+    if String.length value > 256 then transition_supported_uncached value
+    else
+      let slot = slots.(Hashtbl.hash value land (Array.length slots - 1)) in
+      match Atomic.get slot with
+      | Some (key, verdict) when String.equal key value -> verdict
+      | _ ->
+          let verdict = transition_supported_uncached value in
+          Atomic.set slot (Some (value, verdict));
+          verdict
 
 (* [text-decoration] accepts "none" alone, or a space-separated
    combination of underline/overline/line-through. *)
