@@ -1356,8 +1356,10 @@ let parse_dim e name =
   match xattr e name with
   | None -> None
   | Some v ->
-    let f = parse_length ~default:Float.nan v in
-    if finite f && f > 0. then Some f else None
+    if String.ends_with ~suffix:"%" (trim v) then None
+    else
+      let f = parse_length ~default:Float.nan v in
+      if finite f && f > 0. then Some f else None
 
 (* Validate the path data eagerly: malformed [d] is the one hard parse
    error we honour. *)
@@ -1766,6 +1768,48 @@ let redges_of_poly (pts : pt array) (closed : bool) (m : mat) : redge list =
     !acc
   end
 
+(* Clip a closed polygon to an axis-aligned device-space rectangle.
+   Sutherland-Hodgman preserves the geometry exactly at fractional root
+   viewport edges, unlike multiplying finished pixel coverage. *)
+let clip_poly_rect pts (x0, y0, x1, y1) =
+  let clip_edge pts inside intersect =
+    let n = Array.length pts in
+    if n = 0 then [||]
+    else begin
+      let out = ref [] in
+      for i = 0 to n - 1 do
+        let s = pts.((i + n - 1) mod n) and e = pts.(i) in
+        let sin = inside s and ein = inside e in
+        if ein then begin
+          if not sin then out := intersect s e :: !out;
+          out := e :: !out
+        end
+        else if sin then out := intersect s e :: !out
+      done;
+      Array.of_list (List.rev !out)
+    end
+  in
+  let intersect_x x (sx, sy) (ex, ey) =
+    let t = (x -. sx) /. (ex -. sx) in
+    (x, sy +. t *. (ey -. sy))
+  in
+  let intersect_y y (sx, sy) (ex, ey) =
+    let t = (y -. sy) /. (ey -. sy) in
+    (sx +. t *. (ex -. sx), y)
+  in
+  pts
+  |> fun pts -> clip_edge pts (fun (x, _) -> x >= x0) (intersect_x x0)
+  |> fun pts -> clip_edge pts (fun (x, _) -> x <= x1) (intersect_x x1)
+  |> fun pts -> clip_edge pts (fun (_, y) -> y >= y0) (intersect_y y0)
+  |> fun pts -> clip_edge pts (fun (_, y) -> y <= y1) (intersect_y y1)
+
+let redges_of_poly_root_clipped pts ctm clipf =
+  match clipf with
+  | None -> redges_of_poly pts true ctm
+  | Some rect ->
+    let pts = Array.map (mat_map ctm) pts in
+    redges_of_poly (clip_poly_rect pts rect) true mat_id
+
 (* Fill [edges] into [surf] under the winding/evenodd rule. AA is the
    coverage-span scheme: [ss] vertical sub-scanlines per pixel row,
    exact horizontal interval coverage — the same half-pixel edge
@@ -2112,6 +2156,8 @@ type env = {
   d : doc;
   ew : int; eh : int;             (* device pixels *)
   pct : float;                    (* percent base: viewport diagonal *)
+  clipf : (float * float * float * float) option;
+                                  (* fractional device-space root clip *)
 }
 
 let no_render = [
@@ -2284,7 +2330,7 @@ let rec render_elem env ~surf ~cmask ~clipr ~ctm ~pst ~ancs ~depth (e : xml) : u
                let tmp = Bytes.make (4 * env.ew * env.eh) '\000' in
                let ones = Array.make (env.ew * env.eh) 1. in
                List.iter
-                 (render_elem env ~surf:tmp ~cmask:ones
+                 (render_elem { env with clipf = None } ~surf:tmp ~cmask:ones
                     ~clipr:(0, 0, env.ew, env.eh)
                     ~ctm:cctm ~pst:(default_style ())
                     ~ancs:[ cpe ] ~depth:(depth + 1))
@@ -2333,7 +2379,7 @@ let rec render_elem env ~surf ~cmask ~clipr ~ctm ~pst ~ancs ~depth (e : xml) : u
                let tmp = Bytes.make (4 * env.ew * env.eh) '\000' in
                let ones = Array.make (env.ew * env.eh) 1. in
                List.iter
-                 (render_elem env ~surf:tmp ~cmask:ones
+                 (render_elem { env with clipf = None } ~surf:tmp ~cmask:ones
                     ~clipr:(0, 0, env.ew, env.eh)
                     ~ctm:cctm ~pst:(default_style ())
                     ~ancs:[ me ] ~depth:(depth + 1))
@@ -2429,7 +2475,7 @@ and draw_shape env ~surf ~cmask ~clipr ~ctm ~st (e : xml) : unit =
        | Some paint ->
          let edges =
            List.concat_map
-             (fun p -> redges_of_poly p.pts true ctm) polys
+             (fun p -> redges_of_poly_root_clipped p.pts ctm env.clipf) polys
          in
          fill_edges ~surf ~w:env.ew ~h:env.eh ~cmask ~clipr
            edges (st.st_fill_rule = `Evenodd) paint st.st_fill_a inv
@@ -2468,7 +2514,7 @@ and draw_shape env ~surf ~cmask ~clipr ~ctm ~st (e : xml) : unit =
           in
           let edges =
             List.concat_map
-              (fun pts -> redges_of_poly pts true ctm)
+              (fun pts -> redges_of_poly_root_clipped pts ctm env.clipf)
               (List.map Array.of_list stroke_polys)
           in
           fill_edges ~surf ~w:env.ew ~h:env.eh ~cmask ~clipr
@@ -2583,19 +2629,33 @@ let rasterize doc ~w ~h : Bytes.t =
       match doc.vb with
       | Some (_, _, vw, vh) -> (vw, vh)
       | None ->
-        (match doc.dwidth, doc.dheight with
-         | Some dw, Some dh -> (dw, dh)
-         | _ -> (float w, float h))
+        let root_dim name fallback =
+          match xattr doc.root name with
+          | Some value ->
+            let parsed = parse_length ~pct_base:fallback ~default:Float.nan value in
+            if finite parsed && parsed > 0. then parsed else fallback
+          | None -> fallback
+        in
+        (root_dim "width" (float w), root_dim "height" (float h))
     in
     let env = {
       d = doc; ew = w; eh = h;
-      pct = sqrt (vw *. vw +. vh *. vh) /. sqrt 2.
+      pct = sqrt (vw *. vw +. vh *. vh) /. sqrt 2.;
+      clipf =
+        (match doc.vb with
+         | Some _ -> None
+         | None when vw < float w || vh < float h -> Some (0., 0., vw, vh)
+         | None -> None)
     } in
     (* root viewport: the pixel surface; viewBox fits inside it *)
-    let ctm =
+    let ctm, root_clip =
       match doc.vb with
-      | Some vb -> fit_mat vb (float w, float h) doc.par
-      | None -> mat_id
+      | Some vb -> fit_mat vb (float w, float h) doc.par, (0, 0, w, h)
+      | None ->
+        let clip_dimension limit value =
+          if value >= float limit then limit else max 0 (iceil value)
+        in
+        mat_id, (0, 0, clip_dimension w vw, clip_dimension h vh)
     in
     let cmask = Array.make (w * h) 1. in
     let root = doc.root in
@@ -2603,7 +2663,7 @@ let rasterize doc ~w ~h : Bytes.t =
     if st.st_display && st.st_visible then begin
       (* the root svg clips to its viewport *)
       List.iter
-        (render_elem env ~surf ~cmask ~clipr:(0, 0, w, h)
+        (render_elem env ~surf ~cmask ~clipr:root_clip
            ~ctm ~pst:st ~ancs:[ root ] ~depth:0)
         root.xkids
     end;

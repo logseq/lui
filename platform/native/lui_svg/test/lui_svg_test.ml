@@ -230,6 +230,67 @@ let test_api () =
   Alcotest.(check int) "empty" 0 (total_alpha pix ~w:4 ~h:4);
   Alcotest.(check int) "zero size" 0 (Bytes.length (Lui_svg.rasterize d ~w:0 ~h:4))
 
+let test_percentage_root_viewport () =
+  let d = parse_exn
+    {|<svg width="100%" height="100%"><circle cx="50%" cy="50%" r="1.5" fill="#000"/></svg>|}
+  in
+  (match Lui_svg.intrinsic_size d with
+   | None -> ()
+   | Some _ -> Alcotest.fail "percentage intrinsic size");
+  let pix = Lui_svg.rasterize d ~w:8 ~h:4 in
+  Alcotest.(check bool) "percentage viewport center" true (pix_a pix ~w:8 3 1 > 0);
+  let clipped = parse_exn
+    {|<svg width="50%" height="50%"><rect width="8" height="4" fill="#000"/></svg>|}
+  in
+  let pix = Lui_svg.rasterize clipped ~w:8 ~h:4 in
+  Alcotest.(check int) "percentage viewport clips" 0 (pix_a pix ~w:8 4 1);
+  let fractional = parse_exn
+    {|<svg width="56.25%" height="100%"><rect width="8" height="4" fill="#000"/></svg>|}
+  in
+  let pix = Lui_svg.rasterize fractional ~w:8 ~h:4 in
+  let boundary = pix_a pix ~w:8 4 1 in
+  Alcotest.(check bool) "fractional viewport boundary" true (boundary > 0 && boundary < 255);
+  Alcotest.(check int) "fractional viewport outside" 0 (pix_a pix ~w:8 5 1);
+  let interior width =
+    parse_exn
+      (Printf.sprintf
+         {|<svg width="%s" height="100%%"><rect x="4" width="0.25" height="4" fill="#000"/></svg>|}
+         width)
+  in
+  let reference = Lui_svg.rasterize (interior "5") ~w:8 ~h:4 in
+  let clipped_interior = Lui_svg.rasterize (interior "56.25%") ~w:8 ~h:4 in
+  Alcotest.(check int) "fractional clip preserves interior" (pix_a reference ~w:8 4 1)
+    (pix_a clipped_interior ~w:8 4 1);
+  let vertical_interior height =
+    parse_exn
+      (Printf.sprintf
+         {|<svg width="100%%" height="%s"><rect width="8" y="2" height="0.25" fill="#000"/></svg>|}
+         height)
+  in
+  let reference = Lui_svg.rasterize (vertical_interior "3") ~w:8 ~h:4 in
+  let clipped_interior = Lui_svg.rasterize (vertical_interior "62.5%") ~w:8 ~h:4 in
+  Alcotest.(check int) "vertical fractional clip preserves interior" (pix_a reference ~w:8 1 2)
+    (pix_a clipped_interior ~w:8 1 2);
+  let strip_interior height =
+    parse_exn
+      (Printf.sprintf
+         {|<svg width="100%%" height="%s"><rect width="8" y="2" height="0.15" fill="#000"/></svg>|}
+         height)
+  in
+  let reference = Lui_svg.rasterize (strip_interior "3") ~w:8 ~h:4 in
+  let clipped_interior = Lui_svg.rasterize (strip_interior "55%") ~w:8 ~h:4 in
+  Alcotest.(check int) "fractional clip preserves scanline-strip interior" (pix_a reference ~w:8 1 2)
+    (pix_a clipped_interior ~w:8 1 2);
+  let unmasked_edge = parse_exn
+    {|<svg width="56.25%" height="100%"><rect width="8" height="4" fill="#000"/></svg>|}
+  in
+  let masked_edge = parse_exn
+    {|<svg width="56.25%" height="100%"><defs><mask id="m"><rect width="8" height="4" fill="#fff"/></mask></defs><rect width="8" height="4" fill="#000" mask="url(#m)"/></svg>|}
+  in
+  Alcotest.(check int) "fractional clip does not double through masks"
+    (pix_a (Lui_svg.rasterize unmasked_edge ~w:8 ~h:4) ~w:8 4 1)
+    (pix_a (Lui_svg.rasterize masked_edge ~w:8 ~h:4) ~w:8 4 1)
+
 (* ---------- fixtures ---------- *)
 
 let test_subpath_moves () =
@@ -452,6 +513,7 @@ let () =
       ]);
     ("api", [
         Alcotest.test_case "api" `Quick test_api;
+        Alcotest.test_case "percentage root viewport" `Quick test_percentage_root_viewport;
       ]);
     ("fixtures", [
         Alcotest.test_case "hash" `Quick test_fixtures;
