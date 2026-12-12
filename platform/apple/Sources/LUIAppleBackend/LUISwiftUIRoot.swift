@@ -8324,7 +8324,16 @@ private struct LUITextControlView: View {
             .disabled(!model.isEnabled)
             .focused($focused)
             .onSubmit { try? backend.performSubmit(node: model.id) }
-            .onAppear { if model.requestsAutofocus { focused = true } }
+            .onAppear {
+                // A replacement can mount in the same batch that cleared or
+                // replaced the model text. Reconcile once after mount as well
+                // as on later changes so that batch cannot leave the native
+                // draft permanently behind the wire value.
+                if model.property(.text) != nil {
+                    draftState.reconcile(source: model.text, focused: false)
+                }
+                if model.requestsAutofocus { focused = true }
+            }
             .task(id: backend.focusRequestToken(for: model) ?? focusMount) {
                 // A replacement can mount synchronously during apply, just
                 // before the host queues its focus request for the new node.
