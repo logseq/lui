@@ -4987,7 +4987,6 @@ private struct LUIListItemView: View {
             }
         }
         .modifier(LUIRowVisibilityModifier(rowID: model.id))
-        .modifier(LUIHoverEventsModifier(model: model, backend: backend, isActive: isNativeListRow))
         .padding(.horizontal, usesSystemListInsets || hasExplicitPadding ? 0 : 12)
         .padding(.vertical, usesSystemListInsets || hasExplicitPadding ? 0 : verticalPadding)
         .frame(minHeight: LUIListItemLayoutPolicy.minimumHeight(
@@ -5001,6 +5000,7 @@ private struct LUIListItemView: View {
             model.isSelected ? selectionBackground : Color.clear,
             in: RoundedRectangle(cornerRadius: cornerRadius)
         )
+        .modifier(LUIHoverEventsModifier(model: model, backend: backend, isActive: isNativeListRow))
         .modifier(
             LUIListItemSupplementaryGesturesModifier(
                 model: model,
