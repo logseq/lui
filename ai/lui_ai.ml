@@ -8,7 +8,7 @@ module Composer = Composer
 let view ?key ?viewport ?(content_width = 768) ?header ?placeholder
     ?picker ?render_item ?item_actions ?on_retry ?on_load_full
     ?on_reach_top ?on_remove_attachment ?on_picked ?on_attach
-    ?composer_controls ?composer_trailing_controls ?status ~messages
+    ?composer_controls ?composer_trailing_controls ?composer_autofocus_signal ?status ~messages
     ~draft ~attachments ~generating ~on_input ~on_send ?on_stop
     ?on_scroll_completed () : t =
   let strip =
@@ -36,5 +36,6 @@ let view ?key ?viewport ?(content_width = 768) ?header ?placeholder
            ~attachments_visible:
              (reactive (fun l -> l <> []) attachments)
            ?controls:composer_controls
-           ?trailing_controls:composer_trailing_controls ?status ?picker
+           ?trailing_controls:composer_trailing_controls
+           ?autofocus_signal:composer_autofocus_signal ?status ?picker
            ?on_picked ?on_attach ~on_input ~on_send ?on_stop () ])

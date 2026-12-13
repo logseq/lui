@@ -1,5 +1,23 @@
 # LUI API migration guide
 
+### Reactive AI composer focus requests
+
+`Lui_ai.Composer.composer` accepts optional `~autofocus_signal`, and the
+full `Lui_ai.view` composition accepts optional `~composer_autofocus_signal`.
+Both forward the signal to the textarea's existing edge-triggered autofocus
+property, so applications can request composer focus after an interaction
+such as choosing “reply” without remounting the composer:
+
+```ocaml
+Lui_ai.view
+  ~composer_autofocus_signal:(Signal.value reply_focus_request)
+  ~messages ~draft ~attachments ~generating
+  ~on_input ~on_send ()
+```
+
+Existing applications need no migration; omitting either argument preserves
+the previous static `~autofocus` behavior.
+
 ### Menu control keyboard ownership
 
 When focus is inside custom menu content that is not a `menu-item` or

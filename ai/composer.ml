@@ -110,7 +110,7 @@ let picker_parts context picker on_attach on_picked on_picker_dismiss
       (el, Some on_attach_press)
 
 let composer ?key ?(label = "Message") ?(placeholder = "Message")
-    ?(submit_on_enter = true) ?(autofocus = false)
+    ?(submit_on_enter = true) ?(autofocus = false) ?autofocus_signal
     ?(send_label = "Send") ?(stop_label = "Stop generating")
     ?(attach_label = "Add attachment") ~draft ~generating ?send_disabled
     ?disabled_reason ?status ?attachments ?attachments_visible_signal
@@ -152,7 +152,7 @@ let composer ?key ?(label = "Message") ?(placeholder = "Message")
     column ?key ~cross:`stretch ~gap:0
       (picker_el
        @ [ Lui_element_combine.composer ~placeholder ~label ~submit_on_enter
-             ~autofocus ~send_label
+             ~autofocus ?autofocus_signal ~send_label
              ~send_disabled_signal:send_blocked_s
              ?disabled_signal:disabled_s ~text_signal:draft
              ?attachments ?attachments_visible_signal:attachments_visible_signal

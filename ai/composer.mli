@@ -31,6 +31,7 @@ val composer :
   ?placeholder:string ->
   ?submit_on_enter:bool ->
   ?autofocus:bool ->
+  ?autofocus_signal:bool Signal.signal ->
   ?send_label:string ->
   ?stop_label:string ->
   ?attach_label:string ->
@@ -64,4 +65,6 @@ val composer :
     - No attach control mounts unless [picker] or [on_attach] is given.
     - Enter, the send button and [send_disabled] share one gate:
       [generating] or [send_disabled] or a non-empty [disabled_reason]
-      disables the control AND swallows submits (no drop, no queue). *)
+      disables the control AND swallows submits (no drop, no queue).
+    - [autofocus_signal] is edge-triggered: each boolean transition is a
+      composer focus request, so hosts can toggle it for repeated requests. *)
