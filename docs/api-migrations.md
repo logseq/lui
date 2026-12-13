@@ -5724,7 +5724,11 @@ or host code that assume the transcript and composer are direct outer-column
 siblings must follow the new `edge-inset` wrapper.
 
 On Android, `edge-inset` now reserves the pinned region's measured extent in
-the primary child instead of overlaying it. This matches the Web flex layout
-and Apple `safeAreaInset` behavior: bottom-pinned toolbars and composers no
-longer cover the end of scrollable content. Applications that relied on the
-previous overlay effect on Android should use `overlay` explicitly.
+the primary child instead of overlaying it. On iOS 26 and later, vertical edge
+insets use `safeAreaBar` with a soft scroll edge effect instead of a plain
+`safeAreaInset`; older iOS versions and macOS retain `safeAreaInset`. The web
+backend allows the edge-inset container itself to shrink within bounded flex
+parents so the first child remains the bounded scroll region. Bottom-pinned
+toolbars and composers no longer cover the end of scrollable content.
+Applications that relied on the previous overlay effect on Android should use
+`overlay` explicitly.

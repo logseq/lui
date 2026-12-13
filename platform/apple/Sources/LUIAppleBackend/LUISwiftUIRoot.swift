@@ -2216,14 +2216,46 @@ private struct LUIEdgeInsetView: View {
                     ) {
                         pinnedRegion
                     }
-            } else {
+            } else if edgeName == "bottom" {
+                #if os(iOS)
+                if #available(iOS 26.0, *) {
+                    content
+                        .safeAreaBar(edge: .bottom, spacing: spacing) {
+                            pinnedRegion
+                        }
+                        .scrollEdgeEffectStyle(.soft, for: .bottom)
+                } else {
+                    content
+                        .safeAreaInset(edge: .bottom, spacing: spacing) {
+                            pinnedRegion
+                        }
+                }
+                #else
                 content
-                    .safeAreaInset(
-                        edge: edgeName == "bottom" ? VerticalEdge.bottom : .top,
-                        spacing: spacing
-                    ) {
+                    .safeAreaInset(edge: .bottom, spacing: spacing) {
                         pinnedRegion
                     }
+                #endif
+            } else {
+                #if os(iOS)
+                if #available(iOS 26.0, *) {
+                    content
+                        .safeAreaBar(edge: .top, spacing: spacing) {
+                            pinnedRegion
+                        }
+                        .scrollEdgeEffectStyle(.soft, for: .top)
+                } else {
+                    content
+                        .safeAreaInset(edge: .top, spacing: spacing) {
+                            pinnedRegion
+                        }
+                }
+                #else
+                content
+                    .safeAreaInset(edge: .top, spacing: spacing) {
+                        pinnedRegion
+                    }
+                #endif
             }
         }
         .animation(.default, value: isVisible)
