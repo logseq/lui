@@ -5677,3 +5677,13 @@ bounds no longer spills into the rest of the requested output bitmap.
 Applications that inspect SVGs through `intrinsic_size` should use `view_box`
 or their normal default dimensions when it returns `None`; no source migration
 is otherwise required.
+
+## Apple pointer hover delivery
+
+Pointer-enabled Apple nodes now install macOS hover tracking even when they do
+not define `hover-opacity`. Moving the pointer across the node calls the same
+`performPointerEnter` / `performPointerLeave` backend operations exposed for
+tests, so `on_pointer_enter` and `on_pointer_leave` callbacks receive events on
+macOS apps. No source migration is required: applications that already register
+pointer callbacks now receive the expected events, and applications without
+pointer callbacks do not install additional tracking views.

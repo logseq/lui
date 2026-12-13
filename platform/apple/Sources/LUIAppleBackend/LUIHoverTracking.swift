@@ -6,13 +6,24 @@ import SwiftUI
 struct LUIHoverTracking: NSViewRepresentable {
     let changed: (Bool) -> Void
 
+    final class Coordinator {
+        var changed: (Bool) -> Void = { _ in }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> LUIHoverTrackingView {
+        context.coordinator.changed = changed
         let view = LUIHoverTrackingView()
-        view.configure(changed)
+        view.configure { inside in
+            context.coordinator.changed(inside)
+        }
         return view
     }
-    func updateNSView(_ view: LUIHoverTrackingView, context: Context) { view.configure(changed) }
-    static func dismantleNSView(_ view: LUIHoverTrackingView, coordinator: ()) { view.invalidate() }
+    func updateNSView(_ view: LUIHoverTrackingView, context: Context) {
+        context.coordinator.changed = changed
+    }
+    static func dismantleNSView(_ view: LUIHoverTrackingView, coordinator: Coordinator) { view.invalidate() }
 }
 
 final class LUIHoverTrackingView: NSView {
@@ -23,8 +34,11 @@ final class LUIHoverTrackingView: NSView {
 
     func configure(_ changed: @escaping (Bool) -> Void) {
         self.changed = changed
-        sampled = nil
-        scheduleSample()
+        if let sampled {
+            if sampled { changed(true) }
+        } else {
+            scheduleSample()
+        }
     }
     func invalidate() {
         changed = nil
@@ -48,9 +62,15 @@ final class LUIHoverTrackingView: NSView {
     override func mouseExited(with event: NSEvent) { deliver(false) }
 
     private func deliver(_ inside: Bool) {
-        guard changed != nil, sampled != inside else { return }
-        sampled = inside
-        changed?(inside)
+        guard changed != nil else { return }
+        if let previous = sampled {
+            guard previous != inside else { return }
+            sampled = inside
+            changed?(inside)
+        } else {
+            sampled = inside
+            if inside { changed?(true) }
+        }
     }
     private func scheduleSample() {
         guard !scheduled else { return }

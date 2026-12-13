@@ -753,6 +753,13 @@ private struct LUINodeView: View {
         let _ = LUIDirectRevisionObservationPolicy.requiresRevision(model.kind)
             ? model.revision : 0
         var view = content
+        let usesSurfaceModifier = model.kind != .root && model.kind != .drawer
+            && !model.kind.isModalSurface && model.kind != .filePreview
+            && !LUIUnmodifiedNodePolicy.bypassesSurface(kind: model.kind)
+            && model.kind != .resizable
+        if model.supportsPointer && !usesSurfaceModifier {
+            view = AnyView(view.modifier(LUIHoverEventsModifier(model: model, backend: backend)))
+        }
         if model.kind != .root && model.kind != .drawer && !model.kind.isModalSurface && model.kind != .filePreview {
             if !LUIUnmodifiedNodePolicy.bypassesSurface(kind: model.kind) && model.kind != .resizable {
                 view = AnyView(view.modifier(LUISurfaceModifier(model: model, backend: backend)))
@@ -2031,6 +2038,7 @@ private struct LUITableRowView: View {
             }
         }
         .background(model.isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+        .modifier(LUIHoverEventsModifier(model: model, backend: backend))
         .overlay(alignment: .bottom) {
             if !isLast {
                 Divider()
@@ -4996,6 +5004,7 @@ private struct LUIListItemView: View {
             model.isSelected ? selectionBackground : Color.clear,
             in: RoundedRectangle(cornerRadius: cornerRadius)
         )
+        .modifier(LUIHoverEventsModifier(model: model, backend: backend, isActive: isNativeListRow))
         .modifier(
             LUIListItemSupplementaryGesturesModifier(
                 model: model,
@@ -8900,6 +8909,32 @@ private struct LUIPlainContainerSurfaceModifier: ViewModifier {
     }
 }
 
+private struct LUIHoverEventsModifier: ViewModifier {
+    let model: LUINodeModel
+    let backend: LUIAppleBackend
+    var isActive = true
+
+    @ViewBuilder func body(content: Content) -> some View {
+        #if os(macOS)
+        if isActive && model.supportsPointer {
+            content.background {
+                LUIHoverTracking { inside in
+                    if inside {
+                        try? backend.performPointerEnter(node: model.id)
+                    } else {
+                        try? backend.performPointerLeave(node: model.id)
+                    }
+                }
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
 private struct LUIHoverOpacityModifier: ViewModifier {
     let model: LUINodeModel
     @Environment(\.isEnabled) private var isEnabled
@@ -8962,6 +8997,7 @@ private struct LUISurfaceModifier: ViewModifier {
         if LUIPlainContainerSurfacePolicy.applies(kind: model.kind, properties: model.properties, styleClass: model.derived.styleClass) {
             content
                 .modifier(LUIPlainContainerSurfaceModifier(model: model))
+                .modifier(LUIHoverEventsModifier(model: model, backend: backend))
                 .modifier(LUIHoverOpacityModifier(model: model))
                 .modifier(LUIContainerPressModifier(model: model, backend: backend))
         } else {
@@ -9108,6 +9144,7 @@ private struct LUISurfaceModifier: ViewModifier {
                 hasExplicitBackground: backgroundName != nil
             ))
             .modifier(LUIHoverOpacityModifier(model: model))
+            .modifier(LUIHoverEventsModifier(model: model, backend: backend))
             .modifier(LUIOptionalClipModifier(
                 cornerRadius: radius,
                 clipsContent: clipsContent && !clipsInsideGlass
