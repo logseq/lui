@@ -30,6 +30,16 @@ struct LUIDesignTokenTests {
         #expect(LUITextLinePolicy.lineLimit(styleClass: "not-single-line") == nil)
     }
 
+    @Test("Text control caret and composer placeholder use semantic tokens")
+    func textControlVisualTokens() {
+        #expect(LUITextControlVisualPolicy.caretColor(semanticColors: ["ring": .red, "primary": .blue]) == .red)
+        #expect(LUITextControlVisualPolicy.caretColor(semanticColors: ["primary": .blue]) == .blue)
+        #expect(LUITextControlVisualPolicy.composerPlaceholderColor(semanticColors: ["muted-foreground": .green]) == .green)
+        #expect(LUITextControlVisualPolicy.usesComposerPlaceholder(kind: .textarea, styleClass: "composer-input"))
+        #expect(!LUITextControlVisualPolicy.usesComposerPlaceholder(kind: .textarea, styleClass: nil))
+        #expect(!LUITextControlVisualPolicy.usesComposerPlaceholder(kind: .textField, styleClass: "composer-input"))
+    }
+
     @Test("Themed secondary foreground overrides hierarchical styling")
     func themedSecondaryForeground() {
         #expect(LUIThemeColorPolicy.usesSecondaryStyle("secondary", semanticColors: [:]))

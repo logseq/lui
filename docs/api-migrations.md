@@ -1,5 +1,15 @@
 # LUI API migration guide
 
+### Native text caret and composer placeholder colors
+
+Apple text controls now use the theme `ring` color (falling back to `primary`
+and then the system accent color) for the insertion caret. Textareas with the
+`composer-input` style class render an empty-value placeholder through the
+theme `muted-foreground` token instead of the platform placeholder color. The
+placeholder remains accessibility-hidden because the control label already
+exposes it. Applications need no migration; themes that do not define these
+tokens keep the previous system-colored fallback behavior.
+
 ### Reactive AI composer focus and preface slots
 
 `Lui_ai.Composer.composer` accepts optional `~autofocus_signal` and
