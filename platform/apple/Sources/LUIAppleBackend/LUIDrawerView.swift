@@ -379,6 +379,7 @@ struct LUIDrawerView: View {
                         .frame(maxHeight: CGFloat.infinity, alignment: Alignment.leading)
                         .background(Color.black.opacity(0.001))
                         .opacity(LUIDrawerInteractionPolicy.sidebarOpacity(progress: progress))
+                        .blur(radius: stationaryOverlay ? 10 * (1 - progress) * (1 - progress) : 0)
                         .scaleEffect(stationaryOverlay || hasVerticalBarScene ? 1 : 0.96 + (0.04 * Double(progress)))
                         .offset(x: stationaryOverlay
                             ? (progress - 1.0) * stationaryTravel
@@ -396,7 +397,7 @@ struct LUIDrawerView: View {
                 if let mainID = model.children.first {
                     LUIAnyNodeView(nodeID: mainID, backend: backend)
                         .modifier(LUIDrawerMainSafeAreaModifier(
-                            top: max(geometry.safeAreaInsets.top, windowSafeAreaTop),
+                            top: stationaryOverlay ? 0 : max(geometry.safeAreaInsets.top, windowSafeAreaTop),
                             bottom: LUIDrawerSafeAreaGeometry.mainPanelBottomInset
                         ))
                         .frame(maxWidth: CGFloat.infinity, maxHeight: CGFloat.infinity)
@@ -474,9 +475,10 @@ struct LUIDrawerView: View {
                 isEnabled: presented || model.isEnabled,
                 isPresented: presented,
                 isLocked: !contentControlsEnabled,
-                onChanged: { updateDrag(translation: $0) },
+                onChanged: { updateDrag(translation: $0, panelWidth: width, containerWidth: geometry.size.width) },
                 onEnded: { translation, predicted in
-                    finishDrag(translation: translation, predicted: predicted, width: width)
+                    finishDrag(translation: translation, predicted: predicted,
+                               panelWidth: width, containerWidth: geometry.size.width)
                 },
                 onCancelled: {
                     animatePresentation(presented)
@@ -510,7 +512,24 @@ struct LUIDrawerView: View {
         #endif
     }
 
-    private func updateDrag(translation: CGSize) {
+    private func stationaryTravel(panelWidth: CGFloat, containerWidth: CGFloat) -> CGFloat {
+        max(1, min(panelWidth, containerWidth * 0.38))
+    }
+
+    private func stationaryDragOffset(
+        translationX: CGFloat,
+        panelWidth: CGFloat,
+        containerWidth: CGFloat
+    ) -> CGFloat {
+        let base: CGFloat = presented ? 1 : 0
+        let travel = stationaryTravel(panelWidth: panelWidth, containerWidth: containerWidth)
+        let position = base + translationX / travel
+        let overshoot = max(0, position - 1)
+        let fraction = overshoot == 0 ? max(0, position) : 1 + overshoot / (3 + overshoot)
+        return (fraction - base) * panelWidth
+    }
+
+    private func updateDrag(translation: CGSize, panelWidth: CGFloat, containerWidth: CGFloat) {
         guard !rejectedGesture else { return }
         if !isGestureActive, abs(translation.height) >= 10,
            abs(translation.width) <= abs(translation.height) * 2 {
@@ -534,42 +553,73 @@ struct LUIDrawerView: View {
                     isAnimating = false
                 }
                 isGestureActive = true
-                dragOffset = CGFloat(LUIDrawerGeometry.dragOffset(
-                    isPresented: presented,
-                    translation: Double(translation.width),
-                    width: 0
-                ))
+                dragOffset = stationaryOverlay
+                    ? stationaryDragOffset(
+                        translationX: translation.width,
+                        panelWidth: panelWidth,
+                        containerWidth: containerWidth
+                    )
+                    : CGFloat(LUIDrawerGeometry.dragOffset(
+                        isPresented: presented,
+                        translation: Double(translation.width),
+                        width: 0
+                    ))
             }
         } else {
             dragOffset = 0
         }
     }
 
-    private func finishDrag(translation: CGSize, predicted: CGSize, width: CGFloat) {
+    private func finishDrag(
+        translation: CGSize,
+        predicted: CGSize,
+        panelWidth: CGFloat,
+        containerWidth: CGFloat
+    ) {
         rejectedGesture = false
         guard isGestureActive else {
             dragOffset = 0
             return
         }
-        updatePresentation(LUIDrawerGeometry.targetIsPresented(
-            isPresented: presented,
-            translation: Double(translation.width),
-            predictedTranslation: Double(predicted.width),
-            width: Double(width)
-        ))
+        if stationaryOverlay {
+            let travel = stationaryTravel(panelWidth: panelWidth, containerWidth: containerWidth)
+            let base: CGFloat = presented ? 1 : 0
+            // UIKit supplies velocity through the same 0.2s prediction used by
+            // LUIDrawerNativeInteraction; Reduo's drawer projects 0.15s.
+            let velocity = (predicted.width - translation.width) / 0.2
+            let projected = base + (translation.width + velocity * 0.15) / travel
+            let selected = projected >= (presented ? 0.65 : 0.35)
+            let position = base + translation.width / travel
+            let stretch = 3 + max(0, position - 1)
+            let speed = velocity / travel * (position > 1 ? 3 / (stretch * stretch) : 1)
+            let currentFraction = (presented ? 1 : 0) + dragOffset / panelWidth
+            let distance = (selected ? 1 : 0) - currentFraction
+            let springVelocity = abs(distance) > 0.001
+                ? min(10, max(-10, speed / distance))
+                : 0
+            updatePresentation(selected, stationarySpringVelocity: springVelocity)
+        } else {
+            updatePresentation(LUIDrawerGeometry.targetIsPresented(
+                isPresented: presented,
+                translation: Double(translation.width),
+                predictedTranslation: Double(predicted.width),
+                width: Double(panelWidth)
+            ))
+        }
         isGestureActive = false
     }
 
     private func drawerGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
-            .onChanged { updateDrag(translation: $0.translation) }
+            .onChanged { updateDrag(translation: $0.translation, panelWidth: width, containerWidth: width) }
             .onEnded {
                 finishDrag(translation: $0.translation,
-                    predicted: $0.predictedEndTranslation, width: width)
+                    predicted: $0.predictedEndTranslation,
+                    panelWidth: width, containerWidth: width)
             }
     }
 
-    private func updatePresentation(_ selected: Bool) {
+    private func updatePresentation(_ selected: Bool, stationarySpringVelocity: CGFloat = 0) {
         guard presented || model.isEnabled else { return }
         if selected != model.isSelected,
            (try? backend.performToggle(node: model.id, checked: selected)) == nil {
@@ -577,10 +627,10 @@ struct LUIDrawerView: View {
             // presented state in sync with the model instead of animating.
             return
         }
-        animatePresentation(selected)
+        animatePresentation(selected, stationarySpringVelocity: stationarySpringVelocity)
     }
 
-    private func animatePresentation(_ selected: Bool) {
+    private func animatePresentation(_ selected: Bool, stationarySpringVelocity: CGFloat = 0) {
         transitionGeneration += 1
         let generation = transitionGeneration
         isAnimating = true
@@ -591,8 +641,15 @@ struct LUIDrawerView: View {
             "LUI_DRAWER transition=begin generation=\(generation) selected=\(selected)"
         )
         #endif
+        let animation: Animation = stationaryOverlay
+            ? .interpolatingSpring(
+                duration: 0.29,
+                bounce: 0,
+                initialVelocity: stationarySpringVelocity
+            )
+            : .spring(response: 0.28, dampingFraction: 0.9)
         withAnimation(
-            .spring(response: 0.28, dampingFraction: 0.9),
+            animation,
             completionCriteria: .logicallyComplete
         ) {
             presented = selected

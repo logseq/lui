@@ -5753,8 +5753,12 @@ of mixing it into the scrollable sidebar list.
 
 `drawer` recognizes the opt-in `drawer-stationary` style class on Apple
 compact layouts. The class keeps the main content stationary, blurs it under
-the sliding panel, dims it with a leading-to-trailing surface gradient, and
-removes the default pushed/rounded-content chrome for applications whose
-native design uses an overlay drawer. Optional drawer footers are trailing
-chrome across the full drawer width. Drawers without the class keep the
-existing presentation.
+the sliding panel, dims it with a leading-to-trailing surface gradient, blurs
+the panel during opening, and removes the default pushed/rounded-content
+chrome for applications whose native design uses an overlay drawer. In this
+mode the main content is not padded for the top safe area; full-screen native
+navigation or app chrome owns that region instead. Horizontal drags use the
+stationary panel's shorter travel distance with bounded overshoot and a
+0.29-second interpolating spring. Optional drawer footers are trailing chrome
+across the full drawer width. Drawers without the class keep the existing
+presentation.
