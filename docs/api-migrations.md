@@ -17,7 +17,11 @@ Lui_ai.view
   ~on_input ~on_send ()
 ```
 
-Existing applications need no migration; omitting the optional slots
+The shared send control now uses the theme `primary` /
+`primary-foreground` tokens instead of hard-coded black and white, and its
+circular visual target is 34pt rather than 36pt. Applications that depended on
+the previous monochrome treatment can supply a theme override for those tokens.
+Existing applications need no migration for the optional slots; omitting them
 preserves the previous composer layout and static autofocus behavior.
 
 ### Menu control keyboard ownership

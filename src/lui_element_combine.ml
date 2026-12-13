@@ -142,14 +142,14 @@ let composer_send_button context ?send_icon ?(send_label = "Send")
   if Lui_ui.platform context = Lui_protocol.AndroidOS
   then
       icon_button
-        ~icon:android_icon ~variant:`ghost ~width:36 ~height:36
-        ~background:"black" ~foreground:"white" ~corner_radius:18
+        ~icon:android_icon ~variant:`ghost ~width:34 ~height:34
+        ~background:"primary" ~foreground:"primary-foreground" ~corner_radius:17
         ~label:send_label ~accessibility_identifier:"button.send"
         ?disabled_signal:send_disabled ~on_press:on_send []
   else
     icon_button
-      ~icon:apple_icon ~variant:`ghost ~width:36 ~height:36
-      ~background:"black" ~foreground:"white" ~corner_radius:18
+      ~icon:apple_icon ~variant:`ghost ~width:34 ~height:34
+      ~background:"primary" ~foreground:"primary-foreground" ~corner_radius:17
       ~label:send_label ~accessibility_identifier:"button.send"
       ?disabled_signal:send_disabled ~on_press:on_send []
 ;;
