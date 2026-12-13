@@ -8371,11 +8371,26 @@ struct LUITextDraftState: Equatable {
     }
 }
 
+enum LUITextControlVisualPolicy {
+    static func usesComposerPlaceholder(kind: LUINodeKind, styleClass: String?) -> Bool {
+        kind == .textarea && styleClass == "composer-input"
+    }
+
+    static func caretColor(semanticColors: [String: Color]) -> Color {
+        semanticColors["ring"] ?? semanticColors["primary"] ?? .accentColor
+    }
+
+    static func composerPlaceholderColor(semanticColors: [String: Color]) -> Color {
+        semanticColors["muted-foreground"] ?? .secondary
+    }
+}
+
 private struct LUITextControlView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
     let grouped: Bool
     @Environment(\.luiIsNativeFormRow) private var isNativeFormRow
+    @Environment(\.luiSemanticColors) private var semanticColors
     @State private var draftState: LUITextDraftState
     @State private var focusMount = UUID()
     @FocusState private var focused: Bool
@@ -8408,6 +8423,7 @@ private struct LUITextControlView: View {
         }
             .modifier(LUIReadOnlyTextControl(readOnly: model.property(.readOnly)?.boolValue == true))
             .disabled(!model.isEnabled)
+            .tint(LUITextControlVisualPolicy.caretColor(semanticColors: semanticColors))
             .focused($focused)
             .onSubmit { try? backend.performSubmit(node: model.id) }
             .onAppear {
@@ -8469,13 +8485,22 @@ private struct LUITextControlView: View {
                 text: binding
             )
         } else if model.kind == .textarea {
+            let composer = LUITextControlVisualPolicy.usesComposerPlaceholder(kind: model.kind, styleClass: model.derived.styleClass)
             TextField(
-                model.property(.placeholder)?.stringValue ?? "",
+                composer ? "" : model.property(.placeholder)?.stringValue ?? "",
                 text: binding,
                 axis: .vertical
             )
-            .lineLimit(1...(model.derived.styleClass == "composer-input" ? 6 : Int.max))
+            .lineLimit(1...(composer ? 6 : Int.max))
             .submitLabel(model.property(.submitOnEnter)?.boolValue == true ? .send : .return)
+            .overlay(alignment: .topLeading) {
+                if composer && draftState.text.isEmpty {
+                    Text(model.property(.placeholder)?.stringValue ?? "")
+                        .foregroundStyle(LUITextControlVisualPolicy.composerPlaceholderColor(semanticColors: semanticColors))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
         } else if model.kind == .searchField {
             #if os(iOS)
             iosSearchFieldRow
