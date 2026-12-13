@@ -161,6 +161,7 @@ let composer
       ?attachments_visible_signal
       ?(attachments_height = 128)
       ?feedback
+      ?preface
       ?(actions = [])
       ~placeholder
       ?label
@@ -261,8 +262,9 @@ let composer
        ~padding_vertical:8
        ~background:"glass"
        ~corner_radius:24
-       ([ row ~min_height:36 ~cross:`center
-            ~accessibility_identifier:"row.composer.input" [ field ] ]
+       (Option.to_list preface
+        @ [ row ~min_height:36 ~cross:`center
+              ~accessibility_identifier:"row.composer.input" [ field ] ]
         @ attachment_strip
         @ Option.to_list feedback
         @ controls)

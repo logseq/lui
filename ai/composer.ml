@@ -113,7 +113,7 @@ let composer ?key ?(label = "Message") ?(placeholder = "Message")
     ?(submit_on_enter = true) ?(autofocus = false) ?autofocus_signal
     ?(send_label = "Send") ?(stop_label = "Stop generating")
     ?(attach_label = "Add attachment") ~draft ~generating ?send_disabled
-    ?disabled_reason ?status ?attachments ?attachments_visible_signal
+    ?disabled_reason ?status ?preface ?attachments ?attachments_visible_signal
     ?(controls = []) ?(trailing_controls = []) ?picker ?on_picked
     ?on_picker_dismiss ?picker_completion ?on_attach ~on_input ~on_send
     ?on_stop () : t =
@@ -156,7 +156,7 @@ let composer ?key ?(label = "Message") ?(placeholder = "Message")
              ~send_disabled_signal:send_blocked_s
              ?disabled_signal:disabled_s ~text_signal:draft
              ?attachments ?attachments_visible_signal:attachments_visible_signal
-             ?feedback
+             ?feedback ?preface
              ~actions:(attach_controls @ controls @ trailing_controls
                        @ stop_controls)
              ~on_input ~on_submit:on_send ~on_send () ]))

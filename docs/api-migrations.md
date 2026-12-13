@@ -1,12 +1,14 @@
 # LUI API migration guide
 
-### Reactive AI composer focus requests
+### Reactive AI composer focus and preface slots
 
-`Lui_ai.Composer.composer` accepts optional `~autofocus_signal`, and the
-full `Lui_ai.view` composition accepts optional `~composer_autofocus_signal`.
-Both forward the signal to the textarea's existing edge-triggered autofocus
-property, so applications can request composer focus after an interaction
-such as choosing “reply” without remounting the composer:
+`Lui_ai.Composer.composer` accepts optional `~autofocus_signal` and
+`~preface`; the full `Lui_ai.view` composition accepts optional
+`~composer_autofocus_signal` and `~composer_preface`. The focus signal uses
+the textarea's existing edge-triggered autofocus property, so applications
+can request composer focus after an interaction such as choosing “reply”
+without remounting the composer. The preface renders inside the capsule above the input for
+reply or other prompt context:
 
 ```ocaml
 Lui_ai.view
@@ -15,8 +17,8 @@ Lui_ai.view
   ~on_input ~on_send ()
 ```
 
-Existing applications need no migration; omitting either argument preserves
-the previous static `~autofocus` behavior.
+Existing applications need no migration; omitting the optional slots
+preserves the previous composer layout and static autofocus behavior.
 
 ### Menu control keyboard ownership
 

@@ -40,6 +40,7 @@ val composer :
   ?send_disabled:bool Signal.signal ->
   ?disabled_reason:string Signal.signal ->
   ?status:t ->
+  ?preface:t ->
   ?attachments:t ->
   ?attachments_visible_signal:bool Signal.signal ->
   ?controls:t list ->
