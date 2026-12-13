@@ -6854,6 +6854,10 @@ enum LUIListSurfacePolicy {
     static func usesTransparentBackground(listStyle: String?) -> Bool {
         listStyle == "plain"
     }
+
+    static func scrollContentBackgroundVisibility(listStyle: String?, background: Color?) -> Visibility {
+        usesTransparentBackground(listStyle: listStyle) || background != nil ? .hidden : scrollContentBackground
+    }
 }
 
 public struct LUIListSurfacePreferenceKey: PreferenceKey {
@@ -7101,8 +7105,10 @@ private struct LUIListView: View {
 
         )
         .scrollContentBackground(
-            listBackground == nil
-                ? LUIListSurfacePolicy.scrollContentBackground : .hidden
+            LUIListSurfacePolicy.scrollContentBackgroundVisibility(
+                listStyle: model.listStyle,
+                background: listBackground
+            )
         )
         .background(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : listBackground)
         .foregroundStyle(.primary)
