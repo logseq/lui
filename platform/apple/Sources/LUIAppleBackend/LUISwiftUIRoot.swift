@@ -8316,6 +8316,11 @@ private struct LUITextControlView: View {
     }
 
     var body: some View {
+        // Keep the wire text in the view's observation dependency set; the
+        // visual binding itself is draft-backed, so without this read SwiftUI
+        // can leave a focused control unaware of authoritative model updates.
+        let wireText = model.text
+        let draftBaseline = draftState.text
         Group {
             if grouped || isNativeFormRow {
                 field.textFieldStyle(.plain)
@@ -8333,7 +8338,16 @@ private struct LUITextControlView: View {
             .disabled(!model.isEnabled)
             .focused($focused)
             .onSubmit { try? backend.performSubmit(node: model.id) }
-            .onAppear { if model.requestsAutofocus { focused = true } }
+            .onAppear {
+                // A replacement can mount in the same batch that cleared or
+                // replaced the model text. Reconcile once after mount as well
+                // as on later changes so that batch cannot leave the native
+                // draft permanently behind the wire value.
+                if model.property(.text) != nil {
+                    draftState.reconcile(source: model.text, focused: false)
+                }
+                if model.requestsAutofocus { focused = true }
+            }
             .task(id: backend.focusRequestToken(for: model) ?? focusMount) {
                 // A replacement can mount synchronously during apply, just
                 // before the host queues its focus request for the new node.
@@ -8351,8 +8365,19 @@ private struct LUITextControlView: View {
             .onChange(of: model.requestsAutofocus) { _, _ in
                 focused = true
             }
-            .onChange(of: model.text) { _, next in
+            .onChange(of: wireText) { _, next in
                 draftState.reconcile(source: next, focused: focused)
+            }
+            .task(id: wireText.isEmpty) {
+                // `onChange` can be swallowed when the same batch remounts a
+                // control and updates its wire value. Reconcile once more after
+                // the batch so authoritative clears cannot leave a stale draft.
+                // If the user typed again before this fallback ran, their newer
+                // draft wins over the pre-edit baseline captured by this task.
+                await Task.yield()
+                guard !Task.isCancelled, draftState.text == draftBaseline,
+                      model.property(.text) != nil else { return }
+                draftState.reconcile(source: wireText, focused: focused)
             }
             .onChange(of: focused) { _, next in
                 backend.controlFocusChanged(model: model, mount: focusMount, focused: next)
