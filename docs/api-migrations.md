@@ -5787,3 +5787,11 @@ an exit/re-entry pair, and removing the focused control produces the final
 exit. Applications that previously approximated composer or form focus with
 pointer events should move that state to `~on_focus_within`; Web behavior is
 unchanged.
+
+## Apple sheet drag indicators
+
+Apple sheets recognize the opt-in `drag-indicator` style class and present the
+platform drag indicator for those sheets. Sheets without the class keep the
+previous automatic indicator behavior, so no source migration is required;
+applications whose design calls for a visible grabber can add the class to the
+sheet's `style_class` tokens.

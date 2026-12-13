@@ -3363,8 +3363,10 @@ struct LUISwiftUIBackendTests {
                 == .confirmation
         )
         #expect(LUINavigationFormSheetPolicy.actionPlacement(nil) == nil)
-        #expect(!LUIModalPresentationPolicy.showsDragIndicator(kind: .sheet))
-        #expect(!LUIModalPresentationPolicy.showsDragIndicator(kind: .dialog))
+        #expect(LUIModalPresentationPolicy.showsDragIndicator(styleClass: "sheet drag-indicator"))
+        #expect(LUIModalPresentationPolicy.showsDragIndicator(styleClass: "drag-indicator navigation-list"))
+        #expect(!LUIModalPresentationPolicy.showsDragIndicator(styleClass: "sheet"))
+        #expect(!LUIModalPresentationPolicy.showsDragIndicator(styleClass: nil))
         #expect(LUISelectVisualPolicy.indicatorSystemName == "chevron.up.chevron.down")
         #expect(LUISelectVisualPolicy.trailingInset == 12)
         #expect(LUISelectVisualPolicy.verticalInset == 8)
