@@ -102,8 +102,10 @@ extension LUIAppleBackend {
         if focused {
             guard isFocusTarget(model), self.model(id: model.id) === model else { return }
             hostFocus.owner = .init(model: model, mount: mount)
+            emitFocusWithinEvents(for: model, within: true)
         } else if hostFocus.owner?.mount == mount {
             hostFocus.owner = nil
+            emitFocusWithinEvents(for: model, within: false)
         }
     }
 }

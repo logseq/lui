@@ -136,6 +136,8 @@ private final class LUIAppleBridge {
                 "".withCString { callback(17, Self.nodeArg(node), $0) }
             case let .pointerLeave(node):
                 "".withCString { callback(18, Self.nodeArg(node), $0) }
+            case let .focusWithinChanged(node, within):
+                (within ? "true" : "false").withCString { callback(22, Self.nodeArg(node), $0) }
             case let .contextMenuPress(node, x, y, modifiers, button, targetClass):
                 Self.pointerDetailPayload(x: x, y: y, modifiers: modifiers,
                                           button: button, targetClass: targetClass)

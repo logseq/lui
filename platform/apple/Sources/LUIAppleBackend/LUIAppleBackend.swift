@@ -2072,6 +2072,26 @@ public final class LUIAppleBackend {
         emit(.virtualRetention(owner: owner, ticket: ticket, receipt: receipt))
     }
 
+    func emitFocusWithinEvents(for model: LUINodeModel, within: Bool) {
+        var ancestorID = model.parent
+        while let id = ancestorID {
+            if let ancestor = self.model(id: id) {
+                if ancestor.property(.focusWithinEnabled)?.boolValue == true {
+                    emit(.focusWithinChanged(node: id, within: within))
+                }
+                ancestorID = ancestor.parent
+            } else if let extensionNode = extensionModel(id: id) {
+                // Standard children mounted below an extension are not part of
+                // the extension node model itself. Cross that boundary while
+                // walking ancestors so container focus-within handlers still
+                // see focused controls hosted by composite extensions.
+                ancestorID = extensionNode.parent
+            } else {
+                ancestorID = nil
+            }
+        }
+    }
+
     private func emit(_ event: LUIEvent, isCurrent: (() -> Bool)? = nil) {
         if eventDeferralDepth > 0 {
             deferredEvents.append((event, isCurrent))

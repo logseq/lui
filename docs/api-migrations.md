@@ -5775,3 +5775,12 @@ stationary panel's shorter travel distance with bounded overshoot and a
 0.29-second interpolating spring. Optional drawer footers are trailing chrome
 across the full drawer width. Drawers without the class keep the existing
 presentation.
+
+## Apple focus-within events
+
+`row`, `column` and `box` `~on_focus_within` handlers are now delivered by
+the Apple backend when focus enters or leaves a descendant native text
+control. `focus-within-enabled` is no longer Web-only. Applications that
+previously approximated composer or form focus with pointer events should
+move that state to `~on_focus_within`; Web and native behavior is unchanged.
+
