@@ -320,6 +320,22 @@ let test_autoscroll_follow () =
      | Some (StringValue v) -> Some v | _ -> None);
   drive_dispose s
 
+let test_follow_survives_long_transcript_append () =
+  let initial = List.init 30 (fun i -> user (Printf.sprintf "u%d" i) "x") in
+  let view _ctx model_s _send =
+    Lui_ai.Transcript.transcript ~messages:model_s () in
+  let s = drive_mount ~initial ~view in
+  let token () =
+    match node_prop (container_node s) "scroll-token" with
+    | Some (IntValue v) -> v | _ -> -1 in
+  let before = token () in
+  drive_send_model s (fun m -> m @ [ user "tail" "new" ]);
+  Alcotest.(check bool) "long transcript append re-scrolls" true (token () > before);
+  Alcotest.(check (option string)) "target is appended tail" (Some "tail")
+    (match node_prop (container_node s) "scroll-target" with
+     | Some (StringValue v) -> Some v | _ -> None);
+  drive_dispose s
+
 let test_reach_top_hook () =
   let reached = ref 0 in
   let view _ctx model_s _send =
@@ -680,6 +696,8 @@ let tests =
         Alcotest.test_case "single host metadata updates" `Quick test_single_host_metadata_updates;
         Alcotest.test_case "grouped host lifetime" `Quick test_grouped_host_lifetime;
         Alcotest.test_case "autoscroll follow" `Quick test_autoscroll_follow;
+        Alcotest.test_case "long transcript append follows" `Quick
+          test_follow_survives_long_transcript_append;
         Alcotest.test_case "reach-top hook" `Quick test_reach_top_hook;
         Alcotest.test_case "host-driven viewport" `Quick
           test_host_driven_viewport ] );

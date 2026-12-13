@@ -344,14 +344,14 @@ let row_of cfg (row_s : row Signal.signal) : t =
 let last_row_key (rows : row list) =
   match List.rev rows with r :: _ -> Some (row_key r) | [] -> None
 
-(* While pinned, content changes re-issue a scroll to the tail row; the
-   (key, fingerprint) pair is cutoff-deduped so unchanged lists do not
-   re-scroll. *)
+(* While pinned, content changes re-issue a scroll to the tail row. The
+   rows themselves are the fingerprint: truncating a polymorphic hash can
+   miss appends in long transcripts. *)
 let follow_requests rows_s (pinned : bool Signal.state) =
   Signal.map2
     (fun (rows : row list) (pinned : bool) ->
        if pinned && rows <> [] then
-         Option.map (fun key -> (key, Hashtbl.hash rows)) (last_row_key rows)
+         Option.map (fun key -> (key, rows)) (last_row_key rows)
        else None)
     rows_s (Signal.value pinned)
 
