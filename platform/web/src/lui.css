@@ -601,7 +601,7 @@ body {
   /* edge-inset: first child is the scrollable content; pinned children
      group at the named edge (flex order, no per-child overlap). */
   .lui-edge-inset {
-    @apply flex flex-col;
+    @apply flex min-h-0 min-w-0 flex-col;
   }
 
   .lui-edge-inset > :first-child {
