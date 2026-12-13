@@ -5780,7 +5780,8 @@ presentation.
 
 `row`, `column` and `box` `~on_focus_within` handlers are now delivered by
 the Apple backend when focus enters or leaves a descendant native text
-control. `focus-within-enabled` is no longer Web-only. Handlers receive
+control, including an editable combobox. `focus-within-enabled` is no longer
+Web-only. Handlers receive
 distinct container transitions: moving between descendants does not produce
 an exit/re-entry pair, and removing the focused control produces the final
 exit. Applications that previously approximated composer or form focus with

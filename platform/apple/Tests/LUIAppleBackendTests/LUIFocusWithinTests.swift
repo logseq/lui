@@ -141,3 +141,26 @@ func focusWithinExitsWhenFocusedControlIsRemoved() throws {
         .focusWithinChanged(node: 1, within: false),
     ])
 }
+
+@MainActor
+@Test("Apple comboboxes participate in focus-within ownership")
+func focusWithinIncludesComboboxes() throws {
+    let backend = LUIAppleBackend()
+    try backend.apply(json: """
+    {"generation":1,"ops":[
+      {"op":"create-node","id":1,"kind":"column"},
+      {"op":"set-prop","id":1,"property":"focus-within-enabled","value":true},
+      {"op":"create-node","id":2,"kind":"combobox"},
+      {"op":"set-prop","id":2,"property":"placeholder","value":"Choose"},
+      {"op":"insert-child","parent":1,"child":2,"index":0}
+    ]}
+    """)
+    guard let input = backend.model(id: 2) else {
+        Issue.record("missing combobox model")
+        return
+    }
+    var events: [LUIEvent] = []
+    backend.onEvent = { events.append($0) }
+    backend.controlFocusChanged(model: input, mount: UUID(), focused: true)
+    #expect(events == [.focusWithinChanged(node: 1, within: true)])
+}

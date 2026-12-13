@@ -60,7 +60,7 @@ extension LUIAppleBackend {
     private func isFocusableTextInput(_ model: LUINodeModel) -> Bool {
         guard model.isEnabled else { return false }
         switch model.kind {
-        case .textField, .secureField, .input, .textarea: return true
+        case .textField, .secureField, .input, .textarea, .combobox: return true
         case .searchField:
             #if os(iOS)
             // Search activation on iOS 17 does not identify keyboard focus.
