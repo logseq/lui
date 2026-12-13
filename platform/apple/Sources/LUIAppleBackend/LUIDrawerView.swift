@@ -208,6 +208,7 @@ struct LUIDrawerView: View {
     @State private var rejectedGesture = false
     @State private var isAnimating = false
     @State private var transitionGeneration = 0
+    @State private var windowSafeAreaTop: CGFloat = 0
     @State private var hasVerticalBarScene = false
     #if DEBUG
     @State private var transitionStartedAt = 0.0
@@ -250,6 +251,9 @@ struct LUIDrawerView: View {
             }
         }
         .modifier(LUIDrawerFullScreenModifier())
+        .modifier(LUIDrawerSafeAreaReaderModifier { top in
+            windowSafeAreaTop = top
+        })
         #if os(iOS) && !targetEnvironment(macCatalyst) && canImport(SwiftUI, _version: 8.1)
         .background {
             if #available(iOS 27.1, *) {
@@ -281,6 +285,7 @@ struct LUIDrawerView: View {
         NavigationSplitView(columnVisibility: splitColumnVisibility) {
             if let panelID = model.children.dropFirst().first {
                 LUIAnyNodeView(nodeID: panelID, backend: backend)
+                    .padding(.top, max(geometry.safeAreaInsets.top, windowSafeAreaTop))
                     .frame(maxHeight: .infinity, alignment: .leading)
                     .navigationSplitViewColumnWidth(
                         min: width * 0.8,
@@ -297,10 +302,11 @@ struct LUIDrawerView: View {
         } detail: {
             if let mainID = model.children.first {
                 LUIAnyNodeView(nodeID: mainID, backend: backend)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .modifier(LUIDrawerMainSafeAreaModifier(
-                        top: geometry.safeAreaInsets.top
+                        top: max(geometry.safeAreaInsets.top, windowSafeAreaTop),
+                        bottom: LUIDrawerSafeAreaGeometry.mainPanelBottomInset
                     ))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .modifier(LUIDrawerMainSurfaceModifier())
                     // The split view's own collapse control replaces any
                     // in-content `drawer-toggle` button; compact widths leave
@@ -336,6 +342,7 @@ struct LUIDrawerView: View {
                    let panelID = model.children.dropFirst().first {
                     retainedPanel(panelID: panelID, isVisible: visibleWidth > 0 || isAnimating)
                         .onAppear { hasRevealedPanel = true }
+                        .padding(.top, max(geometry.safeAreaInsets.top, windowSafeAreaTop))
                         .frame(width: width)
                         .frame(maxHeight: CGFloat.infinity, alignment: Alignment.leading)
                         .background(Color.black.opacity(0.001))
@@ -354,10 +361,11 @@ struct LUIDrawerView: View {
 
                 if let mainID = model.children.first {
                     LUIAnyNodeView(nodeID: mainID, backend: backend)
-                        .frame(maxWidth: CGFloat.infinity, maxHeight: CGFloat.infinity)
                         .modifier(LUIDrawerMainSafeAreaModifier(
-                            top: geometry.safeAreaInsets.top
+                            top: max(geometry.safeAreaInsets.top, windowSafeAreaTop),
+                            bottom: LUIDrawerSafeAreaGeometry.mainPanelBottomInset
                         ))
+                        .frame(maxWidth: CGFloat.infinity, maxHeight: CGFloat.infinity)
                         .modifier(LUIDrawerMainSurfaceModifier())
                         // Fade content toward the page background while preserving
                         // the surface color and the retained content subtree.
@@ -572,6 +580,70 @@ struct LUIDrawerView: View {
     }
 }
 
+private struct LUIDrawerSafeAreaReaderModifier: ViewModifier {
+    let update: (CGFloat) -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.background(LUIDrawerWindowSafeAreaReader(update: update))
+        #else
+        content
+        #endif
+    }
+}
+
+#if os(iOS)
+/// `ignoresSafeArea` intentionally makes GeometryReader's own insets zero, so
+/// read the host window's insets directly when laying out the drawer's panels.
+private struct LUIDrawerWindowSafeAreaReader: UIViewRepresentable {
+    let update: (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> Probe { Probe(update: update) }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.update = update
+        view.report()
+    }
+
+    final class Probe: UIView {
+        var update: (CGFloat) -> Void
+        private var reportedTop: CGFloat?
+
+        init(update: @escaping (CGFloat) -> Void) {
+            self.update = update
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            report()
+        }
+
+        func report() {
+            guard let window else { return }
+            let top = window.safeAreaInsets.top
+            guard reportedTop != top else { return }
+            reportedTop = top
+            DispatchQueue.main.async { [update] in update(top) }
+        }
+    }
+}
+#endif
+
 private struct LUIDrawerFullScreenModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -591,11 +663,12 @@ private struct LUIDrawerInteractionShieldModifier: ViewModifier {
 
 private struct LUIDrawerMainSafeAreaModifier: ViewModifier {
     let top: CGFloat
+    let bottom: CGFloat
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        content.safeAreaPadding(.top, top)
-            .safeAreaPadding(.bottom, LUIDrawerSafeAreaGeometry.mainPanelBottomInset)
+        content.padding(.top, top)
+            .padding(.bottom, bottom)
     }
 }
 

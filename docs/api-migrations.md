@@ -5732,3 +5732,13 @@ parents so the first child remains the bounded scroll region. Bottom-pinned
 toolbars and composers no longer cover the end of scrollable content.
 Applications that relied on the previous overlay effect on Android should use
 `overlay` explicitly.
+
+## Apple drawer full-screen safe-area ownership
+
+On iOS, a full-screen `drawer` now reads the host window's top safe-area inset
+when `ignoresSafeArea` makes the drawer's own `GeometryReader` insets zero, and
+applies that inset before giving the main and panel content infinite height.
+Top chrome inside LUI drawer content is no longer clipped by the Dynamic Island
+or status bar. The bottom inset remains owned by drawer content (for example a
+bottom `edge-inset` composer), so applications that already reserve their own
+bottom chrome do not need a source migration.
