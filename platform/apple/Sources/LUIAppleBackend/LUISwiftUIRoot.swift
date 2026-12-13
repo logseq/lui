@@ -8311,6 +8311,7 @@ private struct LUITextControlView: View {
         // visual binding itself is draft-backed, so without this read SwiftUI
         // can leave a focused control unaware of authoritative model updates.
         let wireText = model.text
+        let draftBaseline = draftState.text
         Group {
             if grouped || isNativeFormRow {
                 field.textFieldStyle(.plain)
@@ -8357,6 +8358,16 @@ private struct LUITextControlView: View {
             }
             .onChange(of: wireText) { _, next in
                 draftState.reconcile(source: next, focused: focused)
+            }
+            .task(id: wireText.isEmpty) {
+                // `onChange` can be swallowed when the same batch remounts a
+                // control and updates its wire value. Reconcile once more after
+                // the batch so authoritative clears cannot leave a stale draft.
+                // If the user typed again before this fallback ran, their newer
+                // draft wins over the pre-edit baseline captured by this task.
+                await Task.yield()
+                guard !Task.isCancelled, draftState.text == draftBaseline else { return }
+                draftState.reconcile(source: wireText, focused: focused)
             }
             .onChange(of: focused) { _, next in
                 backend.controlFocusChanged(model: model, mount: focusMount, focused: next)
