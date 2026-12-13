@@ -33,6 +33,8 @@ val view :
   ?on_attach:(unit -> unit) ->
   ?composer_controls:Lui_elements.t list ->
   ?composer_trailing_controls:Lui_elements.t list ->
+  ?composer_autofocus_signal:bool Signal.signal ->
+  ?composer_preface:Lui_elements.t ->
   ?status:Lui_elements.t ->
   messages:Model.item list Signal.signal ->
   draft:string Signal.signal ->
@@ -45,6 +47,8 @@ val view :
   unit ->
   Lui_elements.t
 (** Full chat surface: transcript (grow) over the composer capsule, with
-    the staged-attachment strip rendered as removable chips. A
-    convenience composition — hosts may mount {!Transcript.transcript}
-    and {!Composer.composer} separately. *)
+    the staged-attachment strip rendered as removable chips.
+    [composer_autofocus_signal] forwards edge-triggered focus requests to
+    the composer. [composer_preface] renders above the input inside the composer capsule;
+    the staged attachment strip remains below the input. A convenience composition — hosts may mount
+    {!Transcript.transcript} and {!Composer.composer} separately. *)

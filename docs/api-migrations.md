@@ -1,5 +1,29 @@
 # LUI API migration guide
 
+### Reactive AI composer focus and preface slots
+
+`Lui_ai.Composer.composer` accepts optional `~autofocus_signal` and
+`~preface`; the full `Lui_ai.view` composition accepts optional
+`~composer_autofocus_signal` and `~composer_preface`. The focus signal uses
+the textarea's existing edge-triggered autofocus property, so applications
+can request composer focus after an interaction such as choosing “reply”
+without remounting the composer. The preface renders inside the capsule above the input for
+reply or other prompt context:
+
+```ocaml
+Lui_ai.view
+  ~composer_autofocus_signal:(Signal.value reply_focus_request)
+  ~messages ~draft ~attachments ~generating
+  ~on_input ~on_send ()
+```
+
+The shared send control now uses the theme `primary` /
+`primary-foreground` tokens instead of hard-coded black and white, and its
+circular visual target is 34pt rather than 36pt. Applications that depended on
+the previous monochrome treatment can supply a theme override for those tokens.
+Existing applications need no migration for the optional slots; omitting them
+preserves the previous composer layout and static autofocus behavior.
+
 ### Menu control keyboard ownership
 
 When focus is inside custom menu content that is not a `menu-item` or
