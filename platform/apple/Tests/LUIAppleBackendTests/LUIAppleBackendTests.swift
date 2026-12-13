@@ -1384,6 +1384,19 @@ struct LUISwiftUIBackendTests {
         #expect(draft.text == "hello world!")
     }
 
+    @Test("unchanged native text does not count as a user edit")
+    func unchangedNativeTextDoesNotCountAsUserEdit() {
+        var draft = LUITextDraftState(source: "")
+
+        // SwiftUI can emit the same value back when a field becomes first
+        // responder. That echo is not a user edit and must not block an
+        // authoritative insertion while the field remains focused.
+        draft.edit("")
+        draft.reconcile(source: "@Devin Cloud ", focused: true)
+
+        #expect(draft.text == "@Devin Cloud ")
+    }
+
     @Test("focused native drafts accept an authoritative clear")
     func focusedNativeDraftAcceptsClear() {
         var draft = LUITextDraftState(source: "Draft")
