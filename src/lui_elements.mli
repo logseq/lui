@@ -1727,7 +1727,7 @@ val drawer :
   ?disabled:bool ->
   ?disabled_signal:bool Signal.signal ->
   ?label:string -> ?on_toggle:(bool -> unit) ->
-  ?transition:string -> t -> t -> t
+  ?transition:string -> ?footer:t -> t -> t -> t
 val status_bar :
   ?key:string ->
   ?grow:float ->

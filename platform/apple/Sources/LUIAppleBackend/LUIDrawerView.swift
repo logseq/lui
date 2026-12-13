@@ -413,10 +413,8 @@ struct LUIDrawerView: View {
                 if let footerID = model.children.dropFirst(2).first {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
-                        HStack(spacing: 0) {
-                            Spacer(minLength: 0)
-                            LUIAnyNodeView(nodeID: footerID, backend: backend)
-                        }
+                        LUIAnyNodeView(nodeID: footerID, backend: backend)
+                            .frame(maxWidth: .infinity)
                     }
                     .padding(.bottom, max(geometry.safeAreaInsets.bottom, windowSafeAreaBottom))
                     .opacity(progress)
