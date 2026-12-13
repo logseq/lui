@@ -283,8 +283,25 @@ struct LUIDrawerView: View {
     }
 
     @ViewBuilder
+    private func footerOverlay(geometry: GeometryProxy) -> some View {
+        if let footerID = model.children.dropFirst(2).first {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                LUIAnyNodeView(nodeID: footerID, backend: backend)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.bottom, max(geometry.safeAreaInsets.bottom, windowSafeAreaBottom))
+            .opacity(presented ? 1 : 0)
+            .allowsHitTesting(presented)
+            .accessibilityHidden(!presented)
+            .zIndex(2)
+        }
+    }
+
+    @ViewBuilder
     private func pinnedBody(width: CGFloat, geometry: GeometryProxy) -> some View {
-        NavigationSplitView(columnVisibility: splitColumnVisibility) {
+        ZStack {
+            NavigationSplitView(columnVisibility: splitColumnVisibility) {
             if let panelID = model.children.dropFirst().first {
                 LUIAnyNodeView(nodeID: panelID, backend: backend)
                     .padding(.top, max(geometry.safeAreaInsets.top, windowSafeAreaTop))
@@ -315,6 +332,8 @@ struct LUIDrawerView: View {
                     // the flag unset so the overlay keeps its toggle.
                     .environment(\.luiPinnedDrawerChrome, true)
             }
+        }
+            footerOverlay(geometry: geometry)
         }
     }
 
@@ -410,18 +429,9 @@ struct LUIDrawerView: View {
                         .offset(x: hasVerticalBarScene ? 0 : visibleWidth)
                 }
 
-                if let footerID = model.children.dropFirst(2).first {
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        LUIAnyNodeView(nodeID: footerID, backend: backend)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .padding(.bottom, max(geometry.safeAreaInsets.bottom, windowSafeAreaBottom))
+                footerOverlay(geometry: geometry)
                     .opacity(progress)
-                    .allowsHitTesting(presented && contentControlsEnabled)
-                    .accessibilityHidden(!presented)
-                    .zIndex(2)
-                }
+                    .allowsHitTesting(contentControlsEnabled)
 
                 if LUIDrawerInteractionPolicy.showsInteractionShield(
                     isDragging: isDragging,
