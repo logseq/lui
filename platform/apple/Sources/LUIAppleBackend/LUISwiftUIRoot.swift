@@ -7314,9 +7314,16 @@ private struct LUIListView: View {
             } else {
                 proxy.scrollTo(rowID, anchor: anchor)
             }
-            // Let the scroll animation/layout pass settle before reporting.
+            // Let the scroll animation/layout pass settle, then correct the
+            // anchor once more: rich rows can finish measuring after the first
+            // scroll and leave their trailing edge outside the viewport.
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
+            if model.scrollAnimated {
+                withAnimation { proxy.scrollTo(rowID, anchor: anchor) }
+            } else {
+                proxy.scrollTo(rowID, anchor: anchor)
+            }
             pendingScrollToken = nil
             backend.performScrollCompleted(
                 node: model.id,
