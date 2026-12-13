@@ -1022,7 +1022,7 @@ let view_contract = function
       view_children = ViewArguments ["t"; "t"];
       view_properties = [(KeyValue, ViewString, false); (PaddingValue, ViewInt, false); (PaddingHorizontal, ViewInt, false); (PaddingVertical, ViewInt, false); (MarginValue, ViewInt, false); (MarginHorizontal, ViewInt, false); (MarginVertical, ViewInt, false); (MarginTop, ViewInt, false); (MarginRight, ViewInt, false); (MarginBottom, ViewInt, false); (MarginLeft, ViewInt, false); (WidthValue, ViewInt, false); (HeightValue, ViewInt, false); (AccessibilityIdentifier, ViewString, false); (StyleClass, ViewString, false); (DataAttrs, ViewAttributes, false); (Selected, ViewBool, false); (Enabled, ViewBool, false); (AccessibilityLabel, ViewString, false); (Transition, ViewString, false); (PopupX, ViewFloat, false); (PopupY, ViewFloat, false); (Layer, ViewInt, false); (ClampToOverlay, ViewBool, false); (PositionDuration, ViewInt, false); (PositionEasing, view_resize_easing, false); (SpringResponse, ViewFloat, false); (SpringDamping, ViewFloat, false); (AlignmentValue, view_alignment, false)];
       view_events = ["appear"; "pointer-enter"; "pointer-leave"; "toggle"];
-      view_slots = [];
+      view_slots = [("footer", "t", false)];
     }
   | Sheet -> Some {
       view_result = "t";

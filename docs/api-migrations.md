@@ -5732,3 +5732,34 @@ parents so the first child remains the bounded scroll region. Bottom-pinned
 toolbars and composers no longer cover the end of scrollable content.
 Applications that relied on the previous overlay effect on Android should use
 `overlay` explicitly.
+
+## Apple drawer full-screen safe-area ownership
+
+On iOS, a full-screen `drawer` now reads the host window's top safe-area inset
+when `ignoresSafeArea` makes the drawer's own `GeometryReader` insets zero, and
+applies that inset before giving the main and panel content infinite height.
+Top chrome inside LUI drawer content is no longer clipped by the Dynamic Island
+or status bar. The bottom inset remains owned by drawer content (for example a
+bottom `edge-inset` composer), so applications that already reserve their own
+bottom chrome do not need a source migration.
+
+`drawer` now accepts an optional `~footer` element. On iOS drawer layouts
+the footer is overlaid across the bottom of the drawer outside the sidebar
+panel, fades with the panel, respects the host window's bottom safe-area inset,
+and is interactive only while the drawer is presented. Existing drawers without
+`~footer` are unchanged; applications that need drawer-level chrome (for
+example a creation button or inline creation form) can supply it there instead
+of mixing it into the scrollable sidebar list.
+
+`drawer` recognizes the opt-in `drawer-stationary` style class on Apple
+compact layouts. The class keeps the main content stationary, blurs it under
+the sliding panel, dims it with a leading-to-trailing surface gradient, blurs
+the panel during opening, and removes the default pushed/rounded-content
+chrome for applications whose native design uses an overlay drawer. In this
+mode the main content is not padded for the top safe area and does not gain
+the overlay drawer's default ultra-thin material; full-screen native
+navigation or app chrome owns that region instead. Horizontal drags use the
+stationary panel's shorter travel distance with bounded overshoot and a
+0.29-second interpolating spring. Optional drawer footers are trailing chrome
+across the full drawer width. Drawers without the class keep the existing
+presentation.
