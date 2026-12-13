@@ -283,7 +283,7 @@ struct LUIDrawerView: View {
     }
 
     @ViewBuilder
-    private func footerOverlay(geometry: GeometryProxy) -> some View {
+    private func footerOverlay(geometry: GeometryProxy, opacity: Double, interactive: Bool) -> some View {
         if let footerID = model.children.dropFirst(2).first {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
@@ -291,9 +291,9 @@ struct LUIDrawerView: View {
                     .frame(maxWidth: .infinity)
             }
             .padding(.bottom, max(geometry.safeAreaInsets.bottom, windowSafeAreaBottom))
-            .opacity(presented ? 1 : 0)
-            .allowsHitTesting(presented)
-            .accessibilityHidden(!presented)
+            .opacity(opacity)
+            .allowsHitTesting(interactive)
+            .accessibilityHidden(opacity <= 0)
             .zIndex(2)
         }
     }
@@ -333,7 +333,7 @@ struct LUIDrawerView: View {
                     .environment(\.luiPinnedDrawerChrome, true)
             }
         }
-            footerOverlay(geometry: geometry)
+            footerOverlay(geometry: geometry, opacity: presented ? 1 : 0, interactive: presented)
         }
     }
 
@@ -429,9 +429,8 @@ struct LUIDrawerView: View {
                         .offset(x: hasVerticalBarScene ? 0 : visibleWidth)
                 }
 
-                footerOverlay(geometry: geometry)
-                    .opacity(progress)
-                    .allowsHitTesting(contentControlsEnabled)
+                footerOverlay(geometry: geometry, opacity: progress,
+                              interactive: presented && contentControlsEnabled)
 
                 if LUIDrawerInteractionPolicy.showsInteractionShield(
                     isDragging: isDragging,
