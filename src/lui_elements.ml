@@ -1751,7 +1751,10 @@ let drawer ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_h
   attach context parent node;
   ignore (first context (Some node));
   ignore (second context (Some node));
-  Option.iter (fun footer -> ignore (footer context (Some node))) footer;
+  (match footer with
+   | Some footer when Lui_ui.platform context = IOS ->
+     ignore (footer context (Some node))
+   | _ -> ());
   node
 
 let status_bar ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?value ?value_signal ?text_alignment ?transition (_children : nothing list) : t =

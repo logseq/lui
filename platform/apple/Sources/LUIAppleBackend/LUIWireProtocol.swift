@@ -1377,8 +1377,8 @@ struct LUIRetainedTree {
                     }
                 }
             }
-            if node.kind == .drawer, node.children.count != 2 {
-                throw invalid("drawer requires exactly two children")
+            if node.kind == .drawer, !(2...3).contains(node.children.count) {
+                throw invalid("drawer requires two content children plus at most one footer")
             }
             if node.kind == .radio, !hasAncestor(node.parent, kind: .radioGroup) {
                 throw invalid("radio must be contained by a radio-group")

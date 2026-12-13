@@ -5743,7 +5743,7 @@ or status bar. The bottom inset remains owned by drawer content (for example a
 bottom `edge-inset` composer), so applications that already reserve their own
 bottom chrome do not need a source migration.
 
-`drawer` now accepts an optional `~footer` element. On compact Apple layouts
+`drawer` now accepts an optional `~footer` element. On iOS drawer layouts
 the footer is overlaid across the bottom of the drawer outside the sidebar
 panel, fades with the panel, respects the host window's bottom safe-area inset,
 and is interactive only while the drawer is presented. Existing drawers without
