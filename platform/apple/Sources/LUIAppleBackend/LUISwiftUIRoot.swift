@@ -3116,6 +3116,7 @@ private struct LUIModalSurfaceContent: View {
                 }
             }
             .background(modalBackground.ignoresSafeArea())
+            .frame(width: surfaceWidth, height: surfaceHeight)
         } else {
             VStack(alignment: .leading, spacing: 16) {
                 Text(verbatim: model.text)
