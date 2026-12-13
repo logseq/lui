@@ -2950,9 +2950,15 @@ private struct LUIModalPresentationStyle: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let withDetents = content.presentationDetents(
-            LUIModalPresentationPolicy.detents(for: model)
-        )
+        let withDetents = content
+            .presentationDetents(
+                LUIModalPresentationPolicy.detents(for: model)
+            )
+            .presentationDragIndicator(
+                LUIModalPresentationPolicy.showsDragIndicator(styleClass: model.derived.styleClass)
+                    ? .visible
+                    : .automatic
+            )
         if #available(iOS 18.0, macOS 15.0, *) {
             // `sizing` is a best-effort prop: absent or unrecognized values
             // keep the platform default.
@@ -2981,8 +2987,8 @@ enum LUISheetSizing: Equatable {
 
 @MainActor
 enum LUIModalPresentationPolicy {
-    static func showsDragIndicator(kind: LUINodeKind) -> Bool {
-        false
+    static func showsDragIndicator(styleClass: String?) -> Bool {
+        styleClass?.split(separator: " ").contains("drag-indicator") == true
     }
 
     /// `detents` is a comma-separated list of `medium`, `large`, or a
