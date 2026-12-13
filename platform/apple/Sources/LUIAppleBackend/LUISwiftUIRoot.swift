@@ -8366,7 +8366,8 @@ private struct LUITextControlView: View {
                 // If the user typed again before this fallback ran, their newer
                 // draft wins over the pre-edit baseline captured by this task.
                 await Task.yield()
-                guard !Task.isCancelled, draftState.text == draftBaseline else { return }
+                guard !Task.isCancelled, draftState.text == draftBaseline,
+                      model.property(.text) != nil else { return }
                 draftState.reconcile(source: wireText, focused: focused)
             }
             .onChange(of: focused) { _, next in
