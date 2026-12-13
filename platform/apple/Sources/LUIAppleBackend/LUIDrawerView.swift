@@ -209,6 +209,7 @@ struct LUIDrawerView: View {
     @State private var isAnimating = false
     @State private var transitionGeneration = 0
     @State private var windowSafeAreaTop: CGFloat = 0
+    @State private var windowSafeAreaBottom: CGFloat = 0
     @State private var hasVerticalBarScene = false
     #if DEBUG
     @State private var transitionStartedAt = 0.0
@@ -251,8 +252,9 @@ struct LUIDrawerView: View {
             }
         }
         .modifier(LUIDrawerFullScreenModifier())
-        .modifier(LUIDrawerSafeAreaReaderModifier { top in
+        .modifier(LUIDrawerSafeAreaReaderModifier { top, bottom in
             windowSafeAreaTop = top
+            windowSafeAreaBottom = bottom
         })
         #if os(iOS) && !targetEnvironment(macCatalyst) && canImport(SwiftUI, _version: 8.1)
         .background {
@@ -406,6 +408,21 @@ struct LUIDrawerView: View {
                         // Moving the native navigation container off the display
                         // edge makes the system relocate its vertical bars.
                         .offset(x: hasVerticalBarScene ? 0 : visibleWidth)
+                }
+
+                if let footerID = model.children.dropFirst(2).first {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            LUIAnyNodeView(nodeID: footerID, backend: backend)
+                        }
+                    }
+                    .padding(.bottom, max(geometry.safeAreaInsets.bottom, windowSafeAreaBottom))
+                    .opacity(progress)
+                    .allowsHitTesting(presented && contentControlsEnabled)
+                    .accessibilityHidden(!presented)
+                    .zIndex(2)
                 }
 
                 if LUIDrawerInteractionPolicy.showsInteractionShield(
@@ -581,7 +598,7 @@ struct LUIDrawerView: View {
 }
 
 private struct LUIDrawerSafeAreaReaderModifier: ViewModifier {
-    let update: (CGFloat) -> Void
+    let update: (CGFloat, CGFloat) -> Void
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -597,7 +614,7 @@ private struct LUIDrawerSafeAreaReaderModifier: ViewModifier {
 /// `ignoresSafeArea` intentionally makes GeometryReader's own insets zero, so
 /// read the host window's insets directly when laying out the drawer's panels.
 private struct LUIDrawerWindowSafeAreaReader: UIViewRepresentable {
-    let update: (CGFloat) -> Void
+    let update: (CGFloat, CGFloat) -> Void
 
     func makeUIView(context: Context) -> Probe { Probe(update: update) }
 
@@ -607,10 +624,11 @@ private struct LUIDrawerWindowSafeAreaReader: UIViewRepresentable {
     }
 
     final class Probe: UIView {
-        var update: (CGFloat) -> Void
+        var update: (CGFloat, CGFloat) -> Void
         private var reportedTop: CGFloat?
+        private var reportedBottom: CGFloat?
 
-        init(update: @escaping (CGFloat) -> Void) {
+        init(update: @escaping (CGFloat, CGFloat) -> Void) {
             self.update = update
             super.init(frame: .zero)
             isUserInteractionEnabled = false
@@ -636,9 +654,11 @@ private struct LUIDrawerWindowSafeAreaReader: UIViewRepresentable {
         func report() {
             guard let window else { return }
             let top = window.safeAreaInsets.top
-            guard reportedTop != top else { return }
+            let bottom = window.safeAreaInsets.bottom
+            guard reportedTop != top || reportedBottom != bottom else { return }
             reportedTop = top
-            DispatchQueue.main.async { [update] in update(top) }
+            reportedBottom = bottom
+            DispatchQueue.main.async { [update] in update(top, bottom) }
         }
     }
 }

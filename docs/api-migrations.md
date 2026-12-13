@@ -5742,3 +5742,11 @@ Top chrome inside LUI drawer content is no longer clipped by the Dynamic Island
 or status bar. The bottom inset remains owned by drawer content (for example a
 bottom `edge-inset` composer), so applications that already reserve their own
 bottom chrome do not need a source migration.
+
+`drawer` children after the main content and sidebar panel now form a compact
+overlay footer pinned to the bottom trailing edge above the drawer. The footer
+fades with the panel, respects the host window's bottom safe-area inset, and is
+interactive only while the drawer is presented. Existing drawers with exactly
+two children are unchanged; applications that need drawer-level chrome (for
+example a creation button or inline creation form) can supply it as the third
+child instead of mixing it into the scrollable sidebar list.
