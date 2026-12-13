@@ -4527,6 +4527,7 @@ private struct LUIComboboxView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
     @State private var draftState: LUITextDraftState
+    @State private var focusMount = UUID()
     @FocusState private var focused: Bool
 
     init(model: LUINodeModel, backend: LUIAppleBackend) {
@@ -4597,10 +4598,26 @@ private struct LUIComboboxView: View {
                 try? backend.performPress(node: model.id)
             }
         }
+        .onAppear {
+            if model.requestsAutofocus { focused = true }
+        }
+        .task(id: backend.focusRequestToken(for: model) ?? focusMount) {
+            await Task.yield()
+            guard !Task.isCancelled, let token = backend.focusRequestToken(for: model),
+                  backend.consumeFocusRequest(token, for: model) else { return }
+            focused = true
+        }
+        .onDisappear {
+            backend.controlFocusChanged(model: model, mount: focusMount, focused: false)
+        }
         .onChange(of: model.text) { _, next in
             draftState.reconcile(source: next, focused: focused)
         }
+        .onChange(of: model.requestsAutofocus) { _, _ in
+            focused = true
+        }
         .onChange(of: focused) { _, next in
+            backend.controlFocusChanged(model: model, mount: focusMount, focused: next)
             // Only reconcile on blur when the app actually binds `text`:
             // an unbound field's wire value stays empty forever, so
             // resetting to it would erase the user's draft on every blur.

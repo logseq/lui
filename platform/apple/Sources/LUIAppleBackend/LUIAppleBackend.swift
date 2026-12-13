@@ -1233,7 +1233,7 @@ public final class LUIAppleBackend {
         let tB = CFAbsoluteTimeGetCurrent()
         withDeferredEventDelivery {
             anchoredMenus.retire(droppedNodeIDs: effects.dropped)
-            for id in effects.dropped { hostFocus.drop(nodeID: id) }
+            for id in effects.dropped { focusNodeDropped(nodeID: id) }
             pendingCommitTouched.formUnion(effects.touched)
             pendingCommitDropped.formUnion(effects.dropped)
             pendingCommitStructural = pendingCommitStructural || effects.structural
@@ -2071,6 +2071,33 @@ public final class LUIAppleBackend {
               model.property(.virtualViewportEpoch)?.intValue != nil else { return }
         emit(.virtualRetention(owner: owner, ticket: ticket, receipt: receipt))
     }
+
+    func focusWithinAncestorIDs(for model: LUINodeModel) -> [Int] {
+        var result: [Int] = []
+        var ancestorID = model.parent
+        while let id = ancestorID {
+            if let ancestor = self.model(id: id) {
+                if ancestor.property(.focusWithinEnabled)?.boolValue == true {
+                    result.append(id)
+                }
+                ancestorID = ancestor.parent
+            } else if let extensionNode = extensionModel(id: id) {
+                // Standard children mounted below an extension are not part of
+                // the extension node model itself. Cross that boundary while
+                // walking ancestors so container focus-within handlers still
+                // see focused controls hosted by composite extensions.
+                ancestorID = extensionNode.parent
+            } else {
+                ancestorID = nil
+            }
+        }
+        return result
+    }
+
+    func emitFocusWithinEvent(node: Int, within: Bool) {
+        emit(.focusWithinChanged(node: node, within: within))
+    }
+
 
     private func emit(_ event: LUIEvent, isCurrent: (() -> Bool)? = nil) {
         if eventDeferralDepth > 0 {

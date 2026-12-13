@@ -16,6 +16,8 @@ final class LUIHostFocusState {
 
     var request: Request?
     var owner: Owner?
+    var focusWithinAncestorIDs: [Int] = []
+    var focusWithinExitGeneration = 0
 
     func drop(nodeID: Int) {
         if request?.model?.id == nodeID { request = nil }
@@ -58,7 +60,7 @@ extension LUIAppleBackend {
     private func isFocusableTextInput(_ model: LUINodeModel) -> Bool {
         guard model.isEnabled else { return false }
         switch model.kind {
-        case .textField, .secureField, .input, .textarea: return true
+        case .textField, .secureField, .input, .textarea, .combobox: return true
         case .searchField:
             #if os(iOS)
             // Search activation on iOS 17 does not identify keyboard focus.
@@ -98,12 +100,57 @@ extension LUIAppleBackend {
         return isFocusTarget(model)
     }
 
+    private func replaceFocusWithinAncestors(with next: [Int]) {
+        let previous = hostFocus.focusWithinAncestorIDs
+        let nextSet = Set(next)
+        let previousSet = Set(previous)
+        for id in previous where !nextSet.contains(id) {
+            emitFocusWithinEvent(node: id, within: false)
+        }
+        for id in next where !previousSet.contains(id) {
+            emitFocusWithinEvent(node: id, within: true)
+        }
+        hostFocus.focusWithinAncestorIDs = next
+    }
+
+    private func endFocusWithin() {
+        hostFocus.focusWithinExitGeneration += 1
+        let previous = hostFocus.focusWithinAncestorIDs
+        hostFocus.focusWithinAncestorIDs = []
+        for id in previous {
+            emitFocusWithinEvent(node: id, within: false)
+        }
+    }
+
+    private func scheduleFocusWithinExit() {
+        hostFocus.focusWithinExitGeneration += 1
+        let generation = hostFocus.focusWithinExitGeneration
+        Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self,
+                  self.hostFocus.owner == nil,
+                  self.hostFocus.focusWithinExitGeneration == generation else { return }
+            self.endFocusWithin()
+        }
+    }
+
+    func focusNodeDropped(nodeID: Int) {
+        let ownerWasDropped = hostFocus.owner?.model?.id == nodeID
+        hostFocus.drop(nodeID: nodeID)
+        if ownerWasDropped {
+            endFocusWithin()
+        }
+    }
+
     func controlFocusChanged(model: LUINodeModel, mount: UUID, focused: Bool) {
         if focused {
             guard isFocusTarget(model), self.model(id: model.id) === model else { return }
+            hostFocus.focusWithinExitGeneration += 1
             hostFocus.owner = .init(model: model, mount: mount)
+            replaceFocusWithinAncestors(with: focusWithinAncestorIDs(for: model))
         } else if hostFocus.owner?.mount == mount {
             hostFocus.owner = nil
+            scheduleFocusWithinExit()
         }
     }
 }

@@ -28,6 +28,7 @@ public enum LUIEvent: Equatable, Sendable {
     case pointerUp(node: Int, x: Double, y: Double, modifiers: Int, button: Int, targetClass: String)
     case pointerEnter(node: Int)
     case pointerLeave(node: Int)
+    case focusWithinChanged(node: Int, within: Bool)
     case contextMenuPress(node: Int, x: Double, y: Double, modifiers: Int, button: Int, targetClass: String)
     case `extension`(
         node: Int,
