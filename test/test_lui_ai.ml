@@ -521,6 +521,35 @@ let test_disabled_reason_gate () =
   Alcotest.(check int) "reason gates Enter" 0 !sent;
   drive_dispose s
 
+let test_composer_autofocus_signal () =
+  let focus_ref = ref None in
+  let view _ctx _model_s _send =
+    Lui_elements.scoped (fun context ->
+      let draft = Signal.state context.Lui_ui.ui_scheduler "" in
+      let gen = Signal.state context.Lui_ui.ui_scheduler false in
+      let focus = Signal.state context.Lui_ui.ui_scheduler false in
+      focus_ref := Some focus;
+      Lui_ai.Composer.composer
+        ~draft:(Signal.value draft) ~generating:(Signal.value gen)
+        ~autofocus_signal:(Signal.value focus)
+        ~on_input:(fun _ -> ()) ~on_send:(fun _ -> ()) ()) in
+  let s = drive_mount ~initial:() ~view in
+  let field = textarea_node s in
+  Alcotest.(check bool) "initially unfocused" true
+    (node_prop field "autofocus" = Some (BoolValue false)
+     || node_prop field "autofocus" = None);
+  Signal.set (Option.get !focus_ref) true;
+  drive_flush s;
+  let field = textarea_node s in
+  Alcotest.(check bool) "focus request reaches textarea" true
+    (node_prop field "autofocus" = Some (BoolValue true));
+  Signal.set (Option.get !focus_ref) false;
+  drive_flush s;
+  let field = textarea_node s in
+  Alcotest.(check bool) "every transition reaches textarea" true
+    (node_prop field "autofocus" = Some (BoolValue false));
+  drive_dispose s
+
 (* Picker completion is host-controlled: a Picked event must NOT echo the
    completion token (Apple would revoke temp files before async import);
    the host echoes via ?picker_completion. Dismiss still releases the
@@ -690,6 +719,8 @@ let tests =
           test_enter_gate_send_disabled;
         Alcotest.test_case "disabled reason gate" `Quick
           test_disabled_reason_gate;
+        Alcotest.test_case "autofocus signal" `Quick
+          test_composer_autofocus_signal;
         Alcotest.test_case "picker async ack" `Quick test_picker_async_ack;
         Alcotest.test_case "picker host completion" `Quick
           test_picker_host_completion ] );
