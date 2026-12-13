@@ -5722,3 +5722,9 @@ scrollable content while allowing the composer to own bottom safe-area chrome.
 No source migration is required for callers that use `Lui_ai.view`; snapshots
 or host code that assume the transcript and composer are direct outer-column
 siblings must follow the new `edge-inset` wrapper.
+
+On Android, `edge-inset` now reserves the pinned region's measured extent in
+the primary child instead of overlaying it. This matches the Web flex layout
+and Apple `safeAreaInset` behavior: bottom-pinned toolbars and composers no
+longer cover the end of scrollable content. Applications that relied on the
+previous overlay effect on Android should use `overlay` explicitly.

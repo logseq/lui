@@ -1203,7 +1203,25 @@ private fun LuiStackLike(
     }
 }
 
-/** edge-inset: first child fills; the rest pin to `edge` in a row/column group. */
+/** edge-inset: first child fills the remaining space; the rest pin to `edge`
+ * as a grouped row/column that reserves its measured extent. */
+@Composable
+private fun LuiEdgePinnedGroup(
+    backend: LuiBackend,
+    pinned: List<Long>,
+    vertical: Boolean,
+) {
+    if (vertical) {
+        Column(Modifier.fillMaxWidth()) {
+            pinned.forEachNode { LuiNodeView(backend, it) }
+        }
+    } else {
+        Row(Modifier.fillMaxHeight()) {
+            pinned.forEachNode { LuiNodeView(backend, it) }
+        }
+    }
+}
+
 @Composable
 private fun LuiEdgeInset(
     backend: LuiBackend,
@@ -1214,33 +1232,35 @@ private fun LuiEdgeInset(
     val visible = node.propBool("visible", true)
     val edge = node.propString("edge") ?: "top"
     val gap = gapOf(node)
-    Box(modifier) {
-        children.firstOrNull()?.let { LuiNodeView(backend, it) }
-        if (visible && children.size > 1) {
-            val pinned = children.drop(1)
-            val alignment = when (edge) {
-                "bottom" -> Alignment.BottomCenter
-                "leading" -> Alignment.CenterStart
-                "trailing" -> Alignment.CenterEnd
-                else -> Alignment.TopCenter
+    val pinned = if (visible) children.drop(1) else emptyList()
+    val vertical = edge == "top" || edge == "bottom"
+
+    if (vertical) {
+        Column(modifier) {
+            if (edge == "top" && pinned.isNotEmpty()) {
+                LuiEdgePinnedGroup(backend, pinned, vertical = true)
+                if (gap > 0) Spacer(Modifier.height(gap.dp))
             }
-            Box(
-                Modifier.fillMaxSize().padding(
-                    top = if (edge == "top") gap.dp else 0.dp,
-                    bottom = if (edge == "bottom") gap.dp else 0.dp,
-                    start = if (edge == "leading") gap.dp else 0.dp,
-                    end = if (edge == "trailing") gap.dp else 0.dp,
-                ),
-            ) {
-                if (edge == "leading" || edge == "trailing") {
-                    Row(Modifier.align(alignment)) {
-                        pinned.forEachNode { LuiNodeView(backend, it) }
-                    }
-                } else {
-                    Column(Modifier.align(alignment)) {
-                        pinned.forEachNode { LuiNodeView(backend, it) }
-                    }
-                }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                children.firstOrNull()?.let { LuiNodeView(backend, it) }
+            }
+            if (edge == "bottom" && pinned.isNotEmpty()) {
+                if (gap > 0) Spacer(Modifier.height(gap.dp))
+                LuiEdgePinnedGroup(backend, pinned, vertical = true)
+            }
+        }
+    } else {
+        Row(modifier) {
+            if (edge == "leading" && pinned.isNotEmpty()) {
+                LuiEdgePinnedGroup(backend, pinned, vertical = false)
+                if (gap > 0) Spacer(Modifier.width(gap.dp))
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                children.firstOrNull()?.let { LuiNodeView(backend, it) }
+            }
+            if (edge == "trailing" && pinned.isNotEmpty()) {
+                if (gap > 0) Spacer(Modifier.width(gap.dp))
+                LuiEdgePinnedGroup(backend, pinned, vertical = false)
             }
         }
     }
