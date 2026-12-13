@@ -49,6 +49,6 @@ val view :
 (** Full chat surface: transcript (grow) over the composer capsule, with
     the staged-attachment strip rendered as removable chips.
     [composer_autofocus_signal] forwards edge-triggered focus requests to
-    the composer. [composer_preface] renders above the staged attachments and
-    input inside the composer capsule. A convenience composition — hosts may mount
+    the composer. [composer_preface] renders above the input inside the composer capsule;
+    the staged attachment strip remains below the input. A convenience composition — hosts may mount
     {!Transcript.transcript} and {!Composer.composer} separately. *)
