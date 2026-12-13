@@ -6882,6 +6882,14 @@ struct LUIListSection: Equatable, Identifiable {
 
 enum LUIListSurfacePolicy {
     static let scrollContentBackground: Visibility = .visible
+
+    static func usesTransparentBackground(listStyle: String?) -> Bool {
+        listStyle == "plain"
+    }
+
+    static func scrollContentBackgroundVisibility(listStyle: String?, background: Color?) -> Visibility {
+        usesTransparentBackground(listStyle: listStyle) || background != nil ? .hidden : scrollContentBackground
+    }
 }
 
 public struct LUIListSurfacePreferenceKey: PreferenceKey {
@@ -7129,10 +7137,12 @@ private struct LUIListView: View {
 
         )
         .scrollContentBackground(
-            listBackground == nil
-                ? LUIListSurfacePolicy.scrollContentBackground : .hidden
+            LUIListSurfacePolicy.scrollContentBackgroundVisibility(
+                listStyle: model.listStyle,
+                background: listBackground
+            )
         )
-        .background(listBackground)
+        .background(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : listBackground)
         .foregroundStyle(.primary)
         .preference(
             key: LUIListSurfacePreferenceKey.self,
@@ -7216,7 +7226,7 @@ private struct LUIListView: View {
             ))
             .environment(\.luiIsNativeFormRow, true)
             .listRowInsets(explicitRowInsets(childID))
-            .listRowBackground(semanticColors["surface"])
+            .listRowBackground(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : semanticColors["surface"])
         }
     }
 

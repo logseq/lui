@@ -1566,6 +1566,18 @@ signatures expose no raw classes or platform-specific dimensions. Internal
 recipe classes are implementation details. No changes to wire schema/version
 or event payloads are required.
 
+
+## Unreleased: Apple plain-list row backgrounds
+
+Apple `list ~style:\`plain\` rows and list surfaces now keep the transparent
+background used by SwiftUI plain lists and the Web backend instead of being
+filled with the theme `surface`/`background` colors. The native scroll
+background is hidden for plain lists even when no theme background is present.
+Chat/transcript surfaces can therefore supply one continuous backdrop behind
+the whole list. Grouped and inset list styles keep
+the theme surface row treatment. Applications that depended on filled plain
+rows should set an explicit background on the row content.
+
 ## Unreleased: Child capabilities and anchorless segments (ADR 0007 Phase 3c)
 
 `keyed_input_group_actions` is removed: an input group admits at most one
