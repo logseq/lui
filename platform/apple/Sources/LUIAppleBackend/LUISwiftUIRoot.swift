@@ -8345,8 +8345,8 @@ struct LUITextDraftState: Equatable {
     }
 
     mutating func edit(_ next: String) {
+        if next != text { userEdited = true }
         text = next
-        userEdited = true
     }
 
     mutating func reconcile(source: String, focused: Bool) {
