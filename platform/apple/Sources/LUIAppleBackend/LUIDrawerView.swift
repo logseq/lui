@@ -336,7 +336,7 @@ struct LUIDrawerView: View {
                         bottom: LUIDrawerSafeAreaGeometry.mainPanelBottomInset
                     ))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .modifier(LUIDrawerMainSurfaceModifier())
+                    .modifier(LUIDrawerMainSurfaceModifier(stationaryOverlay: stationaryOverlay))
                     // The split view's own collapse control replaces any
                     // in-content `drawer-toggle` button; compact widths leave
                     // the flag unset so the overlay keeps its toggle.
@@ -402,7 +402,7 @@ struct LUIDrawerView: View {
                         ))
                         .frame(maxWidth: CGFloat.infinity, maxHeight: CGFloat.infinity)
                         .blur(radius: stationaryOverlay ? 24 * progress : 0, opaque: true)
-                        .modifier(LUIDrawerMainSurfaceModifier())
+                        .modifier(LUIDrawerMainSurfaceModifier(stationaryOverlay: stationaryOverlay))
                         // Fade content toward the page background while preserving
                         // the surface color and the retained content subtree.
                         .overlay {
@@ -782,9 +782,15 @@ private struct LUIDrawerMainSafeAreaModifier: ViewModifier {
 }
 
 private struct LUIDrawerMainSurfaceModifier: ViewModifier {
+    let stationaryOverlay: Bool
+
     @ViewBuilder
     func body(content: Content) -> some View {
-        content.background(.ultraThinMaterial)
+        if stationaryOverlay {
+            content
+        } else {
+            content.background(.ultraThinMaterial)
+        }
     }
 }
 
