@@ -8307,6 +8307,10 @@ private struct LUITextControlView: View {
     }
 
     var body: some View {
+        // Keep the wire text in the view's observation dependency set; the
+        // visual binding itself is draft-backed, so without this read SwiftUI
+        // can leave a focused control unaware of authoritative model updates.
+        let wireText = model.text
         Group {
             if grouped || isNativeFormRow {
                 field.textFieldStyle(.plain)
@@ -8351,7 +8355,7 @@ private struct LUITextControlView: View {
             .onChange(of: model.requestsAutofocus) { _, _ in
                 focused = true
             }
-            .onChange(of: model.text) { _, next in
+            .onChange(of: wireText) { _, next in
                 draftState.reconcile(source: next, focused: focused)
             }
             .onChange(of: focused) { _, next in
