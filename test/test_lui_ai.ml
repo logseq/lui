@@ -708,6 +708,27 @@ let test_container_data_attrs_signal () =
      | None -> false);
   drive_dispose s
 
+(* {1 Full view composition} *)
+
+let test_full_view_pins_composer_in_bottom_edge_inset () =
+  let view _ctx _model_s _send =
+    Lui_elements.scoped (fun context ->
+      let messages = Signal.state context.Lui_ui.ui_scheduler [] in
+      let draft = Signal.state context.Lui_ui.ui_scheduler "" in
+      let attachments = Signal.state context.Lui_ui.ui_scheduler [] in
+      let generating = Signal.state context.Lui_ui.ui_scheduler false in
+      Lui_ai.view
+        ~messages:(Signal.value messages)
+        ~draft:(Signal.value draft)
+        ~attachments:(Signal.value attachments)
+        ~generating:(Signal.value generating)
+        ~on_input:(fun _ -> ()) ~on_send:(fun _ -> ()) ()) in
+  let s = drive_mount ~initial:() ~view in
+  let inset = find_node s (fun n -> n.Drive.Model.kind = "edge-inset") in
+  Alcotest.(check bool) "composer is pinned to the bottom safe-area inset" true
+    (node_prop inset "edge" = Some (StringValue "bottom"));
+  drive_dispose s
+
 (* {1 Disposal} *)
 
 let test_dispose () =
@@ -754,6 +775,8 @@ let tests =
         Alcotest.test_case "autofocus signal" `Quick
           test_composer_autofocus_signal;
         Alcotest.test_case "preface" `Quick test_composer_preface;
+        Alcotest.test_case "full view bottom inset" `Quick
+          test_full_view_pins_composer_in_bottom_edge_inset;
         Alcotest.test_case "picker async ack" `Quick test_picker_async_ack;
         Alcotest.test_case "picker host completion" `Quick
           test_picker_host_completion ] );

@@ -27,17 +27,23 @@ let view ?key ?viewport ?(content_width = 768) ?header ?placeholder
               atts))
       attachments
   in
+  let composer =
+    Composer.composer ~draft ~generating ?placeholder
+      ~attachments:strip
+      ~attachments_visible:
+        (reactive (fun l -> l <> []) attachments)
+      ?controls:composer_controls
+      ?trailing_controls:composer_trailing_controls
+      ?autofocus_signal:composer_autofocus_signal
+      ?preface:composer_preface ?status ?picker
+      ?on_picked ?on_attach ~on_input ~on_send ?on_stop ()
+  in
   column ?key ~grow:1.0 ~cross:`stretch
     (Option.to_list header
-     @ [ Transcript.transcript ~messages ?viewport ~content_width ?on_scroll_completed
-           ?render_item ?item_actions ?on_retry ?on_load_full
-           ?on_reach_top ()
-       ; Composer.composer ~draft ~generating ?placeholder
-           ~attachments:strip
-           ~attachments_visible:
-             (reactive (fun l -> l <> []) attachments)
-           ?controls:composer_controls
-           ?trailing_controls:composer_trailing_controls
-           ?autofocus_signal:composer_autofocus_signal
-           ?preface:composer_preface ?status ?picker
-           ?on_picked ?on_attach ~on_input ~on_send ?on_stop () ])
+     @ [ edge_inset ~grow:1.0 ~edge:`bottom ~gap:0
+           [ Transcript.transcript ~messages ?viewport ~content_width ?on_scroll_completed
+               ?render_item ?item_actions ?on_retry ?on_load_full
+               ?on_reach_top ()
+           ; composer
+           ]
+       ])

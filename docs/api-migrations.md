@@ -5711,3 +5711,14 @@ tests, so `on_pointer_enter` and `on_pointer_leave` callbacks receive events on
 macOS apps. No source migration is required: applications that already register
 pointer callbacks now receive the expected events, and applications without
 pointer callbacks do not install additional tracking views.
+
+## AI composer bottom safe-area inset
+
+`Lui_ai.view` now pins its composer through a bottom `edge-inset` instead of
+placing the transcript and composer as ordinary siblings in the outer column.
+The transcript remains the first edge-inset child and the composer the pinned
+second child, so mobile backends can reserve the composer's real height in the
+scrollable content while allowing the composer to own bottom safe-area chrome.
+No source migration is required for callers that use `Lui_ai.view`; snapshots
+or host code that assume the transcript and composer are direct outer-column
+siblings must follow the new `edge-inset` wrapper.
