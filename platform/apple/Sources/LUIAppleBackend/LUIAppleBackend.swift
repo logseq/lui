@@ -1233,7 +1233,7 @@ public final class LUIAppleBackend {
         let tB = CFAbsoluteTimeGetCurrent()
         withDeferredEventDelivery {
             anchoredMenus.retire(droppedNodeIDs: effects.dropped)
-            for id in effects.dropped { hostFocus.drop(nodeID: id) }
+            for id in effects.dropped { focusNodeDropped(nodeID: id) }
             pendingCommitTouched.formUnion(effects.touched)
             pendingCommitDropped.formUnion(effects.dropped)
             pendingCommitStructural = pendingCommitStructural || effects.structural
@@ -2072,12 +2072,13 @@ public final class LUIAppleBackend {
         emit(.virtualRetention(owner: owner, ticket: ticket, receipt: receipt))
     }
 
-    func emitFocusWithinEvents(for model: LUINodeModel, within: Bool) {
+    func focusWithinAncestorIDs(for model: LUINodeModel) -> [Int] {
+        var result: [Int] = []
         var ancestorID = model.parent
         while let id = ancestorID {
             if let ancestor = self.model(id: id) {
                 if ancestor.property(.focusWithinEnabled)?.boolValue == true {
-                    emit(.focusWithinChanged(node: id, within: within))
+                    result.append(id)
                 }
                 ancestorID = ancestor.parent
             } else if let extensionNode = extensionModel(id: id) {
@@ -2090,7 +2091,13 @@ public final class LUIAppleBackend {
                 ancestorID = nil
             }
         }
+        return result
     }
+
+    func emitFocusWithinEvent(node: Int, within: Bool) {
+        emit(.focusWithinChanged(node: node, within: within))
+    }
+
 
     private func emit(_ event: LUIEvent, isCurrent: (() -> Bool)? = nil) {
         if eventDeferralDepth > 0 {
