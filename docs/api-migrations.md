@@ -5750,3 +5750,11 @@ and is interactive only while the drawer is presented. Existing drawers without
 `~footer` are unchanged; applications that need drawer-level chrome (for
 example a creation button or inline creation form) can supply it there instead
 of mixing it into the scrollable sidebar list.
+
+`drawer` recognizes the opt-in `drawer-stationary` style class on Apple
+compact layouts. The class keeps the main content stationary, blurs it under
+the sliding panel, dims it with a leading-to-trailing surface gradient, and
+removes the default pushed/rounded-content chrome for applications whose
+native design uses an overlay drawer. Optional drawer footers are trailing
+chrome across the full drawer width. Drawers without the class keep the
+existing presentation.

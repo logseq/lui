@@ -282,19 +282,29 @@ struct LUIDrawerView: View {
         }
     }
 
+    private var stationaryOverlay: Bool {
+        model.property(.styleClass)?.stringValue?
+            .split(separator: " ")
+            .contains("drawer-stationary") == true
+    }
+
     @ViewBuilder
     private func footerOverlay(geometry: GeometryProxy, opacity: Double, interactive: Bool) -> some View {
         if let footerID = model.children.dropFirst(2).first {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                LUIAnyNodeView(nodeID: footerID, backend: backend)
-                    .frame(maxWidth: .infinity)
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    LUIAnyNodeView(nodeID: footerID, backend: backend)
+                }
+                .frame(width: geometry.size.width, alignment: .trailing)
             }
+            .frame(width: geometry.size.width, alignment: .trailing)
             .padding(.bottom, max(geometry.safeAreaInsets.bottom, windowSafeAreaBottom))
             .opacity(opacity)
             .allowsHitTesting(interactive)
             .accessibilityHidden(opacity <= 0)
-            .zIndex(2)
+            .zIndex(3)
         }
     }
 
@@ -347,6 +357,7 @@ struct LUIDrawerView: View {
                 )
             )
             let progress = width > 0.0 ? visibleWidth / width : 0.0
+            let stationaryTravel = min(width, geometry.size.width * 0.38)
             let isDragging = abs(dragOffset) > 0.0
             let contentControlsEnabled =
                 LUIDrawerInteractionPolicy.contentControlsAreEnabled(
@@ -368,9 +379,11 @@ struct LUIDrawerView: View {
                         .frame(maxHeight: CGFloat.infinity, alignment: Alignment.leading)
                         .background(Color.black.opacity(0.001))
                         .opacity(LUIDrawerInteractionPolicy.sidebarOpacity(progress: progress))
-                        .scaleEffect(hasVerticalBarScene ? 1 : 0.96 + (0.04 * Double(progress)))
-                        .offset(x: -(hasVerticalBarScene ? width : 20) * (1.0 - progress))
-                        .zIndex(hasVerticalBarScene ? 1 : 0)
+                        .scaleEffect(stationaryOverlay || hasVerticalBarScene ? 1 : 0.96 + (0.04 * Double(progress)))
+                        .offset(x: stationaryOverlay
+                            ? (progress - 1.0) * stationaryTravel
+                            : -(hasVerticalBarScene ? width : 20) * (1.0 - progress))
+                        .zIndex(stationaryOverlay ? 2 : (hasVerticalBarScene ? 1 : 0))
                         .allowsHitTesting(presented && contentControlsEnabled)
                         .accessibilityHidden(
                             LUIDrawerInteractionPolicy.panelIsAccessibilityHidden(
@@ -387,13 +400,25 @@ struct LUIDrawerView: View {
                             bottom: LUIDrawerSafeAreaGeometry.mainPanelBottomInset
                         ))
                         .frame(maxWidth: CGFloat.infinity, maxHeight: CGFloat.infinity)
+                        .blur(radius: stationaryOverlay ? 24 * progress : 0, opaque: true)
                         .modifier(LUIDrawerMainSurfaceModifier())
                         // Fade content toward the page background while preserving
                         // the surface color and the retained content subtree.
                         .overlay {
-                            (semanticColors["background"] ?? LUIThemeColorResolver.systemBackground)
-                                .opacity(0.5 * Double(progress))
+                            let dimColor = semanticColors["background"] ?? LUIThemeColorResolver.systemBackground
+                            if stationaryOverlay {
+                                LinearGradient(
+                                    colors: [dimColor.opacity(0.76), dimColor.opacity(0.40)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .opacity(Double(progress))
                                 .allowsHitTesting(false)
+                            } else {
+                                dimColor
+                                    .opacity(0.5 * Double(progress))
+                                    .allowsHitTesting(false)
+                            }
                         }
                         .allowsHitTesting(contentControlsEnabled)
                         .overlay {
@@ -410,7 +435,7 @@ struct LUIDrawerView: View {
                             }
                         }
                         .clipShape(RoundedRectangle(
-                            cornerRadius: LUIDrawerInteractionPolicy.mainCornerRadius(
+                            cornerRadius: stationaryOverlay ? 0 : LUIDrawerInteractionPolicy.mainCornerRadius(
                                 progress: hasVerticalBarScene ? 0 : progress
                             )
                         ))
@@ -419,14 +444,14 @@ struct LUIDrawerView: View {
                         .compositingGroup()
                         .shadow(
                             color: Color.black.opacity(
-                                LUIDrawerInteractionPolicy.shadowOpacity
+                                stationaryOverlay ? 0 : LUIDrawerInteractionPolicy.shadowOpacity
                             ),
                             radius: 16,
                             x: -6
                         )
                         // Moving the native navigation container off the display
                         // edge makes the system relocate its vertical bars.
-                        .offset(x: hasVerticalBarScene ? 0 : visibleWidth)
+                        .offset(x: stationaryOverlay || hasVerticalBarScene ? 0 : visibleWidth)
                 }
 
                 footerOverlay(geometry: geometry, opacity: progress,
