@@ -5787,4 +5787,3 @@ an exit/re-entry pair, and removing the focused control produces the final
 exit. Applications that previously approximated composer or form focus with
 pointer events should move that state to `~on_focus_within`; Web behavior is
 unchanged.
-

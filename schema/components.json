@@ -2372,7 +2372,6 @@
     },
     {
       "lg": "FocusWithinEnabled",
-      "webOnly": true,
       "wire": "focus-within-enabled",
       "swift": "focusWithinEnabled"
     },

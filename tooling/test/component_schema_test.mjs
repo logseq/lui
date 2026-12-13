@@ -226,7 +226,7 @@ test('Android kind predicates derive from the canonical admission export', () =>
   const generated = name => [...kotlin.match(new RegExp(`val ${name}:.*?setOf\\(([^)]*)\\)`))[1].matchAll(/LuiNodeKind\.(\w+)/g)].map(m => m[1]);
   assert.deepEqual(generated('mainCrossKinds'), Object.entries(admission.kinds).filter(([, props]) => props.includes('main')).map(([kind]) => kinds(kind)));
   assert.deepEqual(generated('modalSurfaceKinds'), admission.modalKinds.map(kinds));
-  assert.deepEqual(schema.properties.filter(p => p.webOnly).map(p => p.wire), ['focus-within-enabled', 'shrink']);
+  assert.deepEqual(schema.properties.filter(p => p.webOnly).map(p => p.wire), ['shrink']);
 });
 
 function runGenerator(arguments_) {
