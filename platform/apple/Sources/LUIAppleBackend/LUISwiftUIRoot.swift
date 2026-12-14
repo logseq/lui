@@ -8933,11 +8933,16 @@ enum LUIClipRenderingPolicy {
 private struct LUIOptionalClipModifier: ViewModifier {
     let cornerRadius: CGFloat
     let clipsContent: Bool
+    var usesCapsule = false
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if clipsContent {
-            content.clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            if usesCapsule {
+                content.clipShape(Capsule())
+            } else {
+                content.clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            }
         } else {
             content
         }
@@ -8981,7 +8986,8 @@ private struct LUIBackgroundStyleModifier: ViewModifier {
                 content
                     .modifier(LUIOptionalClipModifier(
                         cornerRadius: clipRadius,
-                        clipsContent: clipsContent
+                        clipsContent: clipsContent,
+                        usesCapsule: isPill
                     ))
                     // A background decorates its descendants; it must not own
                     // a glass gesture over their presented native menus.
@@ -8997,7 +9003,8 @@ private struct LUIBackgroundStyleModifier: ViewModifier {
                     content
                         .modifier(LUIOptionalClipModifier(
                             cornerRadius: clipRadius,
-                            clipsContent: clipsContent
+                            clipsContent: clipsContent,
+                            usesCapsule: isPill
                         ))
                         .background(color, in: shape)
                 }
@@ -9313,7 +9320,8 @@ private struct LUISurfaceModifier: ViewModifier {
             .modifier(LUIHoverEventsModifier(model: model, backend: backend))
             .modifier(LUIOptionalClipModifier(
                 cornerRadius: radius,
-                clipsContent: clipsContent && !clipsInsideGlass
+                clipsContent: clipsContent && !clipsInsideGlass,
+                usesCapsule: isPill
             ))
             .modifier(LUIContainerPressModifier(model: model, backend: backend))
             // Margin is space outside the visual box: outer padding applied
