@@ -775,7 +775,9 @@ private struct LUINodeView: View {
         if model.isTreeItem {
             view = AnyView(view.modifier(LUITreeItemModifier(model: model, backend: backend, context: treeContext)))
         }
-        if model.kind != .button && model.kind != .toggleButton && model.childData.contextMenuID != nil {
+        if model.childData.contextMenuID != nil,
+           (model.kind != .button && model.kind != .toggleButton
+            || model.derived.styleClassTokens.contains("context-menu-only")) {
             view = AnyView(view.modifier(LUIContextMenuModifier(model: model, backend: backend)))
         }
         if model.derived.styleClassTokens.contains("retained-pane") {
@@ -1429,11 +1431,13 @@ private struct LUIContextMenuModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        // Buttons consume their context-menu children as a primary native Menu.
-        // Do not attach a second, long-press menu to the same control.
-        if model.kind == .button || model.kind == .toggleButton {
+        // Buttons normally consume their context-menu children as a primary
+        // native Menu. `context-menu-only` keeps the primary action intact and
+        // attaches the menu only to the platform context-menu gesture.
+        if (model.kind == .button || model.kind == .toggleButton)
+            && !model.derived.styleClassTokens.contains("context-menu-only") {
             content
-        } else if let menuID = model.childData.contextMenuID,
+        } else if model.isEnabled, let menuID = model.childData.contextMenuID,
            let menu = backend.model(id: menuID) {
             #if os(macOS)
             // `.contextMenu` never sees right-clicks that land on Button/Menu
@@ -6260,7 +6264,7 @@ private struct LUIButtonView: View {
 
     @ViewBuilder
     private var button: some View {
-        if let contextMenu {
+        if let contextMenu, !model.derived.styleClassTokens.contains("context-menu-only") {
             Menu {
                 LUINativeMenuActions(model: contextMenu, backend: backend)
             } label: {
