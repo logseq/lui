@@ -5229,7 +5229,10 @@ private struct LUIListItemView: View {
 
     private var selectionBackground: Color {
         if let explicitBackground {
-            return explicitBackground
+            // Non-native rows already paint the explicit background through
+            // their surface modifier; native list rows need it here because
+            // they bypass that modifier.
+            return isNativeListRow ? explicitBackground : .clear
         }
         if isNavigationRow && colorScheme == .light {
             return Color.primary.opacity(0.06)
