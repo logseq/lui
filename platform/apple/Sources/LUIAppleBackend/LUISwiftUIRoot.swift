@@ -937,7 +937,7 @@ private struct LUINodeView: View {
         case .menuTrigger:
             return AnyView(LUIMenuTriggerView(model: model, backend: backend))
         case .listItem:
-            return AnyView(LUIListItemView(model: model, backend: backend))
+            return AnyView(LUIListItemView(model: model, backend: backend, hasNodeSurface: true))
         case .listSection, .listSectionHeader, .listSectionFooter:
             return AnyView(
                 VStack(
@@ -5001,6 +5001,9 @@ private struct LUIListItemView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
     var isNativeListRow = false
+    /// Whether this exact row was instantiated through the node view, which
+    /// applies the shared surface modifier outside `LUIListItemView`.
+    var hasNodeSurface = false
     /// Rows nested inside a parent toggle affordance (e.g. a DisclosureGroup
     /// label) leave taps to the parent so they don't fire twice.
     var suppressesPrimaryAction = false
@@ -5220,7 +5223,21 @@ private struct LUIListItemView: View {
         return isNavigationRow ? 10 : 6
         #endif
     }
+    private var explicitBackground: Color? {
+        LUIThemeColorResolver.color(
+            model.property(.background)?.stringValue,
+            semanticColors: semanticColors
+        )
+    }
+
     private var selectionBackground: Color {
+        if let explicitBackground {
+            // Rows instantiated through the node view already paint the
+            // explicit background in the shared surface modifier. Directly
+            // instantiated rows (native list rows and disclosure children)
+            // need the inner fill because they bypass that modifier.
+            return hasNodeSurface ? .clear : explicitBackground
+        }
         if isNavigationRow && colorScheme == .light {
             return Color.primary.opacity(0.06)
         }

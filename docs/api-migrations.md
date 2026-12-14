@@ -5812,3 +5812,12 @@ platform drag indicator for those sheets. Sheets without the class keep the
 previous automatic indicator behavior, so no source migration is required;
 applications whose design calls for a visible grabber can add the class to the
 sheet's `style_class` tokens.
+
+## Apple list-item selection backgrounds
+
+On Apple platforms, a selected `list_item` with an explicit `background` now
+uses that background instead of the default accent-colored selection fill.
+Unselected rows are unchanged, and rows without an explicit background keep the
+platform-style accent selection. Applications that need custom selected-row
+chrome can drive `background` from the same selected signal used for
+`selected`; no other source migration is required.
