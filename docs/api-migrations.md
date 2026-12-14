@@ -5842,3 +5842,14 @@ clipping as well as Liquid Glass. In particular, equal-width and equal-height
 icon controls with half-height radii render as true circles instead of
 continuous rounded rectangles. Applications already using pill radii get the
 corrected geometry without a source migration.
+
+## Apple AppKit window toolbars
+
+On macOS, hoisted `toolbar` nodes with explicit placements are now installed
+in the containing AppKit `NSWindow` toolbar when the backend is embedded
+through `NSHostingView`. Leading placements are grouped before trailing
+actions, and interactive toolbar children dispatch through the same backend
+press/toggle paths as in-tree controls. Applications that previously embedded
+`toolbar` only for SwiftUI-hosted windows now receive window chrome in plain
+AppKit hosts without source changes; apps that added a host-specific
+`NSToolbar` fallback should remove that duplicate integration.

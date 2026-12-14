@@ -3440,6 +3440,389 @@ private extension LUINodeKind {
     }
 }
 
+#if os(macOS)
+private enum LUIAppKitToolbarEntry: Equatable {
+    case standard(NSToolbarItem.Identifier)
+    case flexibleSpace
+    case child(Int)
+}
+
+private func luiAppKitTintedImage(_ image: NSImage, color: NSColor) -> NSImage {
+    guard let copy = image.copy() as? NSImage else { return image }
+    copy.lockFocus()
+    color.set()
+    NSRect(origin: .zero, size: copy.size).fill(using: .sourceAtop)
+    copy.unlockFocus()
+    copy.isTemplate = false
+    return copy
+}
+
+private final class LUIAppKitCircularToolbarButton: NSButton {
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: 28, height: 28)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let diameter = min(bounds.width, bounds.height)
+        let circle = NSRect(
+            x: bounds.midX - diameter / 2,
+            y: bounds.midY - diameter / 2,
+            width: diameter,
+            height: diameter
+        )
+        NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.18 : 0.12).setFill()
+        NSBezierPath(ovalIn: circle).fill()
+
+        guard let source = image else { return }
+        let image = luiAppKitTintedImage(source, color: .labelColor)
+        let longestSide = max(image.size.width, image.size.height)
+        let scale = longestSide > 0 ? min(1, 15 / longestSide) : 1
+        let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+        let rect = NSRect(
+            x: bounds.midX - size.width / 2,
+            y: bounds.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        )
+        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+    }
+}
+
+@MainActor
+private final class LUIAppKitToolbarButtonTarget: NSObject {
+    weak var backend: LUIAppleBackend?
+    let nodeID: Int
+
+    init(backend: LUIAppleBackend, nodeID: Int) {
+        self.backend = backend
+        self.nodeID = nodeID
+    }
+
+    @objc func performAction() {
+        guard let backend, let model = backend.model(id: nodeID), model.isEnabled else { return }
+        if model.kind == .toggleButton {
+            try? backend.performToggle(node: nodeID, checked: !model.isSelected)
+        } else if model.kind == .toggle {
+            try? backend.performToggle(node: nodeID, checked: !model.isChecked)
+        } else {
+            try? backend.performPress(node: nodeID)
+        }
+    }
+}
+
+@MainActor
+private final class LUIAppKitToolbarAnchorView: NSView {
+    weak var backend: LUIAppleBackend?
+    var model: LUINodeModel?
+    var placement = ""
+    var stamp = 0
+
+    override var intrinsicContentSize: NSSize { .zero }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            LUIAppKitToolbarCoordinator.register(self, in: window)
+        } else {
+            LUIAppKitToolbarCoordinator.unregister(self)
+        }
+    }
+
+    func configure(model: LUINodeModel, backend: LUIAppleBackend, placement: String, stamp: Int) {
+        self.model = model
+        self.backend = backend
+        self.placement = placement
+        self.stamp = stamp
+        if window != nil {
+            LUIAppKitToolbarCoordinator.sync(self)
+        }
+    }
+}
+
+@MainActor
+private final class LUIAppKitToolbarCoordinator: NSObject, NSToolbarDelegate {
+    private struct Contribution {
+        weak var view: LUIAppKitToolbarAnchorView?
+        let order: Int
+    }
+
+    private static var coordinators: [ObjectIdentifier: LUIAppKitToolbarCoordinator] = [:]
+    private static var nextOrder = 0
+
+    private weak var window: NSWindow?
+    private var contributions: [Int: Contribution] = [:]
+    private var targets: [Int: LUIAppKitToolbarButtonTarget] = [:]
+    private var structuralSignature = ""
+
+    private init(window: NSWindow) {
+        self.window = window
+    }
+
+    static func register(_ view: LUIAppKitToolbarAnchorView, in window: NSWindow) {
+        guard let nodeID = view.model?.id else { return }
+        let key = ObjectIdentifier(window)
+        let coordinator = coordinators[key] ?? {
+            let created = LUIAppKitToolbarCoordinator(window: window)
+            coordinators[key] = created
+            return created
+        }()
+        if coordinator.contributions[nodeID] == nil {
+            nextOrder += 1
+            coordinator.contributions[nodeID] = Contribution(view: view, order: nextOrder)
+        } else {
+            coordinator.contributions[nodeID] = Contribution(
+                view: view,
+                order: coordinator.contributions[nodeID]?.order ?? nextOrder
+            )
+        }
+        coordinator.sync()
+    }
+
+    static func unregister(_ view: LUIAppKitToolbarAnchorView) {
+        guard let nodeID = view.model?.id else { return }
+        var emptyKeys: [ObjectIdentifier] = []
+        for (key, coordinator) in coordinators {
+            guard coordinator.contributions[nodeID]?.view === view else { continue }
+            coordinator.contributions.removeValue(forKey: nodeID)
+            if coordinator.contributions.isEmpty {
+                coordinator.window?.toolbar = nil
+                emptyKeys.append(key)
+            } else {
+                coordinator.sync()
+            }
+        }
+        for key in emptyKeys {
+            coordinators.removeValue(forKey: key)
+        }
+    }
+
+    static func sync(_ view: LUIAppKitToolbarAnchorView) {
+        guard let window = view.window else { return }
+        coordinators[ObjectIdentifier(window)]?.sync()
+    }
+
+    private func sync() {
+        contributions = contributions.filter { $0.value.view != nil }
+        guard let window, !contributions.isEmpty else { return }
+        let entries = toolbarEntries()
+        let signature = entries.map { entry -> String in
+            switch entry {
+            case let .standard(identifier): return "standard:\(identifier.rawValue)"
+            case .flexibleSpace: return "flexible"
+            case let .child(id): return "child:\(id)"
+            }
+        }.joined(separator: "|")
+        if signature != structuralSignature || window.toolbar == nil {
+            structuralSignature = signature
+            installToolbar(in: window)
+        } else if let toolbar = window.toolbar {
+            refreshItems(in: toolbar)
+        }
+    }
+
+    private func placementRank(_ placement: String) -> Int {
+        switch placement {
+        case "navigation": return 0
+        case "automatic": return 1
+        case "principal": return 2
+        case "secondary-action": return 3
+        case "status": return 4
+        case "primary-action": return 20
+        case "confirmation-action": return 21
+        case "cancellation-action": return 22
+        case "destructive-action": return 23
+        default: return 10
+        }
+    }
+
+    private func toolbarEntries() -> [LUIAppKitToolbarEntry] {
+        let ordered = contributions.values.compactMap { contribution -> LUIAppKitToolbarAnchorView? in
+            contribution.view
+        }.sorted { lhs, rhs in
+            let lhsOrder = contributions[lhs.model?.id ?? -1]?.order ?? 0
+            let rhsOrder = contributions[rhs.model?.id ?? -1]?.order ?? 0
+            let lhsRank = placementRank(lhs.placement)
+            let rhsRank = placementRank(rhs.placement)
+            return lhsRank == rhsRank ? lhsOrder < rhsOrder : lhsRank < rhsRank
+        }
+        var leading: [LUIAppKitToolbarEntry] = []
+        var middle: [LUIAppKitToolbarEntry] = []
+        var trailing: [LUIAppKitToolbarEntry] = []
+        var usesNavigation = false
+        for anchor in ordered {
+            guard let model = anchor.model else { continue }
+            let childEntries: [LUIAppKitToolbarEntry] = model.children.map { childID in
+                if anchor.backend?.model(id: childID)?.kind == .spacer {
+                    return .flexibleSpace
+                }
+                return .child(childID)
+            }
+            switch anchor.placement {
+            case "navigation":
+                usesNavigation = true
+                leading.append(contentsOf: childEntries)
+            case "automatic", "principal", "secondary-action", "status":
+                leading.append(contentsOf: childEntries)
+            case "primary-action", "confirmation-action", "cancellation-action", "destructive-action":
+                trailing.append(contentsOf: childEntries)
+            default:
+                middle.append(contentsOf: childEntries)
+            }
+        }
+        var entries: [LUIAppKitToolbarEntry] = []
+        if usesNavigation {
+            entries.append(.standard(.sidebarTrackingSeparator))
+        }
+        entries.append(contentsOf: leading)
+        entries.append(contentsOf: middle)
+        if !trailing.isEmpty {
+            entries.append(.flexibleSpace)
+            entries.append(contentsOf: trailing)
+        }
+        return entries
+    }
+
+    private func installToolbar(in window: NSWindow) {
+        let toolbar = NSToolbar(identifier: NSToolbar.Identifier("lui.window.toolbar"))
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarEntries().compactMap { entry in
+            switch entry {
+            case let .standard(identifier): return identifier
+            case .flexibleSpace: return .flexibleSpace
+            case let .child(id): return NSToolbarItem.Identifier("lui.toolbar.child.\(id)")
+            }
+        }
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        if itemIdentifier == .flexibleSpace || itemIdentifier == .sidebarTrackingSeparator {
+            return nil
+        }
+        guard let childID = Self.childID(from: itemIdentifier),
+              let backend = backend(for: childID) else { return nil }
+        let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+        configure(item, childID: childID, backend: backend)
+        return item
+    }
+
+    private func refreshItems(in toolbar: NSToolbar) {
+        for item in toolbar.items {
+            guard let childID = Self.childID(from: item.itemIdentifier),
+                  let backend = backend(for: childID) else { continue }
+            configure(item, childID: childID, backend: backend)
+        }
+    }
+
+    private static func childID(from identifier: NSToolbarItem.Identifier) -> Int? {
+        let prefix = "lui.toolbar.child."
+        guard identifier.rawValue.hasPrefix(prefix) else { return nil }
+        return Int(identifier.rawValue.dropFirst(prefix.count))
+    }
+
+    private func backend(for childID: Int) -> LUIAppleBackend? {
+        for contribution in contributions.values {
+            guard let view = contribution.view,
+                  let backend = view.backend,
+                  let model = view.model,
+                  model.children.contains(childID) else { continue }
+            return backend
+        }
+        return nil
+    }
+
+    private func configure(_ item: NSToolbarItem, childID: Int, backend: LUIAppleBackend) {
+        guard let model = backend.model(id: childID) else { return }
+        let label = model.accessibilityLabel(in: backend)
+            ?? (!model.text.isEmpty ? model.text : model.buttonIconName)
+        item.label = label
+        item.paletteLabel = label
+        item.toolTip = label
+        item.isEnabled = model.isEnabled
+        item.image = nil
+        item.view = nil
+        item.title = ""
+
+        let target = targets[childID] ?? {
+            let created = LUIAppKitToolbarButtonTarget(backend: backend, nodeID: childID)
+            targets[childID] = created
+            return created
+        }()
+        item.target = target
+        item.action = #selector(LUIAppKitToolbarButtonTarget.performAction)
+
+        if (model.kind == .button || model.kind == .toggleButton),
+           case let .systemName(name) = backend.iconSource(for: model.buttonIconName),
+           !model.buttonIconName.isEmpty,
+           let symbol = NSImage(systemSymbolName: name, accessibilityDescription: label) {
+            let button = LUIAppKitCircularToolbarButton()
+            button.isBordered = false
+            button.title = ""
+            button.image = symbol.withSymbolConfiguration(
+                NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+            )
+            button.target = target
+            button.action = #selector(LUIAppKitToolbarButtonTarget.performAction)
+            button.isEnabled = model.isEnabled
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+            item.view = button
+        } else {
+            // Menus, text-only buttons, fields and binary controls keep their
+            // native LUI representation. Substituting a toolbar title or a
+            // press target here would discard the control's own behavior.
+            let hosted = NSHostingView(
+                rootView: LUIAnyNodeView(nodeID: childID, backend: backend)
+                    .equatable()
+                    .environment(\.luiInHoistedToolbar, true)
+            )
+            item.view = hosted
+            if let width = model.surfaceWidth {
+                hosted.widthAnchor.constraint(equalToConstant: CGFloat(width)).isActive = true
+            }
+            if let height = model.surfaceHeight {
+                hosted.heightAnchor.constraint(equalToConstant: CGFloat(height)).isActive = true
+            }
+        }
+    }
+}
+
+private struct LUIAppKitToolbarAnchor: NSViewRepresentable {
+    let model: LUINodeModel
+    let backend: LUIAppleBackend
+    let placement: String
+    let stamp: Int
+
+    func makeNSView(context: Context) -> LUIAppKitToolbarAnchorView {
+        let view = LUIAppKitToolbarAnchorView()
+        view.configure(model: model, backend: backend, placement: placement, stamp: stamp)
+        return view
+    }
+
+    func updateNSView(_ view: LUIAppKitToolbarAnchorView, context: Context) {
+        view.configure(model: model, backend: backend, placement: placement, stamp: stamp)
+    }
+
+    static func dismantleNSView(_ view: LUIAppKitToolbarAnchorView, coordinator: ()) {
+        LUIAppKitToolbarCoordinator.unregister(view)
+    }
+}
+#endif
+
 private struct LUIToolbarView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -3463,16 +3846,28 @@ private struct LUIToolbarView: View {
             // macOS has no bottom bar — fall back to the inline toolbar.
             inlineContent
             #endif
-        } else if let resolved = Self.toolbarPlacement(placement!) {
-            // Hoist children into the platform chrome at the resolved
-            // placement (navigation bar on iOS, window toolbar on macOS).
-            if #available(iOS 26.0, macOS 26.0, *) {
+        } else if Self.toolbarPlacement(placement!) != nil {
+            #if os(macOS)
+            // NSHostingView-backed AppKit windows do not resolve SwiftUI
+            // `.toolbar` modifiers into window chrome. Install the items in
+            // the containing window's NSToolbar instead.
+            LUIAppKitToolbarAnchor(
+                model: model,
+                backend: backend,
+                placement: placement!,
+                stamp: model.subtreeStamp
+            )
+            .frame(width: 0, height: 0)
+            #else
+            // Hoist children into the platform navigation chrome.
+            if #available(iOS 26.0, *) {
                 LUIToolbarGroupAnchor(
-                    model: model, backend: backend, placement: resolved,
+                    model: model, backend: backend, placement: Self.toolbarPlacement(placement!)!,
                     singleItem: placement == "navigation")
             } else {
                 inlineContent
             }
+            #endif
         } else {
             inlineContent
         }
