@@ -1,5 +1,24 @@
 # LUI API migration guide
 
+### Apple button context-menu-only opt-in
+
+Apple buttons normally consume a `context-menu` child as their primary native
+`Menu`. Adding the existing `context-menu-only` style class now keeps the
+button's primary `press` action intact and attaches the menu only to the
+platform context-menu gesture (right-click or Control-click on macOS, and the
+standard context-menu interaction on iOS). Use this for rows whose primary
+click selects an item but whose secondary click exposes additional actions:
+
+```ocaml
+button ~style_class:"context-menu-only" ~on_press:select
+  [ context_menu [ context_menu_item ~text:"Use skill" ~on_press:use_skill () ]
+  ; row [ text ~value:title [] ]
+  ]
+```
+
+Buttons without the style class keep the previous primary-menu behavior and
+need no migration.
+
 ### Apple navigation sheet sizing
 
 Apple navigation-style sheets now honor the existing `width` and `height`
