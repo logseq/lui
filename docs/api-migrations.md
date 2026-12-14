@@ -5833,3 +5833,12 @@ node. Other text areas keep the platform default style.
 macOS 26 edge-inset nodes now use the same `safeAreaBar` and soft scroll-edge
 treatment as iOS 26 when pinned to the top or bottom. Earlier macOS versions
 continue to use plain safe-area insets.
+
+## Apple pill surfaces
+
+On Apple platforms, a surface whose `corner_radius` is at least half of its
+explicit height now uses capsule geometry for solid backgrounds, borders and
+clipping as well as Liquid Glass. In particular, equal-width and equal-height
+icon controls with half-height radii render as true circles instead of
+continuous rounded rectangles. Applications already using pill radii get the
+corrected geometry without a source migration.

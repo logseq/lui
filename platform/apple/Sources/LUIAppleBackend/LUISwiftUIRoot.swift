@@ -9195,9 +9195,13 @@ private struct LUISurfaceModifier: ViewModifier {
             model.property(.cornerRadius)?.intValue ?? (isSurface ? 12 : (isTabs ? 8 : 0))
         )
         let borderWidth = CGFloat(model.property(.borderWidth)?.intValue ?? (isSurface ? 1 : 0))
+        let isPill = LUIGlassShapePolicy.isPill(
+            cornerRadius: radius,
+            height: model.surfaceHeight.map(CGFloat.init)
+        )
         let shape: AnyShape = model.kind == .avatar
             ? AnyShape(Circle())
-            : AnyShape(RoundedRectangle(cornerRadius: radius))
+            : isPill ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: radius))
         let backgroundName = model.property(.background)?.stringValue
         let background = color(backgroundName) ??
             defaultBackground(isSurface: isSurface, isTabs: isTabs)
