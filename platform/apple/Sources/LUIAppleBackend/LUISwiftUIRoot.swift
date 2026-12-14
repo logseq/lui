@@ -2231,10 +2231,18 @@ private struct LUIEdgeInsetView: View {
                         }
                 }
                 #else
-                content
-                    .safeAreaInset(edge: .bottom, spacing: spacing) {
-                        pinnedRegion
-                    }
+                if #available(macOS 26.0, *) {
+                    content
+                        .safeAreaBar(edge: .bottom, spacing: spacing) {
+                            pinnedRegion
+                        }
+                        .scrollEdgeEffectStyle(.soft, for: .bottom)
+                } else {
+                    content
+                        .safeAreaInset(edge: .bottom, spacing: spacing) {
+                            pinnedRegion
+                        }
+                }
                 #endif
             } else {
                 #if os(iOS)
@@ -2251,10 +2259,18 @@ private struct LUIEdgeInsetView: View {
                         }
                 }
                 #else
-                content
-                    .safeAreaInset(edge: .top, spacing: spacing) {
-                        pinnedRegion
-                    }
+                if #available(macOS 26.0, *) {
+                    content
+                        .safeAreaBar(edge: .top, spacing: spacing) {
+                            pinnedRegion
+                        }
+                        .scrollEdgeEffectStyle(.soft, for: .top)
+                } else {
+                    content
+                        .safeAreaInset(edge: .top, spacing: spacing) {
+                            pinnedRegion
+                        }
+                }
                 #endif
             }
         }
@@ -8426,8 +8442,14 @@ private struct LUITextControlView: View {
         // can leave a focused control unaware of authoritative model updates.
         let wireText = model.text
         let draftBaseline = draftState.text
+        let composerInput = LUITextControlVisualPolicy.usesComposerPlaceholder(
+            kind: model.kind,
+            styleClass: model.derived.styleClass
+        )
         Group {
             if grouped || isNativeFormRow {
+                field.textFieldStyle(.plain)
+            } else if composerInput {
                 field.textFieldStyle(.plain)
             } else if model.kind == .searchField || model.kind == .textarea {
                 field
