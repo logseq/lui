@@ -3500,7 +3500,9 @@ private final class LUIAppKitToolbarButtonTarget: NSObject {
 
     @objc func performAction() {
         guard let backend, let model = backend.model(id: nodeID), model.isEnabled else { return }
-        if model.kind == .toggleButton || model.kind == .toggle {
+        if model.kind == .toggleButton {
+            try? backend.performToggle(node: nodeID, checked: !model.isSelected)
+        } else if model.kind == .toggle {
             try? backend.performToggle(node: nodeID, checked: !model.isChecked)
         } else {
             try? backend.performPress(node: nodeID)
