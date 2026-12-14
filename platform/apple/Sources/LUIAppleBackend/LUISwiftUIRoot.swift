@@ -5220,7 +5220,17 @@ private struct LUIListItemView: View {
         return isNavigationRow ? 10 : 6
         #endif
     }
+    private var explicitBackground: Color? {
+        LUIThemeColorResolver.color(
+            model.property(.background)?.stringValue,
+            semanticColors: semanticColors
+        )
+    }
+
     private var selectionBackground: Color {
+        if let explicitBackground {
+            return explicitBackground
+        }
         if isNavigationRow && colorScheme == .light {
             return Color.primary.opacity(0.06)
         }
