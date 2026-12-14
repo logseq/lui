@@ -3765,7 +3765,8 @@ private final class LUIAppKitToolbarCoordinator: NSObject, NSToolbarDelegate {
         item.target = target
         item.action = #selector(LUIAppKitToolbarButtonTarget.performAction)
 
-        if case let .systemName(name) = backend.iconSource(for: model.buttonIconName),
+        if (model.kind == .button || model.kind == .toggleButton),
+           case let .systemName(name) = backend.iconSource(for: model.buttonIconName),
            !model.buttonIconName.isEmpty,
            let symbol = NSImage(systemSymbolName: name, accessibilityDescription: label) {
             let button = LUIAppKitCircularToolbarButton()
@@ -3780,7 +3781,10 @@ private final class LUIAppKitToolbarCoordinator: NSObject, NSToolbarDelegate {
             button.toolTip = label
             button.setAccessibilityLabel(label)
             item.view = button
-        } else if model.text.isEmpty {
+        } else {
+            // Menus, text-only buttons, fields and binary controls keep their
+            // native LUI representation. Substituting a toolbar title or a
+            // press target here would discard the control's own behavior.
             let hosted = NSHostingView(
                 rootView: LUIAnyNodeView(nodeID: childID, backend: backend)
                     .equatable()
@@ -3793,8 +3797,6 @@ private final class LUIAppKitToolbarCoordinator: NSObject, NSToolbarDelegate {
             if let height = model.surfaceHeight {
                 hosted.heightAnchor.constraint(equalToConstant: CGFloat(height)).isActive = true
             }
-        } else {
-            item.title = model.text
         }
     }
 }
