@@ -1437,7 +1437,7 @@ private struct LUIContextMenuModifier: ViewModifier {
         if (model.kind == .button || model.kind == .toggleButton)
             && !model.derived.styleClassTokens.contains("context-menu-only") {
             content
-        } else if let menuID = model.childData.contextMenuID,
+        } else if model.isEnabled, let menuID = model.childData.contextMenuID,
            let menu = backend.model(id: menuID) {
             #if os(macOS)
             // `.contextMenu` never sees right-clicks that land on Button/Menu
