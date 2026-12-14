@@ -1,5 +1,12 @@
 # LUI API migration guide
 
+### Apple navigation sheet sizing
+
+Apple navigation-style sheets now honor the existing `width` and `height`
+properties consistently with plain sheets. Applications that already pass
+explicit dimensions no longer receive an intrinsic-height collapsed sheet on
+macOS; omitting the properties preserves the previous platform-sized behavior.
+
 ### Native text caret and composer placeholder colors
 
 Apple text controls now use the theme `ring` color (falling back to `primary`
