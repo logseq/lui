@@ -5821,3 +5821,15 @@ Unselected rows are unchanged, and rows without an explicit background keep the
 platform-style accent selection. Applications that need custom selected-row
 chrome can drive `background` from the same selected signal used for
 `selected`; no other source migration is required.
+
+## Apple composer text fields
+
+`textarea` nodes with the existing `composer-input` style class now use a plain
+Apple text field on every Apple platform. This removes the default rounded
+macOS field chrome that conflicted with the composer-owned glass surface;
+applications should continue drawing composer backgrounds on the enclosing
+node. Other text areas keep the platform default style.
+
+macOS 26 edge-inset nodes now use the same `safeAreaBar` and soft scroll-edge
+treatment as iOS 26 when pinned to the top or bottom. Earlier macOS versions
+continue to use plain safe-area insets.
