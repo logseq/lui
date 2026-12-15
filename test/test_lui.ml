@@ -1632,6 +1632,39 @@ let test_typed_callback_dispatch () =
     (!values = [0.5; 0.75]);
   drive_dispose s
 
+let test_extension_float_events_accept_whole_numbers () =
+  let open Lui_protocol in
+  let registry = Lui_extension.registry () in
+  Lui_extension.register_component registry
+    (Lui_extension.component "float-probe" [generic_profile ()] false [] []
+       [ Lui_extension.event "changed"
+           [ Lui_extension.event_field "ratio" Lui_extension.FloatScalar true ] ]);
+  Lui_extension.freeze registry;
+  let node = ref None and received = ref None in
+  let session =
+    drive_mount ~registry ~initial:() ~reducer:(fun model () -> model)
+      ~view:(fun _ _ _ ->
+        Lui_elements.custom (fun context parent ->
+          let extension = Lui_ui.extension context "float-probe" in
+          Lui_ui.on_event context extension (function
+            | ExtensionEvent (_, _, _, values) ->
+              received := String_map.find_opt "ratio" values
+            | _ -> ());
+          Option.iter (fun parent -> Lui_ui.append context parent extension) parent;
+          node := Some extension;
+          extension))
+      ()
+  in
+  drive_send session
+    (ExtensionEvent
+       (Option.get !node, "float-probe", "changed",
+        String_map.of_list [ "ratio", IntValue 1 ]));
+  drive_flush session;
+  Alcotest.(check (option (float 0.001))) "whole float wire value is normalized"
+    (Some 1.)
+    (match !received with Some (FloatValue value) -> Some value | _ -> None);
+  drive_dispose session
+
 let test_pointer_events () =
   let open Lui_protocol in
   let detail =
@@ -6331,6 +6364,46 @@ let test_actions () =
       (agent (op "prop" ~fields:[ ("selector", "kind:checkbox"); ("name", "checked") ]))
       "\"value\":true")
 
+let test_extension_float_events_accept_whole_numbers () =
+  let open Lui_protocol in
+  let registry = Lui_extension.registry () in
+  Lui_extension.register_component registry
+    (Lui_extension.component "float-probe" [generic_profile ()] false [] []
+       [ Lui_extension.event "changed"
+           [ Lui_extension.event_field "ratio" Lui_extension.FloatScalar true ] ]);
+  Lui_extension.freeze registry;
+  let received = ref None in
+  let view _context _source _send =
+    Lui_elements.custom (fun context parent ->
+      let extension = Lui_ui.extension context "float-probe" in
+      Lui_ui.on_event context extension (function
+        | ExtensionEvent (_, _, _, values) ->
+          received := String_map.find_opt "ratio" values
+        | _ -> ());
+      Option.iter (fun parent -> Lui_ui.append context parent extension) parent;
+      extension)
+  in
+  let session =
+    Drive.Session.mount ~registry ~profile:(generic_profile ())
+      ~initial:() ~reducer:(fun model () -> model) ~view ()
+  in
+  Fun.protect ~finally:(fun () -> Drive.Session.dispose session) (fun () ->
+    let target = Lui_agent.app_target ~host:"test" session.Drive.Session.app in
+    let agent = Lui_agent.handle target in
+    let reply =
+      agent
+        (request
+           [ "op", "\"ext\"";
+             "selector", "\"ext:float-probe\"";
+             "identifier", "\"float-probe\"";
+             "name", "\"changed\"";
+             "fields", Lui_wire.quoted "{\"ratio\":1}" ])
+    in
+    ok "whole float extension event" reply;
+    Alcotest.(check (option (float 0.001))) "agent event is normalized"
+      (Some 1.)
+      (match !received with Some (FloatValue value) -> Some value | _ -> None))
+
 let test_rejections_change_nothing () =
   with_gallery (fun session agent ->
     let before = Model.(session |> Drive.Session.read_model |> fun m -> m.count) in
@@ -6417,6 +6490,8 @@ let tests =
   [ Alcotest.test_case "hello advertises the protocol" `Quick test_hello;
     Alcotest.test_case "tree, dump, find and prop" `Quick test_queries;
     Alcotest.test_case "actions dispatch through the runtime" `Quick test_actions;
+    Alcotest.test_case "extension whole float events" `Quick
+      test_extension_float_events_accept_whole_numbers;
     Alcotest.test_case "rejected requests change nothing" `Quick test_rejections_change_nothing;
     Alcotest.test_case "selectors match Drive's" `Quick test_selector_parity;
     Alcotest.test_case "native bridge entry" `Quick test_native_bridge ]
@@ -6648,6 +6723,8 @@ let () =
           Alcotest.test_case "pointer events" `Quick test_pointer_events;
           Alcotest.test_case "typed event payload decoders" `Quick test_typed_event_decoders;
           Alcotest.test_case "typed callback dispatch and malformed payloads" `Quick test_typed_callback_dispatch;
+          Alcotest.test_case "extension whole float events" `Quick
+            test_extension_float_events_accept_whole_numbers;
           Alcotest.test_case "pointer dispatch" `Quick test_pointer_dispatch;
           Alcotest.test_case "pixel split echoes" `Quick test_split_pixel_echoes;
           Alcotest.test_case "value echoes dropped" `Quick
