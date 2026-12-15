@@ -3852,6 +3852,9 @@ private final class LUIAppKitToolbarCoordinator: NSObject, NSToolbarDelegate {
             button.isEnabled = model.isEnabled
             button.toolTip = label
             button.setAccessibilityLabel(label)
+            if let identifier = model.accessibilityIdentifier(in: backend) {
+                button.setAccessibilityIdentifier(identifier)
+            }
             item.view = button
         } else {
             // Menus, text-only buttons, fields and binary controls keep their
