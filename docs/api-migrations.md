@@ -18,8 +18,10 @@ Extension event fields declared with `FloatScalar` now accept wire integer
 values that represent whole numbers. Native JSON decoders commonly decode a
 whole numeric value such as `1` as an integer even when the schema declares a
 float; the runtime normalizes those values to `FloatValue` before validating
-or dispatching the event. Fractional and non-numeric payload validation is
-unchanged, so applications and extensions need no migration.
+or dispatching the event. For example, a wire payload `{"ratio":1}` for a
+required `FloatScalar` field is delivered as `FloatValue 1.0`; fractional and
+non-numeric payload validation is unchanged, so applications and extensions
+need no migration.
 
 ### Apple menu trigger label styling
 
