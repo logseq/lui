@@ -818,7 +818,8 @@ private struct LUINodeView: View {
             if !LUIUnmodifiedNodePolicy.bypassesSurface(kind: model.kind) && model.kind != .resizable {
                 view = AnyView(view.modifier(LUISurfaceModifier(model: model, backend: backend)))
             }
-            if model.accessibilityLabel(in: backend) != nil || model.accessibilityIdentifier(in: backend) != nil {
+            if model.kind != .button && model.kind != .toggleButton
+                && (model.accessibilityLabel(in: backend) != nil || model.accessibilityIdentifier(in: backend) != nil) {
                 view = AnyView(view.modifier(LUIAccessibilityModifier(model: model, backend: backend)))
             }
             if model.supportsAppear {
@@ -6109,9 +6110,10 @@ private struct LUIButtonView: View {
 
     var body: some View {
         sizedButton
-            .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: model.accessibilityLabel(in: backend)
                 ?? (model.text.isEmpty ? model.buttonIconName : model.text)))
+            .accessibilityHint(Text(verbatim: model.accessibilityHint(in: backend) ?? ""))
+            .accessibilityIdentifier(model.accessibilityIdentifier(in: backend) ?? "")
             .disabled(!model.isEnabled)
             #if os(macOS)
             .focusable()
@@ -6344,6 +6346,7 @@ private struct LUIButtonView: View {
 
     private var buttonLabel: some View {
         label
+            .accessibilityHidden(true)
             .font(
                 LUIButtonVisualPolicy.usesCaptionLabel(
                     styleClass: model.derived.styleClass
