@@ -12,6 +12,15 @@ declared identifier and label. Applications need no migration; identifiers
 that previously resolved to a non-pressable container now resolve to the
 button control itself.
 
+### Whole-number extension float event values
+
+Extension event fields declared with `FloatScalar` now accept wire integer
+values that represent whole numbers. Native JSON decoders commonly decode a
+whole numeric value such as `1` as an integer even when the schema declares a
+float; the runtime normalizes those values to `FloatValue` before validating
+or dispatching the event. Fractional and non-numeric payload validation is
+unchanged, so applications and extensions need no migration.
+
 ### Apple menu trigger label styling
 
 Apple `menu`/`menu-trigger` labels now honor the existing `caption` and

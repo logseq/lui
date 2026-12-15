@@ -2674,19 +2674,48 @@ let event_is_value_echo application node event =
     | None -> value = 0.0)
   | _ -> false
 
-let dispatch application event =
-  let node = canonical_node application (event_node event) in
+let normalize_extension_event schema event =
+  match event with
+  | ExtensionEvent (event_node, identifier, name, values) ->
+    (match Lui_extension.event_schema schema name with
+    | Some event_schema ->
+      let values =
+        String_map.mapi
+          (fun field_name value ->
+             match
+               Lui_extension.event_field_schema event_schema field_name, value
+             with
+             | Some field, IntValue number
+               when field.Lui_extension.extension_event_field_kind =
+                    Lui_extension.FloatScalar ->
+               FloatValue (float_of_int number)
+             | _ -> value)
+          values
+      in
+      ExtensionEvent (event_node, identifier, name, values)
+    | None -> event)
+  | _ -> event
+
+let dispatch application incoming_event =
+  let node = canonical_node application (event_node incoming_event) in
   if not (node_live application node) then
     (* a DOM element can receive an in-flight event after being unmounted
        mid-dispatch (e.g. a capture-phase handler re-renders); ignore it *)
     false
   else
+    let extension_schema, event =
+      match incoming_event with
+      | ExtensionEvent (_, identifier, _, _) ->
+        let schema = require_extension_schema application node in
+        if identifier <> schema.extension_identifier then
+          invalid_arg "extension event identifier mismatch";
+        (Some schema, normalize_extension_event schema incoming_event)
+      | _ -> (None, incoming_event)
+    in
     let suppressed =
       match event with
-    | ExtensionEvent (_event_node, identifier, name, values) ->
-      let extension_schema = require_extension_schema application node in
-      if identifier <> extension_schema.extension_identifier then
-        invalid_arg "extension event identifier mismatch";
+    | ExtensionEvent (_event_node, _identifier, name, values) ->
+      let extension_schema = Option.get extension_schema in
       if
         not
           (Lui_extension.event_payload_supported extension_schema name

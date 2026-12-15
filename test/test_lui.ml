@@ -1632,6 +1632,39 @@ let test_typed_callback_dispatch () =
     (!values = [0.5; 0.75]);
   drive_dispose s
 
+let test_extension_float_events_accept_whole_numbers () =
+  let open Lui_protocol in
+  let registry = Lui_extension.registry () in
+  Lui_extension.register_component registry
+    (Lui_extension.component "float-probe" [generic_profile ()] false [] []
+       [ Lui_extension.event "changed"
+           [ Lui_extension.event_field "ratio" Lui_extension.FloatScalar true ] ]);
+  Lui_extension.freeze registry;
+  let node = ref None and received = ref None in
+  let session =
+    drive_mount ~registry ~initial:() ~reducer:(fun model () -> model)
+      ~view:(fun _ _ _ ->
+        Lui_elements.custom (fun context parent ->
+          let extension = Lui_ui.extension context "float-probe" in
+          Lui_ui.on_event context extension (function
+            | ExtensionEvent (_, _, _, values) ->
+              received := String_map.find_opt "ratio" values
+            | _ -> ());
+          Option.iter (fun parent -> Lui_ui.append context parent extension) parent;
+          node := Some extension;
+          extension))
+      ()
+  in
+  drive_send session
+    (ExtensionEvent
+       (Option.get !node, "float-probe", "changed",
+        String_map.of_list [ "ratio", IntValue 1 ]));
+  drive_flush session;
+  Alcotest.(check (option (float 0.001))) "whole float wire value is normalized"
+    (Some 1.)
+    (match !received with Some (FloatValue value) -> Some value | _ -> None);
+  drive_dispose session
+
 let test_pointer_events () =
   let open Lui_protocol in
   let detail =
@@ -6648,6 +6681,8 @@ let () =
           Alcotest.test_case "pointer events" `Quick test_pointer_events;
           Alcotest.test_case "typed event payload decoders" `Quick test_typed_event_decoders;
           Alcotest.test_case "typed callback dispatch and malformed payloads" `Quick test_typed_callback_dispatch;
+          Alcotest.test_case "extension whole float events" `Quick
+            test_extension_float_events_accept_whole_numbers;
           Alcotest.test_case "pointer dispatch" `Quick test_pointer_dispatch;
           Alcotest.test_case "pixel split echoes" `Quick test_split_pixel_echoes;
           Alcotest.test_case "value echoes dropped" `Quick
