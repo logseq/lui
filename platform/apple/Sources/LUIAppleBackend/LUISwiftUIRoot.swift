@@ -104,8 +104,10 @@ final class LUIModalPresentationStore {
         dialogActionID = id
     }
 
-    func dismissDialogFromPresentation() -> Int? {
-        guard let presentedID = item?.id else { return nil }
+    func dismissDialogFromPresentation(expectedID: Int? = nil) -> Int? {
+        guard let presentation = item,
+              expectedID == nil || presentation.id == expectedID else { return nil }
+        let presentedID = presentation.id
         pendingDismissalID = presentedID
         item = nil
         if dialogActionID == presentedID {
@@ -115,8 +117,10 @@ final class LUIModalPresentationStore {
         return presentedID
     }
 
-    func dismissNestedDialog(parentSheetID: Int) -> Int? {
-        guard let presentation = nestedDialogs.removeValue(forKey: parentSheetID) else { return nil }
+    func dismissNestedDialog(parentSheetID: Int, expectedID: Int? = nil) -> Int? {
+        guard let presentation = nestedDialogs[parentSheetID],
+              expectedID == nil || presentation.id == expectedID else { return nil }
+        nestedDialogs.removeValue(forKey: parentSheetID)
         pendingNestedDialogDismissalIDs.insert(presentation.id)
         if dialogActionID == presentation.id {
             dialogActionID = nil
@@ -363,11 +367,14 @@ private struct LUIDialogPresentationModifier: ViewModifier {
         return item
     }
 
-    private func dismissDialogFromPresentation() -> Int? {
+    private func dismissDialogFromPresentation(expectedID: Int?) -> Int? {
         if let parentSheetID {
-            return backend.modalPresentation.dismissNestedDialog(parentSheetID: parentSheetID)
+            return backend.modalPresentation.dismissNestedDialog(
+                parentSheetID: parentSheetID,
+                expectedID: expectedID
+            )
         }
-        return backend.modalPresentation.dismissDialogFromPresentation()
+        return backend.modalPresentation.dismissDialogFromPresentation(expectedID: expectedID)
     }
 
     private var usesCustomSurface: Bool {
@@ -379,11 +386,12 @@ private struct LUIDialogPresentationModifier: ViewModifier {
     }
 
     private var customSurfaceBinding: Binding<Bool> {
-        Binding(
+        let presentedID = dialogPresentation?.id
+        return Binding(
             get: { usesCustomSurface },
             set: { isPresented in
                 guard !isPresented,
-                      let nodeID = dismissDialogFromPresentation()
+                      let nodeID = dismissDialogFromPresentation(expectedID: presentedID)
                 else { return }
                 try? backend.performDismiss(node: nodeID)
             }
@@ -395,7 +403,8 @@ private struct LUIDialogPresentationModifier: ViewModifier {
     }
 
     private func dialogBinding(for style: LUIDialogPresentationStyle) -> Binding<Bool> {
-        Binding(
+        let presentedID = dialogPresentation?.id
+        return Binding(
             get: {
                 guard let presentation = dialogPresentation,
                       !backend.modalPresentation.isSynchronizingActiveClear,
@@ -406,7 +415,7 @@ private struct LUIDialogPresentationModifier: ViewModifier {
             },
             set: { isPresented in
                 guard !isPresented,
-                      let nodeID = dismissDialogFromPresentation()
+                      let nodeID = dismissDialogFromPresentation(expectedID: presentedID)
                 else { return }
                 try? backend.performDismiss(node: nodeID)
             }
@@ -526,9 +535,12 @@ private struct LUIDialogActions: View {
 
     private func dismissDialog() {
         if let parentSheetID {
-            _ = backend.modalPresentation.dismissNestedDialog(parentSheetID: parentSheetID)
+            _ = backend.modalPresentation.dismissNestedDialog(
+                parentSheetID: parentSheetID,
+                expectedID: presentation.id
+            )
         } else {
-            _ = backend.modalPresentation.dismissDialogFromPresentation()
+            _ = backend.modalPresentation.dismissDialogFromPresentation(expectedID: presentation.id)
         }
     }
 

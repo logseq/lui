@@ -56,5 +56,22 @@ struct LUIModalAdmissionTests {
         #expect(backend.modalPresentation.item?.id == 2)
         #expect(backend.modalPresentation.nestedDialogs[2]?.id == 4)
         #expect(backend.virtualPresentationIDs == [2, 4])
+
+        try backend.apply(json: """
+        {"generation":2,"ops":[
+          {"op":"remove-child","parent":3,"child":4},
+          {"op":"detach-subtree","id":4},
+          {"op":"create-node","id":6,"kind":"dialog"},
+          {"op":"create-node","id":7,"kind":"button"},
+          {"op":"set-prop","id":6,"property":"text","value":"Replacement"},
+          {"op":"set-prop","id":7,"property":"text","value":"Confirm"},
+          {"op":"insert-child","parent":6,"child":7,"index":0},
+          {"op":"insert-child","parent":3,"child":6,"index":0}
+        ]}
+        """)
+        #expect(backend.modalPresentation.item?.id == 2)
+        #expect(backend.modalPresentation.nestedDialogs[2]?.id == 6)
+        #expect(backend.modalPresentation.dismissNestedDialog(parentSheetID: 2, expectedID: 4) == nil)
+        #expect(backend.modalPresentation.nestedDialogs[2]?.id == 6)
     }
 }
