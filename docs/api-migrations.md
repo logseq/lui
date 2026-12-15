@@ -4,11 +4,13 @@
 
 Apple `button` and `toggle-button` nodes now apply `accessibility-label`,
 `accessibility-hint`, and `accessibility-identifier` directly to the native
-control instead of to an outer accessibility container. Visual label children
-are hidden as separate accessibility elements, so assistive technologies and
-UI automation see one pressable button with the declared identifier and label.
-Applications need no migration; identifiers that previously resolved to a
-non-pressable container now resolve to the button control itself.
+control instead of to an outer accessibility container. Navigation-form sheet
+actions extracted into the native toolbar follow the same ownership rule.
+Visual label children are hidden as separate accessibility elements, so
+assistive technologies and UI automation see one pressable button with the
+declared identifier and label. Applications need no migration; identifiers
+that previously resolved to a non-pressable container now resolve to the
+button control itself.
 
 ### Apple menu trigger label styling
 
