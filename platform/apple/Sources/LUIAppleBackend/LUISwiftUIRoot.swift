@@ -5455,33 +5455,11 @@ private struct LUIMenuItemForegroundModifier: ViewModifier {
             : LUIThemeColorPolicy.menuItemTextForegroundName(
                 destructive: destructive
             )
-        if let semantic = semanticColors[name.lowercased()] {
-            return semantic
-        }
-        if let hex = hexColor(name) {
-            return hex
-        }
-        return switch name.lowercased() {
-        case "red", "error-foreground": .red
-        case "accent": .accentColor
-        case "blue": .blue
-        case "green", "success-foreground": .green
-        case "warning-foreground": .orange
-        case "secondary", "muted-foreground": .secondary
-        default: .primary
-        }
-    }
-
-    private func hexColor(_ name: String) -> Color? {
-        let value = name.hasPrefix("#") ? String(name.dropFirst()) : name
-        guard value.count == 6, let rgb = UInt64(value, radix: 16) else {
-            return nil
-        }
-        return Color(
-            red: Double((rgb >> 16) & 0xff) / 255.0,
-            green: Double((rgb >> 8) & 0xff) / 255.0,
-            blue: Double(rgb & 0xff) / 255.0
-        )
+        return LUIThemeColorResolver.color(
+            name,
+            semanticColors: semanticColors,
+            foreground: true
+        ) ?? .primary
     }
 }
 
