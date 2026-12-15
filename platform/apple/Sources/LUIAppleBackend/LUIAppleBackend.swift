@@ -1344,6 +1344,10 @@ public final class LUIAppleBackend {
                 if !modalPresentation.nestedSheets.isEmpty {
                     modalPresentation.nestedSheets = [:]
                 }
+                if !modalPresentation.nestedDialogs.isEmpty {
+                    modalPresentation.nestedDialogs = [:]
+                }
+                modalPresentation.reconcilePendingNestedDialogs(encountered: [])
                 modalPresentation.synchronize(with: nil)
                 filePreviewPresentation.synchronize(with: nil)
             }
@@ -1530,6 +1534,7 @@ public final class LUIAppleBackend {
 
     var virtualPresentationIDs: [Int] {
         var ids = modalPresentation.nestedSheets.values.map(\.id)
+        ids.append(contentsOf: modalPresentation.nestedDialogs.values.map(\.id))
         if let item = modalPresentation.item { ids.append(item.id) }
         if let item = filePreviewPresentation.item { ids.append(item.id) }
         return ids.sorted()
@@ -2237,6 +2242,8 @@ public final class LUIAppleBackend {
     private func syncModalPresentation() {
         var presentation: LUIModalPresentation?
         var nestedSheets: [Int: LUIModalPresentation] = [:]
+        var nestedDialogs: [Int: LUIModalPresentation] = [:]
+        var encounteredNestedDialogIDs = Set<Int>()
         var filePreview: LUIFilePreviewPresentation?
         var visited = Set<Int>()
 
@@ -2263,6 +2270,11 @@ public final class LUIAppleBackend {
                     )
                     if model.kind == .sheet, let parentSheetID {
                         nestedSheets[parentSheetID] = item
+                    } else if model.kind == .dialog, let parentSheetID {
+                        encounteredNestedDialogIDs.insert(item.id)
+                        if !modalPresentation.suppressesNestedDialog(item.id) {
+                            nestedDialogs[parentSheetID] = item
+                        }
                     } else {
                         presentation = item
                     }
@@ -2291,6 +2303,10 @@ public final class LUIAppleBackend {
         if modalPresentation.nestedSheets != nestedSheets {
             modalPresentation.nestedSheets = nestedSheets
         }
+        if modalPresentation.nestedDialogs != nestedDialogs {
+            modalPresentation.nestedDialogs = nestedDialogs
+        }
+        modalPresentation.reconcilePendingNestedDialogs(encountered: encounteredNestedDialogIDs)
         modalPresentation.synchronize(with: presentation)
         filePreviewPresentation.synchronize(with: filePreview)
     }
