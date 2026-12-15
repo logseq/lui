@@ -5872,3 +5872,13 @@ press/toggle paths as in-tree controls. Applications that previously embedded
 `toolbar` only for SwiftUI-hosted windows now receive window chrome in plain
 AppKit hosts without source changes; apps that added a host-specific
 `NSToolbar` fallback should remove that duplicate integration.
+
+## Apple dialogs nested in sheets
+
+On Apple platforms, a `dialog` mounted inside a presented `sheet` now remains
+nested in that sheet instead of replacing the parent sheet in the single modal
+presentation slot. The parent sheet stays visible while the dialog is presented,
+and dismissing the dialog returns to the sheet. Dialogs mounted outside sheets
+keep the existing root-level presentation behavior; applications do not need a
+source migration, but any workaround that moved confirmation dialogs outside a
+sheet solely to keep the sheet visible can be removed.

@@ -25,8 +25,10 @@ struct LUIModalPresentation: Identifiable, Equatable {
 final class LUIModalPresentationStore {
     private(set) var item: LUIModalPresentation?
     var nestedSheets: [Int: LUIModalPresentation] = [:]
+    var nestedDialogs: [Int: LUIModalPresentation] = [:]
     private var interactiveDismissalID: Int?
     private var dialogActionID: Int?
+    private var pendingNestedDialogDismissalIDs: Set<Int> = []
     // A node interactively dismissed in SwiftUI stays mounted on the wire
     // until the reducer consumes the dismiss event; teardown patches can
     // re-assert it (already stripped of children) in the meantime, which
@@ -102,8 +104,10 @@ final class LUIModalPresentationStore {
         dialogActionID = id
     }
 
-    func dismissDialogFromPresentation() -> Int? {
-        guard let presentedID = item?.id else { return nil }
+    func dismissDialogFromPresentation(expectedID: Int? = nil) -> Int? {
+        guard let presentation = item,
+              expectedID == nil || presentation.id == expectedID else { return nil }
+        let presentedID = presentation.id
         pendingDismissalID = presentedID
         item = nil
         if dialogActionID == presentedID {
@@ -111,6 +115,26 @@ final class LUIModalPresentationStore {
             return nil
         }
         return presentedID
+    }
+
+    func dismissNestedDialog(parentSheetID: Int, expectedID: Int? = nil) -> Int? {
+        guard let presentation = nestedDialogs[parentSheetID],
+              expectedID == nil || presentation.id == expectedID else { return nil }
+        nestedDialogs.removeValue(forKey: parentSheetID)
+        pendingNestedDialogDismissalIDs.insert(presentation.id)
+        if dialogActionID == presentation.id {
+            dialogActionID = nil
+            return nil
+        }
+        return presentation.id
+    }
+
+    func suppressesNestedDialog(_ id: Int) -> Bool {
+        pendingNestedDialogDismissalIDs.contains(id)
+    }
+
+    func reconcilePendingNestedDialogs(encountered: Set<Int>) {
+        pendingNestedDialogDismissalIDs.formIntersection(encountered)
     }
 
     func consumeInteractiveDismissal() -> Int? {
@@ -289,6 +313,7 @@ public struct LUIModalHostModifier: ViewModifier {
 private struct LUIDialogPresentationModifier: ViewModifier {
     let anchorID: Int
     let backend: LUIAppleBackend
+    var parentSheetID: Int?
     @Environment(\.luiSemanticColors) private var semanticColors
     @Environment(\.luiStyleVariables) private var styleVariables
     @Environment(\.colorScheme) private var colorScheme
@@ -297,7 +322,7 @@ private struct LUIDialogPresentationModifier: ViewModifier {
         content
             .alert(dialogTitle, isPresented: dialogBinding(for: .alert)) {
                 if let presentation = dialogPresentation {
-                    LUIDialogActions(presentation: presentation, backend: backend)
+                    LUIDialogActions(presentation: presentation, backend: backend, parentSheetID: parentSheetID)
                 }
             } message: {
                 if let presentation = dialogPresentation {
@@ -313,7 +338,7 @@ private struct LUIDialogPresentationModifier: ViewModifier {
                 titleVisibility: .visible
             ) {
                 if let presentation = dialogPresentation {
-                    LUIDialogActions(presentation: presentation, backend: backend)
+                    LUIDialogActions(presentation: presentation, backend: backend, parentSheetID: parentSheetID)
                 }
             } message: {
                 if let presentation = dialogPresentation {
@@ -325,7 +350,7 @@ private struct LUIDialogPresentationModifier: ViewModifier {
             }
             .sheet(isPresented: customSurfaceBinding) {
                 if let presentation = dialogPresentation {
-                    LUIDialogCustomSurface(presentation: presentation, backend: backend)
+                    LUIDialogCustomSurface(presentation: presentation, backend: backend, parentSheetID: parentSheetID)
                         .luiSheetScope(semanticColors: semanticColors, colorScheme: colorScheme,
                                        styleVariables: styleVariables)
                 }
@@ -333,10 +358,23 @@ private struct LUIDialogPresentationModifier: ViewModifier {
     }
 
     private var dialogPresentation: LUIModalPresentation? {
+        if let parentSheetID {
+            return backend.modalPresentation.nestedDialogs[parentSheetID]
+        }
         guard let item = backend.modalPresentation.item,
               item.anchorID == anchorID,
               item.model.kind == .dialog else { return nil }
         return item
+    }
+
+    private func dismissDialogFromPresentation(expectedID: Int?) -> Int? {
+        if let parentSheetID {
+            return backend.modalPresentation.dismissNestedDialog(
+                parentSheetID: parentSheetID,
+                expectedID: expectedID
+            )
+        }
+        return backend.modalPresentation.dismissDialogFromPresentation(expectedID: expectedID)
     }
 
     private var usesCustomSurface: Bool {
@@ -348,11 +386,12 @@ private struct LUIDialogPresentationModifier: ViewModifier {
     }
 
     private var customSurfaceBinding: Binding<Bool> {
-        Binding(
+        let presentedID = dialogPresentation?.id
+        return Binding(
             get: { usesCustomSurface },
             set: { isPresented in
                 guard !isPresented,
-                      let nodeID = backend.modalPresentation.dismissDialogFromPresentation()
+                      let nodeID = dismissDialogFromPresentation(expectedID: presentedID)
                 else { return }
                 try? backend.performDismiss(node: nodeID)
             }
@@ -364,7 +403,8 @@ private struct LUIDialogPresentationModifier: ViewModifier {
     }
 
     private func dialogBinding(for style: LUIDialogPresentationStyle) -> Binding<Bool> {
-        Binding(
+        let presentedID = dialogPresentation?.id
+        return Binding(
             get: {
                 guard let presentation = dialogPresentation,
                       !backend.modalPresentation.isSynchronizingActiveClear,
@@ -375,7 +415,7 @@ private struct LUIDialogPresentationModifier: ViewModifier {
             },
             set: { isPresented in
                 guard !isPresented,
-                      let nodeID = backend.modalPresentation.dismissDialogFromPresentation()
+                      let nodeID = dismissDialogFromPresentation(expectedID: presentedID)
                 else { return }
                 try? backend.performDismiss(node: nodeID)
             }
@@ -490,7 +530,19 @@ enum LUIDialogContentPolicy {
 private struct LUIDialogActions: View {
     let presentation: LUIModalPresentation
     let backend: LUIAppleBackend
+    var parentSheetID: Int?
     var dismissesOnPress = false
+
+    private func dismissDialog() {
+        if let parentSheetID {
+            _ = backend.modalPresentation.dismissNestedDialog(
+                parentSheetID: parentSheetID,
+                expectedID: presentation.id
+            )
+        } else {
+            _ = backend.modalPresentation.dismissDialogFromPresentation(expectedID: presentation.id)
+        }
+    }
 
     var body: some View {
         ForEach(
@@ -517,7 +569,7 @@ private struct LUIDialogActions: View {
                 backend.modalPresentation.beginDialogAction(presentation.id)
                 try? backend.performPress(node: actionID)
                 if dismissesOnPress {
-                    _ = backend.modalPresentation.dismissDialogFromPresentation()
+                    dismissDialog()
                 }
             }
             .disabled(!action.isEnabled)
@@ -536,6 +588,7 @@ private struct LUIDialogActions: View {
 private struct LUIDialogCustomSurface: View {
     let presentation: LUIModalPresentation
     let backend: LUIAppleBackend
+    var parentSheetID: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -558,6 +611,7 @@ private struct LUIDialogCustomSurface: View {
                 LUIDialogActions(
                     presentation: presentation,
                     backend: backend,
+                    parentSheetID: parentSheetID,
                     dismissesOnPress: true
                 )
             }
@@ -3057,6 +3111,11 @@ private struct LUIModalSurfaceContent: View {
             .preferredColorScheme(effectiveColorScheme)
             .modifier(LUIModalPresentationStyle(model: model))
             .presentationBackground(modalBackground)
+            .modifier(LUIDialogPresentationModifier(
+                anchorID: model.id,
+                backend: backend,
+                parentSheetID: model.id
+            ))
             .sheet(item: Binding(
             get: { backend.modalPresentation.nestedSheets[model.id] },
             set: { value in
