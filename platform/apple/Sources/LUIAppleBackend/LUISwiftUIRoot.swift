@@ -5382,10 +5382,17 @@ private struct LUIMenuTriggerView: View {
                 }
                 if !model.text.isEmpty {
                     Text(verbatim: model.text)
-                        .modifier(LUIMenuItemForegroundModifier(
-                            model: model,
-                            usesExplicitForeground: false
-                        ))
+                        .font(
+                            LUIButtonVisualPolicy.usesCaptionLabel(
+                                styleClass: model.derived.styleClass
+                            ) ? .caption : .body
+                        )
+                        .fontWeight(
+                            LUIButtonVisualPolicy.usesSemiboldLabel(
+                                styleClass: model.derived.styleClass
+                            ) ? .semibold : nil
+                        )
+                        .modifier(LUIMenuItemForegroundModifier(model: model))
                 }
             }
             .padding(.horizontal, capsuleCell && !iconOnly ? 12 : 0)

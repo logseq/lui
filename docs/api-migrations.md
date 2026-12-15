@@ -1,5 +1,15 @@
 # LUI API migration guide
 
+### Apple menu trigger label styling
+
+Apple `menu`/`menu-trigger` labels now honor the existing `caption` and
+`semibold` style-class tokens and the trigger's explicit `foreground` color,
+matching the typography and color behavior already used by buttons. Native
+menu chrome, including the macOS pull-down button background and chevron,
+remains platform-controlled. Applications need no migration; triggers that
+already carried those style tokens now render with the documented label
+styling instead of ignoring them.
+
 ### Apple switch control appearance
 
 `switch-control` nodes now use SwiftUI's native capsule switch style on macOS
