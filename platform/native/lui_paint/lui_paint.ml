@@ -91,6 +91,8 @@ let prop_coverage =
     ("long-press-enabled", Host);
     ("change-enabled", Host);
     ("selection-enabled", Host);
+    ("selection-anchor", Host);
+    ("selection-head", Host);
     ("edit-enabled", Host);
     ("toggle-enabled", Host);
     ("press-enabled", Host);
