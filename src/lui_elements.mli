@@ -3063,6 +3063,10 @@ val textarea :
   ?read_only_signal:bool Signal.signal ->
   ?disabled:bool ->
   ?disabled_signal:bool Signal.signal ->
+  ?selection_anchor:int ->
+  ?selection_anchor_signal:int Signal.signal ->
+  ?selection_head:int ->
+  ?selection_head_signal:int Signal.signal ->
   ?on_input:(string -> unit) ->
   ?on_selection_change:(selection -> unit) ->
   ?on_edit:(edit -> unit) ->

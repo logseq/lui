@@ -1,5 +1,33 @@
 # LUI API migration guide
 
+### Controlled Apple textarea selections
+
+`Lui_elements.textarea` accepts optional `~selection_anchor` and
+`~selection_head` integer arguments, with matching reactive signals. The
+values use the same UTF-8 byte offsets reported by `on_selection_change`.
+Both properties must be present to control the native selection; equal values
+place the caret, while different values select that document-order range.
+SwiftUI does not expose selection direction, so the visual range cannot
+preserve which end was the user's active end. Offsets that do not fall on a
+native text boundary are ignored rather than clamped into a different
+position.
+
+On Apple platforms this control is implemented for `textarea` on macOS 15 and
+iOS 18 or later. Use it when replacing text around a caret or mention so the
+host does not keep the pre-replacement insertion point:
+
+```ocaml
+textarea
+  ~text_signal:draft
+  ~selection_anchor_signal:caret
+  ~selection_head_signal:caret
+  ~on_selection_change:(fun selection -> dispatch (Caret selection))
+  []
+```
+
+Applications that do not pass the new properties need no migration; selection
+reporting and ordinary user editing are unchanged.
+
 ### Apple button accessibility ownership
 
 Apple `button` and `toggle-button` nodes now apply `accessibility-label`,
@@ -1239,6 +1267,12 @@ The experimental native host now exposes `Lui_window.Ui.set_text_selection ui st
 ### Textareas can observe native selection changes
 
 `textarea` now accepts `~on_selection_change`, receiving `{ anchor; head }` as byte offsets into the UTF-8 text whenever the native editing caret or selection changes, and `~on_edit`, receiving `{ from_; to_; insert }` byte offsets plus the inserted UTF-8 text for each precise host splice. Registering these callbacks sets the new `selection-enabled` and `edit-enabled` wire properties; text inputs that only use `on_input` do not receive the extra events. The experimental native host emits selection events for keyboard, pointer, paste/IME and model-correction movement, and edit events for host insertions, deletions, replacements, paste and IME commits. Undo/redo also emits a minimal precise replacement when `edit-enabled` is set, followed by the compatibility `TextChanged`. `SelectionChanged` and `TextEdit` are admitted for the other editable text-input kinds as well, although the public constructor callbacks are currently exposed only on `textarea`; they are appended after the existing protocol events, so all existing event constructor ordinals are unchanged. Applications that do not need selection tracking or precise edits require no migration; for example, use `textarea ~on_selection_change:(fun selection -> save_selection selection.anchor selection.head) ~on_edit:(fun edit -> apply_edit edit.from_ edit.to_ edit.insert) []`. Applications that consume `on_edit` should normally not also apply `on_input` for the same edit, because the compatibility `TextChanged` event is still emitted.
+
+### Apple textareas report native selection changes
+
+The Apple SwiftUI backend now emits `LUIEvent.selectionChanged` for `textarea` controls whose `selection-enabled` wire property is set. Offsets are UTF-8 byte offsets into the current text. SwiftUI exposes selection endpoints without selection direction, so the Apple backend reports them in document order (`anchor <= head`); insertion carets still have equal endpoints. The platform implementation uses SwiftUI selection bindings and therefore emits events on macOS 15/iOS 18 and later; older Apple OS versions keep the existing text behavior but do not emit selection events. Other editable kinds already admit the protocol event, but no public constructor callback is added for them.
+
+Native embedders can forward the event with the new `lui_ocaml_selection_changed(node, anchor, head)` C ABI export. The legacy Apple event callback uses event kind `23` with a JSON payload containing `anchor` and `head`. `LUIEvent` has a new `selectionChanged` case, so downstream Swift code with exhaustive switches over backend events must handle that case; applications that do not enable selection tracking require no other migration.
 
 ### Native textarea Return inserts multiline text
 

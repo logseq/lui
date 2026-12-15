@@ -358,6 +358,8 @@ internal object LuiKindRules {
         }
         return when (property) {
             "read-only" -> value is LuiWireValue.Bool && isTextControl(kind)
+            "selection-anchor", "selection-head" ->
+                kind == LuiNodeKind.textarea && schemaValueSupported(property, value)
             "pointer-capture" ->
                 value is LuiWireValue.Bool && (kind == LuiNodeKind.row || kind == LuiNodeKind.box)
             "indeterminate", "toggle-detail-enabled" ->
@@ -1010,6 +1012,7 @@ internal object LuiKindRules {
             "toggle-detail-enabled" -> value is LuiWireValue.Bool
             "height", "width", "min-width", "max-width", "min-height",
             "max-height", "active", "gap", "border-width", "corner-radius",
+            "selection-anchor", "selection-head",
             "padding-horizontal", "padding-vertical",
             "padding-top", "padding-right", "padding-bottom", "padding-left", "duration" ->
                 value.intValue?.let { it >= 0 } == true

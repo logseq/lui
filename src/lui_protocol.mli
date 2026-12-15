@@ -319,6 +319,8 @@ type property =
   | VirtualRetentions
   | VirtualRetentionReleases
   | SelectionEnabled
+  | SelectionAnchor
+  | SelectionHead
   | EditEnabled
   | IconOpacity
   | HoverIconOpacity

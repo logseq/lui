@@ -422,6 +422,7 @@ final class LUINodeModel: Identifiable {
     var supportsToggle: Bool { properties[.toggleEnabled]?.boolValue ?? false }
     var supportsPress: Bool { properties[.pressEnabled]?.boolValue ?? false }
     var supportsSubmit: Bool { properties[.submitEnabled]?.boolValue ?? false }
+    var supportsSelection: Bool { properties[.selectionEnabled]?.boolValue ?? false }
     var supportsDoublePress: Bool {
         properties[.doublePressEnabled]?.boolValue ?? false
     }
@@ -1488,6 +1489,15 @@ public final class LUIAppleBackend {
         }
         guard model.property(.readOnly)?.boolValue != true else { return }
         emit(.textChanged(node: node, text: text))
+    }
+
+    func performSelectionChange(node: Int, anchor: Int, head: Int) throws {
+        guard let model = models[node],
+              Self.isTextEntry(model.kind), model.isEnabled, model.supportsSelection,
+              anchor >= 0, head >= 0 else {
+            throw invalid("node \(node) is not enabled for selection events")
+        }
+        emit(.selectionChanged(node: node, anchor: anchor, head: head))
     }
 
     func performSubmit(node: Int) throws {
