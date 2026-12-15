@@ -1373,9 +1373,18 @@ private struct LUIBinaryToggleView: View {
         }
     }
 
-    private var toggle: some View {
-        Toggle(model.text, isOn: toggleBinding)
+    @ViewBuilder private var toggle: some View {
+        let control = Toggle(model.text, isOn: toggleBinding)
             .disabled(!model.isEnabled)
+        #if os(macOS)
+        if model.kind == .switchControl {
+            control.toggleStyle(.switch)
+        } else {
+            control
+        }
+        #else
+        control
+        #endif
     }
 
     private var toggleBinding: Binding<Bool> {

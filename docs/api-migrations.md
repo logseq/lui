@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+### Apple switch control appearance
+
+`switch-control` nodes now use SwiftUI's native capsule switch style on macOS
+instead of the platform default checkbox style. This aligns the control with
+the documented switch semantics; `checkbox` nodes continue to render as
+checkboxes. Applications need no migration unless they depended on the
+previous incorrect macOS checkbox presentation.
+
 ### Apple button context-menu-only opt-in
 
 Apple buttons normally consume a `context-menu` child as their primary native
