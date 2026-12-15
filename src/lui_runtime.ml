@@ -2677,23 +2677,9 @@ let event_is_value_echo application node event =
 let normalize_extension_event schema event =
   match event with
   | ExtensionEvent (event_node, identifier, name, values) ->
-    (match Lui_extension.event_schema schema name with
-    | Some event_schema ->
-      let values =
-        String_map.mapi
-          (fun field_name value ->
-             match
-               Lui_extension.event_field_schema event_schema field_name, value
-             with
-             | Some field, IntValue number
-               when field.Lui_extension.extension_event_field_kind =
-                    Lui_extension.FloatScalar ->
-               FloatValue (float_of_int number)
-             | _ -> value)
-          values
-      in
-      ExtensionEvent (event_node, identifier, name, values)
-    | None -> event)
+    ExtensionEvent
+      (event_node, identifier, name,
+       Lui_extension.normalize_event_payload schema name values)
   | _ -> event
 
 let dispatch application incoming_event =
