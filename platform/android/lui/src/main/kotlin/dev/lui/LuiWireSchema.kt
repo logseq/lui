@@ -307,6 +307,8 @@ enum class LuiProperty(val wireName: String) {
     virtualRetentions("virtual-retentions"),
     virtualRetentionReleases("virtual-retention-releases"),
     selectionEnabled("selection-enabled"),
+    selectionAnchor("selection-anchor"),
+    selectionHead("selection-head"),
     editEnabled("edit-enabled"),
     iconOpacity("icon-opacity"),
     hoverIconOpacity("hover-icon-opacity"),

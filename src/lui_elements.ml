@@ -2335,7 +2335,7 @@ let search_field ?style ?key ?grow ?padding ?padding_horizontal ?padding_vertica
   mount_children context node children;
   node
 
-let textarea ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?placeholder ?placeholder_signal ?label ?autofocus ?submit_on_enter ?submit_on_blur ?read_only ?read_only_signal ?disabled ?disabled_signal ?on_input ?on_selection_change ?on_edit ?on_submit ?on_navigate ?on_navigation_key ?on_context_menu ?transition (children : t list) : t =
+let textarea ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?placeholder ?placeholder_signal ?label ?autofocus ?submit_on_enter ?submit_on_blur ?read_only ?read_only_signal ?disabled ?disabled_signal ?selection_anchor ?selection_anchor_signal ?selection_head ?selection_head_signal ?on_input ?on_selection_change ?on_edit ?on_submit ?on_navigate ?on_navigation_key ?on_context_menu ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.textarea context in
   apply_universal ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -2351,6 +2351,10 @@ let textarea ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?
   Option.iter (Lui_ui.bool_property_signal context node ReadOnly) read_only_signal;
   Option.iter (Lui_ui.disabled context node) disabled;
   Option.iter (Lui_ui.disabled_signal context node) disabled_signal;
+  Option.iter (Lui_ui.int_property context node SelectionAnchor) selection_anchor;
+  Option.iter (Lui_ui.int_property_signal context node SelectionAnchor) selection_anchor_signal;
+  Option.iter (Lui_ui.int_property context node SelectionHead) selection_head;
+  Option.iter (Lui_ui.int_property_signal context node SelectionHead) selection_head_signal;
   (match on_input with
    | Some handler ->
      enable context node ChangeEnabled;

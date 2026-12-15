@@ -193,6 +193,7 @@ enum LUIWireValue: Decodable, Equatable {
             guard let operations = paintOperations else { return false }
             return operations.allSatisfy(\.isValid)
         case .gap, .overscan, .resizeDuration, .positionDuration, .image, .surface, .active, .columns,
+             .selectionAnchor, .selectionHead,
              .paddingHorizontal, .paddingVertical,
              .paddingTop, .paddingRight, .paddingBottom, .paddingLeft,
              .borderWidth, .cornerRadius,

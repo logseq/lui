@@ -1,5 +1,33 @@
 # LUI API migration guide
 
+### Controlled Apple textarea selections
+
+`Lui_elements.textarea` accepts optional `~selection_anchor` and
+`~selection_head` integer arguments, with matching reactive signals. The
+values use the same UTF-8 byte offsets reported by `on_selection_change`.
+Both properties must be present to control the native selection; equal values
+place the caret, while different values select that document-order range.
+SwiftUI does not expose selection direction, so the visual range cannot
+preserve which end was the user's active end. Offsets that do not fall on a
+native text boundary are ignored rather than clamped into a different
+position.
+
+On Apple platforms this control is implemented for `textarea` on macOS 15 and
+iOS 18 or later. Use it when replacing text around a caret or mention so the
+host does not keep the pre-replacement insertion point:
+
+```ocaml
+textarea
+  ~text_signal:draft
+  ~selection_anchor_signal:caret
+  ~selection_head_signal:caret
+  ~on_selection_change:(fun selection -> dispatch (Caret selection))
+  []
+```
+
+Applications that do not pass the new properties need no migration; selection
+reporting and ordinary user editing are unchanged.
+
 ### Apple button accessibility ownership
 
 Apple `button` and `toggle-button` nodes now apply `accessibility-label`,

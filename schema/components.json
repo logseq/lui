@@ -2417,6 +2417,16 @@
       "swift": "selectionEnabled"
     },
     {
+      "lg": "SelectionAnchor",
+      "wire": "selection-anchor",
+      "swift": "selectionAnchor"
+    },
+    {
+      "lg": "SelectionHead",
+      "wire": "selection-head",
+      "swift": "selectionHead"
+    },
+    {
       "lg": "EditEnabled",
       "wire": "edit-enabled",
       "swift": "editEnabled"
