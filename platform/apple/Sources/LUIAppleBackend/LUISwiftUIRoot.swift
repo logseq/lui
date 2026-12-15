@@ -8893,6 +8893,7 @@ private struct LUISelectionTrackingTextField: View {
     let selectionHead: Int?
     let onSelection: (TextSelection) -> Void
     @State private var selection: TextSelection?
+    @State private var appliedControlKey: ControlKey?
 
     private var controlKey: ControlKey {
         ControlKey(
@@ -8915,49 +8916,23 @@ private struct LUISelectionTrackingTextField: View {
     }
 
     private func applyControlledSelection() {
-        guard let selectionAnchor, let selectionHead,
-              let anchor = Self.index(atUTF8Offset: selectionAnchor, in: text.wrappedValue),
+        guard let selectionAnchor, let selectionHead else {
+            appliedControlKey = nil
+            return
+        }
+        guard appliedControlKey != controlKey else { return }
+        guard let anchor = Self.index(atUTF8Offset: selectionAnchor, in: text.wrappedValue),
               let head = Self.index(atUTF8Offset: selectionHead, in: text.wrappedValue) else {
             return
         }
-        let next: TextSelection
         if anchor == head {
-            next = TextSelection(insertionPoint: anchor)
+            selection = TextSelection(insertionPoint: anchor)
         } else {
             let lower = min(anchor, head)
             let upper = max(anchor, head)
-            next = TextSelection(range: lower..<upper)
+            selection = TextSelection(range: lower..<upper)
         }
-        let desired = (
-            anchor: min(selectionAnchor, selectionHead),
-            head: max(selectionAnchor, selectionHead)
-        )
-        let current = Self.byteOffsets(of: selection, in: text.wrappedValue)
-        if current?.anchor != desired.anchor || current?.head != desired.head {
-            selection = next
-        }
-    }
-
-    private static func byteOffsets(
-        of selection: TextSelection?,
-        in text: String
-    ) -> (anchor: Int, head: Int)? {
-        guard let selection else { return nil }
-        let range: Range<String.Index>
-        switch selection.indices {
-        case .selection(let selected):
-            range = selected
-        case .multiSelection(let ranges):
-            guard let first = ranges.ranges.first,
-                  let last = ranges.ranges.last else { return nil }
-            range = first.lowerBound..<last.upperBound
-        @unknown default:
-            return nil
-        }
-        return (
-            text[..<range.lowerBound].utf8.count,
-            text[..<range.upperBound].utf8.count
-        )
+        appliedControlKey = controlKey
     }
 
     private static func index(atUTF8Offset offset: Int, in text: String) -> String.Index? {
@@ -9082,7 +9057,9 @@ private struct LUITextControlView: View {
         } else if model.kind == .textarea {
             let composer = LUITextControlVisualPolicy.usesComposerPlaceholder(kind: model.kind, styleClass: model.derived.styleClass)
             let placeholder = composer ? "" : model.property(.placeholder)?.stringValue ?? ""
-            if #available(iOS 18.0, macOS 15.0, *), model.supportsSelection {
+            let controlsSelection = model.property(.selectionAnchor)?.intValue != nil
+                && model.property(.selectionHead)?.intValue != nil
+            if #available(iOS 18.0, macOS 15.0, *), model.supportsSelection || controlsSelection {
                 LUISelectionTrackingTextField(
                     placeholder: placeholder,
                     text: binding,
