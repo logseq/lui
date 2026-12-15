@@ -8,6 +8,7 @@ public enum LUIEvent: Equatable, Sendable {
     case press(node: Int)
     case longPress(node: Int)
     case textChanged(node: Int, text: String)
+    case selectionChanged(node: Int, anchor: Int, head: Int)
     case submit(node: Int)
     case toggleChanged(node: Int, checked: Bool)
     case change(node: Int)

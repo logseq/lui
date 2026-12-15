@@ -1290,6 +1290,7 @@ struct LUISwiftUIBackendTests {
           {"op":"set-prop","id":1,"property":"text","value":"Continue"},
           {"op":"set-prop","id":1,"property":"enabled","value":true},
           {"op":"set-prop","id":1,"property":"long-press-enabled","value":true},
+          {"op":"set-prop","id":2,"property":"selection-enabled","value":true},
           {"op":"set-prop","id":3,"property":"checked","value":false}
         ]}
         """)
@@ -1297,6 +1298,7 @@ struct LUISwiftUIBackendTests {
         try backend.performPress(node: 1)
         try backend.performLongPress(node: 1)
         try backend.performTextChange(node: 2, text: "Draft")
+        try backend.performSelectionChange(node: 2, anchor: 1, head: 1)
         try backend.performSubmit(node: 2)
         try backend.performToggle(node: 3, checked: true)
 
@@ -1304,6 +1306,7 @@ struct LUISwiftUIBackendTests {
             .press(node: 1),
             .longPress(node: 1),
             .textChanged(node: 2, text: "Draft"),
+            .selectionChanged(node: 2, anchor: 1, head: 1),
             .submit(node: 2),
             .toggleChanged(node: 3, checked: true),
         ])

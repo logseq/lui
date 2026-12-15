@@ -8878,6 +8878,22 @@ enum LUITextControlVisualPolicy {
     }
 }
 
+@available(iOS 18.0, macOS 15.0, *)
+private struct LUISelectionTrackingTextField: View {
+    let placeholder: String
+    let text: Binding<String>
+    let axis: Axis
+    let onSelection: (TextSelection) -> Void
+    @State private var selection: TextSelection?
+
+    var body: some View {
+        TextField(placeholder, text: text, selection: $selection, axis: axis)
+            .onChange(of: selection) { _, next in
+                if let next { onSelection(next) }
+            }
+    }
+}
+
 private struct LUITextControlView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -8985,19 +9001,46 @@ private struct LUITextControlView: View {
             )
         } else if model.kind == .textarea {
             let composer = LUITextControlVisualPolicy.usesComposerPlaceholder(kind: model.kind, styleClass: model.derived.styleClass)
-            TextField(
-                composer ? "" : model.property(.placeholder)?.stringValue ?? "",
-                text: binding,
-                axis: .vertical
-            )
-            .lineLimit(1...(composer ? 6 : Int.max))
-            .submitLabel(model.property(.submitOnEnter)?.boolValue == true ? .send : .return)
-            .overlay(alignment: .topLeading) {
-                if composer && draftState.text.isEmpty {
-                    Text(model.property(.placeholder)?.stringValue ?? "")
-                        .foregroundStyle(LUITextControlVisualPolicy.composerPlaceholderColor(semanticColors: semanticColors))
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+            let placeholder = composer ? "" : model.property(.placeholder)?.stringValue ?? ""
+            if #available(iOS 18.0, macOS 15.0, *), model.supportsSelection {
+                LUISelectionTrackingTextField(
+                    placeholder: placeholder,
+                    text: binding,
+                    axis: .vertical
+                ) { selection in
+                    if let offsets = Self.selectionByteOffsets(selection, in: draftState.text) {
+                        try? backend.performSelectionChange(
+                            node: model.id,
+                            anchor: offsets.anchor,
+                            head: offsets.head
+                        )
+                    }
+                }
+                .lineLimit(1...(composer ? 6 : Int.max))
+                .submitLabel(model.property(.submitOnEnter)?.boolValue == true ? .send : .return)
+                .overlay(alignment: .topLeading) {
+                    if composer && draftState.text.isEmpty {
+                        Text(model.property(.placeholder)?.stringValue ?? "")
+                            .foregroundStyle(LUITextControlVisualPolicy.composerPlaceholderColor(semanticColors: semanticColors))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            } else {
+                TextField(
+                    placeholder,
+                    text: binding,
+                    axis: .vertical
+                )
+                .lineLimit(1...(composer ? 6 : Int.max))
+                .submitLabel(model.property(.submitOnEnter)?.boolValue == true ? .send : .return)
+                .overlay(alignment: .topLeading) {
+                    if composer && draftState.text.isEmpty {
+                        Text(model.property(.placeholder)?.stringValue ?? "")
+                            .foregroundStyle(LUITextControlVisualPolicy.composerPlaceholderColor(semanticColors: semanticColors))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
         } else if model.kind == .searchField {
@@ -9059,6 +9102,28 @@ private struct LUITextControlView: View {
         }
     }
     #endif
+
+    @available(iOS 18.0, macOS 15.0, *)
+    private static func selectionByteOffsets(
+        _ selection: TextSelection,
+        in text: String
+    ) -> (anchor: Int, head: Int)? {
+        let range: Range<String.Index>
+        switch selection.indices {
+        case .selection(let selected):
+            range = selected
+        case .multiSelection(let ranges):
+            guard let first = ranges.ranges.first,
+                  let last = ranges.ranges.last else { return nil }
+            range = first.lowerBound..<last.upperBound
+        @unknown default:
+            return nil
+        }
+        return (
+            text[..<range.lowerBound].utf8.count,
+            text[..<range.upperBound].utf8.count
+        )
+    }
 
     private var binding: Binding<String> {
         Binding(
