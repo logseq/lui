@@ -8135,6 +8135,9 @@ private struct LUIVirtualListView: View {
     @State private var rowFrames = LUIVirtualRowFrames()
     @State private var pinnedFrame: SlotFrame?
     @State private var pinnedSize: PinnedSize?
+    @State private var handledTypedScrollToken: Int?
+    @State private var pendingTypedScrollToken: Int?
+    @State private var typedScrollTask: Task<Void, Never>?
 
     private struct ContentSpace: Hashable { let nodeID: Int }
     private struct SlotFrame: Equatable { let id: SlotID; let frame: CGRect }
@@ -8223,6 +8226,10 @@ private struct LUIVirtualListView: View {
                     revealTarget(request, id: rows.scrollID(at: request.position), using: proxy)
                 }
             }
+            .onChange(of: model.scrollToken, initial: true) { _, _ in
+                handleTypedScrollRequest(rows: rows, proxy: proxy)
+            }
+            .onDisappear(perform: cancelPendingTypedScroll)
             // This measurement already excludes the safe area and keyboard.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
             .coordinateSpace(name: titleCoordinateSpace)
@@ -8290,6 +8297,11 @@ private struct LUIVirtualListView: View {
         LazyVStack(alignment: .leading, spacing: gap) {
             ForEach(LUIVirtualRowIndices(count: rows.endIndex, editor: rows.editor), id: \.id) { slot in
                 stackRow(slot, rows: rows, contentSpace: contentSpace).id(slot.id)
+            }
+            if model.scrollAnchor == "bottom" {
+                Color.clear
+                    .frame(height: 0)
+                    .id("lui-virtual-bottom-sentinel")
             }
         }
     }
@@ -8373,6 +8385,86 @@ private struct LUIVirtualListView: View {
         guard appliedScrollKey != request.key else { return }
         proxy.scrollTo(id, anchor: .top)
         appliedScrollKey = request.key
+    }
+
+    private var typedScrollAnchorPoint: UnitPoint? {
+        switch model.scrollAnchor {
+        case "top": .top
+        case "center": .center
+        case "bottom": .bottom
+        default: nil
+        }
+    }
+
+    private func typedScrollPosition(forKey key: String, in rows: SectionRows) -> Int? {
+        for segment in rows.segments {
+            guard let window = segment.window else {
+                if backend.model(id: segment.source)?.rowKey == key { return segment.base }
+                continue
+            }
+            for (childOffset, childID) in segment.children.enumerated() {
+                guard backend.model(id: childID)?.rowKey == key else { continue }
+                let offset: Int
+                if childOffset < window.length {
+                    offset = window.start + childOffset
+                } else if let pinned = window.pinnedIndex {
+                    offset = pinned
+                } else {
+                    continue
+                }
+                return segment.base + offset
+            }
+        }
+        return nil
+    }
+
+    private func handleTypedScrollRequest(rows: SectionRows, proxy: ScrollViewProxy) {
+        guard let token = model.scrollToken, handledTypedScrollToken != token else { return }
+        handledTypedScrollToken = token
+        if let pending = pendingTypedScrollToken {
+            backend.performScrollCompleted(node: model.id, token: pending, outcome: "superseded")
+            pendingTypedScrollToken = nil
+            typedScrollTask?.cancel()
+        }
+        guard let target = model.scrollTarget, !target.isEmpty,
+              let position = typedScrollPosition(forKey: target, in: rows) else {
+            backend.performScrollCompleted(node: model.id, token: token, outcome: "missing-target")
+            return
+        }
+        let anchor = typedScrollAnchorPoint
+        let scrollsToEnd = anchor == .bottom && position == rows.endIndex - 1
+        func performScroll() {
+            if scrollsToEnd {
+                proxy.scrollTo("lui-virtual-bottom-sentinel", anchor: .bottom)
+            } else {
+                proxy.scrollTo(rows.scrollID(at: position), anchor: anchor)
+            }
+        }
+        pendingTypedScrollToken = token
+        typedScrollTask = Task { @MainActor in
+            if model.scrollAnimated {
+                withAnimation { performScroll() }
+            } else {
+                performScroll()
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            if model.scrollAnimated {
+                withAnimation { performScroll() }
+            } else {
+                performScroll()
+            }
+            pendingTypedScrollToken = nil
+            backend.performScrollCompleted(node: model.id, token: token, outcome: "succeeded")
+        }
+    }
+
+    private func cancelPendingTypedScroll() {
+        typedScrollTask?.cancel()
+        if let pending = pendingTypedScrollToken {
+            pendingTypedScrollToken = nil
+            backend.performScrollCompleted(node: model.id, token: pending, outcome: "cancelled")
+        }
     }
 
     private var tracksSectionTitles: Bool {
