@@ -1709,18 +1709,26 @@ let virtual_indices_of_string value =
 let virtual_indices_to_string indices =
   "[" ^ String.concat "," (List.map string_of_int indices) ^ "]"
 
+(* Numeric equality conflates +0 and -0; compare the reciprocal sign too
+   because normalization canonicalizes zero through [max]. *)
+let same_normalized_float normalized number =
+  normalized = number
+  && (normalized <> 0. || 1. /. normalized = 1. /. number)
+
 let normalize_property_value property value =
   match property, value with
   | (WidthValue | HeightValue | MinWidth | MaxWidth | MinHeight | MaxHeight
     | Gap | PaddingValue | PaddingHorizontal | PaddingVertical | PaddingTop
     | PaddingRight | PaddingBottom | PaddingLeft | BorderWidth | CornerRadius
     | TooltipDelay | DurationValue | ResizeDuration), IntValue number ->
-      IntValue (max 0 number)
+      let normalized = max 0 number in
+      if normalized = number then value else IntValue normalized
   | TreeLevel, IntValue number ->
-      IntValue (max 1 number)
+      let normalized = max 1 number in
+      if normalized = number then value else IntValue normalized
   | (Opacity | LabelOpacity | HoverOpacity | PressedOpacity | DisabledOpacity
     | IconOpacity | HoverIconOpacity | PressedIconOpacity), FloatValue number ->
-      let number = if is_finite number then number else begin
+      let unclamped = if is_finite number then number else begin
         let name = match property with
           | Opacity -> "opacity" | LabelOpacity -> "label-opacity"
           | HoverOpacity -> "hover-opacity" | PressedOpacity -> "pressed-opacity"
@@ -1730,9 +1738,10 @@ let normalize_property_value property value =
         Printf.eprintf "LUI numeric normalization: property=%s reason=non-finite fallback=1\n%!" name;
         1.
       end in
-      FloatValue (max 0. (min 1. number))
+      let normalized = max 0. (min 1. unclamped) in
+      if same_normalized_float normalized number then value else FloatValue normalized
   | (CollisionPadding | FirstPaneWidth | AvailableHeight | GrowValue | ShrinkValue), FloatValue number ->
-      let number = if is_finite number then number else begin
+      let unclamped = if is_finite number then number else begin
         let name = match property with
           | CollisionPadding -> "collision-padding"
           | FirstPaneWidth -> "first-pane-width"
@@ -1742,7 +1751,8 @@ let normalize_property_value property value =
         Printf.eprintf "LUI numeric normalization: property=%s reason=non-finite fallback=0\n%!" name;
         0.
       end in
-      FloatValue (max 0. number)
+      let normalized = max 0. unclamped in
+      if same_normalized_float normalized number then value else FloatValue normalized
   | _ -> value
 
 let size_properties = [WidthValue; HeightValue; MinWidth; MaxWidth; MinHeight; MaxHeight]
@@ -1753,15 +1763,29 @@ let normalize_size_properties properties =
       | Some (IntValue value) -> max 0 value | _ -> 0 in
     let upper = match Property_map.find_opt maximum properties with
       | Some (IntValue value) -> max lower value | _ -> max_int in
-    let normalize property = function
-      | IntValue _ when property = maximum -> IntValue upper
-      | IntValue value when property = fixed -> IntValue (max lower (min upper value))
-      | value -> normalize_property_value property value in
-    List.fold_left (fun properties property ->
+    let normalize property input =
+      if property = maximum then
+        match input with
+        | IntValue current -> if current = upper then input else IntValue upper
+        | _ -> normalize_property_value property input
+      else if property = fixed then
+        match input with
+        | IntValue current ->
+          let normalized = max lower (min upper current) in
+          if normalized = current then input else IntValue normalized
+        | _ -> normalize_property_value property input
+      else normalize_property_value property input in
+    let update property properties =
       match Property_map.find_opt property properties with
       | None -> properties
-      | Some value -> Property_map.add property (normalize property value) properties)
-      properties [minimum; maximum; fixed] in
+      | Some value ->
+        let normalized = normalize property value in
+        (* Wire values are immutable, so keeping the input object preserves
+           the resulting map while avoiding a spine copy for already valid
+           dimensions. *)
+        if normalized == value then properties
+        else Property_map.add property normalized properties in
+    properties |> update minimum |> update maximum |> update fixed in
   axis (axis properties WidthValue MinWidth MaxWidth) HeightValue MinHeight MaxHeight
 
 let property_value_supported property value =
