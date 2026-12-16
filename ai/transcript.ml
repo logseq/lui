@@ -355,17 +355,6 @@ let row_of cfg (row_s : row Signal.signal) : t =
 let last_row_key (rows : row list) =
   match List.rev rows with r :: _ -> Some (row_key r) | [] -> None
 
-(* While pinned, content changes re-issue a scroll to the tail row. The
-   rows themselves are the fingerprint: truncating a polymorphic hash can
-   miss appends in long transcripts. *)
-let follow_requests rows_s (pinned : bool Signal.state) =
-  Signal.map2
-    (fun (rows : row list) (pinned : bool) ->
-       if pinned && rows <> [] then
-         Option.map (fun key -> (key, rows)) (last_row_key rows)
-       else None)
-    rows_s (Signal.value pinned)
-
 (* Pinned-tail state and the scroll intent live in transcript scope. *)
 let scroll_state context viewport =
   let pinned = scoped_state context pinned_slot true in
@@ -481,16 +470,15 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     let rows_s =
       own context (Signal.map (group_rows ~group:group_tools) messages)
     in
-    let follow =
-      own context
-        (Signal.cutoff (fun a b -> a = b)
-           (follow_requests rows_s pinned))
-    in
     own_sub context
-      (Signal.subscribe follow (fun req ->
-           match req with
-           | Some (key, _) -> scroll_to ~anchor:`bottom ~key ~animated:false
-           | None -> ()));
+      (Signal.subscribe rows_s (fun rows ->
+           (* Row growth is the follow trigger; pin transitions only gate it.
+             Edge flicker must not re-pin into endless scroll requests when no
+             row changed. *)
+           if current_state pinned && rows <> [] then
+             match last_row_key rows with
+             | Some key -> scroll_to ~anchor:`bottom ~key ~animated:false
+             | None -> ()));
     let history_anchor = scoped_state context history_anchor_slot None in
     let first_row_key = function
       | [] -> None

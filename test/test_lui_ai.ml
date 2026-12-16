@@ -320,6 +320,23 @@ let test_autoscroll_follow () =
      | Some (StringValue v) -> Some v | _ -> None);
   drive_dispose s
 
+let test_pin_edge_transition_does_not_scroll_without_row_change () =
+  let initial = List.init 4 (fun i -> user (Printf.sprintf "u%d" i) "x") in
+  let s = drive_mount ~initial ~view:transcript_view in
+  let list_el = container_node s in
+  let token () =
+    match node_prop (container_node s) "scroll-token" with
+    | Some (IntValue v) -> v | _ -> -1 in
+  send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
+  send_event s (ScrollEdges (list_el.Drive.Model.id, false, true));
+  let before = token () in
+  send_event s (ScrollEdges ((container_node s).Drive.Model.id, false, false));
+  send_event s (ScrollEdges ((container_node s).Drive.Model.id, false, true));
+  Alcotest.(check int) "pin edge alone does not re-scroll" before (token ());
+  drive_send_model s (fun m -> m @ [ user "tail" "new" ]);
+  Alcotest.(check bool) "row growth still follows" true (token () > before);
+  drive_dispose s
+
 let test_follow_survives_long_transcript_append () =
   let initial = List.init 30 (fun i -> user (Printf.sprintf "u%d" i) "x") in
   let view _ctx model_s _send =
@@ -813,6 +830,8 @@ let tests =
         Alcotest.test_case "single host metadata updates" `Quick test_single_host_metadata_updates;
         Alcotest.test_case "grouped host lifetime" `Quick test_grouped_host_lifetime;
         Alcotest.test_case "autoscroll follow" `Quick test_autoscroll_follow;
+        Alcotest.test_case "pin edge transition does not scroll" `Quick
+          test_pin_edge_transition_does_not_scroll_without_row_change;
         Alcotest.test_case "long transcript append follows" `Quick
           test_follow_survives_long_transcript_append;
         Alcotest.test_case "reach-top hook" `Quick test_reach_top_hook;
