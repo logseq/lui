@@ -388,6 +388,27 @@ let test_ligature () =
   Alcotest.(check int) "before 2" 0 (caret_before lig 2);
   Alcotest.(check int) "after 1" 3 (caret_after lig 1)
 
+(* The leading byte has no glyph. Two clusters in the RTL run share
+   one grapheme, and a later glyph extends its left edge. *)
+let test_reordered_clusters () =
+  let line = fake_line_r 1 5
+    [| fake_run 2 5 true
+         [| fake_glyph 0. 10. 4; fake_glyph 25. (-5.) 3;
+            fake_glyph 20. (-6.) 2; fake_glyph 14. (-4.) 2 |] |] in
+  let lay = layout_of_lines ~breaks:[|0; 1; 2; 4; 5|] sys "abcde" [|line|] in
+  let units = lay.lay_lines.(0).ll_units in
+  Alcotest.(check (list (pair int int))) "logical byte coverage"
+    [1, 2; 2, 4; 4, 5] (Array.to_list (Array.map (fun u -> u.cs, u.ce) units));
+  checkf ~msg:"empty interval" ~eps units.(0).cx0 units.(0).cx1;
+  checkf ~msg:"next edge" ~eps units.(0).cx1 25.;
+  checkf ~msg:"RTL caret" ~eps (caret_rect lay 2).rx 25.;
+  Alcotest.(check int) "hit stays outside the grapheme" 4 (hit_test lay (12., 5.));
+  match selection_rects lay (2, 4) with
+  | [r] ->
+      checkf ~msg:"left edge" ~eps r.rx 10.;
+      checkf ~msg:"all glyphs" ~eps r.rw 15.
+  | _ -> Alcotest.fail "expected one grapheme selection"
+
 (* An rtl unit's first byte sits at its right edge. *)
 let test_rtl_model () =
   let rl =
@@ -974,6 +995,7 @@ let () =
           test_case "caret edges" `Quick test_caret_edges;
           test_case "hit edges" `Quick test_hit_edges;
           test_case "ligature" `Quick test_ligature;
+          test_case "reordered clusters" `Quick test_reordered_clusters;
           test_case "rtl model" `Quick test_rtl_model;
           test_case "newline unit" `Quick test_newline_unit;
           test_case "sel multiline" `Quick test_selection_multiline;
