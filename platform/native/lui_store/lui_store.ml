@@ -431,10 +431,13 @@ let rec is_ancestor t ancestor id =
    the target's children: [c.parent = None] means the id sits in no
    child list, so the common first-attach path skips any walk. *)
 let insert_child t parent child index =
-  if parent = child || is_ancestor t child parent then
-    invalid_arg "child insertion would create a cycle";
+  if parent = child then invalid_arg "child insertion would create a cycle";
   match (Hashtbl.find_opt t.nodes parent, Hashtbl.find_opt t.nodes child) with
   | Some p, Some c ->
+    (* A leaf cannot already contain [parent], so the common leaf insertion
+       does not need to walk [parent]'s ancestor chain. *)
+    if c.child_count > 0 && is_ancestor t child parent then
+      invalid_arg "child insertion would create a cycle";
     (match c.parent with
      | Some pid -> (
        match Hashtbl.find_opt t.nodes pid with
