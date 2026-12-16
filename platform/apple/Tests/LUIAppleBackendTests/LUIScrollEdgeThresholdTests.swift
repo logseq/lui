@@ -10,7 +10,6 @@ struct LUIScrollEdgeThresholdTests {
             visibleMinY: 199,
             visibleMaxY: 500,
             contentHeight: 1_000,
-            bottomInset: 0,
             containerHeight: 300,
             startThreshold: 200,
             endThreshold: 1
@@ -19,7 +18,6 @@ struct LUIScrollEdgeThresholdTests {
             visibleMinY: 201,
             visibleMaxY: 500,
             contentHeight: 1_000,
-            bottomInset: 0,
             containerHeight: 300,
             startThreshold: 200,
             endThreshold: 1
@@ -28,7 +26,6 @@ struct LUIScrollEdgeThresholdTests {
             visibleMinY: 0,
             visibleMaxY: 989,
             contentHeight: 1_000,
-            bottomInset: 0,
             containerHeight: 300,
             startThreshold: 1,
             endThreshold: 12
@@ -37,16 +34,14 @@ struct LUIScrollEdgeThresholdTests {
             visibleMinY: 0,
             visibleMaxY: 987,
             contentHeight: 1_000,
-            bottomInset: 0,
             containerHeight: 300,
             startThreshold: 1,
             endThreshold: 12
         ).atEnd)
         #expect(LUIScrollEdgeMetrics.edges(
             visibleMinY: 0,
-            visibleMaxY: 999,
+            visibleMaxY: 1_000,
             contentHeight: 1_000,
-            bottomInset: 10,
             containerHeight: 300,
             startThreshold: 1,
             endThreshold: 12

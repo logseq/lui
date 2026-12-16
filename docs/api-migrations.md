@@ -7,8 +7,10 @@
 pixel arguments. When `~track_visible_range:true` is enabled, Apple geometric
 edge tracking uses these distances to decide the `ScrollEdges` event:
 `at_start` is true while the visible content start is within the start
-threshold, and `at_end` is true while the inset-adjusted visible end is within
-the end threshold. Omitting both properties preserves the previous one-point
+threshold, and `at_end` is true while the visible content end is within the
+end threshold. The distances are measured in the scroll content coordinate
+space, so automatic platform insets are not subtracted a second time.
+Omitting both properties preserves the previous one-point
 edge behavior. Supplying a start threshold also makes transcript history
 paging use that geometric start edge instead of the legacy first-visible-row
 approximation; omitting it preserves that fallback for backends without edge
