@@ -93,6 +93,8 @@ type stamps = {
   present_submitted : float; (* raster + damage upload issued *)
   presented : float;       (* swap returned *)
   patch_ops : int;         (* ops in the flushed batch (0 = no batch) *)
+  layout_syncs : int;      (* mirror syncs this frame caused (0 = memo hit) *)
+  mounted_rows : int;      (* largest virtual child slice paint enumerated *)
 }
 
 (* The plan's named metrics, derived from the stamps above (ms). *)
@@ -106,6 +108,8 @@ type metrics = {
   signal_stabilize : float;  (* action -> stabilized *)
   patch_apply : float;       (* patch generated -> backend applied *)
   patch_ops : int;
+  layout_syncs : int;
+  mounted_rows : int;
 }
 
 let metrics_of s =
@@ -119,6 +123,8 @@ let metrics_of s =
     signal_stabilize = ms s.action s.stabilized;
     patch_apply = ms s.patch_generated s.backend_applied;
     patch_ops = s.patch_ops;
+    layout_syncs = s.layout_syncs;
+    mounted_rows = s.mounted_rows;
   }
 
 (* ---------- harness ---------- *)
@@ -135,6 +141,7 @@ type t = {
   mutable batch_out : float; (* apply_batch exit stamp *)
   mutable batch_seen : bool;
   mutable batch_ops : int;
+  mutable frame_mounted_rows : int;
   transport : Lui_wire.transport; (* how batches reach the store apply *)
   width : int;
   height : int;
@@ -196,6 +203,7 @@ let create ?(transport = Lui_wire.In_process) ~width ~height ~scale () =
       batch_out = 0.;
       batch_seen = false;
       batch_ops = 0;
+      frame_mounted_rows = 0;
       transport;
       width;
       height;
@@ -242,6 +250,32 @@ let scroll_shift t id =
 
 let set_scroll t id off = Hashtbl.replace t.scroll id off
 
+let apply_vlist_drift t id =
+  let drift = Lui_layout.virtual_take_drift t.engine id in
+  if Float.abs drift > 0.001 then
+    set_scroll t id
+      (Option.value ~default:0. (Hashtbl.find_opt t.scroll id) +. drift)
+
+(* Virtual-list viewport feed, same composition the window driver makes:
+   the container's scroll offset plus how far the frame clip has scrolled
+   into its shifted box. *)
+let vport_of t id =
+  if Lui_store.kind (store t) id <> "virtual-list" then None
+  else begin
+    let engine_rect =
+      match Lui_layout.rect t.engine id with
+      | Some r -> r
+      | None -> rect 0. 0. 0. 0.
+    in
+    let shifted = { engine_rect with y = engine_rect.y -. scroll_shift t id } in
+    let frame = rect 0. 0. (float_of_int t.width) (float_of_int t.height) in
+    let clip = rect_intersect shifted frame in
+    Some
+      ( Option.value ~default:0. (Hashtbl.find_opt t.scroll id)
+        +. Float.max 0. (clip.y -. shifted.y),
+        Float.max 0. clip.h )
+  end
+
 let paint_hooks t =
   let hooks =
     {
@@ -253,11 +287,24 @@ let paint_hooks t =
           else Lui_paint.state_neutral);
     }
   in
+  let mounted_children_of = Lui_layout.mounted_children t.engine in
+  let mounted_children id =
+    match mounted_children_of id with
+    | Some children ->
+      t.frame_mounted_rows <- max t.frame_mounted_rows (List.length children);
+      Some children
+    | None -> None
+  in
   if Hashtbl.length t.scroll = 0 then
-    { hooks with layout = Lui_layout.layout_hook t.engine }
+    {
+      hooks with
+      layout = Lui_layout.layout_hook t.engine;
+      mounted_children;
+    }
   else
     {
       hooks with
+      mounted_children;
       layout =
         (fun id ->
           let p = Lui_layout.layout_hook t.engine id in
@@ -289,10 +336,14 @@ let upload_damage t img dirty =
    earliest stamp the frame already has; the returned record's earlier
    fields are back-filled by the caller. *)
 let repaint t s =
-  Lui_layout.sync ~scale:t.scale ~measure
+  let layout_syncs_before = Lui_layout.stat_syncs t.engine in
+  Lui_layout.sync ~scale:t.scale ~measure ~vport:(vport_of t)
     ~width:(float_of_int t.width)
     ~height:(float_of_int t.height) t.engine (store t);
+  let layout_syncs = Lui_layout.stat_syncs t.engine - layout_syncs_before in
+  List.iter (apply_vlist_drift t) (Lui_layout.vlists t.engine);
   let layout_done = now () in
+  t.frame_mounted_rows <- 0;
   Lui_paint.paint (paint_hooks t) (store t) (scene t)
     ~width:t.width ~height:t.height ~scale:t.scale
     ~clear:(color 0 0 0 0);
@@ -309,6 +360,8 @@ let repaint t s =
     scene_ready;
     present_submitted;
     presented;
+    layout_syncs;
+    mounted_rows = t.frame_mounted_rows;
   }
 
 (* Full e2e frame through a real app: [act] hands the action over
@@ -343,6 +396,8 @@ let run_frame t app ~act =
       present_submitted = 0.;
       presented = 0.;
       patch_ops;
+      layout_syncs = 0;
+      mounted_rows = 0;
     }
 
 (* Store-driven frame (scroll): no app, no patch — the production
@@ -363,6 +418,8 @@ let run_repaint_frame t ~act =
       present_submitted = 0.;
       presented = 0.;
       patch_ops = 0;
+      layout_syncs = 0;
+      mounted_rows = 0;
     }
 
 (* Store traversal helpers for locating nodes the app mounted. *)

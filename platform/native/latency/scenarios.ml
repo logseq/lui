@@ -68,15 +68,47 @@ let metric_rows name (samples : H.metrics list) =
     ms_row name "patch_to_layout p95" (sel (fun m -> m.patch_to_layout)).H.p95;
     ms_row name "layout_to_scene p50" (sel (fun m -> m.layout_to_scene)).H.p50;
     ms_row name "layout_to_scene p95" (sel (fun m -> m.layout_to_scene)).H.p95;
-    ms_row name "scene_to_present p50" (sel (fun m -> m.scene_to_present)).H.p50;
-    ms_row name "scene_to_present p95" (sel (fun m -> m.scene_to_present)).H.p95;
-    ms_row name "dirty_to_present p50" (sel (fun m -> m.dirty_to_present)).H.p50;
-    ms_row name "dirty_to_present p95" (sel (fun m -> m.dirty_to_present)).H.p95;
+    ms_row name "scene_to_present p50" (sel (fun m -> m.H.scene_to_present)).H.p50;
+    ms_row name "scene_to_present p95" (sel (fun m -> m.H.scene_to_present)).H.p95;
+    ms_row name "dirty_to_present p50" (sel (fun m -> m.H.dirty_to_present)).H.p50;
+    ms_row name "dirty_to_present p95" (sel (fun m -> m.H.dirty_to_present)).H.p95;
     ms_row name "signal_stabilize p50" (sel (fun m -> m.signal_stabilize)).H.p50;
     ms_row name "patch_apply p50" (sel (fun m -> m.patch_apply)).H.p50;
     mrow name "patch ops p50"
       (f2 (sel (fun m -> float_of_int m.patch_ops)).p50)
       "ops";
+    mrow name "layout syncs p50"
+      (f2 (sel (fun m -> float_of_int m.layout_syncs)).p50)
+      "syncs";
+    mrow name "mounted rows p50"
+      (f2 (sel (fun m -> float_of_int m.mounted_rows)).p50)
+      "rows";
+    ms_row name "engine overhead p50"
+      (sel (fun m -> m.H.dirty_to_present -. m.H.scene_to_present)).p50;
+    ms_row name "engine overhead p95"
+      (sel (fun m -> m.H.dirty_to_present -. m.H.scene_to_present)).p95;
+    mrow name "hitch ms/s"
+      (f2
+         (let budget = 16.7 in
+          let excess =
+            List.fold_left
+              (fun total m ->
+                 total +. Float.max 0. (m.H.dirty_to_present -. budget))
+              0. samples
+          in
+          if samples = [] then 0.
+          else excess /. float_of_int (List.length samples) *. 60.))
+      "ms/s";
+    mrow name "over budget"
+      (f2
+         (if samples = [] then 0.
+          else
+            100.
+            *. float_of_int
+                (List.length
+                   (List.filter (fun m -> m.H.dirty_to_present > 16.7) samples))
+            /. float_of_int (List.length samples)))
+      "%";
     mrow name "iters" (string_of_int (List.length samples)) "frames";
   ]
 
@@ -332,8 +364,7 @@ let mount_vlist ~n ~item_h =
    host-side, so a scroll frame emits no patch — the action timestamp
    lands on the offset update and the patch stages collapse to ~0,
    which is exactly what a driver measures on these frames. *)
-let vlist_scroll ~n ~frames ~velocity ~item_h ~width ~height =
-  let name = Printf.sprintf "vlist-%dk-scroll" (n / 1000) in
+let vlist_scroll_profile ~name ~n ~frames ~offset_of_iter ~item_h ~width ~height =
   let t = H.create ~width ~height ~scale:1. () in
   let t0 = H.now () in
   ignore (H.apply t (mount_vlist ~n ~item_h));
@@ -343,9 +374,25 @@ let vlist_scroll ~n ~frames ~velocity ~item_h ~width ~height =
     List.init frames (fun i ->
         H.metrics_of
           (H.run_repaint_frame t ~act:(fun () ->
-               H.set_scroll t 2 (velocity *. float_of_int (i + 1)))))
+               H.set_scroll t 2 (offset_of_iter i))))
   in
   ms_row name "mount patch apply" mount_apply_ms :: metric_rows name samples
+
+let vlist_scroll ~n ~frames ~velocity ~item_h ~width ~height =
+  vlist_scroll_profile
+    ~name:(Printf.sprintf "vlist-%dk-scroll" (n / 1000))
+    ~n ~frames ~item_h ~width ~height
+    ~offset_of_iter:(fun i -> velocity *. float_of_int (i + 1))
+
+(* Accelerated flick: displacement is quadratic in frame number, so every
+   frame asks the window to move faster than the previous one. *)
+let vlist_flick ~n ~frames ~item_h ~width ~height =
+  vlist_scroll_profile
+    ~name:(Printf.sprintf "vlist-%dk-flick" (n / 1000))
+    ~n ~frames ~item_h ~width ~height
+    ~offset_of_iter:(fun i ->
+      let frame = float_of_int (i + 1) in
+      (20. *. frame) +. (4. *. frame *. (frame -. 1.)))
 
 (* ---------- mount patch apply: the P1-4 transport comparison ---------- *)
 
@@ -446,6 +493,7 @@ let all ?(scale_sizes = false) () =
         blocks ~n:2_000 ~iters:12 ~width:w ~height:h;
         vlist_scroll ~n:10_000 ~frames:12 ~velocity:40. ~item_h:28.
           ~width:w ~height:h;
+        vlist_flick ~n:10_000 ~frames:12 ~item_h:28. ~width:w ~height:h;
         mount_apply ~n:10_000 ~iters:5 ~item_h:28.;
         collapse_expand ~kids:80 ~iters:16 ~width:w ~height:h;
         ime_compose ~iters:24 ~width:w ~height:h;
@@ -459,6 +507,7 @@ let all ?(scale_sizes = false) () =
         blocks ~n:10_000 ~iters:30 ~width:w ~height:h;
         vlist_scroll ~n:100_000 ~frames:30 ~velocity:40. ~item_h:28.
           ~width:w ~height:h;
+        vlist_flick ~n:100_000 ~frames:30 ~item_h:28. ~width:w ~height:h;
         mount_apply ~n:100_000 ~iters:5 ~item_h:28.;
         collapse_expand ~kids:200 ~iters:40 ~width:w ~height:h;
         ime_compose ~iters:60 ~width:w ~height:h;
