@@ -244,14 +244,23 @@ let changes_since t rev : patch_op list option =
 
 (* Every store mutation ends here: revision bumps once per mark so a
    batch of marks keeps a strictly increasing clock. *)
-let mark_dirty_mask t id m =
+let note_dirty t id m =
   t.revision <- t.revision + 1;
   if m land (d_structure lor d_layout lor d_layout_kids) <> 0 then
     t.layout_rev <- t.layout_rev + 1;
-  Hashtbl.replace t.dirty id
-    (match Hashtbl.find_opt t.dirty id with
-     | Some old -> old lor m
-     | None -> m);
+  let merged =
+    match Hashtbl.find t.dirty id with
+    | old -> old lor m
+    | exception Not_found -> m
+  in
+  Hashtbl.replace t.dirty id merged
+
+let mark_dirty_node_mask t (n : node) m =
+  note_dirty t n.id m;
+  n.revision <- t.revision
+
+let mark_dirty_mask t id m =
+  note_dirty t id m;
   match Hashtbl.find_opt t.nodes id with
   | Some (n : node) -> n.revision <- t.revision
   | None -> ()
@@ -401,7 +410,7 @@ let rec drop t id =
        match Hashtbl.find_opt t.nodes pid with
        | Some p ->
          unlink p node;
-         mark_dirty_mask t pid (d_structure lor d_layout lor d_paint)
+         mark_dirty_node_mask t p (d_structure lor d_layout lor d_paint)
        | None -> ())
      | None -> ());
     Hashtbl.remove t.anchor_targets id;
@@ -444,14 +453,14 @@ let insert_child t parent child index =
        | Some op ->
          unlink op c;
          if pid <> parent then
-           mark_dirty_mask t pid (d_structure lor d_layout lor d_paint)
+           mark_dirty_node_mask t op (d_structure lor d_layout lor d_paint)
        | None -> ())
      | None -> ());
     insert_at p c index;
     c.parent <- Some parent;
     Hashtbl.remove t.roots child;
-    mark_dirty_mask t parent (d_structure lor d_layout lor d_paint);
-    mark_dirty_mask t child (d_structure lor d_paint)
+    mark_dirty_node_mask t p (d_structure lor d_layout lor d_paint);
+    mark_dirty_node_mask t c (d_structure lor d_paint)
   | _ -> ()
 
 let journal_push t op =
@@ -478,11 +487,12 @@ let apply_op t = function
        the new node starts with an empty child list — orphans. *)
     if Hashtbl.mem t.nodes id then drop t id;
     let kind_name = Lui_wire_schema.node_kind_name k in
-    Hashtbl.replace t.nodes id (new_node id kind_name);
+    let n = new_node id kind_name in
+    Hashtbl.replace t.nodes id n;
     if kind_name = "tooltip" then Hashtbl.replace t.tooltips id ();
     if kind_name = "toast" then Hashtbl.replace t.toasts id ();
     Hashtbl.replace t.roots id ();
-    mark_dirty_mask t id d_all;
+    mark_dirty_node_mask t n d_all;
     journal_push t op
   | CreateExtension (id, identifier, _fp) as op ->
     if Hashtbl.mem t.nodes id then drop t id;
@@ -490,7 +500,7 @@ let apply_op t = function
     n.ext_id <- Some identifier;
     Hashtbl.replace t.nodes id n;
     Hashtbl.replace t.roots id ();
-    mark_dirty_mask t id d_all;
+    mark_dirty_node_mask t n d_all;
     journal_push t op
   | (DropNode id | DetachSubtree id) as op ->
     drop t id;
@@ -509,7 +519,7 @@ let apply_op t = function
       let base_mask = mask_of_prop name in
       let mask = if (p = Inert || p = Visible) && Hashtbl.length t.anchor_targets > 0
         then base_mask lor d_layout else base_mask in
-      mark_dirty_mask t id mask
+      mark_dirty_node_mask t n mask
     | None -> ());
     journal_push t op
   | RemoveProp (id, p) as op -> (
@@ -522,21 +532,21 @@ let apply_op t = function
       let base_mask = mask_of_prop name in
       let mask = if (p = Inert || p = Visible) && Hashtbl.length t.anchor_targets > 0
         then base_mask lor d_layout else base_mask in
-      mark_dirty_mask t id mask
+      mark_dirty_node_mask t n mask
     | None -> ());
     journal_push t op
   | SetExtensionProp (id, name, v) as op -> (
     match Hashtbl.find_opt t.nodes id with
     | Some n ->
       Hashtbl.replace n.props name v;
-      mark_dirty_mask t id (extension_prop_mask t n name)
+      mark_dirty_node_mask t n (extension_prop_mask t n name)
     | None -> ());
     journal_push t op
   | RemoveExtensionProp (id, name) as op -> (
     match Hashtbl.find_opt t.nodes id with
     | Some n ->
       Hashtbl.remove n.props name;
-      mark_dirty_mask t id (extension_prop_mask t n name)
+      mark_dirty_node_mask t n (extension_prop_mask t n name)
     | None -> ());
     journal_push t op
   | (InsertChild (parent, child, index) | MoveChild (parent, child, index)) as op ->
@@ -587,8 +597,8 @@ let apply_op t = function
          while parent(child) still names the real parent. *)
       if unlinked then begin
         Hashtbl.replace t.roots child ();
-        mark_dirty_mask t parent (d_structure lor d_layout lor d_paint);
-        mark_dirty_mask t child (d_structure lor d_paint)
+        mark_dirty_node_mask t p (d_structure lor d_layout lor d_paint);
+        mark_dirty_node_mask t c (d_structure lor d_paint)
       end
     | _ -> ());
     journal_push t op
