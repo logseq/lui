@@ -6040,12 +6040,12 @@ source migration.
 use the new signal keep the previous behavior.
 
 AI transcripts now preserve the reading position across history prepending:
-after `on_reach_top` fires, if older rows are inserted before the first row
-while the viewport remains at the top edge, the transcript issues a top-anchored
-scroll back to the previous first row. Applications that previously accepted
-the visual jump caused by prepending do not need a source migration; custom
-transcript implementations can use `scroll_anchor_signal` for the same
-behavior.
+after `on_reach_top` fires, if older rows are inserted before the visible
+rows while the viewport remains near the top, the transcript issues a
+top-anchored scroll back to the row that was first visible when loading
+started. Applications that previously accepted the visual jump caused by
+prepending do not need a source migration; custom transcript implementations
+can use `scroll_anchor_signal` for the same behavior.
 
 `on_reach_top` now also fires when the first transcript row becomes visible
 after the user has left the bottom-follow state, rather than waiting for the

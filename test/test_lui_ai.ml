@@ -407,17 +407,18 @@ let test_prepended_history_restores_top_anchor () =
   in
   let view _ctx model_s _send =
     Lui_ai.Transcript.transcript ~messages:model_s
+      ~scroll_start_threshold:200.0
       ~on_reach_top:(fun () -> ()) () in
   let s = drive_mount ~initial:items ~view in
   let list_el = container_node s in
   let token () =
     match node_prop list_el "scroll-token" with
     | Some (IntValue v) -> v | _ -> -1 in
-  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
-  send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 2, 2));
+  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
   let before = token () in
   drive_send_model s (fun rows -> assistant "older" "x" :: rows);
-  Alcotest.(check (option string)) "prepend targets the previous first row" (Some "tools:m0")
+  Alcotest.(check (option string)) "prepend targets the first visible row" (Some "m2")
     (match node_prop list_el "scroll-target" with
      | Some (StringValue v) -> Some v | _ -> None);
   ignore (find_by_prop s "key" (StringValue "tools:m0"));

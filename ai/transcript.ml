@@ -33,6 +33,7 @@ let scroll_anchor_slot = Signal.state_slot "lui-ai-scroll-anchor"
 let at_top_slot = Signal.state_slot "lui-ai-at-top"
 let edge_top_slot = Signal.state_slot "lui-ai-edge-top"
 let first_row_visible_slot = Signal.state_slot "lui-ai-first-row-visible"
+let visible_first_slot = Signal.state_slot "lui-ai-visible-first"
 let history_anchor_slot = Signal.state_slot "lui-ai-history-anchor"
 let think_open_slot = Signal.state_slot "lui-ai-think-open"
 let tool_open_slot = Signal.state_slot "lui-ai-tool-open"
@@ -492,6 +493,11 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
       | [] -> None
       | row :: _ -> Some (row_key row)
     in
+    let row_key_at rows index =
+      match List.nth_opt rows index with
+      | Some row -> Some (row_key row)
+      | None -> first_row_key rows
+    in
     own_sub context
       (Signal.subscribe rows_s (fun rows ->
            match Signal.get_state history_anchor with
@@ -510,6 +516,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     let edge_top = scoped_state context edge_top_slot false in
     let first_row_visible =
       scoped_state context first_row_visible_slot false in
+    let visible_first = scoped_state context visible_first_slot 0 in
     let evaluate_top () =
       let near_top =
         current_state edge_top
@@ -520,7 +527,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
         (match on_reach_top with
          | Some reach_top ->
            Signal.set history_anchor
-             (match first_row_key (sample rows_s) with
+             (match row_key_at (sample rows_s) (current_state visible_first) with
               | Some key -> Some (key, List.length (sample rows_s))
               | None -> None);
            reach_top ()
@@ -546,6 +553,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
          Signal.set edge_top top;
          set_pinned bottom
        | Range { first; last } ->
+         Signal.set visible_first first;
          Signal.set first_row_visible (first = 0 && last >= first);
          evaluate_top ())
     in
