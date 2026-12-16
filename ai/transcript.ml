@@ -327,7 +327,9 @@ let item_row_of cfg context (item_s : item Signal.signal) : t =
 let row_of cfg (row_s : row Signal.signal) : t =
   scoped (fun context ->
     match sample row_s with
-    | Tool_group _ -> tool_group cfg row_s
+    | Tool_group _ ->
+        list_item ~key:(row_key (sample row_s)) ~separator:`hidden
+          [ tool_group cfg row_s ]
     | Single _ ->
         let item_s =
           own context

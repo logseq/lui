@@ -351,7 +351,10 @@ let test_reach_top_hook () =
   drive_dispose s
 
 let test_prepended_history_restores_top_anchor () =
-  let items = List.init 40 (fun i -> assistant (Printf.sprintf "m%d" i) "x") in
+  let items =
+    tool_item "m0" `completed
+    :: List.init 39 (fun i -> assistant (Printf.sprintf "m%d" (i + 1)) "x")
+  in
   let s = drive_mount ~initial:items ~view:transcript_view in
   let list_el = container_node s in
   let token () =
@@ -360,9 +363,10 @@ let test_prepended_history_restores_top_anchor () =
   send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
   let before = token () in
   drive_send_model s (fun rows -> assistant "older" "x" :: rows);
-  Alcotest.(check (option string)) "prepend targets the previous first row" (Some "m0")
+  Alcotest.(check (option string)) "prepend targets the previous first row" (Some "tools:m0")
     (match node_prop list_el "scroll-target" with
      | Some (StringValue v) -> Some v | _ -> None);
+  ignore (find_by_prop s "key" (StringValue "tools:m0"));
   Alcotest.(check (option string)) "history restoration anchors at the top" (Some "top")
     (match node_prop list_el "scroll-anchor" with
      | Some (StringValue v) -> Some v | _ -> None);
