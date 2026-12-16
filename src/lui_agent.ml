@@ -37,6 +37,7 @@ type session_checkpoint = {
   checkpoint_id : int;
   checkpoint_generation : int;
   checkpoint_journal_length : int;
+  checkpoint_clock : float option;
   checkpoint_tree : string;
 }
 
@@ -737,6 +738,7 @@ let make_checkpoint target =
       checkpoint_id = id;
       checkpoint_generation = Lui_runtime.generation target.runtime;
       checkpoint_journal_length = List.length !(target.journal);
+      checkpoint_clock = clock_now target;
       checkpoint_tree = tree_evidence target.runtime;
     }
   in
@@ -763,6 +765,20 @@ let replay_step target step =
    | Clock_step action -> ignore (execute_clock target action));
   target.flush ()
 
+let synchronize_clock target clock_time =
+  match (clock_time, target.clock) with
+  | Some clock_time, Some clock ->
+    let catch_up = clock_time -. Lui_clock.now clock in
+    if catch_up > 0. then begin
+      ignore (Lui_clock.advance clock catch_up);
+      target.flush ()
+    end
+  | Some _, None | None, _ -> ()
+
+let replay_entry target entry =
+  synchronize_clock target entry.entry_clock_before;
+  replay_step target entry.entry_step
+
 let run_replay target fields =
   let checkpoint = require_checkpoint target fields in
   let spawn =
@@ -778,9 +794,10 @@ let run_replay target fields =
   in
   let shadow = spawn () in
   Fun.protect ~finally:shadow.release (fun () ->
-    List.iter (fun entry -> replay_step shadow entry.entry_step) prefix;
+    List.iter (fun entry -> replay_entry shadow entry) prefix;
+    synchronize_clock shadow checkpoint.checkpoint_clock;
     let checkpoint_actual = tree_evidence shadow.runtime in
-    List.iter (fun entry -> replay_step shadow entry.entry_step) suffix;
+    List.iter (fun entry -> replay_entry shadow entry) suffix;
     let final_actual = tree_evidence shadow.runtime in
     reply "replay" (fun buffer ->
       Buffer.add_string buffer ",\"id\":";
@@ -952,7 +969,12 @@ let answer target op fields =
       Buffer.add_string buffer ",\"generation\":";
       add_int buffer checkpoint.checkpoint_generation;
       Buffer.add_string buffer ",\"journalLength\":";
-      add_int buffer checkpoint.checkpoint_journal_length)
+      add_int buffer checkpoint.checkpoint_journal_length;
+      (match checkpoint.checkpoint_clock with
+       | Some clock_now ->
+         Buffer.add_string buffer ",\"clockNow\":";
+         add_float buffer clock_now
+       | None -> ()))
   | "replay" -> run_replay target fields
   | op ->
     let node, event = action target op fields in

@@ -3932,10 +3932,13 @@ The protocol has these parts:
   `evidence` reports runtime flush diagnostics and explicitly keeps visual
   presentation unknown until a host acknowledgement contract exists.
 - **Checkpoints and replay.** Version-2 `checkpoint` stores canonical tree
-  evidence. `replay` constructs a fresh shadow reducer application only when
-  that application opted in with `Lui_app.create_replayable`, replays the
+  evidence and deterministic clock time. `replay` constructs a fresh shadow
+  reducer application only when that application opted in with
+  `Lui_app.create_replayable`, advances the shadow clock to each journaled
+  step's recorded clock time and to the checkpoint clock time, replays the
   journal, and reports whether checkpoint and final trees match. It never
-  rewinds or mutates the live application.
+  rewinds or mutates the live application. Individual host ticks outside the
+  journal can still make replay diverge.
 
 The new APIs, by layer:
 

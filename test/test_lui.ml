@@ -6560,11 +6560,16 @@ let test_session_evidence_and_replay () =
   Fun.protect ~finally:(fun () -> Drive.Session.dispose session) (fun () ->
     let target = Lui_agent.app_target ~host:"evidence" session.Drive.Session.app in
     let agent = Lui_agent.handle target in
+    ignore (Lui_clock.tick (Lui_app.clock session.Drive.Session.app) ~now:10_000.);
+    ignore (Lui_clock.tick (Lui_app.clock session.Drive.Session.app) ~now:10_100.);
+    ignore (Lui_app.flush session.Drive.Session.app);
     check_contains "certified hello advertises replay"
       (agent (op "hello")) "\"replay\"";
-    ok "pause before checkpoint"
+    ok "checkpoint before the first journaled step" (agent (op "checkpoint"));
+    ignore (Lui_clock.tick (Lui_app.clock session.Drive.Session.app) ~now:10_200.);
+    ignore (Lui_app.flush session.Drive.Session.app);
+    ok "pause after checkpoint"
       (agent (op "clock" ~fields:[ ("action", "pause") ]));
-    ok "checkpoint" (agent (op "checkpoint"));
     ok "journaled press"
       (agent (op "press" ~fields:[ ("selector", "kind:button&text:Increment") ]));
     let settled =
@@ -6572,13 +6577,13 @@ let test_session_evidence_and_replay () =
         (request
            [ ("op", "\"clock\""); ("action", "\"settle\"") ])
     in
-    check_contains "settle publishes progress between deadlines" settled "\"fired\":2";
-    Alcotest.(check int) "reducer reached the replayed state" 3
+    check_contains "settle publishes progress between deadlines" settled "\"fired\":1";
+    Alcotest.(check int) "reducer reached the replayed state" 4
       (Drive.Session.read_model session);
     let journal = agent (op "journal") in
     check_contains "journal records input order" journal "\"sequence\":1";
     check_contains "journal records provenance nodes" journal "\"patchNodes\":[";
-    let why = agent (op "why" ~fields:[ ("selector", "text:count=3") ]) in
+    let why = agent (op "why" ~fields:[ ("selector", "text:count=4") ]) in
     check_contains "why names the causing input" why "\"op\":\"press\"";
     check_contains "why names the clock step" why "\"op\":\"clock\"";
     check_contains "why carries generation evidence" why "\"generationAfter\":";
@@ -6594,9 +6599,10 @@ let test_session_evidence_and_replay () =
     in
     check_contains "replay reconstructs the checkpoint" replay "\"checkpointMatches\":true";
     check_contains "replay converges to the same tree" replay "\"matches\":true";
-    ok "the live tree is not mutated by shadow replay"
-      (agent (op "find" ~fields:[ ("selector", "text:count=3") ]));
-    Alcotest.(check int) "shadow replay leaves the live model intact" 3
+    let live = agent (op "find" ~fields:[ ("selector", "text:count=4") ]) in
+    check_contains "the live tree is not mutated by shadow replay" live "\"nodes\":[";
+    if contains live "\"nodes\":[]" then Alcotest.fail "live tree was mutated";
+    Alcotest.(check int) "shadow replay leaves the live model intact" 4
       (Drive.Session.read_model session);
     ignore (Lui_app.send session.Drive.Session.app `Increment);
     ignore (Lui_app.flush session.Drive.Session.app);

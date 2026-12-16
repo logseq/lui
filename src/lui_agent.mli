@@ -57,6 +57,7 @@ type session_checkpoint = {
   checkpoint_id : int;
   checkpoint_generation : int;
   checkpoint_journal_length : int;
+  checkpoint_clock : float option;
   checkpoint_tree : string;
 }
 

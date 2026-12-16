@@ -68,16 +68,21 @@ unknown until a host supplies a presentation acknowledgement.
 
 ### 5. Checkpoints mark evidence; replay uses a shadow application
 
-An agent `checkpoint` captures the current generation, journal length, and
-canonical retained-tree evidence. It is a checkpoint for verification, not a
-live time-machine mutation.
+An agent `checkpoint` captures the current generation, journal length,
+deterministic clock time and canonical retained-tree evidence. It is a
+checkpoint for verification, not a live time-machine mutation.
 
 A `replay` creates an independent shadow copy of the reducer application
 against an in-memory accepting backend, re-dispatches the journaled input and
 clock steps before the checkpoint, and compares the shadow tree with the
 checkpoint evidence. It then re-dispatches the steps after the checkpoint and
-compares the final shadow tree with the live tree captured before replay. The
-reply reports both comparisons.
+compares the final shadow tree with the live tree captured before replay. Before
+each journaled step, the shadow advances its deterministic clock to that step's
+recorded `clockBefore`; before the checkpoint comparison it advances to the
+checkpoint clock time. It flushes resulting timer effects, so host time that
+passed between steps can be reconstructed when timer behavior is deterministic.
+Individual host ticks are not journaled; tick-boundary-sensitive behavior can
+still diverge. The reply reports both comparisons.
 
 Replay is explicit opt-in. The application must be created with
 `Lui_app.create_replayable`, certifying that its initial model, reducer and
@@ -93,7 +98,8 @@ would violate the ownership rules from ADR 0010. A fresh shadow is the only
 honest first implementation.
 
 Certification does not make replay omniscient. Actions sent outside the
-agent, host-initiated navigation, host-owned live control state, hidden local
+agent, individual host clock ticks outside the journal, host-initiated
+navigation, host-owned live control state, hidden local
 `Signal` state that does not reach the retained tree, and nondeterminism
 inside a mistakenly certified reducer or view can still make replay diverge;
 that divergence is evidence, not a protocol violation. Reloadable applications
