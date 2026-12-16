@@ -29,6 +29,9 @@ Evidence language is deliberate:
 | application model | application reducer | views read through signals | reducer publishes atomically through the scheduler |
 | pending host patch | `Lui_runtime` | backend `apply_batch` | flush either applies one batch or keeps authoritative recovery semantics |
 | asynchronous completion identity | minting subsystem + `Lui_capability` door | the one delivery call named by the subsystem | cancellation, retirement, suspension, or generation advance invalidates it |
+| deterministic application time | `Lui_clock` owned by the runtime/application | host wakeup delay and agent clock control | time moves only through host ticks or explicit advances; pausing excludes host ticks |
+| agent input journal | one `Lui_agent` target/session | `journal` and `why` replies | accepted mutating inputs append in sequence; rejected requests cannot write |
+| replay shadow state | independent spawned reducer application | replay comparison receipt | shadow state cannot write to the live application or host |
 
 ## Turn laws
 
@@ -85,6 +88,17 @@ and pending operations.
 Evidence: tested by boundary savepoint coverage in `test/test_audit.ml`.
 Seeded proof: tested; deleting journal entries before rollback must make the
 law fail.
+
+
+### RT-7 Agent session evidence ownership
+
+An agent target owns its input journal. Accepted input and clock steps append
+in order; queries and rejected requests do not write. Replay must run against
+an independent shadow application, never by rewinding live runtime, signal, or
+host ownership.
+
+Evidence: tested by agent session evidence/replay coverage in
+`test/test_lui.ml`. Seeded proof: pending.
 
 ## Rules for future changes
 

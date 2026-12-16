@@ -6452,7 +6452,7 @@ let test_hello () =
   with_gallery (fun _session agent ->
     let reply = agent (op "hello") in
     ok "hello" reply;
-    check_contains "protocol" reply "\"protocol\":\"lui-agent\",\"version\":1";
+    check_contains "protocol" reply "\"protocol\":\"lui-agent\",\"version\":2";
     check_contains "host" reply "\"host\":\"test\"";
     List.iter
       (fun name -> check_contains "advertised op" reply (Lui_wire.quoted name))
@@ -6535,6 +6535,66 @@ let test_extension_float_events_accept_whole_numbers () =
     Alcotest.(check (option (float 0.001))) "agent event is normalized"
       (Some 1.)
       (match !received with Some (FloatValue value) -> Some value | _ -> None))
+
+
+(* TEST DECISION: KEEP — protects the stable agent-session evidence and replay
+   contract across reducer state, retained runtime state, deterministic time,
+   provenance and applied-generation receipts. A regression here would make
+   agent debugging non-reproducible while still appearing to answer queries. *)
+let test_session_evidence_and_replay () =
+  let timed_counter_view context model_source send =
+    ignore (Lui_ui.after context 100. (fun () -> ignore (send `Increment)));
+    counter_view context model_source send
+  in
+  let session =
+    Drive.Session.mount ~profile:(Lui_protocol.generic_profile ())
+      ~initial:0 ~reducer:counter_reducer ~view:timed_counter_view ()
+  in
+  Fun.protect ~finally:(fun () -> Drive.Session.dispose session) (fun () ->
+    let target = Lui_agent.app_target ~host:"evidence" session.Drive.Session.app in
+    let agent = Lui_agent.handle target in
+    ok "pause before checkpoint"
+      (agent (op "clock" ~fields:[ ("action", "pause") ]));
+    ok "checkpoint" (agent (op "checkpoint"));
+    ok "journaled press"
+      (agent (op "press" ~fields:[ ("selector", "kind:button&text:Increment") ]));
+    let advanced =
+      agent
+        (request
+           [ ("op", "\"clock\""); ("action", "\"advance\""); ("ms", "100") ])
+    in
+    check_contains "the timer fired through clock control" advanced "\"fired\":1";
+    Alcotest.(check int) "reducer reached the replayed state" 2
+      (Drive.Session.read_model session);
+    let journal = agent (op "journal") in
+    check_contains "journal records input order" journal "\"sequence\":1";
+    check_contains "journal records provenance nodes" journal "\"patchNodes\":[";
+    let why = agent (op "why" ~fields:[ ("selector", "text:count=2") ]) in
+    check_contains "why names the causing input" why "\"op\":\"press\"";
+    check_contains "why names the clock step" why "\"op\":\"clock\"";
+    check_contains "why carries generation evidence" why "\"generationAfter\":";
+    let evidence = agent (op "evidence") in
+    check_contains "evidence reports the last applied batch" evidence "\"lastAppliedOperationCount\":";
+    check_contains "presentation stays honestly unknown" evidence "\"presentation\":\"unknown\"";
+    let replay =
+      agent
+        (request [ ("op", "\"replay\""); ("id", "1") ])
+    in
+    check_contains "replay reconstructs the checkpoint" replay "\"checkpointMatches\":true";
+    check_contains "replay converges to the same tree" replay "\"matches\":true";
+    ok "the live tree is not mutated by shadow replay"
+      (agent (op "find" ~fields:[ ("selector", "text:count=2") ]));
+    Alcotest.(check int) "shadow replay leaves the live model intact" 2
+      (Drive.Session.read_model session);
+    ignore (Lui_app.send session.Drive.Session.app `Increment);
+    ignore (Lui_app.flush session.Drive.Session.app);
+    let divergent_replay =
+      agent (request [ ("op", "\"replay\""); ("id", "1") ])
+    in
+    check_contains "unjournaled input is detected as divergence" divergent_replay
+      "\"matches\":false";
+    check_contains "the checkpoint itself still reconstructs" divergent_replay
+      "\"checkpointMatches\":true")
 
 let test_rejections_change_nothing () =
   with_gallery (fun session agent ->
@@ -6624,6 +6684,7 @@ let tests =
     Alcotest.test_case "actions dispatch through the runtime" `Quick test_actions;
     Alcotest.test_case "extension whole float events" `Quick
       test_extension_float_events_accept_whole_numbers;
+    Alcotest.test_case "session evidence checkpoints and replay" `Quick test_session_evidence_and_replay;
     Alcotest.test_case "rejected requests change nothing" `Quick test_rejections_change_nothing;
     Alcotest.test_case "selectors match Drive's" `Quick test_selector_parity;
     Alcotest.test_case "native bridge entry" `Quick test_native_bridge ]

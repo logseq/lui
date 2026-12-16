@@ -56,6 +56,8 @@ type flush_diagnostics = {
   flush_signal_round_count : int;
   flush_signal_effect_count : int;
   flush_signal_dirty_task_count : int;
+  flush_last_applied_generation : int;
+  flush_last_applied_operation_count : int;
 }
 
 type journal_table =
@@ -209,6 +211,8 @@ let empty_diagnostics () =
     flush_signal_round_count = 0;
     flush_signal_effect_count = 0;
     flush_signal_dirty_task_count = 0;
+    flush_last_applied_generation = 0;
+    flush_last_applied_operation_count = 0;
   }
 
 let create_with_extensions ?virtual_rows ?(virtual_capabilities = []) scheduler backend registry =
@@ -3012,6 +3016,12 @@ let record_diagnostics application status operation_count
       flush_signal_effect_count = signal_diagnostics.stabilization_effects;
       flush_signal_dirty_task_count =
         signal_diagnostics.stabilization_dirty_tasks;
+      flush_last_applied_generation =
+        (if status = Applied then !(application.runtime_generation)
+         else !(application.runtime_diagnostics).flush_last_applied_generation);
+      flush_last_applied_operation_count =
+        (if status = Applied then operation_count
+         else !(application.runtime_diagnostics).flush_last_applied_operation_count);
     };
   true
 

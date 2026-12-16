@@ -1,27 +1,98 @@
 open Lui_protocol
 
 let protocol = "lui-agent"
-let version = 1
+let version = 2
 
 let operations =
   [ "hello"; "tree"; "dump"; "find"; "prop"; "press"; "long-press";
     "double-press"; "submit"; "dismiss"; "appear"; "change"; "type";
-    "toggle"; "value"; "key"; "ext" ]
+    "toggle"; "value"; "key"; "ext"; "clock"; "journal"; "why";
+    "evidence"; "checkpoint"; "replay" ]
+
+type clock_action =
+  | Clock_pause
+  | Clock_resume
+  | Clock_advance of float
+  | Clock_settle of int
+
+type journal_step =
+  | Input_event of event
+  | Clock_step of clock_action
+
+type journal_entry = {
+  entry_sequence : int;
+  entry_op : string;
+  entry_selector : string option;
+  entry_node : int option;
+  entry_step : journal_step;
+  entry_generation_before : int;
+  entry_generation_after : int;
+  entry_clock_before : float option;
+  entry_clock_after : float option;
+  entry_timers_fired : int;
+  entry_patch_nodes : int list;
+}
+
+type session_checkpoint = {
+  checkpoint_id : int;
+  checkpoint_generation : int;
+  checkpoint_journal_length : int;
+  checkpoint_tree : string;
+}
 
 type target = {
   host : string;
   runtime : Lui_runtime.application;
   dispatch : event -> unit;
   flush : unit -> unit;
+  clock : Lui_clock.t option;
+  release : unit -> unit;
+  spawn_shadow : (unit -> target) option;
+  journal : journal_entry list ref;
+  journal_next_sequence : int ref;
+  checkpoints : (int, session_checkpoint) Hashtbl.t;
+  next_checkpoint_id : int ref;
 }
 
-let app_target ?(host = "app") app =
+let shadow_backend runtime =
+  {
+    Lui_protocol.backend_profile =
+      runtime.Lui_runtime.runtime_backend.Lui_protocol.backend_profile;
+    apply_batch = (fun _batch -> true);
+  }
+
+let rec target_of_app ~host ~release app =
+  let runtime = Lui_app.runtime app in
+  let spawn_shadow =
+    match app.Lui_app.app_spawn with
+    | None -> None
+    | Some _ ->
+      Some
+        (fun () ->
+           match Lui_app.spawn app (shadow_backend runtime) with
+           | None -> invalid_arg "application cannot spawn a replay shadow"
+           | Some shadow ->
+             ignore (Lui_app.start shadow);
+             ignore (Lui_app.flush shadow);
+             target_of_app ~host
+               ~release:(fun () -> ignore (Lui_app.dispose shadow))
+               shadow)
+  in
   {
     host;
-    runtime = Lui_app.runtime app;
+    runtime;
     dispatch = (fun event -> ignore (Lui_app.dispatch_event app event));
     flush = (fun () -> ignore (Lui_app.flush app));
+    clock = Some (Lui_app.clock app);
+    release;
+    spawn_shadow;
+    journal = ref [];
+    journal_next_sequence = ref 0;
+    checkpoints = Hashtbl.create 8;
+    next_checkpoint_id = ref 0;
   }
+
+let app_target ?(host = "app") app = target_of_app ~host ~release:(fun () -> ()) app
 
 exception Rejected of string
 
@@ -213,6 +284,67 @@ let add_list buffer add items =
 
 let add_int buffer number = Buffer.add_string buffer (string_of_int number)
 
+let add_bool buffer value =
+  Buffer.add_string buffer (if value then "true" else "false")
+
+let add_float buffer value =
+  Buffer.add_string buffer (Lui_wire.encode_value (FloatValue value))
+
+let add_nullable_float buffer = function
+  | Some value -> add_float buffer value
+  | None -> Buffer.add_string buffer "null"
+
+let add_string_option buffer = function
+  | Some value -> Lui_wire.add_quoted buffer value
+  | None -> Buffer.add_string buffer "null"
+
+let clock_action_name = function
+  | Clock_pause -> "pause"
+  | Clock_resume -> "resume"
+  | Clock_advance _ -> "advance"
+  | Clock_settle _ -> "settle"
+
+let add_journal_entry buffer entry =
+  Buffer.add_char buffer '{';
+  add_key buffer "sequence";
+  add_int buffer entry.entry_sequence;
+  Buffer.add_char buffer ',';
+  add_key buffer "op";
+  Lui_wire.add_quoted buffer entry.entry_op;
+  Buffer.add_char buffer ',';
+  add_key buffer "selector";
+  add_string_option buffer entry.entry_selector;
+  Buffer.add_char buffer ',';
+  add_key buffer "node";
+  (match entry.entry_node with
+   | Some node -> add_int buffer node
+   | None -> Buffer.add_string buffer "null");
+  Buffer.add_char buffer ',';
+  add_key buffer "step";
+  Lui_wire.add_quoted buffer
+    (match entry.entry_step with
+     | Input_event _ -> "input"
+     | Clock_step action -> "clock:" ^ clock_action_name action);
+  Buffer.add_char buffer ',';
+  add_key buffer "generationBefore";
+  add_int buffer entry.entry_generation_before;
+  Buffer.add_char buffer ',';
+  add_key buffer "generationAfter";
+  add_int buffer entry.entry_generation_after;
+  Buffer.add_char buffer ',';
+  add_key buffer "clockBefore";
+  add_nullable_float buffer entry.entry_clock_before;
+  Buffer.add_char buffer ',';
+  add_key buffer "clockAfter";
+  add_nullable_float buffer entry.entry_clock_after;
+  Buffer.add_char buffer ',';
+  add_key buffer "timersFired";
+  add_int buffer entry.entry_timers_fired;
+  Buffer.add_char buffer ',';
+  add_key buffer "patchNodes";
+  add_list buffer (add_int buffer) entry.entry_patch_nodes;
+  Buffer.add_char buffer '}'
+
 let reply op extra =
   let buffer = Buffer.create 256 in
   Buffer.add_string buffer "{\"ok\":true,\"op\":";
@@ -256,6 +388,11 @@ let rec add_node runtime buffer node =
     (List.filter (live runtime) (children runtime node));
   Buffer.add_char buffer '}'
 
+let tree_evidence runtime =
+  let buffer = Buffer.create 1024 in
+  add_list buffer (add_node runtime buffer) (roots runtime);
+  Buffer.contents buffer
+
 (* Same line format as Drive's [Model.dump], so failures read alike. *)
 let describe runtime node =
   let texts =
@@ -283,6 +420,96 @@ let dump runtime start =
   in
   List.iter (walk 0) start;
   Buffer.contents buffer
+
+
+(* ---------- session evidence ---------- *)
+
+let node_fingerprint runtime node =
+  let buffer = Buffer.create 128 in
+  Buffer.add_string buffer (Option.value (kind_name runtime node) ~default:"");
+  List.iter
+    (fun (name, value) ->
+       Buffer.add_char buffer '|';
+       Buffer.add_string buffer name;
+       Buffer.add_char buffer '=';
+       Buffer.add_string buffer (Lui_wire.encode_value value))
+    (properties runtime node);
+  Buffer.add_string buffer "|children:";
+  List.iter
+    (fun child ->
+       Buffer.add_string buffer (string_of_int child);
+       Buffer.add_char buffer ',')
+    (children runtime node);
+  Buffer.contents buffer
+
+let fingerprint_tree runtime =
+  let fingerprints = Hashtbl.create 64 in
+  List.iter
+    (fun node -> Hashtbl.replace fingerprints node (node_fingerprint runtime node))
+    (all_nodes runtime);
+  fingerprints
+
+let diff_fingerprints before after =
+  let changed = Hashtbl.create 16 in
+  Hashtbl.iter
+    (fun node fingerprint ->
+       if Hashtbl.find_opt after node <> Some fingerprint then
+         Hashtbl.replace changed node ())
+    before;
+  Hashtbl.iter
+    (fun node fingerprint ->
+       if Hashtbl.find_opt before node <> Some fingerprint then
+         Hashtbl.replace changed node ())
+    after;
+  List.sort Int.compare (Hashtbl.fold (fun node () nodes -> node :: nodes) changed [])
+
+let clock_now target = Option.map Lui_clock.now target.clock
+
+let complete_step target ~op ~selector ~node ~step ~generation_before
+    ~clock_before ~tree_before ~timers_fired =
+  target.flush ();
+  let tree_after = fingerprint_tree target.runtime in
+  let patch_nodes = diff_fingerprints tree_before tree_after in
+  let generation_after = Lui_runtime.generation target.runtime in
+  let clock_after = clock_now target in
+  incr target.journal_next_sequence;
+  target.journal :=
+    {
+      entry_sequence = !(target.journal_next_sequence);
+      entry_op = op;
+      entry_selector = selector;
+      entry_node = node;
+      entry_step = step;
+      entry_generation_before = generation_before;
+      entry_generation_after = generation_after;
+      entry_clock_before = clock_before;
+      entry_clock_after = clock_after;
+      entry_timers_fired = timers_fired;
+      entry_patch_nodes = patch_nodes;
+    }
+    :: !(target.journal);
+  generation_after
+
+let selector_text fields =
+  match field fields "selector" with
+  | Some (Lui_json.String selector) -> Some selector
+  | _ -> None
+
+let run_input target op fields node event =
+  let generation_before = Lui_runtime.generation target.runtime in
+  let clock_before = clock_now target in
+  let tree_before = fingerprint_tree target.runtime in
+  target.dispatch event;
+  let generation_after =
+    complete_step target ~op ~selector:(selector_text fields) ~node:(Some node)
+      ~step:(Input_event event) ~generation_before ~clock_before ~tree_before
+      ~timers_fired:0
+  in
+  reply op (fun buffer ->
+    Buffer.add_string buffer ",\"node\":";
+    add_int buffer node;
+    Buffer.add_string buffer ",\"generation\":";
+    add_int buffer generation_after)
 
 (* ---------- actions ---------- *)
 
@@ -410,6 +637,212 @@ let action target op fields =
     extension_event target node identifier name values
   | op -> reject ("unknown op: " ^ op)
 
+
+(* ---------- deterministic session operations ---------- *)
+
+let int_field fields name =
+  match field fields name with
+  | Some (Lui_json.Int value) -> value
+  | Some (Lui_json.String text) -> (
+    match int_of_string_opt text with
+    | Some value -> value
+    | None -> reject (name ^ " must be an integer"))
+  | Some _ -> reject (name ^ " must be an integer")
+  | None -> reject ("missing " ^ name)
+
+let optional_int_field fields name default =
+  match field fields name with
+  | None -> default
+  | Some _ -> int_field fields name
+
+let require_clock target =
+  match target.clock with
+  | Some clock -> clock
+  | None -> reject "this target has no application clock"
+
+let execute_clock target = function
+  | Clock_pause ->
+    Lui_clock.pause (require_clock target);
+    0
+  | Clock_resume ->
+    Lui_clock.resume (require_clock target);
+    0
+  | Clock_advance ms -> Lui_clock.advance (require_clock target) ms
+  | Clock_settle limit -> Lui_clock.settle ~limit (require_clock target)
+
+let add_clock_state target buffer =
+  let clock = require_clock target in
+  Buffer.add_string buffer ",\"now\":";
+  add_float buffer (Lui_clock.now clock);
+  Buffer.add_string buffer ",\"paused\":";
+  add_bool buffer (Lui_clock.paused clock);
+  Buffer.add_string buffer ",\"pending\":";
+  add_int buffer (Lui_clock.pending clock);
+  Buffer.add_string buffer ",\"nextDelay\":";
+  add_nullable_float buffer (Lui_clock.next_delay clock)
+
+let clock_action fields =
+  match string_field fields "action" with
+  | "pause" -> Clock_pause
+  | "resume" -> Clock_resume
+  | "advance" -> Clock_advance (number_field fields "ms")
+  | "settle" -> Clock_settle (optional_int_field fields "limit" 10_000)
+  | action -> reject ("unknown clock action: " ^ action)
+
+let run_clock target fields =
+  let action = clock_action fields in
+  let generation_before = Lui_runtime.generation target.runtime in
+  let clock_before = clock_now target in
+  let tree_before = fingerprint_tree target.runtime in
+  let fired = execute_clock target action in
+  let generation_after =
+    complete_step target ~op:"clock" ~selector:None ~node:None
+      ~step:(Clock_step action) ~generation_before ~clock_before ~tree_before
+      ~timers_fired:fired
+  in
+  reply "clock" (fun buffer ->
+    add_clock_state target buffer;
+    Buffer.add_string buffer ",\"fired\":";
+    add_int buffer fired;
+    Buffer.add_string buffer ",\"generation\":";
+    add_int buffer generation_after)
+
+let make_checkpoint target =
+  incr target.next_checkpoint_id;
+  let id = !(target.next_checkpoint_id) in
+  let checkpoint =
+    {
+      checkpoint_id = id;
+      checkpoint_generation = Lui_runtime.generation target.runtime;
+      checkpoint_journal_length = List.length !(target.journal);
+      checkpoint_tree = tree_evidence target.runtime;
+    }
+  in
+  Hashtbl.replace target.checkpoints id checkpoint;
+  checkpoint
+
+let require_checkpoint target fields =
+  let id = int_field fields "id" in
+  match Hashtbl.find_opt target.checkpoints id with
+  | Some checkpoint -> checkpoint
+  | None -> reject ("unknown checkpoint: " ^ string_of_int id)
+
+let take count values =
+  let rec loop count acc = function
+    | values when count = 0 -> List.rev acc, values
+    | [] -> List.rev acc, []
+    | value :: rest -> loop (count - 1) (value :: acc) rest
+  in
+  loop count [] values
+
+let replay_step target step =
+  (match step with
+   | Input_event event -> target.dispatch event
+   | Clock_step action -> ignore (execute_clock target action));
+  target.flush ()
+
+let run_replay target fields =
+  let checkpoint = require_checkpoint target fields in
+  let spawn =
+    match target.spawn_shadow with
+    | Some spawn -> spawn
+    | None -> reject "this target cannot spawn a replay shadow"
+  in
+  let expected = tree_evidence target.runtime in
+  let prefix, suffix =
+    take checkpoint.checkpoint_journal_length (List.rev !(target.journal))
+  in
+  let shadow = spawn () in
+  Fun.protect ~finally:shadow.release (fun () ->
+    List.iter (fun entry -> replay_step shadow entry.entry_step) prefix;
+    let checkpoint_actual = tree_evidence shadow.runtime in
+    List.iter (fun entry -> replay_step shadow entry.entry_step) suffix;
+    let final_actual = tree_evidence shadow.runtime in
+    reply "replay" (fun buffer ->
+      Buffer.add_string buffer ",\"id\":";
+      add_int buffer checkpoint.checkpoint_id;
+      Buffer.add_string buffer ",\"steps\":";
+      add_int buffer (List.length prefix + List.length suffix);
+      Buffer.add_string buffer ",\"checkpointMatches\":";
+      add_bool buffer (checkpoint_actual = checkpoint.checkpoint_tree);
+      Buffer.add_string buffer ",\"matches\":";
+      add_bool buffer
+        (checkpoint_actual = checkpoint.checkpoint_tree && final_actual = expected);
+      Buffer.add_string buffer ",\"generation\":";
+      add_int buffer (Lui_runtime.generation shadow.runtime)))
+
+let flush_status_name = function
+  | Lui_runtime.NotFlushed -> "not-flushed"
+  | Lui_runtime.NoBatch -> "no-batch"
+  | Lui_runtime.Applied -> "applied"
+  | Lui_runtime.Rejected -> "rejected"
+
+let evidence_reply target =
+  let diagnostics = Lui_runtime.diagnostics target.runtime in
+  reply "evidence" (fun buffer ->
+    Buffer.add_string buffer ",\"status\":";
+    Lui_wire.add_quoted buffer (flush_status_name diagnostics.Lui_runtime.flush_status);
+    Buffer.add_string buffer ",\"generation\":";
+    add_int buffer (Lui_runtime.generation target.runtime);
+    Buffer.add_string buffer ",\"flushGeneration\":";
+    add_int buffer diagnostics.flush_generation;
+    Buffer.add_string buffer ",\"operationCount\":";
+    add_int buffer diagnostics.flush_operation_count;
+    Buffer.add_string buffer ",\"pendingOperationCount\":";
+    add_int buffer diagnostics.flush_pending_operation_count;
+    Buffer.add_string buffer ",\"lastAppliedGeneration\":";
+    add_int buffer diagnostics.flush_last_applied_generation;
+    Buffer.add_string buffer ",\"lastAppliedOperationCount\":";
+    add_int buffer diagnostics.flush_last_applied_operation_count;
+    Buffer.add_string buffer ",\"mountedNodeCount\":";
+    add_int buffer diagnostics.flush_mounted_node_count;
+    Buffer.add_string buffer ",\"handlerCount\":";
+    add_int buffer diagnostics.flush_handler_count;
+    Buffer.add_string buffer ",\"dynamicSegmentCount\":";
+    add_int buffer diagnostics.flush_dynamic_segment_count;
+    Buffer.add_string buffer ",\"signalGeneration\":";
+    add_int buffer diagnostics.flush_signal_generation;
+    Buffer.add_string buffer ",\"signalRoundCount\":";
+    add_int buffer diagnostics.flush_signal_round_count;
+    Buffer.add_string buffer ",\"signalEffectCount\":";
+    add_int buffer diagnostics.flush_signal_effect_count;
+    Buffer.add_string buffer ",\"signalDirtyTaskCount\":";
+    add_int buffer diagnostics.flush_signal_dirty_task_count;
+    Buffer.add_string buffer ",\"presentation\":\"unknown\"")
+
+let journal_reply target =
+  reply "journal" (fun buffer ->
+    Buffer.add_string buffer ",\"entries\":";
+    add_list buffer (add_journal_entry buffer) (List.rev !(target.journal)))
+
+let add_parent_chain runtime buffer node =
+  let rec chain node acc =
+    match parent runtime node with
+    | Some owner when live runtime owner -> chain owner (owner :: acc)
+    | _ -> acc
+  in
+  add_list buffer (add_int buffer) (chain node [])
+
+let why_reply target fields =
+  let node = resolve target.runtime fields in
+  let entries =
+    !(target.journal)
+    |> List.filter (fun entry ->
+         entry.entry_node = Some node || List.mem node entry.entry_patch_nodes)
+    |> List.rev
+  in
+  reply "why" (fun buffer ->
+    Buffer.add_string buffer ",\"node\":";
+    add_int buffer node;
+    Buffer.add_string buffer ",\"kind\":";
+    Lui_wire.add_quoted buffer (Option.value (kind_name target.runtime node) ~default:"");
+    Buffer.add_string buffer ",\"props\":";
+    add_props buffer (properties target.runtime node);
+    Buffer.add_string buffer ",\"parents\":";
+    add_parent_chain target.runtime buffer node;
+    Buffer.add_string buffer ",\"entries\":";
+    add_list buffer (add_journal_entry buffer) entries)
+
 (* ---------- dispatch ---------- *)
 
 let hello target buffer =
@@ -462,13 +895,29 @@ let answer target op fields =
         Buffer.add_string buffer ",\"value\":";
         Lui_wire.add_value buffer value)
     | None -> reject (Printf.sprintf "no prop %s on #%d" name node))
+  | "clock" -> (
+    match field fields "action" with
+    | None ->
+      ignore (require_clock target);
+      reply op (fun buffer -> add_clock_state target buffer)
+    | Some _ -> run_clock target fields)
+  | "journal" -> journal_reply target
+  | "why" -> why_reply target fields
+  | "evidence" -> evidence_reply target
+  | "checkpoint" ->
+    let checkpoint = make_checkpoint target in
+    reply op (fun buffer ->
+      Buffer.add_string buffer ",\"id\":";
+      add_int buffer checkpoint.checkpoint_id;
+      Buffer.add_string buffer ",\"generation\":";
+      add_int buffer checkpoint.checkpoint_generation;
+      Buffer.add_string buffer ",\"journalLength\":";
+      add_int buffer checkpoint.checkpoint_journal_length)
+  | "replay" -> run_replay target fields
   | op ->
     let node, event = action target op fields in
-    target.dispatch event;
-    target.flush ();
-    reply op (fun buffer ->
-      Buffer.add_string buffer ",\"node\":";
-      add_int buffer node)
+    run_input target op fields node event
+
 
 let handle target request =
   match Lui_json.parse_object request with

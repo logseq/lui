@@ -25,6 +25,8 @@ type ('model, 'action) reducer_app = {
   app_root_node : int;
   app_lifecycle_state : lifecycle_state ref;
   app_reload_state : ('model, 'action) reloadable_view_state option;
+  app_spawn :
+    (Lui_protocol.backend -> ('model, 'action) reducer_app) option;
 }
 val reduce : 'a Signal.state -> ('a -> 'b -> 'a) -> 'b -> unit
 val restore_state_scopes :
@@ -78,6 +80,15 @@ val start : ('a, 'b) reducer_app -> bool
 val flush : ('a, 'b) reducer_app -> bool
 val dispose : ('a, 'b) reducer_app -> bool
 val disposed : ('a, 'b) reducer_app -> bool
+
+(** Create a fresh independent copy of a non-reloadable reducer app against
+    [backend], preserving its initial model, reducer, view and extension
+    registry. The caller owns starting, flushing and disposing the copy.
+    Reloadable apps currently return [None]. *)
+val spawn :
+  ('a, 'b) reducer_app ->
+  Lui_protocol.backend ->
+  ('a, 'b) reducer_app option
 
 (** Read the latest reduced model, including pending actions, without flushing
     signal publication or rendering patches. *)

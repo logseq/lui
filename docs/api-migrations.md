@@ -17,6 +17,20 @@ dynamic cyan color instead of a transparent unresolved color. Applications
 that need a fixed RGB value can continue to supply an explicit hex color; no
 source migration is required.
 
+### Agent session evidence and replay
+
+`Lui_agent` protocol version 2 is additive for existing requests. It adds
+`clock`, `journal`, `why`, `evidence`, `checkpoint`, and `replay` operations
+for deterministic session control, input provenance, applied-batch evidence,
+and shadow replay verification. Existing version-1 clients need no migration;
+clients using the new operations should check `hello`'s `version` and `ops`.
+
+`Lui_app.spawn` is a new additive API that creates a fresh independent copy of
+a non-reloadable reducer application against a supplied backend. It is intended
+for controlled replay and test tooling. Reloadable applications currently
+return `None`. `Lui_agent.target` also gained session-state fields; construct
+targets with `Lui_agent.app_target` rather than filling the record directly.
+
 ### Semantic node-kind contract
 
 `schema/components.json` now requires a `semantics` object for every standard
@@ -3883,8 +3897,9 @@ The protocol has these parts:
 
 - **Ops.** `hello`, `tree`, `dump`, `find`, `prop`, `press`, `long-press`,
   `double-press`, `submit`, `dismiss`, `appear`, `change`, `type`, `toggle`,
-  `value`, `key` and `ext`. `hello` reports `protocol` (`"lui-agent"`),
-  `version` (`1`), `host`, `generation` and `ops`.
+  `value`, `key` and `ext`. Protocol version 2 adds `clock`, `journal`,
+  `why`, `evidence`, `checkpoint` and `replay`. `hello` reports `protocol`
+  (`"lui-agent"`), `version`, `host`, `generation` and `ops`.
 - **Selectors.** They use the Drive scenario grammar: `id:N`, `kind:name`,
   `ext:identifier`, `text:needle`, `prop:name=value` and `prop:name=prefix*`,
   joined with `&`. A bare number is an id and a bare word is a text needle.
@@ -3900,7 +3915,16 @@ The protocol has these parts:
   before the reply.
 - **Clock.** An action may arm or cancel application-clock timers, so every
   native host re-reads the clock's next delay after each agent request, as it
-  does after an event.
+  does after an event. Version-2 `clock` requests can query, pause, resume,
+  advance or settle that deterministic clock.
+- **Session evidence.** Version-2 `journal` and `why` expose accepted input
+  and clock steps in order, with generation and retained-node provenance.
+  `evidence` reports runtime flush diagnostics and explicitly keeps visual
+  presentation unknown until a host acknowledgement contract exists.
+- **Checkpoints and replay.** Version-2 `checkpoint` stores canonical tree
+  evidence. `replay` constructs a fresh shadow reducer application, replays
+  the journal, and reports whether checkpoint and final trees match. It never
+  rewinds or mutates the live application.
 
 The new APIs, by layer:
 
@@ -3964,8 +3988,11 @@ The new APIs, by layer:
 
 `tooling/lui_agent.mjs` is the client for every host. It accepts
 `--tcp HOST:PORT` or `--ws-listen PORT`, and runs Drive-vocabulary script lines
-(`press`, `type`, `toggle`, `expect`, `wait`, `expect-prop`, `dump`, …),
-reporting every failing line.
+(`press`, `type`, `toggle`, `expect`, `wait`, `expect-prop`, `dump`, …).
+Protocol-v2 hosts also accept `clock`, `journal`, `why`, `evidence`,
+`checkpoint` and `replay` script lines. The client speaks to version-1 and
+version-2 hosts; the new lines naturally fail on a version-1 host. It reports
+every failing line.
 
 The build scripts now write `<artifact>.lui-build.json`. It holds the
 artifact digest and the sha256 of every input file. The scripts that write it
