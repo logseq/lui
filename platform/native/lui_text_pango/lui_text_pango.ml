@@ -427,27 +427,21 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
       incr unique_count
     end
   done;
-  let bounds =
-    if !unique_count = Array.length raw_bounds then raw_bounds
-    else Array.sub raw_bounds 0 !unique_count
-  in
   let is_caret i =
     i = l.start || i = l.stop || mem_break breaks i
   in
   let caret_count = ref 0 in
-  Array.iter
-    (fun i ->
-       if is_caret i then begin
-         (* Compaction only writes positions the iteration already read. *)
-         bounds.(!caret_count) <- i;
-         incr caret_count
-       end)
-    bounds;
-  let cbs =
-    if !caret_count = Array.length bounds then bounds
-    else Array.sub bounds 0 !caret_count
-  in
-  let count = max 0 (Array.length cbs - 1) in
+  for read = 0 to !unique_count - 1 do
+    let i = raw_bounds.(read) in
+    if is_caret i then begin
+      (* Compaction only writes positions the iteration already read.
+         The first [!caret_count] entries are the caret boundaries; the
+         tail of [raw_bounds] is unused, so no exact-sized copy is needed. *)
+      raw_bounds.(!caret_count) <- i;
+      incr caret_count
+    end
+  done;
+  let count = max 0 (!caret_count - 1) in
   let x0s = Array.make count Float.max_float in
   let x1s = Array.make count (-.Float.max_float) in
   let dirs = Array.make count rtl in
@@ -458,8 +452,8 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
       let lo = ref 0 and hi = ref (count - 1) and result = ref (-1) in
       while !result < 0 && !lo <= !hi do
         let mid = (!lo + !hi) / 2 in
-        if cluster < cbs.(mid) then hi := mid - 1
-        else if cluster >= cbs.(mid + 1) then lo := mid + 1
+        if cluster < raw_bounds.(mid) then hi := mid - 1
+        else if cluster >= raw_bounds.(mid + 1) then lo := mid + 1
         else result := mid
       done;
       !result
@@ -486,7 +480,7 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
   let base_arr = Array.make count empty_unit in
   let next_x1 = ref 0. in
   for k = count - 1 downto 0 do
-    let cs = cbs.(k) and ce = cbs.(k + 1) in
+    let cs = raw_bounds.(k) and ce = raw_bounds.(k + 1) in
     (* A bound with no glyph is a degenerate cluster start; give the
        unit a zero-width interval at the following unit's trailing edge
        rather than dropping its bytes from caret coverage. *)
