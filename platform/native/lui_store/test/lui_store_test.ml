@@ -288,6 +288,25 @@ let test_stale_remove_child_batch_rejected () =
   check (list int) "preorder" [1; 3; 2] (bounded_preorder t);
   check (option string) "text not applied" None (Lui_store.string_prop t 3 "text")
 
+let test_drop_after_reparenting_in_batch () =
+  let t = Lui_store.create () in
+  apply t
+    [ CreateNode (1, Column); CreateNode (2, Column); CreateNode (3, Text);
+      CreateNode (4, Column); CreateNode (5, Text);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0) ];
+  let replace =
+    [ MoveChild (4, 3, 0); InsertChild (2, 5, 0); CreateNode (1, Row) ]
+  in
+  check_raises "replacement drops newly attached descendants"
+    (Invalid_argument "patch op 3 (DropNode 5): unknown node")
+    (fun () -> apply t (replace @ [ DropNode 5 ]));
+  check (list int) "rejected batch leaves the original tree" [1; 2; 3; 4; 5]
+    (bounded_preorder t);
+  apply t (replace @ [ CreateNode (5, Text); InsertChild (1, 5, 0) ]);
+  check (list int) "replacement drops old descendants and preserves moved ones"
+    [1; 5; 4; 3] (bounded_preorder t);
+  check (option int) "moved node parent" (Some 4) (Lui_store.parent t 3)
+
 let test_cyclic_insert_rejected () =
   let t = Lui_store.create () in
   apply t
@@ -511,6 +530,8 @@ let () =
            test_stale_remove_child_keeps_real_parent;
          test_case "stale RemoveChild batch rejected" `Quick
            test_stale_remove_child_batch_rejected;
+         test_case "drop after reparenting in batch" `Quick
+           test_drop_after_reparenting_in_batch;
          test_case "cyclic insert rejected" `Quick test_cyclic_insert_rejected;
          test_case "structural ops on missing fail atomically" `Quick
            test_structural_ops_on_missing_fail_atomically;

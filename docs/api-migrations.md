@@ -1,5 +1,23 @@
 # LUI API migration guide
 
+### Idle tiled renderer staging
+
+A host that keeps its own copies of presented tiles can call
+`Lui_raster.Tile_renderer.trim renderer` after input and rendering settle.
+The renderer releases background workers and their scratch images while
+preserving damage history. Resume with the same renderer and `render`
+call. Continue to use `release` when discarding the renderer.
+
+Tiles now use 32 framebuffer rows. Size presentation buffers using
+`Lui_raster.Tile_renderer.band_height` and the rectangle passed to `emit`.
+
+## Discard an idle native layout mirror
+
+An idle native host can call `Lui_layout.discard_mirror layout` before a
+heap collection. The host can keep presenting and hit-testing the resolved
+layout until its next `Lui_layout.sync` rebuilds the flex tree. Existing
+layout integrations continue to use the same synchronization contract.
+
 ### Configurable scroll edge thresholds
 
 `Lui_elements.list` and `Lui_elements.virtual_list` accept optional

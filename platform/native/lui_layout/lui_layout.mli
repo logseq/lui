@@ -195,6 +195,10 @@ val virtual_index_of_id : t -> Lui_store.t -> int -> int -> int option
 
 val invalidate : t -> unit
 
+val discard_mirror : t -> unit
+(** Release flex nodes while retaining the last resolved rects and virtual
+    list geometry. A paint-only [sync] can reuse the rects until layout or a virtual list needs the mirror. *)
+
 (** [stat_syncs t] counts the {!sync} calls that touched the mirror —
     memoized calls do not. Test instrumentation. *)
 val stat_syncs : t -> int

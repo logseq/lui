@@ -203,7 +203,7 @@ let create ~hooks ?layout ?(measure = no_measure) ~renderer ~width ~height ~scal
           lchanges = (fun () -> L.take_rect_changes engine) }
   in
   let mask_atlas = Atlas.create ~bpp:1 ~w:512 ~h:512 in
-  let color_atlas = Atlas.create ~bpp:4 ~w:512 ~h:512 in
+  let color_atlas = Atlas.create ~bpp:4 ~w:128 ~h:128 in
   { store;
     scene = Lui_scene.create ~mask_atlas ~color_atlas;
     hooks; layout; measure; renderer; width; height; scale;
@@ -341,15 +341,21 @@ module Scroll_placement = struct
           result in
     let lookup id =
       let store = store () in
-      let stamp = Lui_store.layout_rev store, layout_epoch (), scroll_epoch () in
-      if stamp <> !stamps then begin
+      let revision = Lui_store.layout_rev store
+      and layout = layout_epoch () and scroll = scroll_epoch () in
+      let last_revision, last_layout, last_scroll = !stamps in
+      if revision <> last_revision || layout <> last_layout || scroll <> last_scroll then begin
         Hashtbl.reset cache;
-        stamps := stamp
+        stamps := revision, layout, scroll
       end;
       placement cache scroll_x scroll_y store id in
     let rect_of lookup id =
-      let p = lookup id in
-      Option.map (fun box -> translate box p.pa_dx p.pa_dy) (base id) in
+      match base id with
+      | None -> None
+      | Some box as original ->
+          let p = lookup id in
+          let placed = translate box p.pa_dx p.pa_dy in
+          if placed == box then original else Some placed in
     let at_scroll ~scrollport ~x ~y =
       let override value offset id = if id = scrollport then value else offset id in
       let lookup =
@@ -438,9 +444,11 @@ let sticky_ids h =
   let revision = Lui_store.layout_rev store in
   if h.sticky_revision <> revision then begin
     h.sticky_revision <- revision;
-    h.sticky_ids <- List.filter
-        (fun id -> Scroll_placement.sticky store id && h.sticky_enabled store id)
-        (Lui_store.preorder store);
+    let ids = ref [] in
+    Lui_store.iter_preorder store (fun id ->
+      if Scroll_placement.sticky store id && h.sticky_enabled store id then
+        ids := id :: !ids);
+    h.sticky_ids <- List.rev !ids;
     Hashtbl.filter_map_inplace (fun id rect ->
       if Lui_store.mem store id && Scroll_placement.sticky store id
       then Some rect else None) h.sticky_previous

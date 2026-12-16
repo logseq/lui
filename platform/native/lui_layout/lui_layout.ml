@@ -140,6 +140,7 @@ type placement_entry = {
 }
 
 type t = {
+  fit_hidden_snapshot : (int, unit) Hashtbl.t;
   mutable root : Lui_flex.node option;
   (* The mirror is persistent: maps below live across syncs and the
      journal replays store ops onto them. *)
@@ -205,7 +206,8 @@ type t = {
 }
 
 let create () =
-  { root = None;
+  { fit_hidden_snapshot = Hashtbl.create 4;
+    root = None;
     nodes = Hashtbl.create 64;
     applied = Hashtbl.create 64;
     rects = Hashtbl.create 64;
@@ -241,6 +243,35 @@ let create () =
     stat_steps = 0 }
 
 let invalidate (t : t) = t.synced_rev <- -1
+let discard_mirror (t : t) =
+  if Option.is_some t.root then begin
+    let remember_hidden id node =
+      if Lui_flex.fit_child_hidden node then Hashtbl.replace t.fit_hidden_snapshot id ()
+    in
+    Hashtbl.iter remember_hidden t.nodes;
+    Hashtbl.iter (fun _ (v : vlist) ->
+      Hashtbl.iter remember_hidden v.nodes;
+      Hashtbl.reset v.rows;
+      Hashtbl.reset v.nodes;
+      v.mounted_ids <- []) t.vlists;
+    t.root <- None;
+    t.vctx <- None;
+    t.grids := [];
+    t.popups := [];
+    Hashtbl.reset t.nodes;
+    Hashtbl.reset t.applied;
+    Hashtbl.reset t.pkids;
+    Hashtbl.reset t.sparent;
+    Hashtbl.reset t.owner;
+    Hashtbl.reset t.tables;
+    Hashtbl.reset t.flow_roots;
+    Hashtbl.reset t.flow_owners;
+    Hashtbl.reset t.rect_dirty;
+    (* The saved rects answer paint-only frames. Virtual list viewport changes
+       need the row forests even when the store layout revision is unchanged. *)
+    if Hashtbl.length t.vlists > 0 then invalidate t
+  end
+
 let stat_syncs (t : t) = t.stat_syncs
 let stat_steps (t : t) = t.stat_steps
 
@@ -289,12 +320,22 @@ let length_of_string ~scale s : Lui_flex.length =
     | None -> Unset
 
 (* Wire value → flex length; numeric values scale to device px. *)
+let length_of_prop_value ~scale value : Lui_flex.length =
+  match value with
+  | IntValue i -> Pt (float_of_int i *. scale)
+  | FloatValue f -> Pt (f *. scale)
+  | StringValue s -> length_of_string ~scale s
+  | _ -> Unset
+
 let length_prop ~scale store id name : Lui_flex.length =
   match Lui_store.prop store id name with
-  | Some (IntValue i) -> Pt (float_of_int i *. scale)
-  | Some (FloatValue f) -> Pt (f *. scale)
-  | Some (StringValue s) -> length_of_string ~scale s
-  | _ -> Unset
+  | Some value -> length_of_prop_value ~scale value
+  | None -> Unset
+
+let edge_side ~scale store id name fallback : Lui_flex.length =
+  match Lui_store.prop store id name with
+  | Some value -> length_of_prop_value ~scale value
+  | None -> fallback
 
 (* Percent of the parent content box; [p] is the CSS percent number
    (50% → Percent 50.). *)
@@ -333,7 +374,7 @@ let uniform_edges ~scale store id name : Lui_flex.edges =
     match shorthand_lengths ~scale s with
     | Some (t, r, b, l) -> { base with top = t; right = r; bottom = b; left = l }
     | None -> base)
-  | Some _ -> { base with all = length_prop ~scale store id name }
+  | Some value -> { base with all = length_of_prop_value ~scale value }
   | None -> base
 
 (* Axis props override the uniform padding shorthand. *)
@@ -346,32 +387,32 @@ let padding_edges ~scale store id : Lui_flex.edges =
     | "panel" -> { base with all = Pt (12. *. scale) }
     | _ -> base
   in
-  let side name uniform =
-    match Lui_store.prop store id name with
-    | None -> uniform
-    | Some _ -> length_prop ~scale store id name
-  in
-  { base with
-    horizontal = length_prop ~scale store id "padding-horizontal";
-    vertical = length_prop ~scale store id "padding-vertical";
-    top = side "padding-top" base.top;
-    right = side "padding-right" base.right;
-    bottom = side "padding-bottom" base.bottom;
-    left = side "padding-left" base.left }
+  let horizontal = length_prop ~scale store id "padding-horizontal" in
+  let vertical = length_prop ~scale store id "padding-vertical" in
+  let top = edge_side ~scale store id "padding-top" base.top in
+  let right = edge_side ~scale store id "padding-right" base.right in
+  let bottom = edge_side ~scale store id "padding-bottom" base.bottom in
+  let left = edge_side ~scale store id "padding-left" base.left in
+  if horizontal = base.horizontal && vertical = base.vertical
+     && top = base.top && right = base.right
+     && bottom = base.bottom && left = base.left
+  then base
+  else { base with horizontal; vertical; top; right; bottom; left }
 
 (* Axis and side props override the uniform margin shorthand. *)
 let margin_edges ~scale store id : Lui_flex.edges =
   let base = uniform_edges ~scale store id "margin" in
-  let base =
-    { base with
-      horizontal = length_prop ~scale store id "margin-horizontal";
-      vertical = length_prop ~scale store id "margin-vertical" }
-  in
-  { base with
-    top = length_prop ~scale store id "margin-top";
-    right = length_prop ~scale store id "margin-right";
-    bottom = length_prop ~scale store id "margin-bottom";
-    left = length_prop ~scale store id "margin-left" }
+  let horizontal = length_prop ~scale store id "margin-horizontal" in
+  let vertical = length_prop ~scale store id "margin-vertical" in
+  let top = length_prop ~scale store id "margin-top" in
+  let right = length_prop ~scale store id "margin-right" in
+  let bottom = length_prop ~scale store id "margin-bottom" in
+  let left = length_prop ~scale store id "margin-left" in
+  if horizontal = base.horizontal && vertical = base.vertical
+     && top = base.top && right = base.right
+     && bottom = base.bottom && left = base.left
+  then base
+  else { base with horizontal; vertical; top; right; bottom; left }
 
 (* Modal surfaces reserve the top zone their title chrome paints
    (26px title, 15px description; sheets get a 12px grabber lane).
@@ -410,16 +451,15 @@ let title_pad ~scale store id kind (e : Lui_flex.edges) : Lui_flex.edges =
 (* inset / inset-top|right|bottom|left → position edges, per-side
    fallback to the uniform prop (same resolution as paint). *)
 let inset_edges ~scale store id : Lui_flex.edges =
-  let side name =
-    match Lui_store.prop store id name with
-    | Some _ -> length_prop ~scale store id name
-    | None -> length_prop ~scale store id "inset"
-  in
-  { Lui_flex.edges_auto with
-    left = side "inset-left";
-    right = side "inset-right";
-    top = side "inset-top";
-    bottom = side "inset-bottom" }
+  let uniform = length_prop ~scale store id "inset" in
+  let left = edge_side ~scale store id "inset-left" uniform in
+  let right = edge_side ~scale store id "inset-right" uniform in
+  let top = edge_side ~scale store id "inset-top" uniform in
+  let bottom = edge_side ~scale store id "inset-bottom" uniform in
+  if left = Lui_flex.edges_auto.left && right = Lui_flex.edges_auto.right
+     && top = Lui_flex.edges_auto.top && bottom = Lui_flex.edges_auto.bottom
+  then Lui_flex.edges_auto
+  else { Lui_flex.edges_auto with left; right; top; bottom }
 
 (* ---------- value tables ---------- *)
 
@@ -3514,6 +3554,7 @@ let ctx_of t store ~scale ~measure ~text_flow ~image_measure ~hidden ctx_anchor 
 (* Wipe the mirror and re-expand the frame: first sync, invalidate, or
    a journal that no longer reaches our cursor. *)
 let rebuild ctx (t : t) ~width ~height =
+  Hashtbl.reset t.fit_hidden_snapshot;
   Hashtbl.reset t.nodes;
   Hashtbl.reset t.applied;
   (* Rects reset with the mirror: entries for dropped ids would
@@ -3993,20 +4034,21 @@ let layout_hook (t : t) id =
 
 let rect (t : t) id = Hashtbl.find_opt t.rects id
 
+let rec virtual_fit_child_hidden (t : t) ancestor id =
+  match Hashtbl.find_opt t.sparent ancestor with
+  | None -> false
+  | Some parent ->
+    match Hashtbl.find_opt t.vlists parent with
+    | Some v ->
+      Option.exists Lui_flex.fit_child_hidden (Hashtbl.find_opt v.nodes id)
+    | None -> virtual_fit_child_hidden t parent id
+
 let fit_child_hidden (t : t) id =
-  let rec virtual_node ancestor =
-    match Hashtbl.find_opt t.sparent ancestor with
-    | None -> None
-    | Some parent ->
-      match Hashtbl.find_opt t.vlists parent with
-      | Some v -> Hashtbl.find_opt v.nodes id
-      | None -> virtual_node parent
-  in
-  let node = match Hashtbl.find_opt t.nodes id with
-    | Some _ as node -> node
-    | None -> virtual_node id
-  in
-  Option.fold ~none:false ~some:Lui_flex.fit_child_hidden node
+  if Option.is_none t.root then Hashtbl.mem t.fit_hidden_snapshot id
+  else match Hashtbl.find_opt t.nodes id with
+  | Some node -> Lui_flex.fit_child_hidden node
+  | None when Hashtbl.length t.vlists = 0 -> false
+  | None -> virtual_fit_child_hidden t id id
 
 let run ?(scale = 1.) ?hidden ?ctx_anchor store ~measure ~width ~height =
   let t = create () in
