@@ -426,6 +426,19 @@ let dump runtime start =
 
 let node_fingerprint runtime node =
   let buffer = Buffer.create 128 in
+  (match parent runtime node with
+   | Some owner ->
+     Buffer.add_string buffer "parent:";
+     Buffer.add_string buffer (string_of_int owner);
+     let rec position index = function
+       | [] -> -1
+       | child :: _ when child = node -> index
+       | _ :: rest -> position (index + 1) rest
+     in
+     Buffer.add_string buffer "/index:";
+     Buffer.add_string buffer (string_of_int (position 0 (children runtime owner)));
+     Buffer.add_char buffer '|'
+   | None -> Buffer.add_string buffer "root|");
   Buffer.add_string buffer (Option.value (kind_name runtime node) ~default:"");
   List.iter
     (fun (name, value) ->

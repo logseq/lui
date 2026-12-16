@@ -6602,6 +6602,33 @@ let test_session_evidence_and_replay () =
     check_contains "the checkpoint itself still reconstructs" divergent_replay
       "\"checkpointMatches\":true")
 
+(* TEST DECISION: KEEP — protects provenance for keyed row moves. A moved row
+   keeps its identity and properties, so only position-aware fingerprints can
+   attribute the reorder to the input that caused it. *)
+let test_why_includes_moved_rows () =
+  let view _context model_source send =
+    Lui_elements.column
+      [
+        Lui_elements.keyed ~source:model_source
+          ~key:(fun (row : string) -> row) ~cmp:String.compare
+          ~mount:(fun row_source ->
+            Lui_elements.text ~value_signal:row_source []);
+        Lui_elements.button ~text:"Swap"
+          ~on_press:(Lui_elements.press send `Swap) [];
+      ]
+  in
+  let reducer model `Swap = List.rev model in
+  let session =
+    Drive.Session.mount ~profile:(Lui_protocol.generic_profile ())
+      ~initial:[ "a"; "b" ] ~reducer ~view ()
+  in
+  Fun.protect ~finally:(fun () -> Drive.Session.dispose session) (fun () ->
+    let target = Lui_agent.app_target ~host:"moves" session.Drive.Session.app in
+    let agent = Lui_agent.handle target in
+    ok "swap rows" (agent (op "press" ~fields:[ ("selector", "text:Swap") ]));
+    let why = agent (op "why" ~fields:[ ("selector", "text:a") ]) in
+    check_contains "why attributes the move to its input" why "\"op\":\"press\"")
+
 let test_rejections_change_nothing () =
   with_gallery (fun session agent ->
     let before = Model.(session |> Drive.Session.read_model |> fun m -> m.count) in
@@ -6691,6 +6718,7 @@ let tests =
     Alcotest.test_case "extension whole float events" `Quick
       test_extension_float_events_accept_whole_numbers;
     Alcotest.test_case "session evidence checkpoints and replay" `Quick test_session_evidence_and_replay;
+    Alcotest.test_case "why includes moved rows" `Quick test_why_includes_moved_rows;
     Alcotest.test_case "rejected requests change nothing" `Quick test_rejections_change_nothing;
     Alcotest.test_case "selectors match Drive's" `Quick test_selector_parity;
     Alcotest.test_case "native bridge entry" `Quick test_native_bridge ]
