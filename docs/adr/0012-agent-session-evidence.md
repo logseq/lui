@@ -56,9 +56,11 @@ state?” without pretending that structure alone proves causality.
 
 ### 4. `evidence` reports applied-versus-accepted truthfully
 
-An `evidence` request exposes runtime flush diagnostics: status, generation,
-operation counts, mounted node counts, handler counts, dynamic segment counts,
-and signal stabilization counts.
+An `evidence` request exposes runtime flush diagnostics: the latest batch's
+status, generation and operation count separately from the latest flush
+attempt, plus mounted node counts, handler counts, dynamic segment counts, and
+signal stabilization counts. Query-only flushes therefore cannot erase the
+evidence of the batch they merely observe.
 
 `Applied` means the backend accepted the batch through `apply_batch`. It does
 not mean pixels were presented. Visual presentation remains host-owned and

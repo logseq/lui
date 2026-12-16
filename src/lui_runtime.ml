@@ -56,6 +56,9 @@ type flush_diagnostics = {
   flush_signal_round_count : int;
   flush_signal_effect_count : int;
   flush_signal_dirty_task_count : int;
+  flush_last_batch_status : flush_status;
+  flush_last_batch_generation : int;
+  flush_last_batch_operation_count : int;
   flush_last_applied_generation : int;
   flush_last_applied_operation_count : int;
 }
@@ -211,6 +214,9 @@ let empty_diagnostics () =
     flush_signal_round_count = 0;
     flush_signal_effect_count = 0;
     flush_signal_dirty_task_count = 0;
+    flush_last_batch_status = NotFlushed;
+    flush_last_batch_generation = 0;
+    flush_last_batch_operation_count = 0;
     flush_last_applied_generation = 0;
     flush_last_applied_operation_count = 0;
   }
@@ -3016,6 +3022,15 @@ let record_diagnostics application status operation_count
       flush_signal_effect_count = signal_diagnostics.stabilization_effects;
       flush_signal_dirty_task_count =
         signal_diagnostics.stabilization_dirty_tasks;
+      flush_last_batch_status =
+        (if status = NoBatch then !(application.runtime_diagnostics).flush_last_batch_status
+         else status);
+      flush_last_batch_generation =
+        (if status = NoBatch then !(application.runtime_diagnostics).flush_last_batch_generation
+         else !(application.runtime_generation));
+      flush_last_batch_operation_count =
+        (if status = NoBatch then !(application.runtime_diagnostics).flush_last_batch_operation_count
+         else operation_count);
       flush_last_applied_generation =
         (if status = Applied then !(application.runtime_generation)
          else !(application.runtime_diagnostics).flush_last_applied_generation);

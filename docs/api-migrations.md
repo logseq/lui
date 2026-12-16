@@ -21,9 +21,12 @@ source migration is required.
 
 `Lui_agent` protocol version 2 is additive for existing requests. It adds
 `clock`, `journal`, `why`, `evidence`, `checkpoint`, and `replay` operations
-for deterministic session control, input provenance, applied-batch evidence,
-and shadow replay verification. Existing version-1 clients need no migration;
-clients using the new operations should check `hello`'s `version` and `ops`.
+for deterministic session control, input provenance, batch evidence, and
+shadow replay verification. `evidence` names the latest batch through
+`status`, `batchGeneration` and `operationCount`, while `flushStatus`,
+`flushGeneration` and `flushOperationCount` describe the latest flush attempt.
+Existing version-1 clients need no migration; clients using the new operations
+should check `hello`'s `version` and `ops`.
 
 `Lui_app.spawn` is a new additive API that creates a fresh independent copy of
 a non-reloadable reducer application against a supplied backend. It is intended

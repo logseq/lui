@@ -793,14 +793,25 @@ let flush_status_name = function
 
 let evidence_reply target =
   let diagnostics = Lui_runtime.diagnostics target.runtime in
+  let batch_status =
+    if diagnostics.Lui_runtime.flush_last_batch_status = Lui_runtime.NotFlushed then
+      diagnostics.Lui_runtime.flush_status
+    else diagnostics.flush_last_batch_status
+  in
   reply "evidence" (fun buffer ->
     Buffer.add_string buffer ",\"status\":";
-    Lui_wire.add_quoted buffer (flush_status_name diagnostics.Lui_runtime.flush_status);
+    Lui_wire.add_quoted buffer (flush_status_name batch_status);
     Buffer.add_string buffer ",\"generation\":";
     add_int buffer (Lui_runtime.generation target.runtime);
+    Buffer.add_string buffer ",\"flushStatus\":";
+    Lui_wire.add_quoted buffer (flush_status_name diagnostics.Lui_runtime.flush_status);
     Buffer.add_string buffer ",\"flushGeneration\":";
     add_int buffer diagnostics.flush_generation;
     Buffer.add_string buffer ",\"operationCount\":";
+    add_int buffer diagnostics.flush_last_batch_operation_count;
+    Buffer.add_string buffer ",\"batchGeneration\":";
+    add_int buffer diagnostics.flush_last_batch_generation;
+    Buffer.add_string buffer ",\"flushOperationCount\":";
     add_int buffer diagnostics.flush_operation_count;
     Buffer.add_string buffer ",\"pendingOperationCount\":";
     add_int buffer diagnostics.flush_pending_operation_count;

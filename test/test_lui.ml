@@ -6580,6 +6580,9 @@ let test_session_evidence_and_replay () =
     check_contains "why names the clock step" why "\"op\":\"clock\"";
     check_contains "why carries generation evidence" why "\"generationAfter\":";
     let evidence = agent (op "evidence") in
+    check_contains "evidence keeps the preceding batch status" evidence "\"status\":\"applied\"";
+    check_contains "evidence keeps the preceding batch size" evidence "\"operationCount\":1";
+    check_contains "evidence still exposes the query flush" evidence "\"flushStatus\":\"no-batch\"";
     check_contains "evidence reports the last applied batch" evidence "\"lastAppliedOperationCount\":";
     check_contains "presentation stays honestly unknown" evidence "\"presentation\":\"unknown\"";
     let replay =
