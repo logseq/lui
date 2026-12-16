@@ -386,7 +386,8 @@ let jump_pill pinned rows_s scroll_to scroll_animated : t =
           ~accessibility_identifier:"lui-ai-jump" ~on_press:jump_now []))
 
 let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
-    ~on_visible_range ~request ~anchor_request ~scroll_animated ~container_class
+    ~on_visible_range ?scroll_start_threshold ?scroll_end_threshold ~request
+    ~anchor_request ~scroll_animated ~container_class
     ~container_data_attrs ~container_data_attrs_signal
     ?on_scroll_completed rows : t =
   match container_kind, anchored with
@@ -394,6 +395,7 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
       list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ~style:`plain
         ~min_height:0 ~min_width:0
         ~track_visible_range:true ~on_visible_range
+        ?scroll_start_threshold ?scroll_end_threshold
         ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
@@ -405,6 +407,7 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
       virtual_list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ?overscan
         ?item_extent ~min_height:0 ~min_width:0
         ~track_visible_range:true ~on_visible_range
+        ?scroll_start_threshold ?scroll_end_threshold
         ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
@@ -447,6 +450,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     ?container_data_attrs ?item_actions ?on_retry
     ?(retry_label = "Retry same message") ?on_load_full
     ?(load_full_label = fun _ -> "Load full item") ?on_reach_top
+    ?scroll_start_threshold ?scroll_end_threshold
     ?(scroll_animated = false) ?container_data_attrs_signal
     ?on_scroll_completed ~messages () : t =
   scoped (fun context ->
@@ -508,7 +512,8 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
       scoped_state context first_row_visible_slot false in
     let evaluate_top () =
       let near_top =
-        current_state edge_top || current_state first_row_visible
+        current_state edge_top
+        || (scroll_start_threshold = None && current_state first_row_visible)
       in
       if near_top && not (current_state pinned) && not (current_state at_top) then begin
         Signal.set at_top true;
@@ -555,7 +560,8 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     in
     let list_el =
       list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
-        ~on_visible_range ~request ~anchor_request ~scroll_animated ~container_class
+        ~on_visible_range ?scroll_start_threshold ?scroll_end_threshold ~request
+        ~anchor_request ~scroll_animated ~container_class
         ~container_data_attrs ~container_data_attrs_signal
         ?on_scroll_completed rows
     in

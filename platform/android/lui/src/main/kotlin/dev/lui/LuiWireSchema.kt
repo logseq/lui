@@ -320,6 +320,8 @@ enum class LuiProperty(val wireName: String) {
     springResponse("spring-response"),
     springDamping("spring-damping"),
     pointerDownEnabled("pointer-down-enabled"),
+    scrollStartThreshold("scroll-start-threshold"),
+    scrollEndThreshold("scroll-end-threshold"),
     ;
 
     companion object {

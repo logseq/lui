@@ -88,7 +88,8 @@ struct LUISwiftUIBackendTests {
             .itemExtent, .grow, .anchorOffset, .anchorAlignmentOffset,
             .sourceX, .sourceY, .sourceWidth, .sourceHeight, .progressValue,
             .minValue, .maxValue, .stepValue, .firstPaneWidth,
-            .resizeOrigin, .resizeHandleOffset, .opacity, .labelOpacity,
+            .resizeOrigin, .resizeHandleOffset, .scrollStartThreshold,
+            .scrollEndThreshold, .opacity, .labelOpacity,
             .letterSpacing, .inset, .insetTop, .insetRight, .insetBottom, .insetLeft,
             .hoverOpacity, .pressedOpacity, .disabledOpacity,
             .widthViewport, .heightViewport, .minWidthViewport, .maxWidthViewport,
@@ -118,6 +119,7 @@ struct LUISwiftUIBackendTests {
         }
         for (property, number): (LUIProperty, Int) in [
             (.grow, -1), (.firstPaneWidth, -1), (.stepValue, 0), (.itemExtent, 0),
+            (.scrollStartThreshold, -1), (.scrollEndThreshold, -1),
             (.widthViewport, 0), (.heightViewport, 2), (.minWidthViewport, 0),
             (.maxWidthViewport, 2), (.minHeightViewport, 0), (.maxHeightViewport, 2),
             (.availableHeight, -1), (.collisionPadding, -1),

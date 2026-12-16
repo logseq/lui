@@ -2253,6 +2253,22 @@ let test_list_suite_rules () =
     (property_value_supported ScrollToken (IntValue 3));
   Alcotest.(check bool) "token rejects string" false
     (property_value_supported ScrollToken (StringValue "3"));
+  Alcotest.(check bool) "list accepts scroll start threshold" true
+    (property_supported ListContainer ScrollStartThreshold);
+  Alcotest.(check bool) "virtual list accepts scroll end threshold" true
+    (property_supported VirtualList ScrollEndThreshold);
+  Alcotest.(check bool) "scroll thresholds list-only" false
+    (property_supported ListItem ScrollStartThreshold);
+  List.iter
+    (fun (label, value, expected) ->
+       Alcotest.(check (pair bool bool)) label (expected, expected)
+         ( property_value_supported ScrollStartThreshold value
+         , property_value_supported ScrollEndThreshold value ))
+    [ "zero scroll threshold", FloatValue 0., true
+    ; "positive scroll threshold", FloatValue 200., true
+    ; "negative scroll threshold", FloatValue (-0.1), false
+    ; "non-finite scroll threshold", FloatValue nan, false
+    ; "typed scroll threshold", IntValue 200, false ];
   (* events *)
   Alcotest.(check bool) "list scroll-completed" true
     (event_supported ListContainer (ScrollCompleted (0, 0, "")));

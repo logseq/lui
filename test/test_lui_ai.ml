@@ -385,6 +385,21 @@ let test_first_visible_row_reaches_top_when_unpinned () =
   Alcotest.(check int) "leaving and returning to the first row fires again" 2 !reached;
   drive_dispose s
 
+let test_start_threshold_uses_geometric_edge () =
+  let reached = ref 0 in
+  let view _ctx model_s _send =
+    Lui_ai.Transcript.transcript ~messages:model_s
+      ~scroll_start_threshold:200.0
+      ~on_reach_top:(fun () -> incr reached) () in
+  let s = drive_mount ~initial:[ assistant "a1" "x"; assistant "a2" "x" ] ~view in
+  let list_el = container_node s in
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
+  send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
+  Alcotest.(check int) "visible first row alone does not pass the geometric threshold" 0 !reached;
+  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
+  Alcotest.(check int) "geometric start edge reaches top" 1 !reached;
+  drive_dispose s
+
 let test_prepended_history_restores_top_anchor () =
   let items =
     tool_item "m0" `completed
@@ -837,6 +852,8 @@ let tests =
         Alcotest.test_case "reach-top hook" `Quick test_reach_top_hook;
         Alcotest.test_case "first visible row reaches top when unpinned" `Quick
           test_first_visible_row_reaches_top_when_unpinned;
+        Alcotest.test_case "start threshold uses geometric edge" `Quick
+          test_start_threshold_uses_geometric_edge;
         Alcotest.test_case "prepended history restores top anchor" `Quick
           test_prepended_history_restores_top_anchor;
         Alcotest.test_case "host-driven viewport" `Quick

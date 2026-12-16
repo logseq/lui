@@ -7505,25 +7505,55 @@ enum LUIListSectionPolicy {
     }
 }
 
+enum LUIScrollEdgeMetrics {
+    static func edges(
+        visibleMinY: CGFloat,
+        visibleMaxY: CGFloat,
+        contentHeight: CGFloat,
+        bottomInset: CGFloat,
+        containerHeight: CGFloat,
+        startThreshold: CGFloat,
+        endThreshold: CGFloat
+    ) -> (atStart: Bool, atEnd: Bool, isMeasurable: Bool) {
+        // visibleRect is in content coordinates. Inferring edges from
+        // contentOffset/contentInsets double-counts automatic bottom insets on
+        // macOS ScrollView, whose resting end offset remains content-container.
+        let safeBottom = visibleMaxY - bottomInset
+        return (
+            atStart: visibleMinY <= startThreshold,
+            atEnd: contentHeight - safeBottom <= endThreshold,
+            isMeasurable: contentHeight > 1 && containerHeight > 1
+        )
+    }
+}
+
 private struct LUIScrollEdgeState: Equatable {
     let atStart: Bool
     let atEnd: Bool
     let isMeasurable: Bool
 
     @available(iOS 18.0, macOS 15.0, *)
-    init(geometry: ScrollGeometry) {
-        // visibleRect is in content coordinates. Inferring edges from
-        // contentOffset/contentInsets double-counts automatic bottom insets on
-        // macOS ScrollView, whose resting end offset remains content-container.
-        atStart = geometry.visibleRect.minY <= 1
-        atEnd = geometry.visibleRect.maxY >= geometry.contentSize.height - 1
-        isMeasurable = geometry.contentSize.height > 1 && geometry.containerSize.height > 1
+    init(geometry: ScrollGeometry, startThreshold: CGFloat, endThreshold: CGFloat) {
+        let edges = LUIScrollEdgeMetrics.edges(
+            visibleMinY: geometry.visibleRect.minY,
+            visibleMaxY: geometry.visibleRect.maxY,
+            contentHeight: geometry.contentSize.height,
+            bottomInset: geometry.contentInsets.bottom,
+            containerHeight: geometry.containerSize.height,
+            startThreshold: startThreshold,
+            endThreshold: endThreshold
+        )
+        atStart = edges.atStart
+        atEnd = edges.atEnd
+        isMeasurable = edges.isMeasurable
     }
 }
 
 private struct LUIScrollEdgeTrackingModifier: ViewModifier {
     let enabled: Bool
     let requiresEndBeforeStart: Bool
+    let startThreshold: CGFloat
+    let endThreshold: CGFloat
     let emit: (LUIScrollEdgeState) -> Void
 
     @State private var hasReachedEnd = false
@@ -7534,7 +7564,11 @@ private struct LUIScrollEdgeTrackingModifier: ViewModifier {
             if #available(iOS 18.0, macOS 15.0, *) {
                 content
                     .onScrollGeometryChange(for: LUIScrollEdgeState.self) { geometry in
-                        LUIScrollEdgeState(geometry: geometry)
+                        LUIScrollEdgeState(
+                            geometry: geometry,
+                            startThreshold: startThreshold,
+                            endThreshold: endThreshold
+                        )
                     } action: { _, edges in
                         guard edges.isMeasurable else { return }
                         if requiresEndBeforeStart {
@@ -7581,7 +7615,9 @@ private struct LUIListView: View {
                             scrollableFallbackList
                                 .modifier(LUIScrollEdgeTrackingModifier(
                                     enabled: model.tracksVisibleRange,
-                                    requiresEndBeforeStart: true
+                                    requiresEndBeforeStart: true,
+                                    startThreshold: model.scrollStartThreshold,
+                                    endThreshold: model.scrollEndThreshold
                                 ) { edges in
                                     backend.performScrollEdges(
                                         node: model.id,
@@ -7593,7 +7629,9 @@ private struct LUIListView: View {
                             nativeList
                                 .modifier(LUIScrollEdgeTrackingModifier(
                                     enabled: model.tracksVisibleRange,
-                                    requiresEndBeforeStart: false
+                                    requiresEndBeforeStart: false,
+                                    startThreshold: model.scrollStartThreshold,
+                                    endThreshold: model.scrollEndThreshold
                                 ) { edges in
                                     backend.performScrollEdges(
                                         node: model.id,

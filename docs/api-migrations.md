@@ -1,5 +1,37 @@
 # LUI API migration guide
 
+### Configurable scroll edge thresholds
+
+`Lui_elements.list` and `Lui_elements.virtual_list` accept optional
+`~scroll_start_threshold` and `~scroll_end_threshold` floating-point logical
+pixel arguments. When `~track_visible_range:true` is enabled, Apple geometric
+edge tracking uses these distances to decide the `ScrollEdges` event:
+`at_start` is true while the visible content start is within the start
+threshold, and `at_end` is true while the inset-adjusted visible end is within
+the end threshold. Omitting both properties preserves the previous one-point
+edge behavior. Supplying a start threshold also makes transcript history
+paging use that geometric start edge instead of the legacy first-visible-row
+approximation; omitting it preserves that fallback for backends without edge
+tracking. Other backends parse-accept the properties while their edge tracking
+implementations catch up.
+
+`Lui_ai.Transcript.transcript` forwards the same optional arguments. This
+lets a transcript use a larger top threshold for history paging without
+changing bottom-follow distance semantics:
+
+```ocaml
+Lui_ai.Transcript.transcript
+  ~viewport:Lui_ai.Transcript.Anchored_list
+  ~scroll_start_threshold:200.0
+  ~scroll_end_threshold:16.0
+  ~messages:items
+  ~on_reach_top:load_older
+  ()
+```
+
+Applications that omit the new arguments need no migration; exact-edge
+reporting and row visible-range events are unchanged.
+
 ### Controlled Apple textarea selections
 
 `Lui_elements.textarea` accepts optional `~selection_anchor` and

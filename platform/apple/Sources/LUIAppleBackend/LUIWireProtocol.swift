@@ -188,6 +188,9 @@ enum LUIWireValue: Decodable, Equatable {
         case .firstPaneWidth:
             guard let value = doubleValue else { return false }
             return value.isFinite && value >= 0
+        case .scrollStartThreshold, .scrollEndThreshold:
+            guard let value = doubleValue ?? intValue.map(Double.init) else { return false }
+            return value.isFinite && value >= 0
         case .progressValue:
             return doubleValue != nil
         case .paintOps:
@@ -1749,7 +1752,8 @@ extension LUIWireValue {
         case .itemExtent, .grow, .shrink, .anchorOffset, .anchorAlignmentOffset,
             .sourceX, .sourceY, .sourceWidth, .sourceHeight, .progressValue,
             .minValue, .maxValue, .stepValue, .firstPaneWidth,
-            .resizeOrigin, .resizeHandleOffset, .opacity, .labelOpacity,
+            .resizeOrigin, .resizeHandleOffset, .scrollStartThreshold,
+            .scrollEndThreshold, .opacity, .labelOpacity,
             .letterSpacing, .inset, .insetTop, .insetRight, .insetBottom, .insetLeft,
             .hoverOpacity, .pressedOpacity, .disabledOpacity,
             .widthViewport, .heightViewport, .minWidthViewport, .maxWidthViewport,
