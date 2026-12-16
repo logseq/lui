@@ -7808,6 +7808,9 @@ private struct LUIListView: View {
                     .id("lui-list-bottom-sentinel")
             }
         }
+        #if os(iOS)
+        .scrollTargetLayout()
+        #endif
     }
 
     private var scrollableFallbackList: some View {
