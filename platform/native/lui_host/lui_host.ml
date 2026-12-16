@@ -444,9 +444,11 @@ let sticky_ids h =
   let revision = Lui_store.layout_rev store in
   if h.sticky_revision <> revision then begin
     h.sticky_revision <- revision;
-    h.sticky_ids <- List.filter
-        (fun id -> Scroll_placement.sticky store id && h.sticky_enabled store id)
-        (Lui_store.preorder store);
+    let ids = ref [] in
+    Lui_store.iter_preorder store (fun id ->
+      if Scroll_placement.sticky store id && h.sticky_enabled store id then
+        ids := id :: !ids);
+    h.sticky_ids <- List.rev !ids;
     Hashtbl.filter_map_inplace (fun id rect ->
       if Lui_store.mem store id && Scroll_placement.sticky store id
       then Some rect else None) h.sticky_previous
