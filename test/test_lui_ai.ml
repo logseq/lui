@@ -371,6 +371,13 @@ let test_prepended_history_restores_top_anchor () =
     (match node_prop list_el "scroll-anchor" with
      | Some (StringValue v) -> Some v | _ -> None);
   Alcotest.(check bool) "history restoration issues a scroll token" true (token () > before);
+  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
+  let before_reorder = token () in
+  drive_send_model s (fun rows ->
+      match rows with
+      | first :: second :: rest -> second :: first :: rest
+      | rows -> rows);
+  Alcotest.(check int) "same-length reorder does not restore history" before_reorder (token ());
   drive_dispose s
 
 let test_host_driven_viewport () =
