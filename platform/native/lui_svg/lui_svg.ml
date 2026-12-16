@@ -1846,6 +1846,7 @@ let fill_edges ~(surf : Bytes.t) ~w ~h ~(cmask : float array)
       let cov = Array.make w 0. in
       let xs = Array.make (List.length edges * 2 + 2) 0. in
       let ds = Array.make (Array.length xs) 0. in
+      let idx = Array.make (Array.length xs) 0 in
       for y = py0 to py1 - 1 do
         Array.fill cov 0 w 0.;
         for s = 0 to ss - 1 do
@@ -1863,8 +1864,36 @@ let fill_edges ~(surf : Bytes.t) ~w ~h ~(cmask : float array)
           let n = !nx in
           if n > 1 then begin
             (* sort by x *)
-            let idx = Array.init n (fun i -> i) in
-            Array.sort (fun a b -> compare xs.(a) xs.(b)) idx;
+            let ordered =
+              if n <= 32 then begin
+                for i = 0 to n - 1 do
+                  idx.(i) <- i
+                done;
+                (* Crossing counts per sub-scanline are small and spatially
+                   coherent. Stable insertion over the reused prefix avoids a
+                   fresh index array for every scanline; equal-x crossings only
+                   bound zero-width runs, so their ordering cannot affect
+                   coverage. *)
+                for i = 1 to n - 1 do
+                  let v = idx.(i) in
+                  let xv = xs.(v) in
+                  let j = ref i in
+                  while !j > 0 && xs.(idx.(!j - 1)) > xv do
+                    idx.(!j) <- idx.(!j - 1);
+                    decr j
+                  done;
+                  idx.(!j) <- v
+                done;
+                idx
+              end
+              else begin
+                (* Keep the library sort's O(n log n) worst case for unusually
+                   dense paths; this path matches the previous allocation. *)
+                let ordered = Array.init n (fun i -> i) in
+                Array.sort (fun a b -> compare xs.(a) xs.(b)) ordered;
+                ordered
+              end
+            in
             (* build interior runs and add horizontal coverage *)
             let wind = ref 0. and inside = ref false in
             let run_x = ref Float.nan in
@@ -1880,7 +1909,7 @@ let fill_edges ~(surf : Bytes.t) ~w ~h ~(cmask : float array)
               end
             in
             for k = 0 to n - 1 do
-              let x = xs.(idx.(k)) and d = ds.(idx.(k)) in
+              let x = xs.(ordered.(k)) and d = ds.(ordered.(k)) in
               if !inside then add_cov !run_x x;
               wind := !wind +. d;
               inside := if evenodd then not !inside else !wind <> 0.;
