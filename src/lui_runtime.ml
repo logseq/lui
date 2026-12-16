@@ -2284,40 +2284,61 @@ and remove_child application parent child =
   unlink_child application parent child;
   enqueue application (remove_child_op parent child)
 
-let note_sent_echo application node property value =
+let set_echo_text application node text =
   let state = echo_state application node in
-  let state =
-    match (property, value) with
-    | TextValue, StringValue text -> { state with echo_text = Some text }
-    | (Checked | Expanded | Selected), BoolValue flag ->
-      { state with echo_toggle = Some flag }
-    | (ProgressValue | FirstPaneWidth), FloatValue number ->
-      { state with echo_value = Some number }
-    | _ -> state
-  in
-  put_echo application node state
+  match state.echo_text with
+  | Some current when current = text -> ()
+  | _ -> put_echo application node { state with echo_text = Some text }
+
+let clear_echo_text application node =
+  let state = echo_state application node in
+  if state.echo_text <> None then
+    put_echo application node { state with echo_text = None }
+
+let set_echo_toggle application node flag =
+  let state = echo_state application node in
+  match state.echo_toggle with
+  | Some current when current = flag -> ()
+  | _ -> put_echo application node { state with echo_toggle = Some flag }
+
+let clear_echo_toggle application node =
+  let state = echo_state application node in
+  if state.echo_toggle <> None then
+    put_echo application node { state with echo_toggle = None }
+
+let set_echo_value application node number =
+  let state = echo_state application node in
+  match state.echo_value with
+  | Some current when current = number -> ()
+  | _ -> put_echo application node { state with echo_value = Some number }
+
+let clear_echo_value application node =
+  let state = echo_state application node in
+  if state.echo_value <> None then
+    put_echo application node { state with echo_value = None }
+
+let note_sent_echo application node property value =
+  match (property, value) with
+  | TextValue, StringValue text -> set_echo_text application node text
+  | (Checked | Expanded | Selected), BoolValue flag ->
+    set_echo_toggle application node flag
+  | (ProgressValue | FirstPaneWidth), FloatValue number ->
+    set_echo_value application node number
+  | _ -> ()
 
 let note_removed_echo application node property =
-  let state = echo_state application node in
-  let state =
-    match property with
-    | TextValue -> { state with echo_text = None }
-    | Checked | Expanded | Selected -> { state with echo_toggle = None }
-    | ProgressValue | FirstPaneWidth -> { state with echo_value = None }
-    | _ -> state
-  in
-  put_echo application node state
+  match property with
+  | TextValue -> clear_echo_text application node
+  | Checked | Expanded | Selected -> clear_echo_toggle application node
+  | ProgressValue | FirstPaneWidth -> clear_echo_value application node
+  | _ -> ()
 
 let note_reported_echo application node event =
-  let state = echo_state application node in
-  let state =
-    match event with
-    | TextChanged (_, text) -> { state with echo_text = Some text }
-    | ToggleChanged (_, flag) -> { state with echo_toggle = Some flag }
-    | ValueChanged (_, number) -> { state with echo_value = Some number }
-    | _ -> state
-  in
-  put_echo application node state
+  match event with
+  | TextChanged (_, text) -> set_echo_text application node text
+  | ToggleChanged (_, flag) -> set_echo_toggle application node flag
+  | ValueChanged (_, number) -> set_echo_value application node number
+  | _ -> ()
 
 let notify_segment_property application node property value =
   match Hashtbl.find_opt application.dynamic_segments node with
