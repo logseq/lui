@@ -38,8 +38,9 @@ such a certified non-reloadable reducer application against a supplied backend.
 Uncertified and reloadable applications return `None`.
 `Lui_agent.target` also gained session-state fields; construct targets with
 `Lui_agent.app_target` rather than filling the record directly.
-`Lui_clock.settle` gained the additive optional `~step` callback so callers
-can publish timer effects between deadlines; existing callers are unchanged.
+`Lui_clock.settle_with_step` is a new additive function for callers that
+publish timer effects between deadlines. `Lui_clock.settle` keeps its existing
+calling convention; existing callers are unchanged.
 
 ### Semantic node-kind contract
 
@@ -4088,7 +4089,9 @@ Time is in milliseconds (float). Host time only moves forward; the first
 `Lui_clock.tick` anchors the clock without firing anything. `Lui_clock.pause`
 makes host ticks no-ops, `Lui_clock.advance clock ms` moves simulated time and
 fires due timers even while paused, and `Lui_clock.settle` fires every pending
-timer (raising after 10,000 firings to stop runaway `every` loops). Time cannot
+timer (raising after 10,000 firings to stop runaway `every` loops).
+`Lui_clock.settle_with_step` additionally runs a caller-supplied step after
+each deadline. Time cannot
 move from inside a timer action (`Invalid_argument`).
 
 Host contract, implemented by every maintained host in this release:

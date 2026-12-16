@@ -149,7 +149,7 @@ let advance clock ms =
   clock.host_offset <- Option.map (fun offset -> offset -. ms) clock.host_offset;
   fire_through clock (clock.current +. ms)
 
-let settle ?(limit = 10_000) ?(step = fun () -> ()) clock =
+let settle_impl ?(limit = 10_000) ~step clock =
   let rec loop fired =
     match next_deadline clock with
     | None -> fired
@@ -164,6 +164,12 @@ let settle ?(limit = 10_000) ?(step = fun () -> ()) clock =
       loop (fired + fired_now)
   in
   loop 0
+
+let settle ?(limit = 10_000) clock =
+  settle_impl ~limit ~step:(fun () -> ()) clock
+
+let settle_with_step ?(limit = 10_000) ~step clock =
+  settle_impl ~limit ~step clock
 
 let pause clock = clock.is_paused <- true
 

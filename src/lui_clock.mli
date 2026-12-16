@@ -65,12 +65,15 @@ val tick : t -> now:float -> int
 val advance : t -> float -> int
 
 (** [settle ?limit clock] advances to each next deadline until no timer is
-    pending and returns the number fired. [step] runs after each deadline
-    before the next one is observed, letting callers publish timer actions
-    before later timer logic reads their effects. Raises [Failure] once more
-    than [limit] (default [10_000]) timers fire, which also catches a
-    repeating timer that keeps the clock from settling. *)
-val settle : ?limit:int -> ?step:(unit -> unit) -> t -> int
+    pending and returns the number fired. Raises [Failure] once more than
+    [limit] (default [10_000]) timers fire, which also catches a repeating
+    timer that keeps the clock from settling. *)
+val settle : ?limit:int -> t -> int
+
+(** [settle_with_step ?limit ~step clock] is {!settle} with [step] run after
+    each deadline before the next one is observed, letting callers publish
+    timer actions before later timer logic reads their effects. *)
+val settle_with_step : ?limit:int -> step:(unit -> unit) -> t -> int
 
 (** [set_wakeup clock (Some wakeup)] lets an in-process host skip polling
     {!next_delay}: [wakeup delay] runs with the new {!next_delay} whenever
