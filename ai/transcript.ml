@@ -470,15 +470,19 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     let rows_s =
       own context (Signal.map (group_rows ~group:group_tools) messages)
     in
+    let followed_rows = ref [] in
     own_sub context
       (Signal.subscribe rows_s (fun rows ->
-           (* Row growth is the follow trigger; pin transitions only gate it.
-             Edge flicker must not re-pin into endless scroll requests when no
-             row changed. *)
-           if current_state pinned && rows <> [] then
-             match last_row_key rows with
-             | Some key -> scroll_to ~anchor:`bottom ~key ~animated:false
-             | None -> ()));
+           (* Row changes are the follow trigger; pin transitions only gate
+             them. Rebuilt-but-equal rows must not scroll again, or edge
+             flicker becomes a feedback loop. *)
+           if rows <> !followed_rows then begin
+             followed_rows := rows;
+             if current_state pinned && rows <> [] then
+               match last_row_key rows with
+               | Some key -> scroll_to ~anchor:`bottom ~key ~animated:false
+               | None -> ()
+           end));
     let history_anchor = scoped_state context history_anchor_slot None in
     let first_row_key = function
       | [] -> None
