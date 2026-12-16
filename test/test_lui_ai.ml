@@ -416,6 +416,11 @@ let test_prepended_history_restores_top_anchor () =
     | Some (IntValue v) -> v | _ -> -1 in
   send_event s (VisibleRange (list_el.Drive.Model.id, 2, 2));
   send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
+  drive_send_model s (fun rows ->
+      List.mapi
+        (fun index row ->
+           if index = 2 then { row with M.text = "live" } else row)
+        rows);
   let before = token () in
   drive_send_model s (fun rows -> assistant "older" "x" :: rows);
   Alcotest.(check (option string)) "prepend targets the first visible row" (Some "m2")

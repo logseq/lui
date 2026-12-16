@@ -502,16 +502,15 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
       (Signal.subscribe rows_s (fun rows ->
            match Signal.get_state history_anchor with
            | None -> ()
-           | Some (anchor, original_count) ->
+           | Some (anchor, original_first, original_count) ->
              if not (List.exists (fun row -> row_key row = anchor) rows) then
                Signal.set history_anchor None
              else
                (match first_row_key rows with
-                | Some first when first <> anchor && List.length rows > original_count ->
+                | Some first
+                  when first <> original_first && List.length rows > original_count ->
                   Signal.set history_anchor None;
                   scroll_to ~anchor:`top ~key:anchor ~animated:false
-                | Some first when first <> anchor ->
-                  Signal.set history_anchor None
                 | _ -> ())));
     let edge_top = scoped_state context edge_top_slot false in
     let first_row_visible =
@@ -527,9 +526,11 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
         (match on_reach_top with
          | Some reach_top ->
            Signal.set history_anchor
-             (match row_key_at (sample rows_s) (current_state visible_first) with
-              | Some key -> Some (key, List.length (sample rows_s))
-              | None -> None);
+             (match row_key_at (sample rows_s) (current_state visible_first),
+                    first_row_key (sample rows_s) with
+              | Some key, Some first ->
+                Some (key, first, List.length (sample rows_s))
+              | _ -> None);
            reach_top ()
          | None -> ())
       end
