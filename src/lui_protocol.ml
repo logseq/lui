@@ -857,17 +857,18 @@ let alignment_supported value =
    native hosts. It is a web DOM contract: native hosts parse-ignore
    the rest. *)
 let data_attr_name_range_ok text start stop =
-  let matches value =
-    let rec loop i =
-      i = String.length value
-      || (text.[start + i] = value.[i] && loop (i + 1))
-    in
-    loop 0
+  let rec matches text start value i =
+    i = String.length value
+    || (text.[start + i] = value.[i] && matches text start value (i + 1))
   in
-  let exact value = stop - start = String.length value && matches value in
-  let prefix value = stop - start > String.length value && matches value in
-  exact "role" || exact "tabindex" || exact "draggable" || exact "style"
-  || prefix "data-" || prefix "aria-"
+  let exact text start length value =
+    length = String.length value && matches text start value 0 in
+  let prefix text start length value =
+    length > String.length value && matches text start value 0 in
+  let length = stop - start in
+  exact text start length "role" || exact text start length "tabindex"
+  || exact text start length "draggable" || exact text start length "style"
+  || prefix text start length "data-" || prefix text start length "aria-"
 
 let data_attr_name_ok name =
   data_attr_name_range_ok name 0 (String.length name)
@@ -910,18 +911,17 @@ let data_attrs_decode payload =
 (* Validation runs before both reconciliation and DOM application. Check
    the wire format without materializing the attribute pairs each time. *)
 let data_attrs_value_ok payload =
-  let len = String.length payload in
-  let rec scan start in_value i =
-    if i = len then in_value
+  let rec scan payload start in_value i =
+    if i = String.length payload then in_value
     else
       match payload.[i] with
-      | '\x1e' -> in_value && scan (i + 1) false (i + 1)
+      | '\x1e' -> in_value && scan payload (i + 1) false (i + 1)
       | '\x1f' ->
           not in_value && data_attr_name_range_ok payload start i
-          && scan start true (i + 1)
-      | _ -> scan start in_value (i + 1)
+          && scan payload start true (i + 1)
+      | _ -> scan payload start in_value (i + 1)
   in
-  len = 0 || scan 0 false 0
+  payload = "" || scan payload 0 false 0
 
 (* [as] overrides the element tag a kind emits on web. The vocabulary is
    checked per kind — a phrasing kind may only emit phrasing-adjacent

@@ -361,17 +361,19 @@ let put_echo application node state =
     | { echo_text = None; echo_toggle = None; echo_value = None } ->
         Hashtbl.remove application.runtime_echo node
     | _ -> Hashtbl.replace application.runtime_echo node state in
-  let previous = echo_state application node in
-  let record slot before after restore =
-    if before <> after then
-      journal_record application (slot, node) (fun () ->
-        write (restore before (echo_state application node))) in
-  record Echo_text previous.echo_text state.echo_text
-    (fun value current -> { current with echo_text = value });
-  record Echo_toggle previous.echo_toggle state.echo_toggle
-    (fun value current -> { current with echo_toggle = value });
-  record Echo_value previous.echo_value state.echo_value
-    (fun value current -> { current with echo_value = value });
+  if journal_recording application then begin
+    let previous = echo_state application node in
+    let record slot before after restore =
+      if before <> after then
+        journal_record application (slot, node) (fun () ->
+          write (restore before (echo_state application node))) in
+    record Echo_text previous.echo_text state.echo_text
+      (fun value current -> { current with echo_text = value });
+    record Echo_toggle previous.echo_toggle state.echo_toggle
+      (fun value current -> { current with echo_toggle = value });
+    record Echo_value previous.echo_value state.echo_value
+      (fun value current -> { current with echo_value = value })
+  end;
   write state
 
 let journal_capture application slot key capture =
@@ -443,9 +445,9 @@ let journal_properties application =
   Journal_properties.replace application Properties (fun property -> Property_value property)
     application.runtime_properties
 
-let journal_property application =
+let journal_property application node property desired =
   Journal_properties.replace_one application Properties (fun property -> Property_value property)
-    application.runtime_properties
+    application.runtime_properties node property desired
 
 let journal_extension_properties application =
   Journal_extension_properties.replace application Extension_properties
@@ -2056,12 +2058,9 @@ let subtree_may_have_descendants application node =
   | exception Not_found -> true
 
 let require_standard_node_kind application node =
-  match
-    Hashtbl.find_opt application.mounted_nodes
-      (canonical_node application node)
-  with
-  | Some kind -> kind
-  | None -> invalid_arg "unknown node"
+  match Hashtbl.find application.mounted_nodes (canonical_node application node) with
+  | kind -> kind
+  | exception Not_found -> invalid_arg "unknown node"
 
 let extension_identifier application node =
   Hashtbl.find_opt application.runtime_extension_nodes
@@ -2380,13 +2379,19 @@ let note_reported_echo application node event =
   | ValueChanged (_, number) -> set_echo_value application node number
   | _ -> ()
 
+let node_properties application node =
+  match Hashtbl.find application.runtime_properties node with
+  | properties -> properties
+  | exception Not_found -> Property_map.empty
+
 let notify_segment_property application node property value =
   match Hashtbl.find_opt application.dynamic_segments node with
   | None -> ()
   | Some segments -> List.iter (fun segment ->
       if !(segment.dynamic_segment_active) then
-        Option.iter (fun notify -> notify property value)
-          !(segment.dynamic_segment_on_property)) segments
+        match !(segment.dynamic_segment_on_property) with
+        | Some notify -> notify property value
+        | None -> ()) segments
 
 let ignored_property application property =
   Lui_wire_schema.property_web_only property &&
@@ -2414,21 +2419,21 @@ let set_prop application node property value =
          (Lui_wire_schema.node_kind_name kind)
          (Lui_wire_schema.property_name property)
          (Lui_wire.encode_value value));
-  let current =
-    match Hashtbl.find_opt application.runtime_properties node with
-    | Some values -> values
-    | None -> Property_map.empty
-  in
-  if Property_map.find_opt property current <> Some value then begin
-    notify_segment_property application node property (Some value);
-    (* A segment callback may have updated another property on this node. *)
-    let current = Option.value
-      (Hashtbl.find_opt application.runtime_properties node) ~default:Property_map.empty in
+  let current = node_properties application node in
+  match Property_map.find_opt property current with
+  | Some previous when previous = value -> ()
+  | _ ->
+    (* Only segment callbacks can change the map between lookup and write. *)
+    let current =
+      if Hashtbl.mem application.dynamic_segments node then begin
+        notify_segment_property application node property (Some value);
+        node_properties application node
+      end else current
+    in
     journal_property application node property
       (Property_map.add property value current);
     note_sent_echo application node property value;
     enqueue application (set_prop_op node property value)
-  end
   end
 
 let remove_prop application node property =
@@ -2437,15 +2442,10 @@ let remove_prop application node property =
   let kind = require_standard_node_kind application node in
   if not (property_supported kind property) then
     invalid_arg "property is unsupported by node kind";
-  let current =
-    match Hashtbl.find_opt application.runtime_properties node with
-    | Some values -> values
-    | None -> Property_map.empty
-  in
+  let current = node_properties application node in
   if Property_map.mem property current then begin
     notify_segment_property application node property None;
-    let current = Option.value
-      (Hashtbl.find_opt application.runtime_properties node) ~default:Property_map.empty in
+    let current = node_properties application node in
     journal_property application node property
       (Property_map.remove property current);
     note_removed_echo application node property;
