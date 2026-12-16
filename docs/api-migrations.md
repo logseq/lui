@@ -5980,3 +5980,18 @@ history loading before the bottom anchor is restored; subsequent user- or
 scroll-request-driven edge updates are forwarded normally. Geometry measured
 before the scroll content and container have nonzero sizes is ignored.
 Applications do not need a source migration.
+
+## Transcript history scroll anchors
+
+`list` and `virtual_list` now accept optional typed
+`?scroll_anchor_signal` values alongside the existing static
+`?scroll_anchor`. The wire property is unchanged; applications that do not
+use the new signal keep the previous behavior.
+
+AI transcripts now preserve the reading position across history prepending:
+after `on_reach_top` fires, if older rows are inserted before the first row
+while the viewport remains at the top edge, the transcript issues a top-anchored
+scroll back to the previous first row. Applications that previously accepted
+the visual jump caused by prepending do not need a source migration; custom
+transcript implementations can use `scroll_anchor_signal` for the same
+behavior.

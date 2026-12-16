@@ -74,8 +74,11 @@ val transcript :
     - [on_load_full] is the lazy-payload action shown on items with
       [truncated] or a truncated tool output; [load_full_label] names it
       (default ["Load full item"]).
-    - [on_reach_top] fires on the rising edge of the first row becoming
-      visible (history paging).
+    - [on_reach_top] fires on the rising edge of the scroll viewport reaching
+      its top edge (history paging). When older rows are prepended before the
+      viewport leaves that edge, the transcript scrolls the previous first row
+      back to the top instead of letting the inserted rows shift the reading
+      position.
     - [container_class]/[container_data_attrs] land on the scroll
       container itself (list or virtual_list) for host CSS/locators;
       [item_class]/[item_data_attrs] land on each item, including grouped

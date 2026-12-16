@@ -350,6 +350,25 @@ let test_reach_top_hook () =
   Alcotest.(check int) "top edge fires on rising edge only" 2 !reached;
   drive_dispose s
 
+let test_prepended_history_restores_top_anchor () =
+  let items = List.init 40 (fun i -> assistant (Printf.sprintf "m%d" i) "x") in
+  let s = drive_mount ~initial:items ~view:transcript_view in
+  let list_el = container_node s in
+  let token () =
+    match node_prop list_el "scroll-token" with
+    | Some (IntValue v) -> v | _ -> -1 in
+  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
+  let before = token () in
+  drive_send_model s (fun rows -> assistant "older" "x" :: rows);
+  Alcotest.(check (option string)) "prepend targets the previous first row" (Some "m0")
+    (match node_prop list_el "scroll-target" with
+     | Some (StringValue v) -> Some v | _ -> None);
+  Alcotest.(check (option string)) "history restoration anchors at the top" (Some "top")
+    (match node_prop list_el "scroll-anchor" with
+     | Some (StringValue v) -> Some v | _ -> None);
+  Alcotest.(check bool) "history restoration issues a scroll token" true (token () > before);
+  drive_dispose s
+
 let test_host_driven_viewport () =
   let at_bottom_ref = ref None in
   let scroll_calls = ref [] in
@@ -763,6 +782,8 @@ let tests =
         Alcotest.test_case "long transcript append follows" `Quick
           test_follow_survives_long_transcript_append;
         Alcotest.test_case "reach-top hook" `Quick test_reach_top_hook;
+        Alcotest.test_case "prepended history restores top anchor" `Quick
+          test_prepended_history_restores_top_anchor;
         Alcotest.test_case "host-driven viewport" `Quick
           test_host_driven_viewport ] );
     ( "composer",

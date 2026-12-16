@@ -1133,6 +1133,7 @@ val list :
   ?style:list_style ->
   ?scroll_target:string ->
   ?scroll_anchor:scroll_anchor ->
+  ?scroll_anchor_signal:scroll_anchor Signal.signal ->
   ?scroll_token:int ->
   ?scroll_target_signal:string Signal.signal ->
   ?scroll_token_signal:int Signal.signal ->
@@ -1201,6 +1202,7 @@ val virtual_list :
   ?on_pointer_leave:(unit -> unit) ->
   ?scroll_target:string ->
   ?scroll_anchor:scroll_anchor ->
+  ?scroll_anchor_signal:scroll_anchor Signal.signal ->
   ?scroll_token:int ->
   ?scroll_target_signal:string Signal.signal ->
   ?scroll_token_signal:int Signal.signal ->
@@ -5631,6 +5633,7 @@ val tree_virtual_list :
   ?on_pointer_leave:(unit -> unit) ->
   ?scroll_target:string ->
   ?scroll_anchor:scroll_anchor ->
+  ?scroll_anchor_signal:scroll_anchor Signal.signal ->
   ?scroll_token:int ->
   ?scroll_target_signal:string Signal.signal ->
   ?scroll_token_signal:int Signal.signal ->
