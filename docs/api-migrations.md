@@ -5961,9 +5961,11 @@ sheet solely to keep the sheet visible can be removed.
 ## Apple scroll edge events
 
 Apple `list` surfaces with `track-visible-range` now emit the existing
-`ScrollEdges` event alongside `VisibleRange`. `at_start` means the first
-retained row is visible and `at_end` means the final retained row is visible;
-transcripts can use the rising `at_start` edge to load older history. Hosts
+`ScrollEdges` event alongside `VisibleRange` on iOS 18 and macOS 15 or later.
+`at_start` and `at_end` describe geometric scroll edges, so a tall partially
+visible row does not count as reaching an edge before the content origin or
+end is reached. Transcripts can use the rising `at_start` edge to load older
+history. Hosts
 embedding `LUIAppleBackend` directly and switching exhaustively over
 `LUIEvent` must handle the new `.scrollEdges` case. Applications using the
 OCaml runtime bridge already have the `lui_ocaml_scroll_edges` receiver and

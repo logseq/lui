@@ -7505,6 +7505,46 @@ enum LUIListSectionPolicy {
     }
 }
 
+private struct LUIScrollEdgeState: Equatable {
+    let atStart: Bool
+    let atEnd: Bool
+
+    @available(iOS 18.0, macOS 15.0, *)
+    init(geometry: ScrollGeometry) {
+        let insets = geometry.contentInsets
+        let firstOffset = -insets.top
+        let lastOffset = max(
+            firstOffset,
+            geometry.contentSize.height + insets.bottom - geometry.containerSize.height
+        )
+        atStart = geometry.contentOffset.y <= firstOffset + 1
+        atEnd = geometry.contentOffset.y >= lastOffset - 1
+    }
+}
+
+private struct LUIScrollEdgeTrackingModifier: ViewModifier {
+    let enabled: Bool
+    let emit: (LUIScrollEdgeState) -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            if #available(iOS 18.0, macOS 15.0, *) {
+                content
+                    .onScrollGeometryChange(for: LUIScrollEdgeState.self) { geometry in
+                        LUIScrollEdgeState(geometry: geometry)
+                    } action: { _, edges in
+                        emit(edges)
+                    }
+            } else {
+                content
+            }
+        } else {
+            content
+        }
+    }
+}
+
 private struct LUIListView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -7517,7 +7557,6 @@ private struct LUIListView: View {
     @State private var rowTracker = LUIListRowTracker()
     @State private var visibleRowIDs = Set<Int>()
     @State private var lastEmittedRange: (Int, Int)?
-    @State private var lastEmittedEdges: (Bool, Bool)?
     @State private var rangeDebounce: Task<Void, Never>?
 
     var body: some View {
@@ -7529,6 +7568,13 @@ private struct LUIListView: View {
             } else {
                 ScrollViewReader { proxy in
                     nativeList
+                        .modifier(LUIScrollEdgeTrackingModifier(enabled: model.tracksVisibleRange) { edges in
+                            backend.performScrollEdges(
+                                node: model.id,
+                                atStart: edges.atStart,
+                                atEnd: edges.atEnd
+                            )
+                        })
                         .onChange(of: model.scrollToken, initial: true) { _, _ in
                             handleScrollRequest(proxy: proxy)
                         }
@@ -7928,17 +7974,6 @@ private struct LUIListView: View {
         let range = positions.isEmpty
             ? (0, 0)
             : (positions.min() ?? 0, (positions.max() ?? 0) + 1)
-        let edges = positions.isEmpty
-            ? (false, false)
-            : (range.0 == 0, range.1 >= flatRowOrder.count)
-        if lastEmittedEdges?.0 != edges.0 || lastEmittedEdges?.1 != edges.1 {
-            lastEmittedEdges = edges
-            backend.performScrollEdges(
-                node: model.id,
-                atStart: edges.0,
-                atEnd: edges.1
-            )
-        }
         if let previous = lastEmittedRange, previous == range { return }
         lastEmittedRange = range
         backend.performVisibleRange(
