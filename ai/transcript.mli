@@ -50,6 +50,8 @@ val transcript :
   ?on_load_full:(Model.id -> unit) ->
   ?load_full_label:(Model.item -> string) ->
   ?on_reach_top:(unit -> unit) ->
+  ?scroll_start_threshold:float ->
+  ?scroll_end_threshold:float ->
   ?scroll_animated:bool ->
   ?container_data_attrs_signal:(string * string) list Signal.signal ->
   ?on_scroll_completed:(Lui_elements.scroll_completed -> unit) ->
@@ -80,6 +82,11 @@ val transcript :
       rows are prepended before the viewport leaves that edge, the transcript
       scrolls the previous first row back to the top instead of letting the
       inserted rows shift the reading position.
+    - [scroll_start_threshold]/[scroll_end_threshold] override the exact
+      one-point edge distances used for top/bottom edge events on backends
+      that implement geometric edge tracking. Supplying
+      [scroll_start_threshold] also disables the legacy first-visible-row
+      approximation, so [on_reach_top] follows the geometric start edge.
     - [container_class]/[container_data_attrs] land on the scroll
       container itself (list or virtual_list) for host CSS/locators;
       [item_class]/[item_data_attrs] land on each item, including grouped

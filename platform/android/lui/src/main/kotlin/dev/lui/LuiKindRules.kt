@@ -795,8 +795,11 @@ internal object LuiKindRules {
                     (kind == LuiNodeKind.list || kind == LuiNodeKind.virtualList)
             "scroll-token" ->
                 (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 && it <= Long.MAX_VALUE / 2 } == true && (kind == LuiNodeKind.list || kind == LuiNodeKind.virtualList)
-            "scroll-animated", "track-visible-range" ->
+            "scroll-animated", "track-visible-range", "scroll-end-pin" ->
                 value is LuiWireValue.Bool && (kind == LuiNodeKind.list || kind == LuiNodeKind.virtualList)
+            "scroll-start-threshold", "scroll-end-threshold" ->
+                value.numberValue?.let { it.isFinite() && it >= 0 } == true &&
+                    (kind == LuiNodeKind.list || kind == LuiNodeKind.virtualList)
             "font-size", "line-height", "font-family" ->
                 value is LuiWireValue.Str &&
                     value.stringValue?.isNotBlank() == true &&
@@ -985,7 +988,9 @@ internal object LuiKindRules {
             "scroll-target" -> value is LuiWireValue.Str
             "scroll-anchor" -> value.stringValue in setOf("top", "center", "bottom")
             "scroll-token" -> (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 && it <= Long.MAX_VALUE / 2 } == true
-            "scroll-animated", "track-visible-range" -> value is LuiWireValue.Bool
+            "scroll-animated", "track-visible-range", "scroll-end-pin" -> value is LuiWireValue.Bool
+            "scroll-start-threshold", "scroll-end-threshold" ->
+                value.numberValue?.let { it.isFinite() && it >= 0 } == true
             "overscan" -> value.intValue?.let { it >= 0 } == true
             "item-extent" -> value.numberValue?.let { it.isFinite() && it > 0 } == true
             "text", "title", "description", "meta", "indicator", "key",

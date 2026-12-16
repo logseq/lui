@@ -33,6 +33,7 @@ let scroll_anchor_slot = Signal.state_slot "lui-ai-scroll-anchor"
 let at_top_slot = Signal.state_slot "lui-ai-at-top"
 let edge_top_slot = Signal.state_slot "lui-ai-edge-top"
 let first_row_visible_slot = Signal.state_slot "lui-ai-first-row-visible"
+let visible_first_slot = Signal.state_slot "lui-ai-visible-first"
 let history_anchor_slot = Signal.state_slot "lui-ai-history-anchor"
 let think_open_slot = Signal.state_slot "lui-ai-think-open"
 let tool_open_slot = Signal.state_slot "lui-ai-tool-open"
@@ -355,6 +356,25 @@ let row_of cfg (row_s : row Signal.signal) : t =
 let last_row_key (rows : row list) =
   match List.rev rows with r :: _ -> Some (row_key r) | [] -> None
 
+let appended_user_row ~previous rows =
+  let previous_keys = Hashtbl.create (List.length previous) in
+  List.iter (fun row -> Hashtbl.replace previous_keys (row_key row) ()) previous;
+  let last_previous_index = ref (-1) in
+  List.iteri
+    (fun index row ->
+       if Hashtbl.mem previous_keys (row_key row) then
+         last_previous_index := max !last_previous_index index)
+    rows;
+  let rec scan index = function
+    | [] -> false
+    | Single item :: rest when item.kind = User ->
+      (index > !last_previous_index
+       && not (Hashtbl.mem previous_keys item.id))
+      || scan (index + 1) rest
+    | _ :: rest -> scan (index + 1) rest
+  in
+  scan 0 rows
+
 (* Pinned-tail state and the scroll intent live in transcript scope. *)
 let scroll_state context viewport =
   let pinned = scoped_state context pinned_slot true in
@@ -386,7 +406,8 @@ let jump_pill pinned rows_s scroll_to scroll_animated : t =
           ~accessibility_identifier:"lui-ai-jump" ~on_press:jump_now []))
 
 let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
-    ~on_visible_range ~request ~anchor_request ~scroll_animated ~container_class
+    ~on_visible_range ?scroll_start_threshold ?scroll_end_threshold ~request
+    ~anchor_request ~scroll_animated ~container_class
     ~container_data_attrs ~container_data_attrs_signal
     ?on_scroll_completed rows : t =
   match container_kind, anchored with
@@ -394,6 +415,7 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
       list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ~style:`plain
         ~min_height:0 ~min_width:0
         ~track_visible_range:true ~on_visible_range
+        ?scroll_start_threshold ?scroll_end_threshold ~scroll_end_pin:true
         ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
@@ -405,6 +427,7 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
       virtual_list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ?overscan
         ?item_extent ~min_height:0 ~min_width:0
         ~track_visible_range:true ~on_visible_range
+        ?scroll_start_threshold ?scroll_end_threshold ~scroll_end_pin:true
         ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
@@ -447,6 +470,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     ?container_data_attrs ?item_actions ?on_retry
     ?(retry_label = "Retry same message") ?on_load_full
     ?(load_full_label = fun _ -> "Load full item") ?on_reach_top
+    ?scroll_start_threshold ?scroll_end_threshold
     ?(scroll_animated = false) ?container_data_attrs_signal
     ?on_scroll_completed ~messages () : t =
   scoped (fun context ->
@@ -477,7 +501,11 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
              them. Rebuilt-but-equal rows must not scroll again, or edge
              flicker becomes a feedback loop. *)
            if rows <> !followed_rows then begin
+             let outgoing_user_appended =
+               appended_user_row ~previous:!followed_rows rows
+             in
              followed_rows := rows;
+             if outgoing_user_appended then Signal.set pinned true;
              if current_state pinned && rows <> [] then
                match last_row_key rows with
                | Some key -> scroll_to ~anchor:`bottom ~key ~animated:false
@@ -488,36 +516,44 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
       | [] -> None
       | row :: _ -> Some (row_key row)
     in
+    let row_key_at rows index =
+      match List.nth_opt rows index with
+      | Some row -> Some (row_key row)
+      | None -> first_row_key rows
+    in
     own_sub context
       (Signal.subscribe rows_s (fun rows ->
            match Signal.get_state history_anchor with
            | None -> ()
-           | Some (anchor, original_count) ->
+           | Some (anchor, original_first, original_count) ->
              if not (List.exists (fun row -> row_key row = anchor) rows) then
                Signal.set history_anchor None
              else
                (match first_row_key rows with
-                | Some first when first <> anchor && List.length rows > original_count ->
+                | Some first
+                  when first <> original_first && List.length rows > original_count ->
                   Signal.set history_anchor None;
                   scroll_to ~anchor:`top ~key:anchor ~animated:false
-                | Some first when first <> anchor ->
-                  Signal.set history_anchor None
                 | _ -> ())));
     let edge_top = scoped_state context edge_top_slot false in
     let first_row_visible =
       scoped_state context first_row_visible_slot false in
+    let visible_first = scoped_state context visible_first_slot 0 in
     let evaluate_top () =
       let near_top =
-        current_state edge_top || current_state first_row_visible
+        current_state edge_top
+        || (scroll_start_threshold = None && current_state first_row_visible)
       in
       if near_top && not (current_state pinned) && not (current_state at_top) then begin
         Signal.set at_top true;
         (match on_reach_top with
          | Some reach_top ->
            Signal.set history_anchor
-             (match first_row_key (sample rows_s) with
-              | Some key -> Some (key, List.length (sample rows_s))
-              | None -> None);
+             (match row_key_at (sample rows_s) (current_state visible_first),
+                    first_row_key (sample rows_s) with
+              | Some key, Some first ->
+                Some (key, first, List.length (sample rows_s))
+              | _ -> None);
            reach_top ()
          | None -> ())
       end
@@ -541,6 +577,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
          Signal.set edge_top top;
          set_pinned bottom
        | Range { first; last } ->
+         Signal.set visible_first first;
          Signal.set first_row_visible (first = 0 && last >= first);
          evaluate_top ())
     in
@@ -555,7 +592,8 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     in
     let list_el =
       list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
-        ~on_visible_range ~request ~anchor_request ~scroll_animated ~container_class
+        ~on_visible_range ?scroll_start_threshold ?scroll_end_threshold ~request
+        ~anchor_request ~scroll_animated ~container_class
         ~container_data_attrs ~container_data_attrs_signal
         ?on_scroll_completed rows
     in

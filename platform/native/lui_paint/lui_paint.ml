@@ -142,6 +142,9 @@ let prop_coverage =
     ("scroll-token", Host);
     ("scroll-animated", Host);
     ("track-visible-range", Host);
+    ("scroll-start-threshold", Host);
+    ("scroll-end-threshold", Host);
+    ("scroll-end-pin", Host);
     ("overscan", Layout); (* virtual-list mount window *)
     ("item-extent", Layout); (* virtual-list row estimate *)
     ("virtual-total-count", Host); (* sparse virtual-list wire *)

@@ -332,6 +332,9 @@ type property =
   | SpringResponse
   | SpringDamping
   | PointerDownEnabled
+  | ScrollStartThreshold
+  | ScrollEndThreshold
+  | ScrollEndPin
 
 module Property_map : Map.S with type key = property
 

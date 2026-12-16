@@ -177,7 +177,7 @@ enum LUIWireValue: Decodable, Equatable {
              .selectionEnabled, .editEnabled,
              .doublePressEnabled, .appearEnabled, .pointerEnabled, .connector,
              .expanded, .enabled, .inert, .navigateEnabled, .navigationKeyEnabled,
-             .scrollAnimated, .trackVisibleRange:
+             .scrollAnimated, .trackVisibleRange, .scrollEndPin:
             return boolValue != nil
         case .resizeHandleWidth:
             guard let value = intValue else { return false }
@@ -187,6 +187,9 @@ enum LUIWireValue: Decodable, Equatable {
             return value.isFinite && value > 0
         case .firstPaneWidth:
             guard let value = doubleValue else { return false }
+            return value.isFinite && value >= 0
+        case .scrollStartThreshold, .scrollEndThreshold:
+            guard let value = doubleValue ?? intValue.map(Double.init) else { return false }
             return value.isFinite && value >= 0
         case .progressValue:
             return doubleValue != nil
@@ -1749,7 +1752,8 @@ extension LUIWireValue {
         case .itemExtent, .grow, .shrink, .anchorOffset, .anchorAlignmentOffset,
             .sourceX, .sourceY, .sourceWidth, .sourceHeight, .progressValue,
             .minValue, .maxValue, .stepValue, .firstPaneWidth,
-            .resizeOrigin, .resizeHandleOffset, .opacity, .labelOpacity,
+            .resizeOrigin, .resizeHandleOffset, .scrollStartThreshold,
+            .scrollEndThreshold, .opacity, .labelOpacity,
             .letterSpacing, .inset, .insetTop, .insetRight, .insetBottom, .insetLeft,
             .hoverOpacity, .pressedOpacity, .disabledOpacity,
             .widthViewport, .heightViewport, .minWidthViewport, .maxWidthViewport,

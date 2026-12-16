@@ -2480,6 +2480,21 @@
       "lg": "PointerDownEnabled",
       "wire": "pointer-down-enabled",
       "swift": "pointerDownEnabled"
+    },
+    {
+      "lg": "ScrollStartThreshold",
+      "wire": "scroll-start-threshold",
+      "swift": "scrollStartThreshold"
+    },
+    {
+      "lg": "ScrollEndThreshold",
+      "wire": "scroll-end-threshold",
+      "swift": "scrollEndThreshold"
+    },
+    {
+      "lg": "ScrollEndPin",
+      "wire": "scroll-end-pin",
+      "swift": "scrollEndPin"
     }
   ],
   "events": [

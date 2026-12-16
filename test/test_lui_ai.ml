@@ -311,11 +311,18 @@ let test_autoscroll_follow () =
   Alcotest.(check bool) "token bumped" true (token () > 0);
   send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
   let before = token () in
-  drive_send_model s (fun m -> m @ [ user "later" "x" ]);
-  Alcotest.(check bool) "no scroll while unpinned" true (before = token ());
+  drive_send_model s (fun m -> m @ [ assistant "away" "x" ]);
+  Alcotest.(check bool) "assistant append does not scroll while unpinned" true
+    (before = token ());
+  drive_send_model s (fun m -> m @ [ user "later" "x"; assistant "reply" "" ]);
+  Alcotest.(check bool) "outgoing user append re-pins" true (token () > before);
+  Alcotest.(check (option string)) "outgoing target is tail" (Some "reply")
+    (match node_prop (container_node s) "scroll-target" with
+     | Some (StringValue v) -> Some v | _ -> None);
+  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
   Drive.Session.press s
     (find_by_prop s "accessibility-identifier" (StringValue "lui-ai-jump")).id;
-  Alcotest.(check (option string)) "jump re-pins" (Some "later")
+  Alcotest.(check (option string)) "jump re-pins" (Some "reply")
     (match node_prop (container_node s) "scroll-target" with
      | Some (StringValue v) -> Some v | _ -> None);
   drive_dispose s
@@ -385,6 +392,21 @@ let test_first_visible_row_reaches_top_when_unpinned () =
   Alcotest.(check int) "leaving and returning to the first row fires again" 2 !reached;
   drive_dispose s
 
+let test_start_threshold_uses_geometric_edge () =
+  let reached = ref 0 in
+  let view _ctx model_s _send =
+    Lui_ai.Transcript.transcript ~messages:model_s
+      ~scroll_start_threshold:200.0
+      ~on_reach_top:(fun () -> incr reached) () in
+  let s = drive_mount ~initial:[ assistant "a1" "x"; assistant "a2" "x" ] ~view in
+  let list_el = container_node s in
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
+  send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
+  Alcotest.(check int) "visible first row alone does not pass the geometric threshold" 0 !reached;
+  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
+  Alcotest.(check int) "geometric start edge reaches top" 1 !reached;
+  drive_dispose s
+
 let test_prepended_history_restores_top_anchor () =
   let items =
     tool_item "m0" `completed
@@ -392,17 +414,23 @@ let test_prepended_history_restores_top_anchor () =
   in
   let view _ctx model_s _send =
     Lui_ai.Transcript.transcript ~messages:model_s
+      ~scroll_start_threshold:200.0
       ~on_reach_top:(fun () -> ()) () in
   let s = drive_mount ~initial:items ~view in
   let list_el = container_node s in
   let token () =
     match node_prop list_el "scroll-token" with
     | Some (IntValue v) -> v | _ -> -1 in
-  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
-  send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 2, 2));
+  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
+  drive_send_model s (fun rows ->
+      List.mapi
+        (fun index row ->
+           if index = 2 then { row with M.text = "live" } else row)
+        rows);
   let before = token () in
   drive_send_model s (fun rows -> assistant "older" "x" :: rows);
-  Alcotest.(check (option string)) "prepend targets the previous first row" (Some "tools:m0")
+  Alcotest.(check (option string)) "prepend targets the first visible row" (Some "m2")
     (match node_prop list_el "scroll-target" with
      | Some (StringValue v) -> Some v | _ -> None);
   ignore (find_by_prop s "key" (StringValue "tools:m0"));
@@ -837,6 +865,8 @@ let tests =
         Alcotest.test_case "reach-top hook" `Quick test_reach_top_hook;
         Alcotest.test_case "first visible row reaches top when unpinned" `Quick
           test_first_visible_row_reaches_top_when_unpinned;
+        Alcotest.test_case "start threshold uses geometric edge" `Quick
+          test_start_threshold_uses_geometric_edge;
         Alcotest.test_case "prepended history restores top anchor" `Quick
           test_prepended_history_restores_top_anchor;
         Alcotest.test_case "host-driven viewport" `Quick

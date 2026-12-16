@@ -334,6 +334,9 @@ type property =
   | SpringResponse
   | SpringDamping
   | PointerDownEnabled
+  | ScrollStartThreshold
+  | ScrollEndThreshold
+  | ScrollEndPin
 
 module Property_map =
   Map.Make
@@ -1225,7 +1228,10 @@ let common_property_supported kind property =
   | ScrollAnchor
   | ScrollToken
   | ScrollAnimated
-  | TrackVisibleRange -> kind = ListContainer || kind = VirtualList
+  | TrackVisibleRange
+  | ScrollStartThreshold
+  | ScrollEndThreshold
+  | ScrollEndPin -> kind = ListContainer || kind = VirtualList
   | EdgeValue -> kind = SwipeAction || kind = EdgeInset
   | ResizeDuration | ResizeEasing | ResizeOrigin -> kind = Split
   | FirstPaneWidth | ResizeHandleWidth | ResizeHandleOffset -> kind = Split
@@ -1852,6 +1858,9 @@ let property_value_supported property value =
   | ScrollToken, IntValue value -> value >= 0
   | ScrollAnimated, BoolValue _ -> true
   | TrackVisibleRange, BoolValue _ -> true
+  | ScrollStartThreshold, FloatValue value
+  | ScrollEndThreshold, FloatValue value -> is_finite value && value >= 0.0
+  | ScrollEndPin, BoolValue _ -> true
   | EdgeValue, StringValue value ->
     value = "top" || value = "bottom" || value = "leading"
     || value = "trailing"

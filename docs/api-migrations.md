@@ -1,5 +1,72 @@
 # LUI API migration guide
 
+### Configurable scroll edge thresholds
+
+`Lui_elements.list` and `Lui_elements.virtual_list` accept optional
+`~scroll_start_threshold` and `~scroll_end_threshold` floating-point logical
+pixel arguments. When `~track_visible_range:true` is enabled, Apple geometric
+edge tracking uses these distances to decide the `ScrollEdges` event:
+`at_start` is true while the visible content start is within the start
+threshold, and `at_end` is true while the visible content end is within the
+end threshold. The distances are measured in the scroll content coordinate
+space, so automatic platform insets are not subtracted a second time.
+Omitting both properties preserves the previous one-point
+edge behavior. Supplying a start threshold also makes transcript history
+paging use that geometric start edge instead of the legacy first-visible-row
+approximation; omitting it preserves that fallback for backends without edge
+tracking. Other backends parse-accept the properties while their edge tracking
+implementations catch up.
+
+`Lui_ai.Transcript.transcript` forwards the same optional arguments. This
+lets a transcript use a larger top threshold for history paging without
+changing bottom-follow distance semantics:
+
+```ocaml
+Lui_ai.Transcript.transcript
+  ~viewport:Lui_ai.Transcript.Anchored_list
+  ~scroll_start_threshold:200.0
+  ~scroll_end_threshold:16.0
+  ~messages:items
+  ~on_reach_top:load_older
+  ()
+```
+
+Applications that omit the new arguments need no migration; exact-edge
+reporting and row visible-range events are unchanged.
+
+### End-pinned transcript scrolling
+
+`Lui_elements.list` and `Lui_elements.virtual_list` accept optional
+`~scroll_end_pin:bool`. End pinning is the persistent tail-follow surface
+contract, distinct from `~scroll_anchor`, which describes where one scroll
+request places its target. On Apple, an end-pinned list keeps the scrolling
+`LazyVStack` chat surface even while a history restoration request temporarily
+uses a top target anchor. Existing lists that only use
+`scroll-anchor="bottom"` keep the previous compatibility behavior, but new
+tail-follow surfaces should prefer the explicit pin:
+
+```ocaml
+list
+  ~track_visible_range:true
+  ~scroll_end_pin:true
+  ~scroll_target_signal:target
+  ~scroll_anchor_signal:anchor
+  ~scroll_token_signal:token
+  rows
+```
+
+`Lui_ai.Transcript` now sets this contract for anchored transcripts. A newly
+newly appended user item also re-pins the transcript and follows the tail, even when an assistant placeholder is appended behind it,
+matching the local-send behavior of chat applications; assistant/appended
+stream rows still do not move an unpinned viewport. Applications need no
+source migration.
+
+Apple visible-range reporting for tracked lists now uses geometric row/frame
+intersection with the viewport rather than treating realized lazily buffered
+rows as visible. `VisibleRange` therefore more accurately names the rows a
+user can see, especially while `LazyVStack` keeps offscreen rows realized.
+Applications need no migration.
+
 ### Controlled Apple textarea selections
 
 `Lui_elements.textarea` accepts optional `~selection_anchor` and
@@ -6006,12 +6073,12 @@ source migration.
 use the new signal keep the previous behavior.
 
 AI transcripts now preserve the reading position across history prepending:
-after `on_reach_top` fires, if older rows are inserted before the first row
-while the viewport remains at the top edge, the transcript issues a top-anchored
-scroll back to the previous first row. Applications that previously accepted
-the visual jump caused by prepending do not need a source migration; custom
-transcript implementations can use `scroll_anchor_signal` for the same
-behavior.
+after `on_reach_top` fires, if older rows are inserted before the visible
+rows while the viewport remains near the top, the transcript issues a
+top-anchored scroll back to the row that was first visible when loading
+started. Applications that previously accepted the visual jump caused by
+prepending do not need a source migration; custom transcript implementations
+can use `scroll_anchor_signal` for the same behavior.
 
 `on_reach_top` now also fires when the first transcript row becomes visible
 after the user has left the bottom-follow state, rather than waiting for the

@@ -1737,6 +1737,38 @@ private struct LUIInFusedCapsuleKey: EnvironmentKey {
 /// the environment; only accessed on the main actor.
 private final class LUIListRowTracker: @unchecked Sendable {
     var onChange: ((Int, Bool) -> Void)?
+    private var viewportFrame: CGRect?
+    private var rowFrames: [Int: CGRect] = [:]
+    private var visibleRows: Set<Int> = []
+
+    func updateViewport(_ frame: CGRect) {
+        viewportFrame = frame
+        for rowID in rowFrames.keys { reevaluate(rowID) }
+    }
+
+    func updateRow(_ rowID: Int, frame: CGRect) {
+        rowFrames[rowID] = frame
+        reevaluate(rowID)
+    }
+
+    func removeRow(_ rowID: Int) {
+        rowFrames[rowID] = nil
+        guard visibleRows.remove(rowID) != nil else { return }
+        onChange?(rowID, false)
+    }
+
+    private func reevaluate(_ rowID: Int) {
+        guard let frame = rowFrames[rowID], let viewportFrame else { return }
+        let visible = frame.intersects(viewportFrame)
+        let wasVisible = visibleRows.contains(rowID)
+        guard visible != wasVisible else { return }
+        if visible {
+            visibleRows.insert(rowID)
+        } else {
+            visibleRows.remove(rowID)
+        }
+        onChange?(rowID, visible)
+    }
 }
 
 private struct LUIListRowTrackerKey: EnvironmentKey {
@@ -6002,10 +6034,17 @@ private struct LUIRowVisibilityModifier: ViewModifier {
     let rowID: Int
     @Environment(\.luiListRowTracker) private var tracker
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .onAppear { tracker?.onChange?(rowID, true) }
-            .onDisappear { tracker?.onChange?(rowID, false) }
+        if let tracker {
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    tracker.updateRow(rowID, frame: frame)
+                }
+                .onDisappear { tracker.removeRow(rowID) }
+        } else {
+            content
+        }
     }
 }
 
@@ -7505,25 +7544,52 @@ enum LUIListSectionPolicy {
     }
 }
 
-private struct LUIScrollEdgeState: Equatable {
+enum LUIScrollEdgeMetrics {
+    static func edges(
+        visibleMinY: CGFloat,
+        visibleMaxY: CGFloat,
+        contentHeight: CGFloat,
+        containerHeight: CGFloat,
+        startThreshold: CGFloat,
+        endThreshold: CGFloat
+    ) -> (atStart: Bool, atEnd: Bool, isMeasurable: Bool) {
+        // visibleRect is in content coordinates. Inferring edges from
+        // contentOffset/contentInsets double-counts automatic bottom insets on
+        // macOS ScrollView, whose resting end offset remains content-container.
+        return (
+            atStart: visibleMinY <= startThreshold,
+            atEnd: contentHeight - visibleMaxY <= endThreshold,
+            isMeasurable: contentHeight > 1 && containerHeight > 1
+        )
+    }
+}
+
+struct LUIScrollEdgeState: Equatable {
     let atStart: Bool
     let atEnd: Bool
     let isMeasurable: Bool
 
     @available(iOS 18.0, macOS 15.0, *)
-    init(geometry: ScrollGeometry) {
-        // visibleRect is in content coordinates. Inferring edges from
-        // contentOffset/contentInsets double-counts automatic bottom insets on
-        // macOS ScrollView, whose resting end offset remains content-container.
-        atStart = geometry.visibleRect.minY <= 1
-        atEnd = geometry.visibleRect.maxY >= geometry.contentSize.height - 1
-        isMeasurable = geometry.contentSize.height > 1 && geometry.containerSize.height > 1
+    init(geometry: ScrollGeometry, startThreshold: CGFloat, endThreshold: CGFloat) {
+        let edges = LUIScrollEdgeMetrics.edges(
+            visibleMinY: geometry.visibleRect.minY,
+            visibleMaxY: geometry.visibleRect.maxY,
+            contentHeight: geometry.contentSize.height,
+            containerHeight: geometry.containerSize.height,
+            startThreshold: startThreshold,
+            endThreshold: endThreshold
+        )
+        atStart = edges.atStart
+        atEnd = edges.atEnd
+        isMeasurable = edges.isMeasurable
     }
 }
 
-private struct LUIScrollEdgeTrackingModifier: ViewModifier {
+struct LUIScrollEdgeTrackingModifier: ViewModifier {
     let enabled: Bool
     let requiresEndBeforeStart: Bool
+    let startThreshold: CGFloat
+    let endThreshold: CGFloat
     let emit: (LUIScrollEdgeState) -> Void
 
     @State private var hasReachedEnd = false
@@ -7534,7 +7600,11 @@ private struct LUIScrollEdgeTrackingModifier: ViewModifier {
             if #available(iOS 18.0, macOS 15.0, *) {
                 content
                     .onScrollGeometryChange(for: LUIScrollEdgeState.self) { geometry in
-                        LUIScrollEdgeState(geometry: geometry)
+                        LUIScrollEdgeState(
+                            geometry: geometry,
+                            startThreshold: startThreshold,
+                            endThreshold: endThreshold
+                        )
                     } action: { _, edges in
                         guard edges.isMeasurable else { return }
                         if requiresEndBeforeStart {
@@ -7577,11 +7647,13 @@ private struct LUIListView: View {
             } else {
                 ScrollViewReader { proxy in
                     Group {
-                        if model.scrollAnchor == "bottom" {
+                        if model.usesEndPinnedScrollSurface {
                             scrollableFallbackList
                                 .modifier(LUIScrollEdgeTrackingModifier(
                                     enabled: model.tracksVisibleRange,
-                                    requiresEndBeforeStart: true
+                                    requiresEndBeforeStart: true,
+                                    startThreshold: model.scrollStartThreshold,
+                                    endThreshold: model.scrollEndThreshold
                                 ) { edges in
                                     backend.performScrollEdges(
                                         node: model.id,
@@ -7593,7 +7665,9 @@ private struct LUIListView: View {
                             nativeList
                                 .modifier(LUIScrollEdgeTrackingModifier(
                                     enabled: model.tracksVisibleRange,
-                                    requiresEndBeforeStart: false
+                                    requiresEndBeforeStart: false,
+                                    startThreshold: model.scrollStartThreshold,
+                                    endThreshold: model.scrollEndThreshold
                                 ) { edges in
                                     backend.performScrollEdges(
                                         node: model.id,
@@ -7611,6 +7685,9 @@ private struct LUIListView: View {
             }
         }
         .environment(\.luiListRowTracker, listRowTracker)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            rowTracker.updateViewport(frame)
+        }
         .onChange(of: flatRowOrder) { _, _ in
             // Row insert/remove/reorder shifts flat positions without any
             // appear/disappear — re-emit so the range stays accurate.
@@ -7642,7 +7719,7 @@ private struct LUIListView: View {
                     fallbackSectionSlot(footerID, isHeader: false)
                 }
             }
-            if model.scrollAnchor == "bottom" {
+            if model.usesEndPinnedScrollSurface {
                 Color.clear
                     .frame(height: 0)
                     .id("lui-list-bottom-sentinel")
@@ -8100,6 +8177,9 @@ private struct LUIVirtualListView: View {
     @State private var rowFrames = LUIVirtualRowFrames()
     @State private var pinnedFrame: SlotFrame?
     @State private var pinnedSize: PinnedSize?
+    @State private var handledTypedScrollToken: Int?
+    @State private var pendingTypedScrollToken: Int?
+    @State private var typedScrollTask: Task<Void, Never>?
 
     private struct ContentSpace: Hashable { let nodeID: Int }
     private struct SlotFrame: Equatable { let id: SlotID; let frame: CGRect }
@@ -8166,6 +8246,18 @@ private struct LUIVirtualListView: View {
                 }
                 .environment(\.luiUnobscuredScrollHeight, unobscuredHeight)
             }
+            .modifier(LUIScrollEdgeTrackingModifier(
+                enabled: model.tracksVisibleRange,
+                requiresEndBeforeStart: model.usesEndPinnedScrollSurface,
+                startThreshold: model.scrollStartThreshold,
+                endThreshold: model.scrollEndThreshold
+            ) { edges in
+                backend.performScrollEdges(
+                    node: model.id,
+                    atStart: edges.atStart,
+                    atEnd: edges.atEnd
+                )
+            })
             .onAppear {
                 if !rows.usesMeasuredStack, let request {
                     revealTarget(request, id: rows.scrollID(at: request.position), using: proxy)
@@ -8176,6 +8268,10 @@ private struct LUIVirtualListView: View {
                     revealTarget(request, id: rows.scrollID(at: request.position), using: proxy)
                 }
             }
+            .onChange(of: model.scrollToken, initial: true) { _, _ in
+                handleTypedScrollRequest(rows: rows, proxy: proxy)
+            }
+            .onDisappear(perform: cancelPendingTypedScroll)
             // This measurement already excludes the safe area and keyboard.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
             .coordinateSpace(name: titleCoordinateSpace)
@@ -8243,6 +8339,11 @@ private struct LUIVirtualListView: View {
         LazyVStack(alignment: .leading, spacing: gap) {
             ForEach(LUIVirtualRowIndices(count: rows.endIndex, editor: rows.editor), id: \.id) { slot in
                 stackRow(slot, rows: rows, contentSpace: contentSpace).id(slot.id)
+            }
+            if model.usesEndPinnedScrollSurface {
+                Color.clear
+                    .frame(height: 0)
+                    .id("lui-virtual-bottom-sentinel")
             }
         }
     }
@@ -8326,6 +8427,86 @@ private struct LUIVirtualListView: View {
         guard appliedScrollKey != request.key else { return }
         proxy.scrollTo(id, anchor: .top)
         appliedScrollKey = request.key
+    }
+
+    private var typedScrollAnchorPoint: UnitPoint? {
+        switch model.scrollAnchor {
+        case "top": .top
+        case "center": .center
+        case "bottom": .bottom
+        default: nil
+        }
+    }
+
+    private func typedScrollPosition(forKey key: String, in rows: SectionRows) -> Int? {
+        for segment in rows.segments {
+            guard let window = segment.window else {
+                if backend.model(id: segment.source)?.rowKey == key { return segment.base }
+                continue
+            }
+            for (childOffset, childID) in segment.children.enumerated() {
+                guard backend.model(id: childID)?.rowKey == key else { continue }
+                let offset: Int
+                if childOffset < window.length {
+                    offset = window.start + childOffset
+                } else if let pinned = window.pinnedIndex {
+                    offset = pinned
+                } else {
+                    continue
+                }
+                return segment.base + offset
+            }
+        }
+        return nil
+    }
+
+    private func handleTypedScrollRequest(rows: SectionRows, proxy: ScrollViewProxy) {
+        guard let token = model.scrollToken, handledTypedScrollToken != token else { return }
+        handledTypedScrollToken = token
+        if let pending = pendingTypedScrollToken {
+            backend.performScrollCompleted(node: model.id, token: pending, outcome: "superseded")
+            pendingTypedScrollToken = nil
+            typedScrollTask?.cancel()
+        }
+        guard let target = model.scrollTarget, !target.isEmpty,
+              let position = typedScrollPosition(forKey: target, in: rows) else {
+            backend.performScrollCompleted(node: model.id, token: token, outcome: "missing-target")
+            return
+        }
+        let anchor = typedScrollAnchorPoint
+        let scrollsToEnd = anchor == .bottom && position == rows.endIndex - 1
+        func performScroll() {
+            if scrollsToEnd {
+                proxy.scrollTo("lui-virtual-bottom-sentinel", anchor: .bottom)
+            } else {
+                proxy.scrollTo(rows.scrollID(at: position), anchor: anchor)
+            }
+        }
+        pendingTypedScrollToken = token
+        typedScrollTask = Task { @MainActor in
+            if model.scrollAnimated {
+                withAnimation { performScroll() }
+            } else {
+                performScroll()
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            if model.scrollAnimated {
+                withAnimation { performScroll() }
+            } else {
+                performScroll()
+            }
+            pendingTypedScrollToken = nil
+            backend.performScrollCompleted(node: model.id, token: token, outcome: "succeeded")
+        }
+    }
+
+    private func cancelPendingTypedScroll() {
+        typedScrollTask?.cancel()
+        if let pending = pendingTypedScrollToken {
+            pendingTypedScrollToken = nil
+            backend.performScrollCompleted(node: model.id, token: pending, outcome: "cancelled")
+        }
     }
 
     private var tracksSectionTitles: Bool {

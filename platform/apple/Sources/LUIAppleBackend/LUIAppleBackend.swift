@@ -438,6 +438,20 @@ final class LUINodeModel: Identifiable {
     var tracksVisibleRange: Bool {
         properties[.trackVisibleRange]?.boolValue ?? false
     }
+    var scrollStartThreshold: Double {
+        properties[.scrollStartThreshold]?.doubleValue
+            ?? properties[.scrollStartThreshold]?.intValue.map(Double.init)
+            ?? 1
+    }
+    var scrollEndThreshold: Double {
+        properties[.scrollEndThreshold]?.doubleValue
+            ?? properties[.scrollEndThreshold]?.intValue.map(Double.init)
+            ?? 1
+    }
+    var scrollEndPin: Bool { properties[.scrollEndPin]?.boolValue ?? false }
+    var usesEndPinnedScrollSurface: Bool {
+        scrollEndPin || scrollAnchor == "bottom"
+    }
     var containerRelativeFrame: String? {
         properties[.containerRelativeFrame]?.stringValue
     }
