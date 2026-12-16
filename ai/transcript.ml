@@ -356,6 +356,25 @@ let row_of cfg (row_s : row Signal.signal) : t =
 let last_row_key (rows : row list) =
   match List.rev rows with r :: _ -> Some (row_key r) | [] -> None
 
+let appended_user_row ~previous rows =
+  let previous_keys = Hashtbl.create (List.length previous) in
+  List.iter (fun row -> Hashtbl.replace previous_keys (row_key row) ()) previous;
+  let last_previous_index = ref (-1) in
+  List.iteri
+    (fun index row ->
+       if Hashtbl.mem previous_keys (row_key row) then
+         last_previous_index := max !last_previous_index index)
+    rows;
+  let rec scan index = function
+    | [] -> false
+    | Single item :: rest when item.kind = User ->
+      (index > !last_previous_index
+       && not (Hashtbl.mem previous_keys item.id))
+      || scan (index + 1) rest
+    | _ :: rest -> scan (index + 1) rest
+  in
+  scan 0 rows
+
 (* Pinned-tail state and the scroll intent live in transcript scope. *)
 let scroll_state context viewport =
   let pinned = scoped_state context pinned_slot true in
@@ -483,11 +502,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
              flicker becomes a feedback loop. *)
            if rows <> !followed_rows then begin
              let outgoing_user_appended =
-               match List.rev rows with
-               | Single item :: _ when item.kind = User ->
-                 not (List.exists (fun row -> row_key row = item.id)
-                        !followed_rows)
-               | _ -> false
+               appended_user_row ~previous:!followed_rows rows
              in
              followed_rows := rows;
              if outgoing_user_appended then Signal.set pinned true;

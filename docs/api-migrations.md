@@ -56,7 +56,7 @@ list
 ```
 
 `Lui_ai.Transcript` now sets this contract for anchored transcripts. A newly
-appended trailing user item also re-pins the transcript and follows the tail,
+newly appended user item also re-pins the transcript and follows the tail, even when an assistant placeholder is appended behind it,
 matching the local-send behavior of chat applications; assistant/appended
 stream rows still do not move an unpinned viewport. Applications need no
 source migration.

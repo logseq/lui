@@ -314,15 +314,15 @@ let test_autoscroll_follow () =
   drive_send_model s (fun m -> m @ [ assistant "away" "x" ]);
   Alcotest.(check bool) "assistant append does not scroll while unpinned" true
     (before = token ());
-  drive_send_model s (fun m -> m @ [ user "later" "x" ]);
+  drive_send_model s (fun m -> m @ [ user "later" "x"; assistant "reply" "" ]);
   Alcotest.(check bool) "outgoing user append re-pins" true (token () > before);
-  Alcotest.(check (option string)) "outgoing target is tail" (Some "later")
+  Alcotest.(check (option string)) "outgoing target is tail" (Some "reply")
     (match node_prop (container_node s) "scroll-target" with
      | Some (StringValue v) -> Some v | _ -> None);
   send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
   Drive.Session.press s
     (find_by_prop s "accessibility-identifier" (StringValue "lui-ai-jump")).id;
-  Alcotest.(check (option string)) "jump re-pins" (Some "later")
+  Alcotest.(check (option string)) "jump re-pins" (Some "reply")
     (match node_prop (container_node s) "scroll-target" with
      | Some (StringValue v) -> Some v | _ -> None);
   drive_dispose s
