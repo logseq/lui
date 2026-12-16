@@ -1424,6 +1424,35 @@ let review_keyed_cleanup_failure () =
   Signal.set source [2]; ignore (Lui_runtime.flush app);
   Alcotest.(check int) "next publication works" 1 (Lui_runtime.child_count app parent)
 
+let segment_property_writes () =
+  let app = runtime () in
+  let node = Lui_runtime.create_node app Column in
+  let segment = Lui_runtime.register_dynamic_segment app node in
+  let writes = ref 0 in
+  let attrs = StringValue "data-state\x1factive" in
+  let background = StringValue "#334455" in
+  segment.dynamic_segment_on_property := Some (fun property value ->
+    if property = DataAttrs then begin
+      incr writes;
+      match value with
+      | Some _ -> Lui_runtime.set_prop app node BackgroundValue background
+      | None -> Lui_runtime.remove_prop app node BackgroundValue
+    end);
+  let check label expected =
+    let properties = Hashtbl.find app.runtime_properties node in
+    Alcotest.(check bool) label true (Property_map.bindings properties = expected) in
+  let both = List.sort Stdlib.compare [DataAttrs, attrs; BackgroundValue, background] in
+  Lui_runtime.set_prop app node DataAttrs attrs;
+  Lui_runtime.set_prop app node DataAttrs attrs;
+  check "keep nested write" both;
+  let saved = Lui_runtime.boundary_savepoint app in
+  Lui_runtime.remove_prop app node DataAttrs;
+  Lui_runtime.remove_prop app node DataAttrs;
+  check "keep nested removal" [];
+  Alcotest.(check int) "notify only on changes" 2 !writes;
+  Lui_runtime.rollback_boundary app saved;
+  check "restore both properties" both
+
 let review_segment_checkpoint () =
   let app = runtime () in
   let parent = Lui_runtime.create_node app Column in
@@ -2640,6 +2669,7 @@ let tests = existing_tests @ List.map (fun (name, test) -> Alcotest.test_case na
    "review keyed candidate rollback", (fun () -> review_keyed_candidate_failure false);
    "review keyed mount hook rollback", (fun () -> review_keyed_candidate_failure true);
    "review keyed cleanup commit", review_keyed_cleanup_failure;
+   "nested segment property writes", segment_property_writes;
    "review deep segment rollback", review_segment_checkpoint;
    "review library derivation ownership", review_library_derived_ownership;
    "review retired queued event", review_retired_event;

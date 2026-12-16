@@ -52,6 +52,40 @@ let test_area () =
   (* half-plane fill: 32 px *)
   check ~w:8 ~h:8 {|<rect x="0" y="0" width="8" height="4" fill="black"/>|} 32.
 
+(* Cross the dense sorting threshold, retire the first set of edges
+   and activate another set with the same count but different order. *)
+let test_scanline_transitions () =
+  let bars y x =
+    List.init 18 (fun i -> Printf.sprintf "M%d %s h1v1h-1Z" (x i) y)
+    |> String.concat " " in
+  let path =
+    "M0 0h1v4h-1Z " ^ bars ".0625" (fun i -> i * 2)
+    ^ " " ^ bars "2.0625" (fun i -> 35 - i * 2) in
+  List.iter (fun rule ->
+    let src = Printf.sprintf {|<path fill-rule="%s" d="%s"/>|} rule path in
+    let doc = parse_exn (svg ~vb:"0 0 36 4" src) in
+    let pix = Lui_svg.rasterize doc ~w:36 ~h:4 in
+    for y = 0 to 3 do
+      for x = 0 to 35 do
+        let bar = (y = 0 && x mod 2 = 0) || (y = 2 && x mod 2 = 1) in
+        let filled = if rule = "evenodd" then (x = 0) <> bar else x = 0 || bar in
+        Alcotest.(check int) (Printf.sprintf "%s (%d,%d)" rule x y)
+          (if filled then 255 else 0) (pix_a pix ~w:36 x y)
+      done
+    done) ["evenodd"; "nonzero"]
+
+let test_mask_bounds () =
+  let source x =
+    svg (Printf.sprintf
+      {|<defs><mask id="m" maskUnits="userSpaceOnUse" x="%s" y="0" width="1" height="8">
+          <rect width="8" height="8" fill="white"/></mask></defs>
+        <rect width="8" height="8" mask="url(#m)"/>|} x) in
+  let raster x = Lui_svg.rasterize (parse_exn (source x)) ~w:8 ~h:8 in
+  Alcotest.(check int) "one visible column" (8 * 255)
+    (total_alpha (raster "3") ~w:8 ~h:8);
+  Alcotest.(check int) "far outside viewport" 0
+    (total_alpha (raster (string_of_int min_int)) ~w:8 ~h:8)
+
 (* A rectangle edge on a pixel boundary: full coverage next to it, no
    spill to the outside column. *)
 let test_edge_pixels () =
@@ -214,6 +248,7 @@ let test_api () =
   let d = parse_exn (svg {|<rect width="8" height="8" fill="#010203"/>|}) in
   let pix = Lui_svg.rasterize d ~w:8 ~h:8 in
   let img = Lui_svg.to_scene_image ~w:8 ~h:8 pix in
+  Alcotest.(check int) "caller keeps BGRA" 3 (Bytes.get_uint8 pix 0);
   let ip = img.Lui_scene.ipix in
   Alcotest.(check int) "rgba r" 1 (Char.code (Bytes.get ip 0));
   Alcotest.(check int) "rgba g" 2 (Char.code (Bytes.get ip 1));
@@ -495,6 +530,8 @@ let test_fuzz () =
 let () =
   Alcotest.run "lui_svg" [
     ("coverage", [
+        Alcotest.test_case "scanline transitions" `Quick test_scanline_transitions;
+        Alcotest.test_case "mask bounds" `Quick test_mask_bounds;
         Alcotest.test_case "area" `Quick test_area;
         Alcotest.test_case "edge pixels" `Quick test_edge_pixels;
         Alcotest.test_case "aa edge" `Quick test_aa_edge;

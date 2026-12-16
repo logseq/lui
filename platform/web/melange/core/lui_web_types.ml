@@ -77,14 +77,38 @@ type 'platform retained_node = {
   retained_children : int Lui_sequence.t;
 }
 
+(* Renderer IDs are integers. Hash them directly instead of traversing
+   them with the generic Melange structural hash for every patch. *)
+module Node_table = struct
+  type 'a t
+  external create : unit -> 'a t = "Map" [@@mel.new]
+  external copy : 'a t -> 'a t = "Map" [@@mel.new]
+  external mem : 'a t -> int -> bool = "has" [@@mel.send]
+  external get : 'a t -> int -> 'a = "get" [@@mel.send]
+  external replace : 'a t -> int -> 'a -> unit = "set" [@@mel.send]
+  external remove : 'a t -> int -> unit = "delete" [@@mel.send]
+  external length : 'a t -> int = "size" [@@mel.get]
+  external for_each : 'a t -> (('a -> int -> unit) [@mel.uncurry]) -> unit
+    = "forEach" [@@mel.send]
+
+  (* An explicit None in the rollback journal means the node was created
+     in this batch. It must remain distinct from an absent entry. *)
+  let find_opt table id = if mem table id then Some (get table id) else None
+  let iter f table = for_each table (fun value key -> f key value)
+  let fold f table init =
+    let acc = ref init in
+    iter (fun key value -> acc := f key value !acc) table;
+    !acc
+end
+
 (** Mirror of the runtime tree plus the history needed for generation checks
     and query APIs. Node records are updated functionally (the table entry is
     replaced); the table itself is mutable. *)
 type 'platform retained_store = {
-  retained_nodes : (int, 'platform retained_node) Hashtbl.t;
+  retained_nodes : 'platform retained_node Node_table.t;
   (* Before-images of nodes this batch mutated. Absent keys are unchanged,
      so callers fall back to [retained_nodes] instead of copying the store. *)
-  mutable retained_prior : (int, 'platform retained_node option) Hashtbl.t;
+  mutable retained_prior : 'platform retained_node option Node_table.t;
   mutable retained_generation : int;
 }
 

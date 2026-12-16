@@ -371,11 +371,17 @@ let invalidate (rt : retained) =
 let stat_repaints (rt : retained) = rt.stat_repaints
 let stat_visits (rt : retained) = rt.stat_visits
 
+(* Zero-length arrays cannot be mutated, so fresh fragments can share
+   these placeholders until real paint buffers replace the fields. *)
+let empty_glyphs : glyph array = [||]
+let empty_wide : wide_colors array = [||]
+let empty_fx : effect_op array = [||]
+
 let fresh_frag id =
   { self = id; kind = ""; pre = []; post = [];
     pre_pieces = []; post_pieces = [];
-    glyphs = [||]; emit_source = [||]; emit_valid = false; emit_wbase = 0; emit_glyphs = [||];
-    wide = [||]; fx = [||];
+    glyphs = empty_glyphs; emit_source = empty_glyphs; emit_valid = false; emit_wbase = 0; emit_glyphs = empty_glyphs;
+    wide = empty_wide; fx = empty_fx;
     kids = []; seg = []; sub_pops = []; emitted = false;
     ff = { ff_alpha_in = 0.; ff_alpha_out = 0.; ff_paint_dx = 0.; ff_paint_dy = 0.;
       ff_emit_dx = 0.; ff_emit_dy = 0. };
@@ -497,7 +503,7 @@ let flip_to_parent rt store f =
    reach every reader, not just the node they landed on. *)
 let mark_inherited rt store id name =
   if name = "foreground" then
-    List.iter (mark_repaint rt) (Lui_store.preorder ~root:id store)
+    Lui_store.iter_preorder ~root:id store (mark_repaint rt)
   else if
     name = "background"
     &&
@@ -559,7 +565,7 @@ let advance rt store =
           (* Unknown semantics: repaint the whole subtree — a
              renderer's prop contract can reach its descendants — and
              re-derive the node's slot under the parent. *)
-          List.iter (mark_repaint rt) (Lui_store.preorder ~root:id store);
+          Lui_store.iter_preorder ~root:id store (mark_repaint rt);
           mark_parent_rekids rt store id
         | CreateNode (id, _) | CreateExtension (id, _, _) ->
           (* A reused id can retire descendants without an explicit drop. *)
@@ -581,7 +587,7 @@ let advance rt store =
              inherited props (foreground, the inverse-surface
              background rule) flow through the whole ancestor chain —
              every descendant can change too. *)
-          List.iter (mark_repaint rt) (Lui_store.preorder ~root:c store);
+          Lui_store.iter_preorder ~root:c store (mark_repaint rt);
           (* The store silently unlinks [c] from its old parent — the
              journal names only the new one, so the recorded
              paint-parent must rebuild its kid list too. *)
@@ -592,7 +598,7 @@ let advance rt store =
              under root context (viewport block, alpha 1, no clip) —
              and repaint its subtree, which loses the inherited props
              that used to flow down through it. *)
-          List.iter (mark_repaint rt) (Lui_store.preorder ~root:c store)
+          Lui_store.iter_preorder ~root:c store (mark_repaint rt)
         | MoveChild (p, c, _) ->
           mark_rekids rt store p;
           mark_repaint rt c;
@@ -1399,8 +1405,8 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
     rt.resync <- false;
     List.iter
       (fun root ->
-        List.iter (fun id -> mark_rekids rt store id)
-          (Lui_store.preorder ~root store))
+        Lui_store.iter_preorder ~root store (fun id ->
+          mark_rekids rt store id))
       (Lui_store.root_ids store)
   end;
   (* A virtual list whose mounted window slid (scroll, resize) has a

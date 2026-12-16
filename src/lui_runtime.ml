@@ -167,7 +167,7 @@ type runtime_checkpoint = {
   checkpoint_children : (int, int Lui_sequence.t) Hashtbl.t;
   checkpoint_parents : (int, int) Hashtbl.t;
   checkpoint_pending_ops : patch_op list;
-  checkpoint_pending_creates : (int, unit) Hashtbl.t;
+  checkpoint_pending_creates : (int, unit) Hashtbl.t Lazy.t;
   checkpoint_elision_ghosts : (int, unit) Hashtbl.t;
   checkpoint_elision_root : (int, int) Hashtbl.t;
   checkpoint_elision_members : (int, int list) Hashtbl.t;
@@ -361,17 +361,19 @@ let put_echo application node state =
     | { echo_text = None; echo_toggle = None; echo_value = None } ->
         Hashtbl.remove application.runtime_echo node
     | _ -> Hashtbl.replace application.runtime_echo node state in
-  let previous = echo_state application node in
-  let record slot before after restore =
-    if before <> after then
-      journal_record application (slot, node) (fun () ->
-        write (restore before (echo_state application node))) in
-  record Echo_text previous.echo_text state.echo_text
-    (fun value current -> { current with echo_text = value });
-  record Echo_toggle previous.echo_toggle state.echo_toggle
-    (fun value current -> { current with echo_toggle = value });
-  record Echo_value previous.echo_value state.echo_value
-    (fun value current -> { current with echo_value = value });
+  if journal_recording application then begin
+    let previous = echo_state application node in
+    let record slot before after restore =
+      if before <> after then
+        journal_record application (slot, node) (fun () ->
+          write (restore before (echo_state application node))) in
+    record Echo_text previous.echo_text state.echo_text
+      (fun value current -> { current with echo_text = value });
+    record Echo_toggle previous.echo_toggle state.echo_toggle
+      (fun value current -> { current with echo_toggle = value });
+    record Echo_value previous.echo_value state.echo_value
+      (fun value current -> { current with echo_value = value })
+  end;
   write state
 
 let journal_capture application slot key capture =
@@ -407,6 +409,30 @@ module Journal_map (Values : Map.S) = struct
     end;
     Hashtbl.replace table node desired
 
+  (* [desired] must be the current map with only [key] changed. Single
+     property updates are the common path; merging both whole maps just to
+     rediscover that one difference makes per-node updates quadratic in the
+     number of properties on the node. *)
+  let replace_one application table_slot value_slot table node key
+      (desired : wire_value Values.t) =
+    if not (Hashtbl.mem table node) then
+      journal_replace application table_slot table node Values.empty;
+    if journal_recording application then begin
+      let previous = Hashtbl.find table node in
+      let before = Values.find_opt key previous in
+      let after = Values.find_opt key desired in
+      if before <> after then
+        journal_record application (value_slot key, node) (fun () ->
+          match Hashtbl.find_opt table node with
+          | None -> ()
+          | Some current ->
+              let restored = match before with
+                | None -> Values.remove key current
+                | Some value -> Values.add key value current in
+              Hashtbl.replace table node restored)
+    end;
+    Hashtbl.replace table node desired
+
   let remove application table_slot value_slot table node =
     replace application table_slot value_slot table node Values.empty;
     journal_remove application table_slot table node
@@ -419,8 +445,16 @@ let journal_properties application =
   Journal_properties.replace application Properties (fun property -> Property_value property)
     application.runtime_properties
 
+let journal_property application node property desired =
+  Journal_properties.replace_one application Properties (fun property -> Property_value property)
+    application.runtime_properties node property desired
+
 let journal_extension_properties application =
   Journal_extension_properties.replace application Extension_properties
+    (fun property -> Extension_value property) application.runtime_extension_properties
+
+let journal_extension_property application =
+  Journal_extension_properties.replace_one application Extension_properties
     (fun property -> Extension_value property) application.runtime_extension_properties
 
 let insert_list index value values =
@@ -670,6 +704,22 @@ let checkpoint ?nodes application =
         | Some value -> Hashtbl.replace saved node value | None -> ()) nodes;
       saved in
   let segments = copy application.dynamic_segments in
+  let pending_ops = !(application.pending_ops) in
+  let elision_ghosts = snapshot_hashtbl application.elision_ghosts in
+  let pending_create_count = Hashtbl.length application.pending_creates in
+  (* [pending_creates] is derived from the immutable pending-op snapshot:
+     create operations enter the set, while already-elided same-batch drops
+     stay out of it. Compute it lazily because speculative checkpoints are
+     usually committed without ever restoring or reconciling through them. *)
+  let pending_creates = lazy (
+    let saved = Hashtbl.create pending_create_count in
+    List.iter (fun operation ->
+      match operation with
+      | CreateNode (node, _) | CreateExtension (node, _, _) ->
+        if not (Hashtbl.mem elision_ghosts node) then
+          Hashtbl.replace saved node ()
+      | _ -> ()) pending_ops;
+    saved) in
   {
     checkpoint_virtual_sources = snapshot_hashtbl application.runtime_virtual_sources;
     checkpoint_virtual_owners = snapshot_hashtbl application.runtime_virtual_owners;
@@ -688,16 +738,17 @@ let checkpoint ?nodes application =
       copy application.runtime_extension_properties;
     checkpoint_children = copy application.runtime_children;
     checkpoint_parents = copy application.runtime_parents;
-    checkpoint_pending_ops = !(application.pending_ops);
-    (* Pending creates are a batch-global set: restore clears the live
-       table and replays this snapshot, so a subtree checkpoint must
-       still keep creates that belong to other nodes in the same batch.
-       The set is empty after a flush, so a local update does not copy
-       the mounted tree. Echo is per-node state and follows [nodes]. *)
-    checkpoint_pending_creates = snapshot_hashtbl application.pending_creates;
+    checkpoint_pending_ops = pending_ops;
+    (* Pending creates are batch-global: restore clears the live table and
+       replays every create in the checkpoint, including creates that belong
+       to nodes outside a subtree checkpoint. The lazy reconstruction keeps
+       the same set as the live table at checkpoint time because creates are
+       added with their pending op and removed when the op is elided. Echo
+       is per-node state and follows [nodes]. *)
+    checkpoint_pending_creates = pending_creates;
     (* Elision marks are batch-global too: a scoped checkpoint still keeps
        drops whose group belongs to other nodes in the same batch. *)
-    checkpoint_elision_ghosts = snapshot_hashtbl application.elision_ghosts;
+    checkpoint_elision_ghosts = elision_ghosts;
     checkpoint_elision_root = snapshot_hashtbl application.elision_root;
     checkpoint_elision_members = snapshot_hashtbl application.elision_members;
     checkpoint_elision_edges = snapshot_hashtbl application.elision_edges;
@@ -832,7 +883,7 @@ let restore application saved =
   journal_clear application Pending_creates application.pending_creates;
   Hashtbl.iter
     (fun node () -> journal_replace application Pending_creates application.pending_creates node ())
-    saved.checkpoint_pending_creates;
+    (Lazy.force saved.checkpoint_pending_creates);
   journal_clear application Elision_ghosts application.elision_ghosts;
   journal_clear application Elision_root application.elision_root;
   journal_clear application Elision_members application.elision_members;
@@ -1125,9 +1176,10 @@ let index_map children =
   List.iteri (fun index child -> Hashtbl.replace result child index) children;
   result
 
-let extension_wire_fingerprint application identifier fingerprint =
+let extension_wire_fingerprint application identifier encode schema =
   if Hashtbl.mem application.runtime_fingerprint_sent identifier then ""
   else begin
+    let fingerprint = encode schema in
     Hashtbl.replace application.runtime_fingerprint_sent identifier ();
     fingerprint
   end
@@ -1808,7 +1860,7 @@ let reconcile_forest ?range application saved parent old_roots candidate_roots =
   journal_clear application Pending_creates application.pending_creates;
   Hashtbl.iter
     (fun node () -> journal_replace application Pending_creates application.pending_creates node ())
-    saved.checkpoint_pending_creates;
+    (Lazy.force saved.checkpoint_pending_creates);
   journal_clear application Elision_ghosts application.elision_ghosts;
   journal_clear application Elision_root application.elision_root;
   journal_clear application Elision_members application.elision_members;
@@ -1846,14 +1898,14 @@ let reconcile_forest ?range application saved parent old_roots candidate_roots =
                if
                  Lui_extension.is_tweak
                    application.runtime_extension_registry identifier
-               then Lui_extension.tweak_fingerprint extension_schema
-               else Lui_extension.fingerprint extension_schema
+               then Lui_extension.tweak_fingerprint
+               else Lui_extension.fingerprint
              in
              enqueue
                application
                (create_extension_op candidate identifier
                   (extension_wire_fingerprint application identifier
-                     fingerprint))
+                     fingerprint extension_schema))
            | None -> ()))
     candidate_nodes;
   List.iter
@@ -1997,13 +2049,18 @@ let rec descendant application root target =
     | Some parent -> descendant application root parent
     | None -> false
 
+(* Most mount-time insertions attach a not-yet-populated node. Such a leaf
+   cannot already contain the proposed parent, so only a self-insert needs
+   the cycle rejection; populated subtree roots still walk the parent chain. *)
+let subtree_may_have_descendants application node =
+  match Hashtbl.find application.runtime_children node with
+  | children -> Lui_sequence.length children > 0
+  | exception Not_found -> true
+
 let require_standard_node_kind application node =
-  match
-    Hashtbl.find_opt application.mounted_nodes
-      (canonical_node application node)
-  with
-  | Some kind -> kind
-  | None -> invalid_arg "unknown node"
+  match Hashtbl.find application.mounted_nodes (canonical_node application node) with
+  | kind -> kind
+  | exception Not_found -> invalid_arg "unknown node"
 
 let extension_identifier application node =
   Hashtbl.find_opt application.runtime_extension_nodes
@@ -2061,7 +2118,7 @@ let create_extension_node application identifier =
     application
     (create_extension_op node identifier
        (extension_wire_fingerprint application identifier
-          (Lui_extension.fingerprint extension_schema)));
+          Lui_extension.fingerprint extension_schema));
   node
 
 let create_tweak_node application identifier =
@@ -2088,7 +2145,7 @@ let create_tweak_node application identifier =
     application
     (create_extension_op node identifier
        (extension_wire_fingerprint application identifier
-          (Lui_extension.tweak_fingerprint extension_schema)));
+          Lui_extension.tweak_fingerprint extension_schema));
   node
 
 let set_reload_key application node key =
@@ -2266,48 +2323,75 @@ and remove_child application parent child =
   unlink_child application parent child;
   enqueue application (remove_child_op parent child)
 
-let note_sent_echo application node property value =
+let set_echo_text application node text =
   let state = echo_state application node in
-  let state =
-    match (property, value) with
-    | TextValue, StringValue text -> { state with echo_text = Some text }
-    | (Checked | Expanded | Selected), BoolValue flag ->
-      { state with echo_toggle = Some flag }
-    | (ProgressValue | FirstPaneWidth), FloatValue number ->
-      { state with echo_value = Some number }
-    | _ -> state
-  in
-  put_echo application node state
+  match state.echo_text with
+  | Some current when current = text -> ()
+  | _ -> put_echo application node { state with echo_text = Some text }
+
+let clear_echo_text application node =
+  let state = echo_state application node in
+  if state.echo_text <> None then
+    put_echo application node { state with echo_text = None }
+
+let set_echo_toggle application node flag =
+  let state = echo_state application node in
+  match state.echo_toggle with
+  | Some current when current = flag -> ()
+  | _ -> put_echo application node { state with echo_toggle = Some flag }
+
+let clear_echo_toggle application node =
+  let state = echo_state application node in
+  if state.echo_toggle <> None then
+    put_echo application node { state with echo_toggle = None }
+
+let set_echo_value application node number =
+  let state = echo_state application node in
+  match state.echo_value with
+  | Some current when current = number -> ()
+  | _ -> put_echo application node { state with echo_value = Some number }
+
+let clear_echo_value application node =
+  let state = echo_state application node in
+  if state.echo_value <> None then
+    put_echo application node { state with echo_value = None }
+
+let note_sent_echo application node property value =
+  match (property, value) with
+  | TextValue, StringValue text -> set_echo_text application node text
+  | (Checked | Expanded | Selected), BoolValue flag ->
+    set_echo_toggle application node flag
+  | (ProgressValue | FirstPaneWidth), FloatValue number ->
+    set_echo_value application node number
+  | _ -> ()
 
 let note_removed_echo application node property =
-  let state = echo_state application node in
-  let state =
-    match property with
-    | TextValue -> { state with echo_text = None }
-    | Checked | Expanded | Selected -> { state with echo_toggle = None }
-    | ProgressValue | FirstPaneWidth -> { state with echo_value = None }
-    | _ -> state
-  in
-  put_echo application node state
+  match property with
+  | TextValue -> clear_echo_text application node
+  | Checked | Expanded | Selected -> clear_echo_toggle application node
+  | ProgressValue | FirstPaneWidth -> clear_echo_value application node
+  | _ -> ()
 
 let note_reported_echo application node event =
-  let state = echo_state application node in
-  let state =
-    match event with
-    | TextChanged (_, text) -> { state with echo_text = Some text }
-    | ToggleChanged (_, flag) -> { state with echo_toggle = Some flag }
-    | ValueChanged (_, number) -> { state with echo_value = Some number }
-    | _ -> state
-  in
-  put_echo application node state
+  match event with
+  | TextChanged (_, text) -> set_echo_text application node text
+  | ToggleChanged (_, flag) -> set_echo_toggle application node flag
+  | ValueChanged (_, number) -> set_echo_value application node number
+  | _ -> ()
+
+let node_properties application node =
+  match Hashtbl.find application.runtime_properties node with
+  | properties -> properties
+  | exception Not_found -> Property_map.empty
 
 let notify_segment_property application node property value =
   match Hashtbl.find_opt application.dynamic_segments node with
   | None -> ()
   | Some segments -> List.iter (fun segment ->
       if !(segment.dynamic_segment_active) then
-        Option.iter (fun notify -> notify property value)
-          !(segment.dynamic_segment_on_property)) segments
+        match !(segment.dynamic_segment_on_property) with
+        | Some notify -> notify property value
+        | None -> ()) segments
 
 let ignored_property application property =
   Lui_wire_schema.property_web_only property &&
@@ -2335,21 +2419,21 @@ let set_prop application node property value =
          (Lui_wire_schema.node_kind_name kind)
          (Lui_wire_schema.property_name property)
          (Lui_wire.encode_value value));
-  let current =
-    match Hashtbl.find_opt application.runtime_properties node with
-    | Some values -> values
-    | None -> Property_map.empty
-  in
-  if Property_map.find_opt property current <> Some value then begin
-    notify_segment_property application node property (Some value);
-    (* A segment callback may have updated another property on this node. *)
-    let current = Option.value
-      (Hashtbl.find_opt application.runtime_properties node) ~default:Property_map.empty in
-    journal_properties application node
+  let current = node_properties application node in
+  match Property_map.find_opt property current with
+  | Some previous when previous = value -> ()
+  | _ ->
+    (* Only segment callbacks can change the map between lookup and write. *)
+    let current =
+      if Hashtbl.mem application.dynamic_segments node then begin
+        notify_segment_property application node property (Some value);
+        node_properties application node
+      end else current
+    in
+    journal_property application node property
       (Property_map.add property value current);
     note_sent_echo application node property value;
     enqueue application (set_prop_op node property value)
-  end
   end
 
 let remove_prop application node property =
@@ -2358,16 +2442,11 @@ let remove_prop application node property =
   let kind = require_standard_node_kind application node in
   if not (property_supported kind property) then
     invalid_arg "property is unsupported by node kind";
-  let current =
-    match Hashtbl.find_opt application.runtime_properties node with
-    | Some values -> values
-    | None -> Property_map.empty
-  in
+  let current = node_properties application node in
   if Property_map.mem property current then begin
     notify_segment_property application node property None;
-    let current = Option.value
-      (Hashtbl.find_opt application.runtime_properties node) ~default:Property_map.empty in
-    journal_properties application node
+    let current = node_properties application node in
+    journal_property application node property
       (Property_map.remove property current);
     note_removed_echo application node property;
     enqueue application (remove_prop_op node property)
@@ -2388,7 +2467,7 @@ let set_extension_prop application node property value =
     | None -> String_map.empty
   in
   if String_map.find_opt property current <> Some value then begin
-    journal_extension_properties application node
+    journal_extension_property application node property
       (String_map.add property value current);
     application.runtime_extension_dirty := true;
     enqueue application (set_extension_prop_op node property value)
@@ -2405,7 +2484,7 @@ let remove_extension_prop application node property =
     | Some values -> values
     | None -> String_map.empty
   in
-  journal_extension_properties application node
+  journal_extension_property application node property
     (String_map.remove property current);
   application.runtime_extension_dirty := true;
   enqueue application (remove_extension_prop_op node property)
@@ -2554,8 +2633,10 @@ let insert_child application parent child index =
     invalid_arg "child is already attached";
   if index < 0 || index > Lui_sequence.length current then
     invalid_arg "child index is out of bounds";
-  if descendant application child parent then
-    invalid_arg "child insertion would create a cycle";
+  if parent = child
+     || (subtree_may_have_descendants application child
+         && descendant application child parent)
+  then invalid_arg "child insertion would create a cycle";
   validate_flat_virtual_insertion application parent child;
   journal_child ~parent application child;
   Hashtbl.replace application.runtime_children parent (Lui_sequence.insert current index child);

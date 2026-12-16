@@ -277,44 +277,49 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
   | [] -> shape ~width ~rtl f ""
   | { text = s; _ } :: _ ->
     let m = metrics f in
-    let rec lines_of base acc i =
-      (* Same '\n' split as [shape]: paragraphs are shaped one by one
-         and each span is clipped to the segment it intersects. *)
-      let next =
-        match String.index_from_opt s i '\n' with
-        | Some n -> n
-        | None -> String.length s
-      in
-      let seg = String.sub s i (next - i) in
-      let acc =
-        if seg = "" then
-          { start = base; stop = base; width = 0.; ascent = m.ascent;
-            descent = m.descent; leading = m.leading; runs = [||] }
-          :: acc
-        else
-          let attrs =
-            List.filter_map
-              (fun sp ->
-                 let a, b = sp.range in
-                 let lo = max a i and hi = min b next in
-                 if hi <= lo then None
-                 else
-                   Some
-                     ( lo - i, hi - i, sp.style.sfont,
-                       sp.style.scolor, sp.style.skern,
-                       sp.style.sunder,sp.style.sobject ))
-              spans
-          in
-          List.rev_append
-            (Array.to_list
-               (c_shape_spans f seg width rtl base
-                  (Array.of_list attrs)))
-            acc
-      in
-      if next >= String.length s then List.rev acc
-      else lines_of (next + 1) acc (next + 1)
+    let attrs_of i next =
+      List.filter_map
+        (fun sp ->
+           let a, b = sp.range in
+           let lo = max a i and hi = min b next in
+           if hi <= lo then None
+           else
+             Some
+               ( lo - i, hi - i, sp.style.sfont,
+                 sp.style.scolor, sp.style.skern,
+                 sp.style.sunder,sp.style.sobject ))
+        spans
     in
-    Array.of_list (lines_of 0 [] 0)
+    let empty_line base =
+      { start = base; stop = base; width = 0.; ascent = m.ascent;
+        descent = m.descent; leading = m.leading; runs = [||] }
+    in
+    if String.index_from_opt s 0 '\n' = None then
+      if s = "" then [| empty_line 0 |]
+      else c_shape_spans f s width rtl 0 (Array.of_list (attrs_of 0 (String.length s)))
+    else
+      let rec lines_of base acc i =
+        (* Same '\n' split as [shape]: paragraphs are shaped one by one
+           and each span is clipped to the segment it intersects. *)
+        let next =
+          match String.index_from_opt s i '\n' with
+          | Some n -> n
+          | None -> String.length s
+        in
+        let seg = String.sub s i (next - i) in
+        let acc =
+          if seg = "" then empty_line base :: acc
+          else
+            List.rev_append
+              (Array.to_list
+                 (c_shape_spans f seg width rtl base
+                    (Array.of_list (attrs_of i next))))
+              acc
+        in
+        if next >= String.length s then List.rev acc
+        else lines_of (next + 1) acc (next + 1)
+      in
+      Array.of_list (lines_of 0 [] 0)
 
 (* ---- grapheme clusters ---- *)
 
@@ -393,81 +398,138 @@ let trail_x (u : cunit) = if u.crtl then u.cx0 else u.cx1
 let edge_left_i (u : cunit) = if u.crtl then u.ce else u.cs
 let edge_right_i (u : cunit) = if u.crtl then u.cs else u.ce
 
+let rec sift_down_ints a start stop =
+  let child = (2 * start) + 1 in
+  if child <= stop then begin
+    let child =
+      if child + 1 <= stop && a.(child) < a.(child + 1) then child + 1
+      else child
+    in
+    if a.(start) < a.(child) then begin
+      let tmp = a.(start) in
+      a.(start) <- a.(child);
+      a.(child) <- tmp;
+      sift_down_ints a child stop
+    end
+  end
+
+(* Duplicate boundaries are removed immediately after sorting, so the
+   order of equal integers is unobservable here. An in-place heap sort
+   keeps the same O(n log n) worst case as [Array.sort] without the
+   stdlib implementation's temporary allocations. *)
+let sort_ints_in_place a =
+  let len = Array.length a in
+  for start = (len / 2) - 1 downto 0 do
+    sift_down_ints a start (len - 1)
+  done;
+  for stop = len - 1 downto 1 do
+    let tmp = a.(0) in
+    a.(0) <- a.(stop);
+    a.(stop) <- tmp;
+    sift_down_ints a 0 (stop - 1)
+  done
+
 (* A line's caret units: grapheme ∩ cluster boundaries tile the line's
    bytes; each unit's interval is the union of the glyphs whose cluster
    starts inside it. [next_start] is the following line's [start] (-1
    for none); when it exceeds [stop] the gap is the line's newline and
    gets a half-em pseudo-unit so selections can light it up. *)
 let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
-  let bounds =
-    let acc = ref [ l.start; l.stop ] in
-    Array.iter
-      (fun (r : run) ->
-         Array.iter
-           (fun (g : glyph) -> acc := g.cluster :: !acc)
-           r.glyphs)
-      l.runs;
-    List.sort_uniq compare !acc |> Array.of_list
+  let glyph_count =
+    Array.fold_left (fun n (r : run) -> n + Array.length r.glyphs) 0 l.runs
   in
+  let raw_bounds = Array.make (glyph_count + 2) 0 in
+  raw_bounds.(0) <- l.start;
+  raw_bounds.(1) <- l.stop;
+  let next_bound = ref 2 in
+  Array.iter
+    (fun (r : run) ->
+       Array.iter
+         (fun (g : glyph) ->
+            raw_bounds.(!next_bound) <- g.cluster;
+            incr next_bound)
+         r.glyphs)
+    l.runs;
+  sort_ints_in_place raw_bounds;
+  let unique_count = ref 1 in
+  for read = 1 to Array.length raw_bounds - 1 do
+    if raw_bounds.(read) <> raw_bounds.(!unique_count - 1) then begin
+      raw_bounds.(!unique_count) <- raw_bounds.(read);
+      incr unique_count
+    end
+  done;
   let is_caret i =
     i = l.start || i = l.stop || mem_break breaks i
   in
-  let cbs = Array.of_list (List.filter is_caret (Array.to_list bounds)) in
-  let count = max 0 (Array.length cbs - 1) in
+  let caret_count = ref 0 in
+  for read = 0 to !unique_count - 1 do
+    let i = raw_bounds.(read) in
+    if is_caret i then begin
+      (* Compaction only writes positions the iteration already read.
+         The first [!caret_count] entries are the caret boundaries; the
+         tail of [raw_bounds] is unused, so no exact-sized copy is needed. *)
+      raw_bounds.(!caret_count) <- i;
+      incr caret_count
+    end
+  done;
+  let count = max 0 (!caret_count - 1) in
   let x0s = Array.make count Float.max_float in
   let x1s = Array.make count (-.Float.max_float) in
-  let dirs = Array.make count rtl in
-  let nglyphs = Array.make count 0 in
+  (* 0 = no glyph yet, 1 = first glyph ltr, 2 = first glyph rtl. *)
+  let dirs = Array.make count 0 in
   let unit_index cluster =
-    let rec search lo hi =
-      if lo > hi then None
-      else
-        let mid = (lo + hi) / 2 in
-        if cluster < cbs.(mid) then search lo (mid - 1)
-        else if cluster >= cbs.(mid + 1) then search (mid + 1) hi
-        else Some mid
-    in
-    if count = 0 then None else search 0 (count - 1)
+    if count = 0 then -1
+    else begin
+      let lo = ref 0 and hi = ref (count - 1) and result = ref (-1) in
+      while !result < 0 && !lo <= !hi do
+        let mid = (!lo + !hi) / 2 in
+        if cluster < raw_bounds.(mid) then hi := mid - 1
+        else if cluster >= raw_bounds.(mid + 1) then lo := mid + 1
+        else result := mid
+      done;
+      !result
+    end
   in
   Array.iter
     (fun (r : run) ->
        Array.iter
          (fun (g : glyph) ->
-            match unit_index g.cluster with
-            | Some k ->
-              if nglyphs.(k) = 0 then dirs.(k) <- r.rtl;
-              nglyphs.(k) <- nglyphs.(k) + 1;
+            let k = unit_index g.cluster in
+            if k >= 0 then begin
+              if dirs.(k) = 0 then dirs.(k) <- (if r.rtl then 2 else 1);
               let a = min g.x (g.x +. g.advance) in
               let b = max g.x (g.x +. g.advance) in
               if a < x0s.(k) then x0s.(k) <- a;
               if b > x1s.(k) then x1s.(k) <- b
-            | None -> ())
+            end)
          r.glyphs)
     l.runs;
-  let units = ref [] in
+  let empty_unit =
+    { cs = 0; ce = 0; cx0 = 0.; cx1 = 0.; crtl = rtl; cnl = false }
+  in
+  let has_newline = next_start > l.stop in
+  let base_arr = Array.make (count + if has_newline then 1 else 0) empty_unit in
+  let next_x1 = ref 0. in
   for k = count - 1 downto 0 do
-    let cs = cbs.(k) and ce = cbs.(k + 1) in
+    let cs = raw_bounds.(k) and ce = raw_bounds.(k + 1) in
     (* A bound with no glyph is a degenerate cluster start; give the
-       unit a zero-width interval at the previous edge rather than
-       dropping its bytes from caret coverage. *)
+       unit a zero-width interval at the following unit's trailing edge
+       rather than dropping its bytes from caret coverage. *)
     let x0, x1 =
-      if nglyphs.(k) > 0 then (x0s.(k), x1s.(k))
-      else (match !units with
-        | u :: _ -> (u.cx1, u.cx1)
-        | [] -> (0., 0.))
+      if dirs.(k) <> 0 then (x0s.(k), x1s.(k))
+      else (!next_x1, !next_x1)
     in
-    units :=
-      { cs; ce; cx0 = x0; cx1 = x1; crtl = dirs.(k); cnl = false }
-      :: !units
+    base_arr.(k) <-
+      { cs; ce; cx0 = x0; cx1 = x1;
+        crtl = (dirs.(k) = 2 || (dirs.(k) = 0 && rtl)); cnl = false };
+    next_x1 := x1
   done;
-  let base_arr = Array.of_list !units in
-  if next_start > l.stop then begin
+  if has_newline then begin
     (* The [\n] sits past the last unit's trailing edge: right of it
        in an ltr line, left in an rtl one. *)
-    let n = Array.length base_arr in
     let anchor, dir =
-      if n > 0 then
-        let u = base_arr.(n - 1) in
+      if count > 0 then
+        let u = base_arr.(count - 1) in
         if u.crtl then (u.cx0, true) else (u.cx1, false)
       else ((if rtl && wrap > 0. then wrap else 0.), rtl)
     in
@@ -475,11 +537,11 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
       if dir then (anchor -. em /. 2., anchor)
       else (anchor, anchor +. em /. 2.)
     in
-    Array.append base_arr
-      [| { cs = l.stop; ce = next_start; cx0 = x0; cx1 = x1;
-           crtl = dir; cnl = true } |]
-  end
-  else base_arr
+    base_arr.(count) <-
+      { cs = l.stop; ce = next_start; cx0 = x0; cx1 = x1;
+        crtl = dir; cnl = true }
+  end;
+  base_arr
 
 let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height f s
     (lines : line array) =
@@ -634,34 +696,41 @@ let selection_rects (lay : layout) (a, b) =
     let rects = ref [] in
     Array.iter
       (fun (lb : line_layout) ->
-         let cov =
-           Array.to_list lb.ll_units
-           |> List.filter (fun u -> u.cs < hi && u.ce > lo)
-           |> List.sort (fun (a : cunit) (b : cunit) ->
-                compare a.cx0 b.cx0)
-         in
-         (* Covered intervals merge only while they touch: a unit left
-            out between two covered ones (a bidi gap) stays a gap. *)
-         match cov with
-         | [] -> ()
-         | u0 :: rest ->
-           let x0 = ref u0.cx0 and x1 = ref u0.cx1 in
-           List.iter
+         let covered = ref 0 in
+         Array.iter
+           (fun u -> if u.cs < hi && u.ce > lo then incr covered)
+           lb.ll_units;
+         if !covered > 0 then begin
+           let cov = Array.make !covered lb.ll_units.(0) in
+           let next = ref 0 in
+           Array.iter
              (fun u ->
-                if u.cx0 <= !x1 +. 0.01 then x1 := max !x1 u.cx1
-                else begin
-                  rects :=
-                    { rx = !x0; ry = lb.ll_top; rw = !x1 -. !x0;
-                      rh = lb.ll_height }
-                    :: !rects;
-                  x0 := u.cx0;
-                  x1 := u.cx1
+                if u.cs < hi && u.ce > lo then begin
+                  cov.(!next) <- u;
+                  incr next
                 end)
-             rest;
+             lb.ll_units;
+           Array.sort (fun (a : cunit) (b : cunit) -> compare a.cx0 b.cx0) cov;
+           (* Covered intervals merge only while they touch: a unit left
+              out between two covered ones (a bidi gap) stays a gap. *)
+           let x0 = ref cov.(0).cx0 and x1 = ref cov.(0).cx1 in
+           for k = 1 to !covered - 1 do
+             let u = cov.(k) in
+             if u.cx0 <= !x1 +. 0.01 then x1 := max !x1 u.cx1
+             else begin
+               rects :=
+                 { rx = !x0; ry = lb.ll_top; rw = !x1 -. !x0;
+                   rh = lb.ll_height }
+                 :: !rects;
+               x0 := u.cx0;
+               x1 := u.cx1
+             end
+           done;
            rects :=
              { rx = !x0; ry = lb.ll_top; rw = !x1 -. !x0;
                rh = lb.ll_height }
-             :: !rects)
+             :: !rects
+         end)
       lay.lay_lines;
     List.rev !rects
   end
