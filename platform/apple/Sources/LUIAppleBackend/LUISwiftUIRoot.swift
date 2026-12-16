@@ -7525,7 +7525,7 @@ enum LUIScrollEdgeMetrics {
     }
 }
 
-private struct LUIScrollEdgeState: Equatable {
+struct LUIScrollEdgeState: Equatable {
     let atStart: Bool
     let atEnd: Bool
     let isMeasurable: Bool
@@ -7546,7 +7546,7 @@ private struct LUIScrollEdgeState: Equatable {
     }
 }
 
-private struct LUIScrollEdgeTrackingModifier: ViewModifier {
+struct LUIScrollEdgeTrackingModifier: ViewModifier {
     let enabled: Bool
     let requiresEndBeforeStart: Bool
     let startThreshold: CGFloat
@@ -8201,6 +8201,18 @@ private struct LUIVirtualListView: View {
                 }
                 .environment(\.luiUnobscuredScrollHeight, unobscuredHeight)
             }
+            .modifier(LUIScrollEdgeTrackingModifier(
+                enabled: model.tracksVisibleRange,
+                requiresEndBeforeStart: model.scrollAnchor == "bottom",
+                startThreshold: model.scrollStartThreshold,
+                endThreshold: model.scrollEndThreshold
+            ) { edges in
+                backend.performScrollEdges(
+                    node: model.id,
+                    atStart: edges.atStart,
+                    atEnd: edges.atEnd
+                )
+            })
             .onAppear {
                 if !rows.usesMeasuredStack, let request {
                     revealTarget(request, id: rows.scrollID(at: request.position), using: proxy)

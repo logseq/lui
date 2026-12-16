@@ -691,6 +691,18 @@ struct LUISparseVirtualListView: View {
           rowsContent.background { LUISharedSourceProbe(state: state, backend: backend) }
             .background { LUISparseScrollProbe(state: state).frame(width: 0, height: 0) }
         }
+        .modifier(LUIScrollEdgeTrackingModifier(
+          enabled: model.tracksVisibleRange,
+          requiresEndBeforeStart: model.scrollAnchor == "bottom",
+          startThreshold: model.scrollStartThreshold,
+          endThreshold: model.scrollEndThreshold
+        ) { edges in
+          backend.performScrollEdges(
+            node: model.id,
+            atStart: edges.atStart,
+            atEnd: edges.atEnd
+          )
+        })
       }
     }
     .onChange(of: model.revision, initial: true) { _, _ in
