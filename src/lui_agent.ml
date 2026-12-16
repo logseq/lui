@@ -880,6 +880,11 @@ let why_reply target fields =
 
 (* ---------- dispatch ---------- *)
 
+let target_operations target =
+  match target.spawn_shadow with
+  | Some _ -> operations
+  | None -> List.filter (fun name -> name <> "replay") operations
+
 let hello target buffer =
   Buffer.add_string buffer ",\"protocol\":";
   Lui_wire.add_quoted buffer protocol;
@@ -890,7 +895,7 @@ let hello target buffer =
   Buffer.add_string buffer ",\"generation\":";
   add_int buffer !(target.runtime.Lui_runtime.runtime_generation);
   Buffer.add_string buffer ",\"ops\":";
-  add_list buffer (Lui_wire.add_quoted buffer) operations
+  add_list buffer (Lui_wire.add_quoted buffer) (target_operations target)
 
 let start_nodes runtime fields =
   match field fields "selector" with

@@ -22,8 +22,9 @@ source migration is required.
 `Lui_agent` protocol version 2 is additive for existing requests. It adds
 `clock`, `journal`, `why`, `evidence`, `checkpoint`, and `replay` operations
 for deterministic session control, input provenance, batch evidence, and
-shadow replay verification. `evidence` names the latest batch through
-`status`, `batchGeneration` and `operationCount`, while `flushStatus`,
+shadow replay verification. `hello`'s `ops` are target capabilities: targets
+without a certified replay shadow omit `replay`. `evidence` names the latest
+batch through `status`, `batchGeneration` and `operationCount`, while `flushStatus`,
 `flushGeneration` and `flushOperationCount` describe the latest flush attempt.
 Existing version-1 clients need no migration; clients using the new operations
 should check `hello`'s `version` and `ops`.

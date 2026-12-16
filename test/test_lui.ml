@@ -6456,7 +6456,7 @@ let test_hello () =
     check_contains "host" reply "\"host\":\"test\"";
     List.iter
       (fun name -> check_contains "advertised op" reply (Lui_wire.quoted name))
-      Lui_agent.operations)
+      (List.filter (fun name -> name <> "replay") Lui_agent.operations))
 
 let test_queries () =
   with_gallery (fun _session agent ->
@@ -6560,6 +6560,8 @@ let test_session_evidence_and_replay () =
   Fun.protect ~finally:(fun () -> Drive.Session.dispose session) (fun () ->
     let target = Lui_agent.app_target ~host:"evidence" session.Drive.Session.app in
     let agent = Lui_agent.handle target in
+    check_contains "certified hello advertises replay"
+      (agent (op "hello")) "\"replay\"";
     ok "pause before checkpoint"
       (agent (op "clock" ~fields:[ ("action", "pause") ]));
     ok "checkpoint" (agent (op "checkpoint"));
@@ -6614,7 +6616,12 @@ let test_replay_requires_closed_certification () =
     ok "checkpoint" (agent (op "checkpoint"));
     let replay = agent (request [ ("op", "\"replay\""); ("id", "1") ]) in
     refused "uncertified apps cannot replay" replay;
-    check_contains "the refusal names certification" replay "certified replay")
+    check_contains "the refusal names certification" replay "certified replay";
+    let hello = agent (op "hello") in
+    if contains hello "\"replay\"" then
+      Alcotest.fail "uncertified hello advertises replay";
+    let certified = agent (op "checkpoint") in
+    ok "checkpoint remains available without replay" certified)
 
 (* TEST DECISION: KEEP — protects provenance for keyed row moves. A moved row
    keeps its identity and properties, so only position-aware fingerprints can

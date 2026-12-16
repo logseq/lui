@@ -25,7 +25,8 @@
 val protocol : string
 val version : int
 
-(** Every operation [hello] advertises, in a stable order. *)
+(** Every operation the protocol defines, in a stable order. [hello]
+    advertises the target-specific subset: uncertified targets omit [replay]. *)
 val operations : string list
 
 type clock_action =
