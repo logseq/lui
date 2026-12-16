@@ -371,11 +371,17 @@ let invalidate (rt : retained) =
 let stat_repaints (rt : retained) = rt.stat_repaints
 let stat_visits (rt : retained) = rt.stat_visits
 
+(* Zero-length arrays cannot be mutated, so fresh fragments can share
+   these placeholders until real paint buffers replace the fields. *)
+let empty_glyphs : glyph array = [||]
+let empty_wide : wide_colors array = [||]
+let empty_fx : effect_op array = [||]
+
 let fresh_frag id =
   { self = id; kind = ""; pre = []; post = [];
     pre_pieces = []; post_pieces = [];
-    glyphs = [||]; emit_source = [||]; emit_valid = false; emit_wbase = 0; emit_glyphs = [||];
-    wide = [||]; fx = [||];
+    glyphs = empty_glyphs; emit_source = empty_glyphs; emit_valid = false; emit_wbase = 0; emit_glyphs = empty_glyphs;
+    wide = empty_wide; fx = empty_fx;
     kids = []; seg = []; sub_pops = []; emitted = false;
     ff = { ff_alpha_in = 0.; ff_alpha_out = 0.; ff_paint_dx = 0.; ff_paint_dy = 0.;
       ff_emit_dx = 0.; ff_emit_dy = 0. };
