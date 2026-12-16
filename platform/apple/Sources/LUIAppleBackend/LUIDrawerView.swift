@@ -194,6 +194,37 @@ enum LUIDrawerInteractionPolicy {
     }
 }
 
+
+private final class LUIDrawerMotionState {
+    var fraction: CGFloat
+
+    init(fraction: CGFloat) {
+        self.fraction = fraction
+    }
+
+    func update(_ fraction: CGFloat) {
+        self.fraction = max(0, fraction)
+    }
+}
+
+private struct LUIDrawerMotionProbe: View, Animatable {
+    var fraction: CGFloat
+    let state: LUIDrawerMotionState
+
+    nonisolated var animatableData: CGFloat {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    var body: some View {
+        let _ = state.update(fraction)
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 struct LUIDrawerView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -205,7 +236,9 @@ struct LUIDrawerView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var presented: Bool
     @State private var hasRevealedPanel = false
+    @State private var motionState: LUIDrawerMotionState
     @State private var dragOffset: CGFloat = 0
+    @State private var dragOrigin: CGFloat?
     @State private var isGestureActive = false
     @State private var rejectedGesture = false
     @State private var isAnimating = false
@@ -221,6 +254,7 @@ struct LUIDrawerView: View {
         self.model = model
         self.backend = backend
         _presented = State(initialValue: model.isSelected)
+        _motionState = State(initialValue: LUIDrawerMotionState(fraction: model.isSelected ? 1 : 0))
     }
 
     /// On regular-width windows (iPad, the iPhone Duo inner display) the panel
@@ -277,6 +311,7 @@ struct LUIDrawerView: View {
                 dragOffset = 0
                 isGestureActive = false
                 rejectedGesture = false
+                dragOrigin = nil
                 if !isAnimating {
                     backend.setDrawerInteractionLocked(false, node: model.id)
                 }
@@ -370,6 +405,9 @@ struct LUIDrawerView: View {
         // Native scroll locking preserves the descendant SwiftUI environment,
         // so drawer transitions do not invalidate a long content tree.
         ZStack(alignment: .leading) {
+            if stationaryOverlay {
+                LUIDrawerMotionProbe(fraction: progress, state: motionState)
+            }
                 // Retain the panel after its first reveal so closing preserves its state.
                 if (hasRevealedPanel || visibleWidth > 0),
                    let panelID = model.children.dropFirst().first {
@@ -496,6 +534,7 @@ struct LUIDrawerView: View {
                     animatePresentation(presented)
                     isGestureActive = false
                     rejectedGesture = false
+                    dragOrigin = nil
                 }
             ))
             .sensoryFeedback(.impact(weight: .light), trigger: presented)
@@ -530,15 +569,22 @@ struct LUIDrawerView: View {
 
     private func stationaryDragOffset(
         translationX: CGFloat,
+        origin: CGFloat,
         panelWidth: CGFloat,
         containerWidth: CGFloat
     ) -> CGFloat {
         let base: CGFloat = presented ? 1 : 0
         let travel = stationaryTravel(panelWidth: panelWidth, containerWidth: containerWidth)
-        let position = base + translationX / travel
+        let position = origin + translationX / travel
         let overshoot = max(0, position - 1)
         let fraction = overshoot == 0 ? max(0, position) : 1 + overshoot / (3 + overshoot)
         return (fraction - base) * panelWidth
+    }
+
+    private func captureStationaryDragOrigin() {
+        let shown = motionState.fraction
+        let stretch = min(0.95, max(0, shown - 1))
+        dragOrigin = shown <= 1 ? shown : 1 + 3 * stretch / (1 - stretch)
     }
 
     private func updateDrag(translation: CGSize, panelWidth: CGFloat, containerWidth: CGFloat) {
@@ -564,10 +610,14 @@ struct LUIDrawerView: View {
                     transitionGeneration += 1
                     isAnimating = false
                 }
+                if !isGestureActive, stationaryOverlay {
+                    captureStationaryDragOrigin()
+                }
                 isGestureActive = true
                 dragOffset = stationaryOverlay
                     ? stationaryDragOffset(
                         translationX: translation.width,
+                        origin: dragOrigin ?? (presented ? 1 : 0),
                         panelWidth: panelWidth,
                         containerWidth: containerWidth
                     )
@@ -595,13 +645,13 @@ struct LUIDrawerView: View {
         }
         if stationaryOverlay {
             let travel = stationaryTravel(panelWidth: panelWidth, containerWidth: containerWidth)
-            let base: CGFloat = presented ? 1 : 0
+            let origin = dragOrigin ?? (presented ? 1 : 0)
             // UIKit supplies velocity through the same 0.2s prediction used by
             // LUIDrawerNativeInteraction; Reduo's drawer projects 0.15s.
             let velocity = (predicted.width - translation.width) / 0.2
-            let projected = base + (translation.width + velocity * 0.15) / travel
+            let projected = origin + (translation.width + velocity * 0.15) / travel
             let selected = projected >= (presented ? 0.65 : 0.35)
-            let position = base + translation.width / travel
+            let position = origin + translation.width / travel
             let stretch = 3 + max(0, position - 1)
             let speed = velocity / travel * (position > 1 ? 3 / (stretch * stretch) : 1)
             let currentFraction = (presented ? 1 : 0) + dragOffset / panelWidth
@@ -609,6 +659,7 @@ struct LUIDrawerView: View {
             let springVelocity = abs(distance) > 0.001
                 ? min(10, max(-10, speed / distance))
                 : 0
+            dragOrigin = nil
             updatePresentation(selected, stationarySpringVelocity: springVelocity)
         } else {
             updatePresentation(LUIDrawerGeometry.targetIsPresented(

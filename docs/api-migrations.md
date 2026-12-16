@@ -6039,7 +6039,9 @@ motion and overlay forms. While a stationary drawer is open, horizontal pans in
 either direction may control it, matching the rubber-band close/overshoot
 interaction. Horizontal pans that begin in a horizontally scrollable view are
 rejected both while opening and while the stationary drawer is open, preserving
-the scroller's own interaction.
+the scroller's own interaction. A pan that interrupts an in-progress stationary
+transition now continues from the currently visible fraction instead of
+jumping back to the transition's target state.
 
 Stationary drawer pans are also rejected when the touch begins inside a nested
 `UINavigationController` stack with more than one view controller, so a pushed
