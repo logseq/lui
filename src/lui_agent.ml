@@ -424,19 +424,24 @@ let dump runtime start =
 
 (* ---------- session evidence ---------- *)
 
-let node_fingerprint runtime node =
+let placement_table runtime =
+  let placements = Hashtbl.create 64 in
+  List.iter
+    (fun owner ->
+       List.iteri
+         (fun index child -> Hashtbl.replace placements child (owner, index))
+         (children runtime owner))
+    (all_nodes runtime);
+  placements
+
+let node_fingerprint runtime placements node =
   let buffer = Buffer.create 128 in
-  (match parent runtime node with
-   | Some owner ->
+  (match Hashtbl.find_opt placements node with
+   | Some (owner, index) ->
      Buffer.add_string buffer "parent:";
      Buffer.add_string buffer (string_of_int owner);
-     let rec position index = function
-       | [] -> -1
-       | child :: _ when child = node -> index
-       | _ :: rest -> position (index + 1) rest
-     in
      Buffer.add_string buffer "/index:";
-     Buffer.add_string buffer (string_of_int (position 0 (children runtime owner)));
+     Buffer.add_string buffer (string_of_int index);
      Buffer.add_char buffer '|'
    | None -> Buffer.add_string buffer "root|");
   Buffer.add_string buffer (Option.value (kind_name runtime node) ~default:"");
@@ -456,9 +461,12 @@ let node_fingerprint runtime node =
   Buffer.contents buffer
 
 let fingerprint_tree runtime =
+  let placements = placement_table runtime in
   let fingerprints = Hashtbl.create 64 in
   List.iter
-    (fun node -> Hashtbl.replace fingerprints node (node_fingerprint runtime node))
+    (fun node ->
+       Hashtbl.replace fingerprints node
+         (node_fingerprint runtime placements node))
     (all_nodes runtime);
   fingerprints
 
