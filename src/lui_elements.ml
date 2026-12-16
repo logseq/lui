@@ -1094,58 +1094,93 @@ module Slot_style = struct
     List.iter (fun (_, apply) -> apply context node) style
 end
 
+let optional_key context node = function
+  | Some value -> Lui_ui.key context node value
+  | None -> ()
+
+let optional_int_property context node property = function
+  | Some value -> Lui_ui.int_property context node property value
+  | None -> ()
+
+let optional_float_property context node property = function
+  | Some value -> Lui_ui.float_property context node property value
+  | None -> ()
+
+let optional_string_property context node property = function
+  | Some value -> Lui_ui.string_property context node property value
+  | None -> ()
+
+let optional_string_property_signal context node property = function
+  | Some source -> Lui_ui.string_property_signal context node property source
+  | None -> ()
+
 let apply_universal ?shrink ?key ?gap ?main ?cross ?grow ?columns ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?transition context node =
-  Option.iter (Lui_ui.key context node) key;
-  Option.iter (Lui_ui.int_property context node Gap) gap;
-  Option.iter (Lui_ui.string_property context node MainAlignment) (Option.map main_alignment_value main);
-  Option.iter (Lui_ui.string_property context node CrossAlignment) (Option.map cross_alignment_value cross);
-  Option.iter (Lui_ui.float_property context node GrowValue) grow;
-  Option.iter (Lui_ui.float_property context node ShrinkValue) shrink;
-  Option.iter (Lui_ui.int_property context node GridColumns) columns;
-  Option.iter (Lui_ui.int_property context node PaddingValue) padding;
-  Option.iter (Lui_ui.int_property context node PaddingHorizontal) padding_horizontal;
-  Option.iter (Lui_ui.int_property context node PaddingVertical) padding_vertical;
-  Option.iter (Lui_ui.int_property context node MarginValue) margin;
-  Option.iter (Lui_ui.int_property context node MarginHorizontal) margin_horizontal;
-  Option.iter (Lui_ui.int_property context node MarginVertical) margin_vertical;
-  Option.iter (Lui_ui.int_property context node MarginTop) margin_top;
-  Option.iter (Lui_ui.int_property context node MarginRight) margin_right;
-  Option.iter (Lui_ui.int_property context node MarginBottom) margin_bottom;
-  Option.iter (Lui_ui.int_property context node MarginLeft) margin_left;
-  Option.iter (Lui_ui.string_property context node BackgroundValue) background;
-  Option.iter (Lui_ui.string_property context node ForegroundValue) foreground;
-  Option.iter (Lui_ui.string_property context node BorderColorValue) border_color;
-  Option.iter (Lui_ui.int_property context node BorderWidth) border_width;
-  Option.iter (Lui_ui.int_property context node CornerRadius) corner_radius;
-  Option.iter (Lui_ui.int_property context node WidthValue) width;
-  Option.iter (Lui_ui.int_property context node HeightValue) height;
-  Option.iter (Lui_ui.int_property context node MinWidth) min_width;
-  Option.iter (Lui_ui.int_property context node MaxWidth) max_width;
-  Option.iter (Lui_ui.int_property context node MinHeight) min_height;
-  Option.iter (Lui_ui.int_property context node MaxHeight) max_height;
-  Option.iter (Lui_ui.string_property context node ContainerRelativeFrameValue) (Option.map frame_axes_value container_relative_frame);
-  Option.iter (Lui_ui.int_property context node ContainerRelativeFrameInset) container_relative_frame_inset;
-  Option.iter (Lui_ui.string_property context node AccessibilityIdentifier) accessibility_identifier;
-  Option.iter (Lui_ui.string_property_signal context node AccessibilityIdentifier) accessibility_identifier_signal;
-  Option.iter (Lui_ui.string_property_signal context node ForegroundValue) foreground_signal;
-  Option.iter (Lui_ui.string_property_signal context node BackgroundValue) background_signal;
-  Option.iter (Lui_ui.string_property context node StyleClass) style_class;
-  Option.iter
-    (fun pairs ->
-       Lui_ui.string_property context node DataAttrs
-         (data_attrs_encode pairs))
-    data_attrs;
-  Option.iter
-    (fun source ->
-       Lui_ui.string_property_signal context node DataAttrs
-         (owned_map context data_attrs_encode source))
-    data_attrs_signal;
+  optional_key context node key;
+  optional_int_property context node Gap gap;
+  (match main with
+   | Some alignment ->
+     Lui_ui.string_property context node MainAlignment
+       (main_alignment_value alignment)
+   | None -> ());
+  (match cross with
+   | Some alignment ->
+     Lui_ui.string_property context node CrossAlignment
+       (cross_alignment_value alignment)
+   | None -> ());
+  optional_float_property context node GrowValue grow;
+  optional_float_property context node ShrinkValue shrink;
+  optional_int_property context node GridColumns columns;
+  optional_int_property context node PaddingValue padding;
+  optional_int_property context node PaddingHorizontal padding_horizontal;
+  optional_int_property context node PaddingVertical padding_vertical;
+  optional_int_property context node MarginValue margin;
+  optional_int_property context node MarginHorizontal margin_horizontal;
+  optional_int_property context node MarginVertical margin_vertical;
+  optional_int_property context node MarginTop margin_top;
+  optional_int_property context node MarginRight margin_right;
+  optional_int_property context node MarginBottom margin_bottom;
+  optional_int_property context node MarginLeft margin_left;
+  optional_string_property context node BackgroundValue background;
+  optional_string_property context node ForegroundValue foreground;
+  optional_string_property context node BorderColorValue border_color;
+  optional_int_property context node BorderWidth border_width;
+  optional_int_property context node CornerRadius corner_radius;
+  optional_int_property context node WidthValue width;
+  optional_int_property context node HeightValue height;
+  optional_int_property context node MinWidth min_width;
+  optional_int_property context node MaxWidth max_width;
+  optional_int_property context node MinHeight min_height;
+  optional_int_property context node MaxHeight max_height;
+  (match container_relative_frame with
+   | Some axes ->
+     Lui_ui.string_property context node ContainerRelativeFrameValue
+       (frame_axes_value axes)
+   | None -> ());
+  optional_int_property context node ContainerRelativeFrameInset container_relative_frame_inset;
+  optional_string_property context node AccessibilityIdentifier accessibility_identifier;
+  optional_string_property_signal context node AccessibilityIdentifier accessibility_identifier_signal;
+  optional_string_property_signal context node ForegroundValue foreground_signal;
+  optional_string_property_signal context node BackgroundValue background_signal;
+  optional_string_property context node StyleClass style_class;
+  (match data_attrs with
+   | Some pairs ->
+     Lui_ui.string_property context node DataAttrs (data_attrs_encode pairs)
+   | None -> ());
+  (match data_attrs_signal with
+   | Some source ->
+     Lui_ui.string_property_signal context node DataAttrs
+       (owned_map context data_attrs_encode source)
+   | None -> ());
   (match on_appear with
    | Some handler -> appear_handler context node handler
    | None -> ());
-  Option.iter (register_pointer_enter context node) on_pointer_enter;
-  Option.iter (register_pointer_leave context node) on_pointer_leave;
-  Option.iter (Lui_ui.string_property context node Transition) transition
+  (match on_pointer_enter with
+   | Some handler -> register_pointer_enter context node handler
+   | None -> ());
+  (match on_pointer_leave with
+   | Some handler -> register_pointer_leave context node handler
+   | None -> ());
+  optional_string_property context node Transition transition
 
 let row ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?orientation ?orientation_signal ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_pointer_enter ?on_pointer_leave ?pointer_capture ?on_pointer_down ?on_pointer_move ?on_pointer_up ?on_pointer_cancel ?on_navigation_key ?opacity ?opacity_signal ?display ?flex_wrap ?transition (children : t list) : _ el =
  fun context parent ->

@@ -6,8 +6,8 @@ open Lui_protocol
 open Lui_web_types
 
 let create_store () =
-  { retained_nodes = Hashtbl.create 64;
-    retained_prior = Hashtbl.create 16;
+  { retained_nodes = Node_table.create ();
+    retained_prior = Node_table.create ();
     retained_generation = 0 }
 
 let find_child_index = Lui_sequence.index
@@ -44,7 +44,7 @@ let extension_identity current =
 let rec descendant nodes root target =
   if target = root then true
   else
-    match Hashtbl.find_opt nodes target with
+    match Node_table.find_opt nodes target with
     | Some node ->
         (match node.retained_parent with
          | Some parent -> descendant nodes root parent
@@ -62,7 +62,7 @@ let rec retained_child_supported registry nodes parent child =
       if Lui_extension.is_tweak registry child_identifier then
         match (Lui_sequence.to_list child.retained_children) with
         | [ inner_id ] ->
-            (match Hashtbl.find_opt nodes inner_id with
+            (match Node_table.find_opt nodes inner_id with
              | Some inner -> retained_child_supported registry nodes parent inner
              | None -> false)
         | _ -> false
@@ -105,15 +105,15 @@ let unsupported_child_message parent child =
 
 let with_children node children = { node with retained_children = children }
 
-let replace nodes node_id next = Hashtbl.replace nodes node_id next
+let replace nodes node_id next = Node_table.replace nodes node_id next
 
 let fetch nodes node_id what =
-  match Hashtbl.find_opt nodes node_id with
+  match Node_table.find_opt nodes node_id with
   | Some node -> node
   | None -> invalid_arg ("unknown " ^ what)
 
 let apply_create_node nodes platform_for node_id kind =
-  if Hashtbl.mem nodes node_id then invalid_arg "node already exists";
+  if Node_table.mem nodes node_id then invalid_arg "node already exists";
   replace nodes node_id
     { platform_node = lazy (platform_for kind);
       semantic_kind = StandardSemantic kind;
@@ -123,7 +123,7 @@ let apply_create_node nodes platform_for node_id kind =
       retained_children = Lui_sequence.empty }
 
 let apply_create_extension nodes extension_platform_for registry node_id identifier fingerprint =
-  if Hashtbl.mem nodes node_id then invalid_arg "node already exists";
+  if Node_table.mem nodes node_id then invalid_arg "node already exists";
   let schema = extension_schema registry identifier in
   let expected =
     if Lui_extension.is_tweak registry identifier then
@@ -149,7 +149,7 @@ let apply_drop_node nodes node_id =
     invalid_arg "cannot drop an attached node"
   else if Lui_sequence.length current.retained_children <> 0 then
     invalid_arg "cannot drop a node with children"
-  else Hashtbl.remove nodes node_id
+  else Node_table.remove nodes node_id
 
 (* detach-subtree unmounts a whole retained subtree in one op: the root
    is unlinked from whatever parent still records it (the emit path may
@@ -160,7 +160,7 @@ let apply_detach_subtree nodes node_id =
   let root = fetch nodes node_id "node" in
   (match root.retained_parent with
    | Some parent_id ->
-       (match Hashtbl.find_opt nodes parent_id with
+       (match Node_table.find_opt nodes parent_id with
         | Some parent_node ->
             replace nodes parent_id
               (with_children parent_node
@@ -170,23 +170,13 @@ let apply_detach_subtree nodes node_id =
         | None -> ())
    | None -> ());
   let rec drop node_id =
-    match Hashtbl.find_opt nodes node_id with
+    match Node_table.find_opt nodes node_id with
     | Some node ->
         Lui_sequence.iter drop node.retained_children;
-        Hashtbl.remove nodes node_id
+        Node_table.remove nodes node_id
     | None -> ()
   in
   drop node_id
-
-(* every member of the subtree rooted at [node_id], for rollback
-   snapshots — detach-subtree mutates them all at once. *)
-let rec collect_subtree nodes node_id acc =
-  match Hashtbl.find_opt nodes node_id with
-  | Some node ->
-      Lui_sequence.fold_left
-        (fun acc child -> collect_subtree nodes child acc)
-        (node_id :: acc) node.retained_children
-  | None -> acc
 
 let apply_set_prop nodes node_id property value =
   let value = normalize_property_value property value in
@@ -300,15 +290,15 @@ let apply_op nodes platform_for extension_platform_for registry operation =
   | DropNode node -> apply_drop_node nodes node
   | DetachSubtree node -> apply_detach_subtree nodes node
   | SetProp (node, property, value) ->
-      if Hashtbl.mem nodes node then
+      if Node_table.mem nodes node then
         apply_set_prop nodes node property value
   | RemoveProp (node, property) ->
-      if Hashtbl.mem nodes node then apply_remove_prop nodes node property
+      if Node_table.mem nodes node then apply_remove_prop nodes node property
   | SetExtensionProp (node, property, value) ->
-      if Hashtbl.mem nodes node then
+      if Node_table.mem nodes node then
         apply_set_extension_prop nodes registry node property value
   | RemoveExtensionProp (node, property) ->
-      if Hashtbl.mem nodes node then
+      if Node_table.mem nodes node then
         apply_remove_extension_prop nodes registry node property
   | InsertChild (parent, child, index) ->
       apply_insert_child nodes registry parent child index
@@ -344,14 +334,14 @@ let node_properties_error current =
   else "node properties conflict"
 
 let metadata_child nodes child_id =
-  match Hashtbl.find_opt nodes child_id with
+  match Node_table.find_opt nodes child_id with
   | Some current ->
       standard_kind_is current ContextMenu
       || standard_kind_is current SwipeActions
   | None -> false
 
 let list_item_row_child nodes child_id =
-  match Hashtbl.find_opt nodes child_id with
+  match Node_table.find_opt nodes child_id with
   | Some current -> standard_kind_is current ListItem
   | None -> false
 
@@ -391,7 +381,7 @@ let interactive_context_menu_host current =
 let context_menu_child_has_nested nodes child kind =
   List.exists
     (fun nested_id ->
-      match Hashtbl.find_opt nodes nested_id with
+      match Node_table.find_opt nodes nested_id with
       | Some nested -> standard_kind_is nested kind
       | None -> false)
     (Lui_sequence.to_list child.retained_children)
@@ -419,7 +409,7 @@ let validate_context_menu nodes current =
   let context_children =
     List.filter
       (fun child_id ->
-        match Hashtbl.find_opt nodes child_id with
+        match Node_table.find_opt nodes child_id with
         | Some current -> standard_kind_is current ContextMenu
         | None -> false)
       (Lui_sequence.to_list current.retained_children)
@@ -434,7 +424,7 @@ let validate_context_menu nodes current =
      | Some _ -> ());
     List.iter
       (fun child_id ->
-        match Hashtbl.find_opt nodes child_id with
+        match Node_table.find_opt nodes child_id with
         | Some child -> validate_context_menu_child nodes child
         | None -> invalid_arg "unknown context-menu child")
       (Lui_sequence.to_list current.retained_children)
@@ -497,7 +487,7 @@ let validate_progress_structure current =
   | _ -> ()
 
 let child_kind_of nodes child_id =
-  match Hashtbl.find_opt nodes child_id with
+  match Node_table.find_opt nodes child_id with
   | Some current ->
       (match standard_kind current with
        | Some kind -> kind
@@ -518,7 +508,7 @@ let validate_input_group nodes current =
   | Some InputGroupActions ->
       (match current.retained_parent with
        | Some parent ->
-           (match Hashtbl.find_opt nodes parent with
+           (match Node_table.find_opt nodes parent with
             | Some parent_node ->
                 if not (standard_kind_is parent_node InputGroup) then
                   invalid_arg
@@ -532,7 +522,7 @@ let validate_input_group nodes current =
 let rec has_ancestor_kind nodes parent kind =
   match parent with
   | Some parent_id ->
-      (match Hashtbl.find_opt nodes parent_id with
+      (match Node_table.find_opt nodes parent_id with
        | Some parent_node ->
            standard_kind_is parent_node kind
            || has_ancestor_kind nodes parent_node.retained_parent kind
@@ -639,9 +629,9 @@ let validate_nodes ?affected nodes registry =
        | ExtensionSemantic (identifier, _) ->
            validate_extension_node registry current identifier in
   match affected with
-  | None -> Hashtbl.iter validate nodes
-  | Some affected -> Hashtbl.iter (fun node () ->
-      match Hashtbl.find_opt nodes node with
+  | None -> Node_table.iter validate nodes
+  | Some affected -> Node_table.iter (fun node () ->
+      match Node_table.find_opt nodes node with
       | Some current -> validate node current
       | None -> ()) affected
 
@@ -667,56 +657,53 @@ let describe_op op =
   | MoveChild (parent, child, index) ->
       Printf.sprintf "MoveChild parent=%d child=%d index=%d" parent child index
 
-(* The node ids an op can mutate: the named node, plus parent and child for
-   structural ops (children list and parent pointer both change). Mirrors the
-   Apple store's affectedIDs — snapshotting exactly these entries before each
-   op lets a rejected batch roll the mirror back completely. *)
-let affected_ids nodes operation =
-  match operation with
+(* Keep one before-image per node, even across multiple writes. Build
+   the journal directly instead of allocating a list for each patch. *)
+let snapshot_before nodes snapshots =
+  let save id =
+    if not (Node_table.mem snapshots id) then
+      Node_table.replace snapshots id (Node_table.find_opt nodes id)
+  in
+  let rec subtree id =
+    save id;
+    match Node_table.find_opt nodes id with
+    | Some current -> Lui_sequence.iter subtree current.retained_children
+    | None -> ()
+  in
+  function
   | CreateNode (node, _)
   | CreateExtension (node, _, _)
   | DropNode node
   | SetProp (node, _, _)
   | RemoveProp (node, _)
   | SetExtensionProp (node, _, _)
-  | RemoveExtensionProp (node, _) -> [ node ]
+  | RemoveExtensionProp (node, _) -> save node
   | InsertChild (parent, child, _)
   | RemoveChild (parent, child)
-  | MoveChild (parent, child, _) -> [ parent; child ]
-  | DetachSubtree node -> (
-      match Hashtbl.find_opt nodes node with
-      | Some root ->
-          let subtree = collect_subtree nodes node [] in
-          (match root.retained_parent with
-           | Some parent -> parent :: subtree
-           | None -> subtree)
-      | None -> [ node ])
-
-let snapshot_before nodes snapshots operation =
-  List.iter
-    (fun node_id ->
-       if not (Hashtbl.mem snapshots node_id) then
-         Hashtbl.replace snapshots node_id
-           (Hashtbl.find_opt nodes node_id))
-    (affected_ids nodes operation)
+  | MoveChild (parent, child, _) -> save parent; save child
+  | DetachSubtree node ->
+      subtree node;
+      match Node_table.find_opt nodes node with
+      | Some current -> Option.iter save current.retained_parent
+      | None -> ()
 
 let restore_snapshots nodes snapshots =
-  Hashtbl.iter
+  Node_table.iter
     (fun node_id previous ->
        match previous with
-       | Some node -> Hashtbl.replace nodes node_id node
-       | None -> Hashtbl.remove nodes node_id)
+       | Some node -> Node_table.replace nodes node_id node
+       | None -> Node_table.remove nodes node_id)
     snapshots
 
 let apply_operations nodes platform_for extension_platform_for registry
     snapshots batch =
-  let orders = Hashtbl.create 8 in
-  let order_for parent = match Hashtbl.find_opt orders parent with
+  let orders = Node_table.create () in
+  let order_for parent = match Node_table.find_opt orders parent with
     | Some order -> order
     | None ->
       let current = fetch nodes parent "parent" in
       let order = Lui_indexed_sequence.of_list (Lui_sequence.to_list current.retained_children) in
-      Hashtbl.replace orders parent order;
+      Node_table.replace orders parent order;
       order in
   let apply operation = match operation with
     | MoveChild (parent, child, index) ->
@@ -730,15 +717,16 @@ let apply_operations nodes platform_for extension_platform_for registry
     | InsertChild (parent, child, index) ->
       apply_insert_child nodes registry parent child index;
       Option.iter (fun order -> Lui_indexed_sequence.insert order index child)
-        (Hashtbl.find_opt orders parent)
+        (Node_table.find_opt orders parent)
     | DetachSubtree node ->
       let current = fetch nodes node "node" in
-      Option.iter (Hashtbl.remove orders) current.retained_parent;
+      Option.iter (Node_table.remove orders) current.retained_parent;
       apply_detach_subtree nodes node
     | operation -> apply_op nodes platform_for extension_platform_for registry operation in
+  let snapshot = snapshot_before nodes snapshots in
   List.iteri
     (fun index op ->
-       snapshot_before nodes snapshots op;
+       snapshot op;
        try apply op
        with
        | Invalid_argument message ->
@@ -746,31 +734,31 @@ let apply_operations nodes platform_for extension_platform_for registry
              (Printf.sprintf "patch op %d (%s): %s" index (describe_op op)
                 message))
     batch.ops;
-  let affected = Hashtbl.create (Hashtbl.length snapshots) in
+  let affected = Node_table.create () in
   let note node =
-    Hashtbl.replace affected node ();
+    Node_table.replace affected node ();
     (* Context-menu validity depends on its children's event properties.
        Ordinary ancestors depend on child structure, whose operations already
        journal the affected parent. A text edit must not scan its siblings. *)
-    match Hashtbl.find_opt nodes node with
+    match Node_table.find_opt nodes node with
     | Some current -> Option.iter (fun parent ->
-        match Hashtbl.find_opt nodes parent with
+        match Node_table.find_opt nodes parent with
         | Some parent_node when standard_kind_is parent_node ContextMenu ->
-          Hashtbl.replace affected parent ()
+          Node_table.replace affected parent ()
         | _ -> ()) current.retained_parent
     | None -> () in
-  let descended = Hashtbl.create 16 in
+  let descended = Node_table.create () in
   let rec descendants node =
-    if not (Hashtbl.mem descended node) then begin
-      Hashtbl.replace descended node ();
+    if not (Node_table.mem descended node) then begin
+      Node_table.replace descended node ();
       note node;
-      match Hashtbl.find_opt nodes node with
+      match Node_table.find_opt nodes node with
       | Some current -> Lui_sequence.iter descendants current.retained_children
       | None -> ()
     end in
-  Hashtbl.iter (fun node previous ->
+  Node_table.iter (fun node previous ->
     note node;
-    match previous, Hashtbl.find_opt nodes node with
+    match previous, Node_table.find_opt nodes node with
     | Some previous, Some current when previous.retained_parent <> current.retained_parent ->
       descendants node
     | _ -> ()) snapshots;
@@ -806,7 +794,7 @@ let commit_batch store platform_for extension_platform_for registry send_batch
   end
   else begin
     store.retained_generation <- batch.generation;
-    let snapshots = Hashtbl.create 16 in
+    let snapshots = Node_table.create () in
     store.retained_prior <- snapshots;
     (try
        apply_operations store.retained_nodes platform_for
@@ -850,7 +838,7 @@ let apply_extension_batch store extension_platform_for registry batch =
 let apply_batch store platform_for batch =
   apply_batch_with store platform_for (fun _batch -> true) batch
 
-let node store node_id = Hashtbl.find_opt store.retained_nodes node_id
+let node store node_id = Node_table.find_opt store.retained_nodes node_id
 let nodes store = store.retained_nodes
 
 let platform_node store node_id =
@@ -882,13 +870,13 @@ let children store node_id =
   | Some current -> (Lui_sequence.to_list current.retained_children)
   | None -> invalid_arg "unknown node"
 
-let node_count store = Hashtbl.length store.retained_nodes
+let node_count store = Node_table.length store.retained_nodes
 (* Patch history used to grow without bound and nothing in the renderer
    reads it. The query stays so existing callers compile; it is empty. *)
 let batches _store = []
 
 let prior store node_id =
-  match Hashtbl.find_opt store.retained_prior node_id with
+  match Node_table.find_opt store.retained_prior node_id with
   | Some previous -> previous
   | None -> node store node_id
 let generation store = store.retained_generation
@@ -944,7 +932,7 @@ let rec node_has_ancestor_kind store node_id kind =
   | Some current ->
       (match current.retained_parent with
        | Some parent ->
-           (match Hashtbl.find_opt store.retained_nodes parent with
+           (match Node_table.find_opt store.retained_nodes parent with
             | Some parent_node ->
                 standard_kind_is parent_node kind
                 || node_has_ancestor_kind store parent kind

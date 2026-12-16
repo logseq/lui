@@ -262,27 +262,51 @@ let attach_accordion_event renderer node dom_node =
        end)
     (Util.accordion_trigger_node dom_node)
 
-let attach_pressable_text_events renderer node dom_node =
-  W.Element.addEventListener "click"
-    (fun event ->
-       if not (Store.true_property renderer node PointerCapture)
-          && Store.event_capability renderer node PressEnabled then begin
-         Util.record_click_open_method dom_node event;
-         emit renderer (Press node)
-       end)
-    dom_node;
-  W.Element.addKeyDownEventListener
-    (fun event ->
-       let key = W.KeyboardEvent.key event in
-       if
-         Store.event_capability renderer node PressEnabled
-         && (key = "Enter" || key = " ")
-       then begin
-         W.KeyboardEvent.preventDefault event;
-         W.Element.setAttribute "data-lui-open-method" "keyboard" dom_node;
-         emit renderer (Press node)
-       end)
-    dom_node
+let pressable_click renderer node dom_node event =
+  if not (Store.true_property renderer node PointerCapture)
+     && Store.event_capability renderer node PressEnabled then begin
+    Util.record_click_open_method dom_node event;
+    emit renderer (Press node)
+  end
+
+let pressable_keydown renderer node dom_node event =
+  let key = W.KeyboardEvent.key event in
+  if
+    Store.event_capability renderer node PressEnabled
+    && (key = "Enter" || key = " ")
+  then begin
+    W.KeyboardEvent.preventDefault event;
+    W.Element.setAttribute "data-lui-open-method" "keyboard" dom_node;
+    emit renderer (Press node)
+  end
+
+type press_listeners = {
+  press_click_listener : Dom.event -> unit;
+  press_keydown_listener : Dom.keyboardEvent -> unit;
+}
+
+type press_navigation_listeners = {
+  mutable press : press_listeners option;
+  mutable navigation : (Dom.keyboardEvent -> unit) option;
+}
+
+type press_navigation_states
+
+external make_press_navigation_states : unit -> press_navigation_states = "WeakMap" [@@mel.new]
+external get_press_navigation_state :
+  press_navigation_states -> Dom.element -> press_navigation_listeners option
+  = "get" [@@mel.send] [@@mel.return undefined_to_opt]
+external set_press_navigation_state :
+  press_navigation_states -> Dom.element -> press_navigation_listeners -> unit
+  = "set" [@@mel.send]
+external delete_press_navigation_state :
+  press_navigation_states -> Dom.element -> unit = "delete" [@@mel.send]
+
+let press_navigation_states = make_press_navigation_states ()
+
+let make_press_listeners renderer node dom_node =
+  { press_click_listener = pressable_click renderer node dom_node;
+    press_keydown_listener = pressable_keydown renderer node dom_node }
 
 let attach_link_events renderer node dom_node =
   W.Element.addEventListener "click" (fun event ->
@@ -550,6 +574,95 @@ let button_navigation_keydown renderer node event =
     W.KeyboardEvent.preventDefault event;
     if container then W.KeyboardEvent.stopPropagation event;
     emit renderer candidate
+  end
+
+let detach_press_listeners dom_node state =
+  match state.press with
+  | Some listeners ->
+      W.Element.removeEventListener "click" listeners.press_click_listener
+        dom_node;
+      W.Element.removeKeyDownEventListener listeners.press_keydown_listener
+        dom_node;
+      state.press <- None
+  | None -> ()
+
+let attach_press_listeners renderer node dom_node state =
+  match state.press with
+  | Some _ -> ()
+  | None ->
+      let listeners = make_press_listeners renderer node dom_node in
+      state.press <- Some listeners;
+      W.Element.addEventListener "click" listeners.press_click_listener
+        dom_node;
+      W.Element.addKeyDownEventListener listeners.press_keydown_listener
+        dom_node
+
+let detach_navigation_listener dom_node state =
+  match state.navigation with
+  | Some listener ->
+      W.Element.removeKeyDownEventListener listener dom_node;
+      state.navigation <- None
+  | None -> ()
+
+let attach_navigation_listener renderer node dom_node state =
+  match state.navigation with
+  | Some _ -> ()
+  | None ->
+      let listener = button_navigation_keydown renderer node in
+      state.navigation <- Some listener;
+      W.Element.addKeyDownEventListener listener dom_node
+
+let release_press_navigation_events dom_node =
+  match get_press_navigation_state press_navigation_states dom_node with
+  | Some state ->
+      detach_press_listeners dom_node state;
+      detach_navigation_listener dom_node state;
+      delete_press_navigation_state press_navigation_states dom_node
+  | None -> ()
+
+let register_press_navigation_state renderer node dom_node =
+  let state = { press = None; navigation = None } in
+  set_press_navigation_state press_navigation_states dom_node state;
+  let previous = Hashtbl.find_opt renderer.web_cleanups node in
+  Hashtbl.replace renderer.web_cleanups node (fun () ->
+      release_press_navigation_events dom_node;
+      Option.iter (fun cleanup -> cleanup ()) previous);
+  state
+
+let sync_press_navigation_state renderer node dom_node state press navigation =
+  let press_detached = match state.press with None -> true | Some _ -> false in
+  let navigation_attached =
+    match state.navigation with None -> false | Some _ -> true
+  in
+  if press && press_detached && navigation_attached then
+    detach_navigation_listener dom_node state;
+  if press then attach_press_listeners renderer node dom_node state
+  else detach_press_listeners dom_node state;
+  if navigation then attach_navigation_listener renderer node dom_node state
+  else detach_navigation_listener dom_node state
+
+let press_navigation_kind kind =
+  match kind with
+  | Row | Box | Text | TableCell | TimelineItem | FileImage | Column -> true
+  | _ -> false
+
+let sync_press_navigation_events renderer node kind dom_node =
+  if press_navigation_kind kind then begin
+    let press = Store.event_capability renderer node PressEnabled in
+    let navigation =
+      (kind = Row || kind = Box)
+      && Store.event_capability renderer node NavigateEnabled
+    in
+    match get_press_navigation_state press_navigation_states dom_node with
+    | None when not press && not navigation -> ()
+    | state ->
+        let state =
+          match state with
+          | Some state -> state
+          | None -> register_press_navigation_state renderer node dom_node
+        in
+        sync_press_navigation_state renderer node dom_node state press
+          navigation
   end
 
 let attach_button_events renderer node kind dom_node =
@@ -872,12 +985,8 @@ let attach_events renderer node kind dom_node =
     ignore (Lui_web_focus.attach_toolbar_events renderer node dom_node);
   match kind with
   | Link -> attach_link_events renderer node dom_node
-  | Row | Box ->
-      attach_pressable_text_events renderer node dom_node;
-      W.Element.addKeyDownEventListener
-        (button_navigation_keydown renderer node) dom_node
-  | Text | TableCell | TimelineItem | FileImage | Column ->
-      attach_pressable_text_events renderer node dom_node
+  | Row | Box | Text | TableCell | TimelineItem | FileImage | Column ->
+      sync_press_navigation_events renderer node kind dom_node
   | Button | ToggleButton | Toggle ->
       attach_button_events renderer node kind dom_node
   | TextField | SecureField | Input | SearchField | Textarea ->
@@ -934,6 +1043,5 @@ let attach_radio_event_bang = attach_radio_event
 let attach_slider_event_bang = attach_slider_event
 let attach_number_stepper_event_bang = attach_number_stepper_event
 let attach_list_item_events_bang = attach_list_item_events
-let attach_pressable_text_events_bang = attach_pressable_text_events
 let attach_accordion_event_bang = attach_accordion_event
 let attach_button_events_bang = attach_button_events

@@ -575,6 +575,9 @@ let apply_set_prop renderer effects node property value =
           if property = PointerEnabled || property = PointerCapture || property = Enabled then
             Lui_web_events.sync_pointer_events renderer node kind
               (Lazy.force current.platform_node);
+          if property = PressEnabled || property = NavigateEnabled then
+            Lui_web_events.sync_press_navigation_events renderer node kind
+              (Lazy.force current.platform_node);
           refresh_parent_for_prop renderer effects node property;
           if property = FocusWithinEnabled then
             Lui_web_events.sync_focus_within renderer node (Lazy.force current.platform_node);
@@ -602,6 +605,9 @@ let apply_remove_prop renderer effects node property =
            if property = PointerEnabled || property = PointerCapture || property = Enabled then
              Lui_web_events.sync_pointer_events renderer node kind
                (Lazy.force current.platform_node);
+           if property = PressEnabled || property = NavigateEnabled then
+             Lui_web_events.sync_press_navigation_events renderer node kind
+               (Lazy.force current.platform_node);
            refresh_parent_for_prop renderer effects node property;
            if property = FocusWithinEnabled then
              Lui_web_events.sync_focus_within renderer node (Lazy.force current.platform_node);
@@ -626,7 +632,7 @@ let known_node renderer previous_nodes node =
    node's answer is stable for the whole batch — without it every op
    re-walks the same ancestor chain. *)
 let rec visible_in_virtual renderer previous_nodes cache node =
-  match Hashtbl.find_opt cache node with
+  match Node_table.find_opt cache node with
   | Some result -> result
   | None ->
     let current = match Store.node renderer.web_store node with
@@ -647,7 +653,7 @@ let rec visible_in_virtual renderer previous_nodes cache node =
            | _ -> visible_in_virtual renderer previous_nodes cache parent))
       | None -> false
     in
-    Hashtbl.replace cache node result;
+    Node_table.replace cache node result;
     result
 
 let reset_platform renderer node current =
@@ -655,7 +661,7 @@ let reset_platform renderer node current =
     | StandardSemantic kind -> lazy (Nodes.platform_node renderer kind)
     | ExtensionSemantic (identifier, _) ->
       lazy (Ext.extension_platform_node renderer node identifier) in
-  Hashtbl.replace renderer.web_store.retained_nodes node {current with platform_node}
+  Node_table.replace renderer.web_store.retained_nodes node {current with platform_node}
 
 let rec unmount_retained renderer node =
   match Store.node renderer.web_store node with
@@ -894,24 +900,25 @@ let apply_dom_op renderer previous_nodes children_of effects visible
       if known_node renderer previous_nodes node then
         apply_detach_subtree renderer previous_nodes children_of effects node
   | SetProp (node, property, value) ->
-      let properties = match Hashtbl.find_opt renderer.web_store.retained_nodes node with
+      let properties = match Node_table.find_opt renderer.web_store.retained_nodes node with
         | Some current -> current.retained_properties
         | None -> Property_map.empty in
-      if List.mem property size_properties then
+      if List.memq property size_properties then
         List.iter (fun property ->
           Option.iter (apply_set_prop renderer effects node property)
             (Property_map.find_opt property properties)) size_properties
       else apply_set_prop renderer effects node property
-        (Option.value (Property_map.find_opt property properties)
-          ~default:(normalize_property_value property value))
+        (match Property_map.find_opt property properties with
+         | Some normalized -> normalized
+         | None -> normalize_property_value property value)
   | RemoveProp (node, property) ->
       apply_remove_prop renderer effects node property;
-      if List.mem property size_properties then
+      if List.memq property size_properties then
         Option.iter (fun current ->
           List.iter (fun property ->
             Option.iter (apply_set_prop renderer effects node property)
               (Property_map.find_opt property current.retained_properties)) size_properties)
-          (Hashtbl.find_opt renderer.web_store.retained_nodes node)
+          (Node_table.find_opt renderer.web_store.retained_nodes node)
   | SetExtensionProp (node, property, value) ->
       Ext.apply_extension_property renderer node property value
   | RemoveExtensionProp (node, property) ->
@@ -941,9 +948,9 @@ let apply_dom_op renderer previous_nodes children_of effects visible
    so structural ops replay onto a shadow seeded from the pre-batch
    snapshot *)
 let apply_dom_batch renderer previous_nodes batch =
-  let shadow = Hashtbl.create 16 in
+  let shadow = Node_table.create () in
   let children_of parent =
-    match Hashtbl.find_opt shadow parent with
+    match Node_table.find_opt shadow parent with
     | Some children -> children
     | None ->
         let children =
@@ -951,7 +958,7 @@ let apply_dom_batch renderer previous_nodes batch =
           | Some node -> shadow_of_list (Lui_sequence.to_list node.retained_children)
           | None -> shadow_of_list []
         in
-        Hashtbl.replace shadow parent children;
+        Node_table.replace shadow parent children;
         children
   in
   let mirror operation =
@@ -973,7 +980,7 @@ let apply_dom_batch renderer previous_nodes batch =
     | _ -> ()
   in
   let effects = new_effects () in
-  let visibility = Hashtbl.create 64 in
+  let visibility = Node_table.create () in
   let visible node =
     visible_in_virtual renderer previous_nodes visibility node
   in
@@ -997,12 +1004,12 @@ let apply_dom_batch renderer previous_nodes batch =
   (* Refresh roving tabindex only on groups this batch could have changed,
      walking from each touched id to the nearest tree, toolbar, or
      horizontal group instead of scanning the whole store. *)
-  let structural = Hashtbl.create 16 in
-  let focus_touched = Hashtbl.create 16 in
+  let structural = Node_table.create () in
+  let focus_touched = Node_table.create () in
   let mark_ancestors table id =
     let rec walk id =
-      if not (Hashtbl.mem table id) then begin
-        Hashtbl.replace table id ();
+      if not (Node_table.mem table id) then begin
+        Node_table.replace table id ();
         let current = match Store.node renderer.web_store id with
           | Some current -> Some current
           | None -> prev_node previous_nodes id in
@@ -1010,8 +1017,8 @@ let apply_dom_batch renderer previous_nodes batch =
       end
     in walk id
   in
-  let touched = Hashtbl.create 16 in
-  let note id = Hashtbl.replace touched id () in
+  let touched = Node_table.create () in
+  let note id = Node_table.replace touched id () in
   List.iter
     (fun operation ->
        match operation with
@@ -1030,10 +1037,10 @@ let apply_dom_batch renderer previous_nodes batch =
          note parent;
          note child)
     batch.ops;
-  let refreshed = Hashtbl.create 8 in
+  let refreshed = Node_table.create () in
   let refresh id kind =
-    if not (Hashtbl.mem refreshed id) then begin
-      Hashtbl.replace refreshed id ();
+    if not (Node_table.mem refreshed id) then begin
+      Node_table.replace refreshed id ();
       if kind = Tree then Lui_web_focus.update_tree_roving renderer id
       else if kind = Toolbar then
         ignore (Lui_web_focus.refresh_toolbar_roving renderer id)
@@ -1041,15 +1048,15 @@ let apply_dom_batch renderer previous_nodes batch =
         ignore (Lui_web_focus.refresh_horizontal_group_roving renderer id kind)
     end
   in
-  let visited = Hashtbl.create 16 in
+  let visited = Node_table.create () in
   let rec climb id =
-    if Hashtbl.mem visited id then ()
+    if Node_table.mem visited id then ()
     else begin
-      Hashtbl.replace visited id ();
+      Node_table.replace visited id ();
       match Store.node renderer.web_store id with
       | Some current ->
           (match Store.standard_kind current with
-           | Some kind when Hashtbl.mem focus_touched id -> refresh id kind
+           | Some kind when Node_table.mem focus_touched id -> refresh id kind
            | _ -> ());
           (match current.retained_parent with
            | Some parent -> climb parent
@@ -1072,19 +1079,19 @@ let apply_dom_batch renderer previous_nodes batch =
     | RemoveProp (id, (Enabled | Selected | RoleValue | TreeLevel | Expanded | OrientationValue | TextValue)) ->
       mark_ancestors focus_touched id
     | _ -> ()) batch.ops;
-  Hashtbl.iter (fun id () -> climb id) touched;
+  Node_table.iter (fun id () -> climb id) touched;
   if Hashtbl.length renderer.web_focus_within_observers > 0 then
-    Hashtbl.iter (fun id () -> Lui_web_events.refresh_focus_within renderer id) focus_touched;
-  Hashtbl.iter (fun id () ->
+    Node_table.iter (fun id () -> Lui_web_events.refresh_focus_within renderer id) focus_touched;
+  Node_table.iter (fun id () ->
     match Store.node renderer.web_store id with
     | Some current when Store.standard_kind_is current VirtualList
       && visible_in_virtual renderer previous_nodes visibility id ->
       Lui_web_virtual.install renderer id ~materialize:(materialize renderer)
         ~unmount:(unmount_retained renderer)
     | _ -> ()) visited;
-  Hashtbl.iter (fun id () ->
-    Option.iter (fun refresh -> refresh (Hashtbl.mem structural id)) (Hashtbl.find_opt renderer.web_lists id)) visited;
-  Hashtbl.iter (fun id () ->
+  Node_table.iter (fun id () ->
+    Option.iter (fun refresh -> refresh (Node_table.mem structural id)) (Hashtbl.find_opt renderer.web_lists id)) visited;
+  Node_table.iter (fun id () ->
     Option.iter (fun state -> state.refresh_virtual ())
       (Hashtbl.find_opt renderer.web_virtual_lists id)) visited;
   List.iter (function
@@ -1101,10 +1108,10 @@ let apply_dom_batch renderer previous_nodes batch =
    same tree on both sides. This exceptional path deliberately visits the
    whole store; normal batches retain their affected-node locality. *)
 let recover_dom renderer =
-  let resources = Hashtbl.copy renderer.web_store.retained_nodes in
-  Hashtbl.iter (fun id previous ->
+  let resources = Node_table.copy renderer.web_store.retained_nodes in
+  Node_table.iter (fun id previous ->
     match previous with
-    | Some current when not (Hashtbl.mem resources id) -> Hashtbl.add resources id current
+    | Some current when not (Node_table.mem resources id) -> Node_table.replace resources id current
     | _ -> ()) renderer.web_store.retained_prior;
   let cleanup_error = ref None in
   let attempt action = try action () with error ->
@@ -1112,10 +1119,10 @@ let recover_dom renderer =
   Hashtbl.fold (fun id _ ids -> id :: ids) renderer.web_layers.layers []
   |> List.iter (fun id -> attempt (fun () ->
     Lui_web_layers.remove renderer.web_layers renderer.web_document id));
-  Hashtbl.iter (fun id current ->
+  Node_table.iter (fun id current ->
     if Lazy.is_val current.platform_node then begin
       attempt (fun () -> cleanup_node renderer id);
-      attempt (fun () -> Ext.cleanup_extension_node renderer (Hashtbl.find_opt resources) id);
+      attempt (fun () -> Ext.cleanup_extension_node renderer (Node_table.find_opt resources) id);
       let element = Lazy.force current.platform_node in
       attempt (fun () -> match W.Element.parentElement element with
         | Some parent -> ignore (W.Element.removeChild (W.Element.asNode element) parent)
@@ -1128,8 +1135,8 @@ let recover_dom renderer =
   Hashtbl.clear renderer.web_menu_highlights;
   Hashtbl.clear renderer.web_virtual_lists;
   Hashtbl.clear renderer.web_lists;
-  Hashtbl.iter (reset_platform renderer) renderer.web_store.retained_nodes;
-  let roots = Hashtbl.fold (fun id current roots ->
+  Node_table.iter (reset_platform renderer) renderer.web_store.retained_nodes;
+  let roots = Node_table.fold (fun id current roots ->
     if current.retained_parent = None then id :: roots else roots)
     renderer.web_store.retained_nodes [] in
   List.iter (fun id ->
