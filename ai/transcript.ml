@@ -31,6 +31,8 @@ let pinned_slot = Signal.state_slot "lui-ai-pinned"
 let request_slot = Signal.state_slot "lui-ai-scroll-request"
 let scroll_anchor_slot = Signal.state_slot "lui-ai-scroll-anchor"
 let at_top_slot = Signal.state_slot "lui-ai-at-top"
+let edge_top_slot = Signal.state_slot "lui-ai-edge-top"
+let first_row_visible_slot = Signal.state_slot "lui-ai-first-row-visible"
 let history_anchor_slot = Signal.state_slot "lui-ai-history-anchor"
 let think_open_slot = Signal.state_slot "lui-ai-think-open"
 let tool_open_slot = Signal.state_slot "lui-ai-tool-open"
@@ -39,6 +41,11 @@ let group_open_slot = Signal.state_slot "lui-ai-group-open"
 let scoped_state context slot init =
   Signal.state_at context.Lui_ui.ui_scheduler context.ui_state_scope slot
     init
+
+let current_state state =
+  match Signal.state_pending state with
+  | Some value -> value
+  | None -> Signal.get_state state
 
 let own context signal = Signal.own_signal context.Lui_ui.ui_scope signal
 
@@ -376,23 +383,6 @@ let scroll_state context viewport =
   in
   (pinned, request, anchor_request, at_top, scroll_to)
 
-let on_visible_range_of pinned at_top on_reach_top
-    (ev : visible_range) =
-  let reach_top () =
-    if not (Signal.get_state at_top) then begin
-      Signal.set at_top true;
-      Option.iter (fun f -> f ()) on_reach_top
-    end
-  in
-  match ev with
-  | Edges { at_start = top; at_end = bottom } ->
-      Signal.set pinned bottom;
-      if top then reach_top ()
-      else Signal.set at_top false
-  | Range { first; last } ->
-      if first = 0 && last > first && not (Signal.get_state pinned) then reach_top ()
-      else if first <> 0 then Signal.set at_top false
-
 let jump_pill pinned rows_s scroll_to scroll_animated : t =
   let jump_now _ =
     Signal.set pinned true;
@@ -521,22 +511,46 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
                 | Some first when first <> anchor ->
                   Signal.set history_anchor None
                 | _ -> ())));
-    (match viewport with
-     | Host_driven h ->
-         own_sub context
-           (Signal.subscribe h.at_bottom (fun b -> Signal.set pinned b))
-     | Anchored | Anchored_list -> ());
-    let on_visible_range ev =
-      (match ev with
-       | Edges { at_start = top; _ } ->
-         if top && not (Signal.get_state at_top) then
+    let edge_top = scoped_state context edge_top_slot false in
+    let first_row_visible =
+      scoped_state context first_row_visible_slot false in
+    let evaluate_top () =
+      let near_top =
+        current_state edge_top || current_state first_row_visible
+      in
+      if near_top && not (current_state pinned) && not (current_state at_top) then begin
+        Signal.set at_top true;
+        (match on_reach_top with
+         | Some reach_top ->
            Signal.set history_anchor
              (match first_row_key (sample rows_s) with
               | Some key -> Some (key, List.length (sample rows_s))
-              | None -> None)
-         else if not top then Signal.set history_anchor None
-       | _ -> ());
-      on_visible_range_of pinned at_top on_reach_top ev
+              | None -> None);
+           reach_top ()
+         | None -> ())
+      end
+      else if not near_top then begin
+        Signal.set at_top false;
+        Signal.set history_anchor None
+      end
+    in
+    let set_pinned value =
+      Signal.set pinned value;
+      evaluate_top ()
+    in
+    (match viewport with
+     | Host_driven h ->
+         own_sub context
+           (Signal.subscribe h.at_bottom (fun b -> set_pinned b))
+     | Anchored | Anchored_list -> ());
+    let on_visible_range ev =
+      (match ev with
+       | Edges { at_start = top; at_end = bottom } ->
+         Signal.set edge_top top;
+         set_pinned bottom
+       | Range { first; last } ->
+         Signal.set first_row_visible (first = 0 && last >= first);
+         evaluate_top ())
     in
     let anchored =
       match viewport with

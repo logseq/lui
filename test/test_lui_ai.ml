@@ -357,16 +357,14 @@ let test_first_visible_row_reaches_top_when_unpinned () =
       ~on_reach_top:(fun () -> incr reached) () in
   let s = drive_mount ~initial:[ assistant "a1" "x"; assistant "a2" "x" ] ~view in
   let list_el = container_node s in
-  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 1));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
   Alcotest.(check int) "initial pinned range does not load history" 0 !reached;
   send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
+  Alcotest.(check int) "bottom departure re-evaluates the first visible row" 1 !reached;
   send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
-  Alcotest.(check int) "empty range is not the first row" 0 !reached;
-  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 1));
-  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 1));
-  Alcotest.(check int) "first visible row fires once while unpinned" 1 !reached;
-  send_event s (VisibleRange (list_el.Drive.Model.id, 1, 2));
-  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 1));
+  Alcotest.(check int) "lone first row fires once while unpinned" 1 !reached;
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, -1));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
   Alcotest.(check int) "leaving and returning to the first row fires again" 2 !reached;
   drive_dispose s
 
@@ -375,12 +373,16 @@ let test_prepended_history_restores_top_anchor () =
     tool_item "m0" `completed
     :: List.init 39 (fun i -> assistant (Printf.sprintf "m%d" (i + 1)) "x")
   in
-  let s = drive_mount ~initial:items ~view:transcript_view in
+  let view _ctx model_s _send =
+    Lui_ai.Transcript.transcript ~messages:model_s
+      ~on_reach_top:(fun () -> ()) () in
+  let s = drive_mount ~initial:items ~view in
   let list_el = container_node s in
   let token () =
     match node_prop list_el "scroll-token" with
     | Some (IntValue v) -> v | _ -> -1 in
-  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
+  send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
   let before = token () in
   drive_send_model s (fun rows -> assistant "older" "x" :: rows);
   Alcotest.(check (option string)) "prepend targets the previous first row" (Some "tools:m0")
@@ -391,7 +393,8 @@ let test_prepended_history_restores_top_anchor () =
     (match node_prop list_el "scroll-anchor" with
      | Some (StringValue v) -> Some v | _ -> None);
   Alcotest.(check bool) "history restoration issues a scroll token" true (token () > before);
-  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 1, 1));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
   let before_reorder = token () in
   drive_send_model s (fun rows ->
       match rows with
