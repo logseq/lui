@@ -201,6 +201,8 @@ struct LUIDrawerView: View {
     @Environment(\.luiSemanticColors) private var semanticColors
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var presented: Bool
     @State private var hasRevealedPanel = false
     @State private var dragOffset: CGFloat = 0
@@ -243,7 +245,7 @@ struct LUIDrawerView: View {
         GeometryReader { geometry in
             let width = min(
                 CGFloat(model.property(.width)?.intValue ?? 360),
-                geometry.size.width * 0.79
+                geometry.size.width * (stationaryOverlay ? 0.8 : 0.79)
             )
             if pinsSidebar {
                 pinnedBody(width: width, geometry: geometry)
@@ -349,26 +351,25 @@ struct LUIDrawerView: View {
 
     @ViewBuilder
     private func overlayBody(width: CGFloat, geometry: GeometryProxy) -> some View {
-        let visibleWidth = min(
-                width,
-                max(
-                    CGFloat(0.0),
-                    (presented ? width : CGFloat(0.0)) + dragOffset
-                )
+        let rawVisibleWidth = max(
+            CGFloat(0.0),
+            (presented ? width : CGFloat(0.0)) + dragOffset
+        )
+        let visibleWidth = stationaryOverlay ? rawVisibleWidth : min(width, rawVisibleWidth)
+        let progress = width > 0.0 ? visibleWidth / width : 0.0
+        let visibleProgress = min(1.0, progress)
+        let stationaryTravel = min(width, geometry.size.width * 0.38)
+        let isDragging = abs(dragOffset) > 0.0
+        let contentControlsEnabled =
+            LUIDrawerInteractionPolicy.contentControlsAreEnabled(
+                isDragging: isDragging,
+                isAnimating: isAnimating,
+                isGestureActive: isGestureActive
             )
-            let progress = width > 0.0 ? visibleWidth / width : 0.0
-            let stationaryTravel = min(width, geometry.size.width * 0.38)
-            let isDragging = abs(dragOffset) > 0.0
-            let contentControlsEnabled =
-                LUIDrawerInteractionPolicy.contentControlsAreEnabled(
-                    isDragging: isDragging,
-                    isAnimating: isAnimating,
-                    isGestureActive: isGestureActive
-                )
 
-            // Native scroll locking preserves the descendant SwiftUI environment,
-            // so drawer transitions do not invalidate a long content tree.
-            ZStack(alignment: .leading) {
+        // Native scroll locking preserves the descendant SwiftUI environment,
+        // so drawer transitions do not invalidate a long content tree.
+        ZStack(alignment: .leading) {
                 // Retain the panel after its first reveal so closing preserves its state.
                 if (hasRevealedPanel || visibleWidth > 0),
                    let panelID = model.children.dropFirst().first {
@@ -378,11 +379,15 @@ struct LUIDrawerView: View {
                         .frame(width: width)
                         .frame(maxHeight: CGFloat.infinity, alignment: Alignment.leading)
                         .background(Color.black.opacity(0.001))
-                        .opacity(LUIDrawerInteractionPolicy.sidebarOpacity(progress: progress))
-                        .blur(radius: stationaryOverlay ? 10 * (1 - progress) * (1 - progress) : 0)
+                        .opacity(stationaryOverlay
+                            ? Double(visibleProgress)
+                            : LUIDrawerInteractionPolicy.sidebarOpacity(progress: progress))
+                        .blur(radius: stationaryOverlay && !reduceTransparency && visibleProgress != 0
+                            ? 10 * (1 - visibleProgress) * (1 - visibleProgress)
+                            : 0)
                         .scaleEffect(stationaryOverlay || hasVerticalBarScene ? 1 : 0.96 + (0.04 * Double(progress)))
                         .offset(x: stationaryOverlay
-                            ? (progress - 1.0) * stationaryTravel
+                            ? (reduceMotion ? 0 : (progress - 1.0) * stationaryTravel)
                             : -(hasVerticalBarScene ? width : 20) * (1.0 - progress))
                         .zIndex(stationaryOverlay ? 2 : (hasVerticalBarScene ? 1 : 0))
                         .allowsHitTesting(presented && contentControlsEnabled)
@@ -401,19 +406,25 @@ struct LUIDrawerView: View {
                             bottom: LUIDrawerSafeAreaGeometry.mainPanelBottomInset
                         ))
                         .frame(maxWidth: CGFloat.infinity, maxHeight: CGFloat.infinity)
-                        .blur(radius: stationaryOverlay ? 24 * progress : 0, opaque: true)
+                        .blur(radius: stationaryOverlay && !reduceTransparency ? 24 * visibleProgress : 0, opaque: true)
                         .modifier(LUIDrawerMainSurfaceModifier(stationaryOverlay: stationaryOverlay))
                         // Fade content toward the page background while preserving
                         // the surface color and the retained content subtree.
                         .overlay {
                             let dimColor = semanticColors["background"] ?? LUIThemeColorResolver.systemBackground
                             if stationaryOverlay {
-                                LinearGradient(
-                                    colors: [dimColor.opacity(0.76), dimColor.opacity(0.40)],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                                .opacity(Double(progress))
+                                Group {
+                                    if reduceTransparency {
+                                        dimColor
+                                    } else {
+                                        LinearGradient(
+                                            colors: [dimColor.opacity(0.76), dimColor.opacity(0.40)],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        )
+                                    }
+                                }
+                                .opacity(Double(visibleProgress))
                                 .allowsHitTesting(false)
                             } else {
                                 dimColor
@@ -455,7 +466,7 @@ struct LUIDrawerView: View {
                         .offset(x: stationaryOverlay || hasVerticalBarScene ? 0 : visibleWidth)
                 }
 
-                footerOverlay(geometry: geometry, opacity: progress,
+                footerOverlay(geometry: geometry, opacity: visibleProgress,
                               interactive: presented && contentControlsEnabled)
 
                 if LUIDrawerInteractionPolicy.showsInteractionShield(
@@ -475,6 +486,7 @@ struct LUIDrawerView: View {
                 isEnabled: presented || model.isEnabled,
                 isPresented: presented,
                 isLocked: !contentControlsEnabled,
+                rejectsNestedNavigation: stationaryOverlay,
                 onChanged: { updateDrag(translation: $0, panelWidth: width, containerWidth: geometry.size.width) },
                 onEnded: { translation, predicted in
                     finishDrag(translation: translation, predicted: predicted,
@@ -642,11 +654,13 @@ struct LUIDrawerView: View {
         )
         #endif
         let animation: Animation = stationaryOverlay
-            ? .interpolatingSpring(
-                duration: 0.29,
-                bounce: 0,
-                initialVelocity: stationarySpringVelocity
-            )
+            ? (reduceMotion
+                ? .easeOut(duration: 0.15)
+                : .interpolatingSpring(
+                    duration: 0.29,
+                    bounce: 0,
+                    initialVelocity: stationarySpringVelocity
+                ))
             : .spring(response: 0.28, dampingFraction: 0.9)
         withAnimation(
             animation,
@@ -862,6 +876,7 @@ private struct LUIDrawerNativeInteraction: UIViewRepresentable {
     let isEnabled: Bool
     let isPresented: Bool
     let isLocked: Bool
+    let rejectsNestedNavigation: Bool
     let onChanged: (CGSize) -> Void
     let onEnded: (CGSize, CGSize) -> Void
     let onCancelled: () -> Void
@@ -977,17 +992,39 @@ private struct LUIDrawerNativeInteraction: UIViewRepresentable {
         override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard configuration.isEnabled,
                   let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            if !configuration.isPresented, let root = gestureRoot {
+            if let root = gestureRoot {
                 let location = pan.location(in: root)
                 let translation = pan.translation(in: root)
                 let origin = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
-                if LUIDrawerScrollInteractionPolicy.defersToHorizontalScroll(from: root.hitTest(origin, with: nil)) {
+                if configuration.rejectsNestedNavigation,
+                   root.hitTest(origin, with: nil).map(hasNestedNavigationAncestor) == true {
+                    return false
+                }
+                if !configuration.isPresented,
+                   LUIDrawerScrollInteractionPolicy.defersToHorizontalScroll(from: root.hitTest(origin, with: nil)) {
                     return false
                 }
             }
             let velocity = pan.velocity(in: gestureRoot)
             guard abs(velocity.x) > abs(velocity.y) * 2 else { return false }
+            if configuration.rejectsNestedNavigation, configuration.isPresented {
+                return true
+            }
             return configuration.isPresented ? velocity.x < 0 : velocity.x > 0
+        }
+
+
+        private func hasNestedNavigationAncestor(_ hit: UIView) -> Bool {
+            var responder: UIResponder? = hit
+            while let current = responder {
+                if let controller = current as? UIViewController,
+                   let navigation = (controller as? UINavigationController) ?? controller.navigationController,
+                   navigation.viewControllers.count > 1 {
+                    return true
+                }
+                responder = current.next
+            }
+            return false
         }
 
         @objc private func dragged(_ pan: UIPanGestureRecognizer) {
