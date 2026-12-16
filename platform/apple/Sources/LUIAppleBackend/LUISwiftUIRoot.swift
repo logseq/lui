@@ -7505,6 +7505,46 @@ enum LUIListSectionPolicy {
     }
 }
 
+private struct LUIScrollEdgeState: Equatable {
+    let atStart: Bool
+    let atEnd: Bool
+
+    @available(iOS 18.0, macOS 15.0, *)
+    init(geometry: ScrollGeometry) {
+        let insets = geometry.contentInsets
+        let firstOffset = -insets.top
+        let lastOffset = max(
+            firstOffset,
+            geometry.contentSize.height + insets.bottom - geometry.containerSize.height
+        )
+        atStart = geometry.contentOffset.y <= firstOffset + 1
+        atEnd = geometry.contentOffset.y >= lastOffset - 1
+    }
+}
+
+private struct LUIScrollEdgeTrackingModifier: ViewModifier {
+    let enabled: Bool
+    let emit: (LUIScrollEdgeState) -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            if #available(iOS 18.0, macOS 15.0, *) {
+                content
+                    .onScrollGeometryChange(for: LUIScrollEdgeState.self) { geometry in
+                        LUIScrollEdgeState(geometry: geometry)
+                    } action: { _, edges in
+                        emit(edges)
+                    }
+            } else {
+                content
+            }
+        } else {
+            content
+        }
+    }
+}
+
 private struct LUIListView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -7528,6 +7568,13 @@ private struct LUIListView: View {
             } else {
                 ScrollViewReader { proxy in
                     nativeList
+                        .modifier(LUIScrollEdgeTrackingModifier(enabled: model.tracksVisibleRange) { edges in
+                            backend.performScrollEdges(
+                                node: model.id,
+                                atStart: edges.atStart,
+                                atEnd: edges.atEnd
+                            )
+                        })
                         .onChange(of: model.scrollToken, initial: true) { _, _ in
                             handleScrollRequest(proxy: proxy)
                         }
