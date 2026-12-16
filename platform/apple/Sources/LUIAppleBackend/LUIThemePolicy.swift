@@ -465,6 +465,7 @@ enum LUIThemeColorResolver {
         case "black": .black
         case "white": .white
         case "red": .red
+        case "cyan": .cyan
         case "blue": .blue
         case "green": .green
         default: nil
