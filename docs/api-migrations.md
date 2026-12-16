@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+### Apple cyan color token
+
+The Apple backend resolves the color token `cyan` to SwiftUI's native
+`Color.cyan`. Applications that already use the token now render the native
+dynamic cyan color instead of a transparent unresolved color. Applications
+that need a fixed RGB value can continue to supply an explicit hex color; no
+source migration is required.
+
 ### Idle tiled renderer staging
 
 A host that keeps its own copies of presented tiles can call
