@@ -1014,7 +1014,7 @@ internal object LuiKindRules {
             "selected", "toggle-enabled", "enabled", "press-enabled",
             "connector", "multiple", "appear-enabled", "directory",
             "pointer-enabled", "read-only", "pointer-capture", "indeterminate",
-            "toggle-detail-enabled" -> value is LuiWireValue.Bool
+            "toggle-detail-enabled", "focus-within-enabled" -> value is LuiWireValue.Bool
             "height", "width", "min-width", "max-width", "min-height",
             "max-height", "active", "gap", "border-width", "corner-radius",
             "selection-anchor", "selection-head",
