@@ -169,11 +169,6 @@ type node = {
   mutable revision : int; (* last store revision that touched this node *)
 }
 
-(* One journal entry: the store revision right after the op applied and
-   the op itself. Consumers replay ops since their last seen revision to
-   update their own mirrors incrementally. *)
-type change = { crev : int; cop : patch_op }
-
 type t = {
   nodes : (int, node) Hashtbl.t;
   identifiers : (string, int) Hashtbl.t;
@@ -192,7 +187,9 @@ type t = {
      layout-kids bits). The layout memo keys on it so pure paint churn
      leaves the flex mirror untouched. *)
   mutable layout_rev : int;
-  journal : change Queue.t;
+  journal_revs : int array;
+  journal_ops : patch_op array;
+  mutable journal_start : int;
   mutable journal_len : int;
   (* Journal completeness: every op whose [crev] exceeds
      [journal_base] is queued. When the cap drops entries the base moves
@@ -208,7 +205,9 @@ let create () =
     toasts = Hashtbl.create 4;
     dirty = Hashtbl.create 64; extension_masks = Hashtbl.create 16;
     generation = 0; revision = 0; layout_rev = 0;
-    journal = Queue.create (); journal_len = 0; journal_base = -1 }
+    journal_revs = Array.make journal_cap 0;
+    journal_ops = Array.make journal_cap (DropNode (-1));
+    journal_start = 0; journal_len = 0; journal_base = -1 }
 
 let set_extension_prop_mask t ~identifier ~property mask =
   Hashtbl.replace t.extension_masks (identifier, property) mask
@@ -233,7 +232,15 @@ let mem t id = Hashtbl.mem t.nodes id
    Passing the store's current revision yields [Some []]. *)
 let changes_since t rev : patch_op list option =
   if rev < t.journal_base then None
-  else Some (Queue.fold (fun acc c -> if c.crev > rev then c.cop :: acc else acc) [] t.journal |> List.rev)
+  else begin
+    let ops = ref [] in
+    for offset = t.journal_len - 1 downto 0 do
+      let index = (t.journal_start + offset) mod journal_cap in
+      if t.journal_revs.(index) > rev then
+        ops := t.journal_ops.(index) :: !ops
+    done;
+    Some !ops
+  end
 
 (* Every store mutation ends here: revision bumps once per mark so a
    batch of marks keeps a strictly increasing clock. *)
@@ -445,17 +452,21 @@ let insert_child t parent child index =
   | _ -> ()
 
 let journal_push t op =
-  Queue.push { crev = t.revision; cop = op } t.journal;
-  t.journal_len <- t.journal_len + 1;
-  while t.journal_len > journal_cap do
-    let dropped = Queue.pop t.journal in
-    t.journal_len <- t.journal_len - 1;
-    (* Entries that survived are complete only back to just after the
-       dropped one's revision: ops that shared its revision may have
-       fallen out with it, so the base must sit strictly below the
-       oldest surviving entry but above the dropped one. *)
-    t.journal_base <- dropped.crev
-  done
+  (* Fixed-capacity ring: overwriting the oldest slot avoids allocating a
+     journal record and queue cell for every patch op. [journal_base]
+     still advances to the overwritten entry's revision, preserving the
+     same completeness contract as the queue implementation. *)
+  if t.journal_len = journal_cap then begin
+    t.journal_base <- t.journal_revs.(t.journal_start);
+    t.journal_revs.(t.journal_start) <- t.revision;
+    t.journal_ops.(t.journal_start) <- op;
+    t.journal_start <- (t.journal_start + 1) mod journal_cap
+  end else begin
+    let index = (t.journal_start + t.journal_len) mod journal_cap in
+    t.journal_revs.(index) <- t.revision;
+    t.journal_ops.(index) <- op;
+    t.journal_len <- t.journal_len + 1
+  end
 
 let apply_op t = function
   | CreateNode (id, k) as op ->
