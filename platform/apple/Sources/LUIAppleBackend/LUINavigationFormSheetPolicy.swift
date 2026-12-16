@@ -113,7 +113,6 @@ struct LUINavigationFormActionView: View {
         #endif
         .accessibilityIdentifier(actionAccessibilityIdentifier)
         .accessibilityLabel(Text(verbatim: actionAccessibilityLabel))
-        .accessibilityElement(children: .ignore)
     }
 
     private var actionAccessibilityIdentifier: String {
@@ -130,8 +129,10 @@ struct LUINavigationFormActionView: View {
             model.derived.styleClass
         ) {
             Image(systemName: "chevron.backward")
+                .accessibilityHidden(true)
         } else {
             Text(verbatim: model.text)
+                .accessibilityHidden(true)
         }
     }
 

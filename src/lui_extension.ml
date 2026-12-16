@@ -336,6 +336,19 @@ let event_field_schema schema name =
     (fun current -> name = current.extension_event_field_name)
     schema.extension_event_fields
 
+let normalize_event_payload schema name values =
+  match event_schema schema name with
+  | Some event_schema ->
+    String_map.mapi
+      (fun field_name value ->
+         match event_field_schema event_schema field_name, value with
+         | Some field, IntValue number
+           when field.extension_event_field_kind = FloatScalar ->
+           FloatValue (float_of_int number)
+         | _ -> value)
+      values
+  | None -> values
+
 let required_event_fields_present schema values =
   List.for_all
     (fun field ->

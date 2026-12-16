@@ -88,7 +88,8 @@ struct LUISwiftUIBackendTests {
             .itemExtent, .grow, .anchorOffset, .anchorAlignmentOffset,
             .sourceX, .sourceY, .sourceWidth, .sourceHeight, .progressValue,
             .minValue, .maxValue, .stepValue, .firstPaneWidth,
-            .resizeOrigin, .resizeHandleOffset, .opacity, .labelOpacity,
+            .resizeOrigin, .resizeHandleOffset, .scrollStartThreshold,
+            .scrollEndThreshold, .opacity, .labelOpacity,
             .letterSpacing, .inset, .insetTop, .insetRight, .insetBottom, .insetLeft,
             .hoverOpacity, .pressedOpacity, .disabledOpacity,
             .widthViewport, .heightViewport, .minWidthViewport, .maxWidthViewport,
@@ -118,6 +119,7 @@ struct LUISwiftUIBackendTests {
         }
         for (property, number): (LUIProperty, Int) in [
             (.grow, -1), (.firstPaneWidth, -1), (.stepValue, 0), (.itemExtent, 0),
+            (.scrollStartThreshold, -1), (.scrollEndThreshold, -1),
             (.widthViewport, 0), (.heightViewport, 2), (.minWidthViewport, 0),
             (.maxWidthViewport, 2), (.minHeightViewport, 0), (.maxHeightViewport, 2),
             (.availableHeight, -1), (.collisionPadding, -1),
@@ -1290,6 +1292,7 @@ struct LUISwiftUIBackendTests {
           {"op":"set-prop","id":1,"property":"text","value":"Continue"},
           {"op":"set-prop","id":1,"property":"enabled","value":true},
           {"op":"set-prop","id":1,"property":"long-press-enabled","value":true},
+          {"op":"set-prop","id":2,"property":"selection-enabled","value":true},
           {"op":"set-prop","id":3,"property":"checked","value":false}
         ]}
         """)
@@ -1297,6 +1300,7 @@ struct LUISwiftUIBackendTests {
         try backend.performPress(node: 1)
         try backend.performLongPress(node: 1)
         try backend.performTextChange(node: 2, text: "Draft")
+        try backend.performSelectionChange(node: 2, anchor: 1, head: 1)
         try backend.performSubmit(node: 2)
         try backend.performToggle(node: 3, checked: true)
 
@@ -1304,6 +1308,7 @@ struct LUISwiftUIBackendTests {
             .press(node: 1),
             .longPress(node: 1),
             .textChanged(node: 2, text: "Draft"),
+            .selectionChanged(node: 2, anchor: 1, head: 1),
             .submit(node: 2),
             .toggleChanged(node: 3, checked: true),
         ])
@@ -1382,6 +1387,19 @@ struct LUISwiftUIBackendTests {
         draft.edit("hello world!")
         draft.reconcile(source: "hello world", focused: true)
         #expect(draft.text == "hello world!")
+    }
+
+    @Test("unchanged native text does not count as a user edit")
+    func unchangedNativeTextDoesNotCountAsUserEdit() {
+        var draft = LUITextDraftState(source: "")
+
+        // SwiftUI can emit the same value back when a field becomes first
+        // responder. That echo is not a user edit and must not block an
+        // authoritative insertion while the field remains focused.
+        draft.edit("")
+        draft.reconcile(source: "@Devin Cloud ", focused: true)
+
+        #expect(draft.text == "@Devin Cloud ")
     }
 
     @Test("focused native drafts accept an authoritative clear")
@@ -3363,8 +3381,10 @@ struct LUISwiftUIBackendTests {
                 == .confirmation
         )
         #expect(LUINavigationFormSheetPolicy.actionPlacement(nil) == nil)
-        #expect(!LUIModalPresentationPolicy.showsDragIndicator(kind: .sheet))
-        #expect(!LUIModalPresentationPolicy.showsDragIndicator(kind: .dialog))
+        #expect(LUIModalPresentationPolicy.showsDragIndicator(styleClass: "sheet drag-indicator"))
+        #expect(LUIModalPresentationPolicy.showsDragIndicator(styleClass: "drag-indicator navigation-list"))
+        #expect(!LUIModalPresentationPolicy.showsDragIndicator(styleClass: "sheet"))
+        #expect(!LUIModalPresentationPolicy.showsDragIndicator(styleClass: nil))
         #expect(LUISelectVisualPolicy.indicatorSystemName == "chevron.up.chevron.down")
         #expect(LUISelectVisualPolicy.trailingInset == 12)
         #expect(LUISelectVisualPolicy.verticalInset == 8)

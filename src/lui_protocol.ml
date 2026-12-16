@@ -321,6 +321,8 @@ type property =
   | VirtualRetentions
   | VirtualRetentionReleases
   | SelectionEnabled
+  | SelectionAnchor
+  | SelectionHead
   | EditEnabled
   | IconOpacity
   | HoverIconOpacity
@@ -332,6 +334,9 @@ type property =
   | SpringResponse
   | SpringDamping
   | PointerDownEnabled
+  | ScrollStartThreshold
+  | ScrollEndThreshold
+  | ScrollEndPin
   | FrameEnabled
 
 module Property_map =
@@ -1187,6 +1192,7 @@ let common_property_supported kind property =
   | LongPressEnabled -> kind = Button || kind = ToggleButton || kind = ListItem
   | ChangeEnabled -> event_supported kind (Change 0) || event_supported kind (TextChanged (0, "")) || event_supported kind (ValueChanged (0, 0.)) || tree_row_kind kind
   | SelectionEnabled -> event_supported kind (SelectionChanged (0, 0, 0))
+  | SelectionAnchor | SelectionHead -> kind = Textarea
   | EditEnabled -> event_supported kind (TextEdit (0, 0, 0, ""))
   | ToggleEnabled -> event_supported kind (ToggleChanged (0, false)) || tree_row_kind kind
   | PressEnabled ->
@@ -1246,7 +1252,10 @@ let common_property_supported kind property =
   | ScrollAnchor
   | ScrollToken
   | ScrollAnimated
-  | TrackVisibleRange -> kind = ListContainer || kind = VirtualList
+  | TrackVisibleRange
+  | ScrollStartThreshold
+  | ScrollEndThreshold
+  | ScrollEndPin -> kind = ListContainer || kind = VirtualList
   | EdgeValue -> kind = SwipeAction || kind = EdgeInset
   | ResizeDuration | ResizeEasing | ResizeOrigin -> kind = Split
   | FirstPaneWidth | ResizeHandleWidth | ResizeHandleOffset -> kind = Split
@@ -1856,6 +1865,7 @@ let property_value_supported property value =
   | LongPressEnabled, BoolValue _ -> true
   | ChangeEnabled, BoolValue _ -> true
   | SelectionEnabled, BoolValue _ -> true
+  | (SelectionAnchor | SelectionHead), IntValue value -> value >= 0
   | EditEnabled, BoolValue _ -> true
   | ToggleEnabled, BoolValue _ -> true
   | PressEnabled, BoolValue _ -> true
@@ -1918,6 +1928,9 @@ let property_value_supported property value =
   | ScrollToken, IntValue value -> value >= 0
   | ScrollAnimated, BoolValue _ -> true
   | TrackVisibleRange, BoolValue _ -> true
+  | ScrollStartThreshold, FloatValue value
+  | ScrollEndThreshold, FloatValue value -> is_finite value && value >= 0.0
+  | ScrollEndPin, BoolValue _ -> true
   | EdgeValue, StringValue value ->
     value = "top" || value = "bottom" || value = "leading"
     || value = "trailing"

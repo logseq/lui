@@ -2755,19 +2755,34 @@ let event_is_value_echo application node event =
     | None -> value = 0.0)
   | _ -> false
 
-let dispatch application event =
-  let node = canonical_node application (event_node event) in
+let normalize_extension_event schema event =
+  match event with
+  | ExtensionEvent (event_node, identifier, name, values) ->
+    ExtensionEvent
+      (event_node, identifier, name,
+       Lui_extension.normalize_event_payload schema name values)
+  | _ -> event
+
+let dispatch application incoming_event =
+  let node = canonical_node application (event_node incoming_event) in
   if not (node_live application node) then
     (* a DOM element can receive an in-flight event after being unmounted
        mid-dispatch (e.g. a capture-phase handler re-renders); ignore it *)
     false
   else
+    let extension_schema, event =
+      match incoming_event with
+      | ExtensionEvent (_, identifier, _, _) ->
+        let schema = require_extension_schema application node in
+        if identifier <> schema.extension_identifier then
+          invalid_arg "extension event identifier mismatch";
+        (Some schema, normalize_extension_event schema incoming_event)
+      | _ -> (None, incoming_event)
+    in
     let suppressed =
       match event with
-    | ExtensionEvent (_event_node, identifier, name, values) ->
-      let extension_schema = require_extension_schema application node in
-      if identifier <> extension_schema.extension_identifier then
-        invalid_arg "extension event identifier mismatch";
+    | ExtensionEvent (_event_node, _identifier, name, values) ->
+      let extension_schema = Option.get extension_schema in
       if
         not
           (Lui_extension.event_payload_supported extension_schema name

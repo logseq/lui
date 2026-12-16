@@ -75,6 +75,11 @@ private final class LUIAppleBridge {
                 "".withCString { callback(3, Self.nodeArg(node), $0) }
             case let .textChanged(node, text):
                 text.withCString { callback(1, Self.nodeArg(node), $0) }
+            case let .selectionChanged(node, anchor, head):
+                let payload: [String: Any] = ["anchor": anchor, "head": head]
+                guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                      let json = String(data: data, encoding: .utf8) else { return }
+                json.withCString { callback(23, Self.nodeArg(node), $0) }
             case let .submit(node):
                 "".withCString { callback(6, Self.nodeArg(node), $0) }
             case let .toggleChanged(node, checked):
@@ -123,6 +128,14 @@ private final class LUIAppleBridge {
                 guard let data = try? JSONSerialization.data(withJSONObject: payload),
                       let json = String(data: data, encoding: .utf8) else { return }
                 json.withCString { callback(12, Self.nodeArg(node), $0) }
+            case let .scrollEdges(node, atStart, atEnd):
+                let payload: [String: Any] = [
+                    "atStart": atStart,
+                    "atEnd": atEnd,
+                ]
+                guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                      let json = String(data: data, encoding: .utf8) else { return }
+                json.withCString { callback(23, Self.nodeArg(node), $0) }
             case let .picked(node, payload):
                 payload.withCString { callback(13, Self.nodeArg(node), $0) }
             case let .pressDetail(node, x, y, modifiers, button, targetClass):
@@ -141,6 +154,8 @@ private final class LUIAppleBridge {
                 "".withCString { callback(17, Self.nodeArg(node), $0) }
             case let .pointerLeave(node):
                 "".withCString { callback(18, Self.nodeArg(node), $0) }
+            case let .focusWithinChanged(node, within):
+                (within ? "true" : "false").withCString { callback(22, Self.nodeArg(node), $0) }
             case let .contextMenuPress(node, x, y, modifiers, button, targetClass):
                 Self.pointerDetailPayload(x: x, y: y, modifiers: modifiers,
                                           button: button, targetClass: targetClass)

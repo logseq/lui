@@ -70,6 +70,49 @@ class LuiStoreTest {
     private fun batch(generation: Int, vararg ops: LuiPatchOp) =
         LuiPatchBatch(generation, ops.toList())
 
+    private fun withEventFlag(kind: LuiNodeKind, property: String, value: LuiWireValue) =
+        tree().also {
+            it.apply(batch(1,
+                LuiPatchOp.CreateNode(1L, kind),
+                LuiPatchOp.SetProp(1L, property, value),
+            ))
+        }
+
+    @Test
+    fun `focus within accepts booleans only on the declared containers`() {
+        val property = "focus-within-enabled"
+        for (kind in listOf(LuiNodeKind.row, LuiNodeKind.column, LuiNodeKind.box)) {
+            val value = LuiWireValue.Bool(true)
+            val tree = withEventFlag(kind, property, value)
+            assertEquals(value, tree.node(1L)!!.properties[property])
+            tree.apply(batch(2, LuiPatchOp.RemoveProp(1L, property)))
+            assertFalse(tree.node(1L)!!.properties.containsKey(property))
+            assertThrows(LuiBackendException::class.java) {
+                withEventFlag(kind, property, LuiWireValue.Str("true"))
+            }
+        }
+        assertThrows(LuiBackendException::class.java) {
+            withEventFlag(LuiNodeKind.text, property, LuiWireValue.Bool(true))
+        }
+    }
+
+    @Test
+    fun `frame reporting accepts non-root booleans including restrictive kinds`() {
+        val property = "frame-enabled"
+        for (kind in listOf(LuiNodeKind.text, LuiNodeKind.kbd, LuiNodeKind.row)) {
+            for (flag in listOf(true, false)) {
+                val value = LuiWireValue.Bool(flag)
+                assertEquals(value, withEventFlag(kind, property, value).node(1L)!!.properties[property])
+            }
+        }
+        assertThrows(LuiBackendException::class.java) {
+            withEventFlag(LuiNodeKind.root, property, LuiWireValue.Bool(true))
+        }
+        assertThrows(LuiBackendException::class.java) {
+            withEventFlag(LuiNodeKind.text, property, LuiWireValue.IntValue(1))
+        }
+    }
+
     @Test
     fun `wrapping text retains pre-wrap and rejects unsupported whitespace modes`() {
         fun apply(value: LuiWireValue): LuiRetainedTree = tree().also {

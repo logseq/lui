@@ -311,11 +311,51 @@ let test_autoscroll_follow () =
   Alcotest.(check bool) "token bumped" true (token () > 0);
   send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
   let before = token () in
-  drive_send_model s (fun m -> m @ [ user "later" "x" ]);
-  Alcotest.(check bool) "no scroll while unpinned" true (before = token ());
+  drive_send_model s (fun m -> m @ [ assistant "away" "x" ]);
+  Alcotest.(check bool) "assistant append does not scroll while unpinned" true
+    (before = token ());
+  drive_send_model s (fun m -> m @ [ user "later" "x"; assistant "reply" "" ]);
+  Alcotest.(check bool) "outgoing user append re-pins" true (token () > before);
+  Alcotest.(check (option string)) "outgoing target is tail" (Some "reply")
+    (match node_prop (container_node s) "scroll-target" with
+     | Some (StringValue v) -> Some v | _ -> None);
+  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
   Drive.Session.press s
     (find_by_prop s "accessibility-identifier" (StringValue "lui-ai-jump")).id;
-  Alcotest.(check (option string)) "jump re-pins" (Some "later")
+  Alcotest.(check (option string)) "jump re-pins" (Some "reply")
+    (match node_prop (container_node s) "scroll-target" with
+     | Some (StringValue v) -> Some v | _ -> None);
+  drive_dispose s
+
+let test_pin_edge_transition_does_not_scroll_without_row_change () =
+  let initial = List.init 4 (fun i -> user (Printf.sprintf "u%d" i) "x") in
+  let s = drive_mount ~initial ~view:transcript_view in
+  let list_el = container_node s in
+  let token () =
+    match node_prop (container_node s) "scroll-token" with
+    | Some (IntValue v) -> v | _ -> -1 in
+  send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
+  send_event s (ScrollEdges (list_el.Drive.Model.id, false, true));
+  let before = token () in
+  send_event s (ScrollEdges ((container_node s).Drive.Model.id, false, false));
+  send_event s (ScrollEdges ((container_node s).Drive.Model.id, false, true));
+  Alcotest.(check int) "pin edge alone does not re-scroll" before (token ());
+  drive_send_model s (fun m -> m @ [ user "tail" "new" ]);
+  Alcotest.(check bool) "row growth still follows" true (token () > before);
+  drive_dispose s
+
+let test_follow_survives_long_transcript_append () =
+  let initial = List.init 30 (fun i -> user (Printf.sprintf "u%d" i) "x") in
+  let view _ctx model_s _send =
+    Lui_ai.Transcript.transcript ~messages:model_s () in
+  let s = drive_mount ~initial ~view in
+  let token () =
+    match node_prop (container_node s) "scroll-token" with
+    | Some (IntValue v) -> v | _ -> -1 in
+  let before = token () in
+  drive_send_model s (fun m -> m @ [ user "tail" "new" ]);
+  Alcotest.(check bool) "long transcript append re-scrolls" true (token () > before);
+  Alcotest.(check (option string)) "target is appended tail" (Some "tail")
     (match node_prop (container_node s) "scroll-target" with
      | Some (StringValue v) -> Some v | _ -> None);
   drive_dispose s
@@ -332,6 +372,80 @@ let test_reach_top_hook () =
   send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
   send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
   Alcotest.(check int) "top edge fires on rising edge only" 2 !reached;
+  drive_dispose s
+
+let test_first_visible_row_reaches_top_when_unpinned () =
+  let reached = ref 0 in
+  let view _ctx model_s _send =
+    Lui_ai.Transcript.transcript ~messages:model_s
+      ~on_reach_top:(fun () -> incr reached) () in
+  let s = drive_mount ~initial:[ assistant "a1" "x"; assistant "a2" "x" ] ~view in
+  let list_el = container_node s in
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
+  Alcotest.(check int) "initial pinned range does not load history" 0 !reached;
+  send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
+  Alcotest.(check int) "bottom departure re-evaluates the first visible row" 1 !reached;
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
+  Alcotest.(check int) "lone first row fires once while unpinned" 1 !reached;
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, -1));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
+  Alcotest.(check int) "leaving and returning to the first row fires again" 2 !reached;
+  drive_dispose s
+
+let test_start_threshold_uses_geometric_edge () =
+  let reached = ref 0 in
+  let view _ctx model_s _send =
+    Lui_ai.Transcript.transcript ~messages:model_s
+      ~scroll_start_threshold:200.0
+      ~on_reach_top:(fun () -> incr reached) () in
+  let s = drive_mount ~initial:[ assistant "a1" "x"; assistant "a2" "x" ] ~view in
+  let list_el = container_node s in
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
+  send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
+  Alcotest.(check int) "visible first row alone does not pass the geometric threshold" 0 !reached;
+  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
+  Alcotest.(check int) "geometric start edge reaches top" 1 !reached;
+  drive_dispose s
+
+let test_prepended_history_restores_top_anchor () =
+  let items =
+    tool_item "m0" `completed
+    :: List.init 39 (fun i -> assistant (Printf.sprintf "m%d" (i + 1)) "x")
+  in
+  let view _ctx model_s _send =
+    Lui_ai.Transcript.transcript ~messages:model_s
+      ~scroll_start_threshold:200.0
+      ~on_reach_top:(fun () -> ()) () in
+  let s = drive_mount ~initial:items ~view in
+  let list_el = container_node s in
+  let token () =
+    match node_prop list_el "scroll-token" with
+    | Some (IntValue v) -> v | _ -> -1 in
+  send_event s (VisibleRange (list_el.Drive.Model.id, 2, 2));
+  send_event s (ScrollEdges (list_el.Drive.Model.id, true, false));
+  drive_send_model s (fun rows ->
+      List.mapi
+        (fun index row ->
+           if index = 2 then { row with M.text = "live" } else row)
+        rows);
+  let before = token () in
+  drive_send_model s (fun rows -> assistant "older" "x" :: rows);
+  Alcotest.(check (option string)) "prepend targets the first visible row" (Some "m2")
+    (match node_prop list_el "scroll-target" with
+     | Some (StringValue v) -> Some v | _ -> None);
+  ignore (find_by_prop s "key" (StringValue "tools:m0"));
+  Alcotest.(check (option string)) "history restoration anchors at the top" (Some "top")
+    (match node_prop list_el "scroll-anchor" with
+     | Some (StringValue v) -> Some v | _ -> None);
+  Alcotest.(check bool) "history restoration issues a scroll token" true (token () > before);
+  send_event s (VisibleRange (list_el.Drive.Model.id, 1, 1));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
+  let before_reorder = token () in
+  drive_send_model s (fun rows ->
+      match rows with
+      | first :: second :: rest -> second :: first :: rest
+      | rows -> rows);
+  Alcotest.(check int) "same-length reorder does not restore history" before_reorder (token ());
   drive_dispose s
 
 let test_host_driven_viewport () =
@@ -521,6 +635,49 @@ let test_disabled_reason_gate () =
   Alcotest.(check int) "reason gates Enter" 0 !sent;
   drive_dispose s
 
+let test_composer_autofocus_signal () =
+  let focus_ref = ref None in
+  let view _ctx _model_s _send =
+    Lui_elements.scoped (fun context ->
+      let draft = Signal.state context.Lui_ui.ui_scheduler "" in
+      let gen = Signal.state context.Lui_ui.ui_scheduler false in
+      let focus = Signal.state context.Lui_ui.ui_scheduler false in
+      focus_ref := Some focus;
+      Lui_ai.Composer.composer
+        ~draft:(Signal.value draft) ~generating:(Signal.value gen)
+        ~autofocus_signal:(Signal.value focus)
+        ~on_input:(fun _ -> ()) ~on_send:(fun _ -> ()) ()) in
+  let s = drive_mount ~initial:() ~view in
+  let field = textarea_node s in
+  Alcotest.(check bool) "initially unfocused" true
+    (node_prop field "autofocus" = Some (BoolValue false)
+     || node_prop field "autofocus" = None);
+  Signal.set (Option.get !focus_ref) true;
+  drive_flush s;
+  let field = textarea_node s in
+  Alcotest.(check bool) "focus request reaches textarea" true
+    (node_prop field "autofocus" = Some (BoolValue true));
+  Signal.set (Option.get !focus_ref) false;
+  drive_flush s;
+  let field = textarea_node s in
+  Alcotest.(check bool) "every transition reaches textarea" true
+    (node_prop field "autofocus" = Some (BoolValue false));
+  drive_dispose s
+
+let test_composer_preface () =
+  let view _ctx _model_s _send =
+    Lui_elements.scoped (fun context ->
+      let draft = Signal.state context.Lui_ui.ui_scheduler "" in
+      let gen = Signal.state context.Lui_ui.ui_scheduler false in
+      Lui_ai.Composer.composer
+        ~draft:(Signal.value draft) ~generating:(Signal.value gen)
+        ~preface:(Lui_elements.text ~value:"reply context" [])
+        ~on_input:(fun _ -> ()) ~on_send:(fun _ -> ()) ()) in
+  let s = drive_mount ~initial:() ~view in
+  Alcotest.(check bool) "preface reaches composer" true
+    (List.exists (fun text -> text = "reply context") (text_nodes s));
+  drive_dispose s
+
 (* Picker completion is host-controlled: a Picked event must NOT echo the
    completion token (Apple would revoke temp files before async import);
    the host echoes via ?picker_completion. Dismiss still releases the
@@ -649,6 +806,27 @@ let test_container_data_attrs_signal () =
      | None -> false);
   drive_dispose s
 
+(* {1 Full view composition} *)
+
+let test_full_view_pins_composer_in_bottom_edge_inset () =
+  let view _ctx _model_s _send =
+    Lui_elements.scoped (fun context ->
+      let messages = Signal.state context.Lui_ui.ui_scheduler [] in
+      let draft = Signal.state context.Lui_ui.ui_scheduler "" in
+      let attachments = Signal.state context.Lui_ui.ui_scheduler [] in
+      let generating = Signal.state context.Lui_ui.ui_scheduler false in
+      Lui_ai.view
+        ~messages:(Signal.value messages)
+        ~draft:(Signal.value draft)
+        ~attachments:(Signal.value attachments)
+        ~generating:(Signal.value generating)
+        ~on_input:(fun _ -> ()) ~on_send:(fun _ -> ()) ()) in
+  let s = drive_mount ~initial:() ~view in
+  let inset = find_node s (fun n -> n.Drive.Model.kind = "edge-inset") in
+  Alcotest.(check bool) "composer is pinned to the bottom safe-area inset" true
+    (node_prop inset "edge" = Some (StringValue "bottom"));
+  drive_dispose s
+
 (* {1 Disposal} *)
 
 let test_dispose () =
@@ -680,7 +858,17 @@ let tests =
         Alcotest.test_case "single host metadata updates" `Quick test_single_host_metadata_updates;
         Alcotest.test_case "grouped host lifetime" `Quick test_grouped_host_lifetime;
         Alcotest.test_case "autoscroll follow" `Quick test_autoscroll_follow;
+        Alcotest.test_case "pin edge transition does not scroll" `Quick
+          test_pin_edge_transition_does_not_scroll_without_row_change;
+        Alcotest.test_case "long transcript append follows" `Quick
+          test_follow_survives_long_transcript_append;
         Alcotest.test_case "reach-top hook" `Quick test_reach_top_hook;
+        Alcotest.test_case "first visible row reaches top when unpinned" `Quick
+          test_first_visible_row_reaches_top_when_unpinned;
+        Alcotest.test_case "start threshold uses geometric edge" `Quick
+          test_start_threshold_uses_geometric_edge;
+        Alcotest.test_case "prepended history restores top anchor" `Quick
+          test_prepended_history_restores_top_anchor;
         Alcotest.test_case "host-driven viewport" `Quick
           test_host_driven_viewport ] );
     ( "composer",
@@ -690,6 +878,11 @@ let tests =
           test_enter_gate_send_disabled;
         Alcotest.test_case "disabled reason gate" `Quick
           test_disabled_reason_gate;
+        Alcotest.test_case "autofocus signal" `Quick
+          test_composer_autofocus_signal;
+        Alcotest.test_case "preface" `Quick test_composer_preface;
+        Alcotest.test_case "full view bottom inset" `Quick
+          test_full_view_pins_composer_in_bottom_edge_inset;
         Alcotest.test_case "picker async ack" `Quick test_picker_async_ack;
         Alcotest.test_case "picker host completion" `Quick
           test_picker_host_completion ] );
