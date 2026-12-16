@@ -320,12 +320,22 @@ let length_of_string ~scale s : Lui_flex.length =
     | None -> Unset
 
 (* Wire value → flex length; numeric values scale to device px. *)
+let length_of_prop_value ~scale value : Lui_flex.length =
+  match value with
+  | IntValue i -> Pt (float_of_int i *. scale)
+  | FloatValue f -> Pt (f *. scale)
+  | StringValue s -> length_of_string ~scale s
+  | _ -> Unset
+
 let length_prop ~scale store id name : Lui_flex.length =
   match Lui_store.prop store id name with
-  | Some (IntValue i) -> Pt (float_of_int i *. scale)
-  | Some (FloatValue f) -> Pt (f *. scale)
-  | Some (StringValue s) -> length_of_string ~scale s
-  | _ -> Unset
+  | Some value -> length_of_prop_value ~scale value
+  | None -> Unset
+
+let edge_side ~scale store id name fallback : Lui_flex.length =
+  match Lui_store.prop store id name with
+  | Some value -> length_of_prop_value ~scale value
+  | None -> fallback
 
 (* Percent of the parent content box; [p] is the CSS percent number
    (50% → Percent 50.). *)
@@ -364,7 +374,7 @@ let uniform_edges ~scale store id name : Lui_flex.edges =
     match shorthand_lengths ~scale s with
     | Some (t, r, b, l) -> { base with top = t; right = r; bottom = b; left = l }
     | None -> base)
-  | Some _ -> { base with all = length_prop ~scale store id name }
+  | Some value -> { base with all = length_of_prop_value ~scale value }
   | None -> base
 
 (* Axis props override the uniform padding shorthand. *)
@@ -377,32 +387,32 @@ let padding_edges ~scale store id : Lui_flex.edges =
     | "panel" -> { base with all = Pt (12. *. scale) }
     | _ -> base
   in
-  let side name uniform =
-    match Lui_store.prop store id name with
-    | None -> uniform
-    | Some _ -> length_prop ~scale store id name
-  in
-  { base with
-    horizontal = length_prop ~scale store id "padding-horizontal";
-    vertical = length_prop ~scale store id "padding-vertical";
-    top = side "padding-top" base.top;
-    right = side "padding-right" base.right;
-    bottom = side "padding-bottom" base.bottom;
-    left = side "padding-left" base.left }
+  let horizontal = length_prop ~scale store id "padding-horizontal" in
+  let vertical = length_prop ~scale store id "padding-vertical" in
+  let top = edge_side ~scale store id "padding-top" base.top in
+  let right = edge_side ~scale store id "padding-right" base.right in
+  let bottom = edge_side ~scale store id "padding-bottom" base.bottom in
+  let left = edge_side ~scale store id "padding-left" base.left in
+  if horizontal = base.horizontal && vertical = base.vertical
+     && top = base.top && right = base.right
+     && bottom = base.bottom && left = base.left
+  then base
+  else { base with horizontal; vertical; top; right; bottom; left }
 
 (* Axis and side props override the uniform margin shorthand. *)
 let margin_edges ~scale store id : Lui_flex.edges =
   let base = uniform_edges ~scale store id "margin" in
-  let base =
-    { base with
-      horizontal = length_prop ~scale store id "margin-horizontal";
-      vertical = length_prop ~scale store id "margin-vertical" }
-  in
-  { base with
-    top = length_prop ~scale store id "margin-top";
-    right = length_prop ~scale store id "margin-right";
-    bottom = length_prop ~scale store id "margin-bottom";
-    left = length_prop ~scale store id "margin-left" }
+  let horizontal = length_prop ~scale store id "margin-horizontal" in
+  let vertical = length_prop ~scale store id "margin-vertical" in
+  let top = length_prop ~scale store id "margin-top" in
+  let right = length_prop ~scale store id "margin-right" in
+  let bottom = length_prop ~scale store id "margin-bottom" in
+  let left = length_prop ~scale store id "margin-left" in
+  if horizontal = base.horizontal && vertical = base.vertical
+     && top = base.top && right = base.right
+     && bottom = base.bottom && left = base.left
+  then base
+  else { base with horizontal; vertical; top; right; bottom; left }
 
 (* Modal surfaces reserve the top zone their title chrome paints
    (26px title, 15px description; sheets get a 12px grabber lane).
@@ -441,16 +451,15 @@ let title_pad ~scale store id kind (e : Lui_flex.edges) : Lui_flex.edges =
 (* inset / inset-top|right|bottom|left → position edges, per-side
    fallback to the uniform prop (same resolution as paint). *)
 let inset_edges ~scale store id : Lui_flex.edges =
-  let side name =
-    match Lui_store.prop store id name with
-    | Some _ -> length_prop ~scale store id name
-    | None -> length_prop ~scale store id "inset"
-  in
-  { Lui_flex.edges_auto with
-    left = side "inset-left";
-    right = side "inset-right";
-    top = side "inset-top";
-    bottom = side "inset-bottom" }
+  let uniform = length_prop ~scale store id "inset" in
+  let left = edge_side ~scale store id "inset-left" uniform in
+  let right = edge_side ~scale store id "inset-right" uniform in
+  let top = edge_side ~scale store id "inset-top" uniform in
+  let bottom = edge_side ~scale store id "inset-bottom" uniform in
+  if left = Lui_flex.edges_auto.left && right = Lui_flex.edges_auto.right
+     && top = Lui_flex.edges_auto.top && bottom = Lui_flex.edges_auto.bottom
+  then Lui_flex.edges_auto
+  else { Lui_flex.edges_auto with left; right; top; bottom }
 
 (* ---------- value tables ---------- *)
 
