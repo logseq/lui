@@ -5970,3 +5970,13 @@ embedding `LUIAppleBackend` directly and switching exhaustively over
 `LUIEvent` must handle the new `.scrollEdges` case. Applications using the
 OCaml runtime bridge already have the `lui_ocaml_scroll_edges` receiver and
 only need to forward the event.
+
+## Initial Apple scroll edge suppression for bottom-anchored lists
+
+Apple bottom-anchored `list` surfaces do not forward measurable top-edge
+geometry until the list has reached its bottom edge once. This prevents the
+transient zero-offset/startup layout sequence from triggering transcript
+history loading before the bottom anchor is restored; subsequent user- or
+scroll-request-driven edge updates are forwarded normally. Geometry measured
+before the scroll content and container have nonzero sizes is ignored.
+Applications do not need a source migration.

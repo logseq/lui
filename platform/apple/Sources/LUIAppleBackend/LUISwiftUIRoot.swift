@@ -7508,6 +7508,7 @@ enum LUIListSectionPolicy {
 private struct LUIScrollEdgeState: Equatable {
     let atStart: Bool
     let atEnd: Bool
+    let isMeasurable: Bool
 
     @available(iOS 18.0, macOS 15.0, *)
     init(geometry: ScrollGeometry) {
@@ -7519,12 +7520,16 @@ private struct LUIScrollEdgeState: Equatable {
         )
         atStart = geometry.contentOffset.y <= firstOffset + 1
         atEnd = geometry.contentOffset.y >= lastOffset - 1
+        isMeasurable = geometry.contentSize.height > 1 && geometry.containerSize.height > 1
     }
 }
 
 private struct LUIScrollEdgeTrackingModifier: ViewModifier {
     let enabled: Bool
+    let requiresEndBeforeStart: Bool
     let emit: (LUIScrollEdgeState) -> Void
+
+    @State private var hasReachedEnd = false
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -7534,6 +7539,13 @@ private struct LUIScrollEdgeTrackingModifier: ViewModifier {
                     .onScrollGeometryChange(for: LUIScrollEdgeState.self) { geometry in
                         LUIScrollEdgeState(geometry: geometry)
                     } action: { _, edges in
+                        guard edges.isMeasurable else { return }
+                        if requiresEndBeforeStart {
+                            if edges.atEnd {
+                                hasReachedEnd = true
+                            }
+                            guard hasReachedEnd else { return }
+                        }
                         emit(edges)
                     }
             } else {
@@ -7568,7 +7580,10 @@ private struct LUIListView: View {
             } else {
                 ScrollViewReader { proxy in
                     nativeList
-                        .modifier(LUIScrollEdgeTrackingModifier(enabled: model.tracksVisibleRange) { edges in
+                        .modifier(LUIScrollEdgeTrackingModifier(
+                            enabled: model.tracksVisibleRange,
+                            requiresEndBeforeStart: model.scrollAnchor == "bottom"
+                        ) { edges in
                             backend.performScrollEdges(
                                 node: model.id,
                                 atStart: edges.atStart,
