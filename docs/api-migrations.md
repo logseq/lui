@@ -268,7 +268,6 @@ property values as valid wire values rather than assuming every value is a
 scalar.
 
 
-||||||| 80ea36e9
 ### Floating surfaces in overlays (ADR 0009)
 
 Keep the base and panel in the same child slots; move or raise the panel
