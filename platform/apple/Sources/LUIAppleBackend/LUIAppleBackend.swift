@@ -1533,6 +1533,10 @@ public final class LUIAppleBackend {
         emit(.visibleRange(node: node, first: first, last: last))
     }
 
+    func performScrollEdges(node: Int, atStart: Bool, atEnd: Bool) {
+        emit(.scrollEdges(node: node, atStart: atStart, atEnd: atEnd))
+    }
+
     func performVirtualWindow(model: LUINodeModel, generation: Int, first: Int, last: Int, pins: [Int]) {
         guard models[model.id] === model, model.property(.virtualGeneration)?.intValue == generation,
               let count = model.property(.virtualTotalCount)?.intValue,

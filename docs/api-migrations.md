@@ -5957,3 +5957,14 @@ and dismissing the dialog returns to the sheet. Dialogs mounted outside sheets
 keep the existing root-level presentation behavior; applications do not need a
 source migration, but any workaround that moved confirmation dialogs outside a
 sheet solely to keep the sheet visible can be removed.
+
+## Apple scroll edge events
+
+Apple `list` surfaces with `track-visible-range` now emit the existing
+`ScrollEdges` event alongside `VisibleRange`. `at_start` means the first
+retained row is visible and `at_end` means the final retained row is visible;
+transcripts can use the rising `at_start` edge to load older history. Hosts
+embedding `LUIAppleBackend` directly and switching exhaustively over
+`LUIEvent` must handle the new `.scrollEdges` case. Applications using the
+OCaml runtime bridge already have the `lui_ocaml_scroll_edges` receiver and
+only need to forward the event.

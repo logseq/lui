@@ -7517,6 +7517,7 @@ private struct LUIListView: View {
     @State private var rowTracker = LUIListRowTracker()
     @State private var visibleRowIDs = Set<Int>()
     @State private var lastEmittedRange: (Int, Int)?
+    @State private var lastEmittedEdges: (Bool, Bool)?
     @State private var rangeDebounce: Task<Void, Never>?
 
     var body: some View {
@@ -7927,6 +7928,17 @@ private struct LUIListView: View {
         let range = positions.isEmpty
             ? (0, 0)
             : (positions.min() ?? 0, (positions.max() ?? 0) + 1)
+        let edges = positions.isEmpty
+            ? (false, false)
+            : (range.0 == 0, range.1 >= flatRowOrder.count)
+        if lastEmittedEdges?.0 != edges.0 || lastEmittedEdges?.1 != edges.1 {
+            lastEmittedEdges = edges
+            backend.performScrollEdges(
+                node: model.id,
+                atStart: edges.0,
+                atEnd: edges.1
+            )
+        }
         if let previous = lastEmittedRange, previous == range { return }
         lastEmittedRange = range
         backend.performVisibleRange(
