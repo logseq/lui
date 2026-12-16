@@ -19,6 +19,7 @@ public enum LUIEvent: Equatable, Sendable {
     case scrollCompleted(node: Int, token: Int, outcome: String)
     case visibleRange(node: Int, first: Int, last: Int)
     case scrollEdges(node: Int, atStart: Bool, atEnd: Bool)
+    case scrollPhase(node: Int, phase: String)
     case virtualWindow(node: Int, generation: Int, first: Int, last: Int, pins: [Int])
     case virtualRetention(owner: Int, ticket: Int, receipt: String)
     case picked(node: Int, payload: String)

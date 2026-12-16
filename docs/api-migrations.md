@@ -18,6 +18,31 @@ heap collection. The host can keep presenting and hit-testing the resolved
 layout until its next `Lui_layout.sync` rebuilds the flex tree. Existing
 layout integrations continue to use the same synchronization contract.
 
+### Scroll phase events
+
+`Lui_elements.list` and `Lui_elements.virtual_list` accept optional
+`~on_scroll_phase:(string -> unit)`. On Apple platforms running iOS 18 or
+macOS 15 and later, the host reports SwiftUI scroll phases as `idle`,
+`tracking`, `interacting`, `decelerating`, or `animating`. Earlier Apple OS
+versions and backends that do not yet expose phase transitions simply do not
+emit the event, so applications must keep geometric edge handling as the
+baseline behavior.
+
+`Lui_ai.Transcript` uses these events to match native chat tail following:
+`interacting` and `decelerating` unpin immediately, while returning to the
+bottom during a gesture does not restore following until the scroll becomes
+`idle`. Sending a message or pressing Jump to latest can still explicitly
+re-pin during a gesture. Applications using the transcript need no source
+migration; applications with their own tail-follow logic can register the new
+callback on list containers.
+
+The legacy Apple bridge event-callback numbering is also corrected:
+`scrollEdges` now uses event kind 24 instead of colliding with
+`selectionChanged` on kind 23, and `scrollPhase` uses kind 25. Hosts that
+call the dedicated exported functions are unaffected. Hosts that consume the
+legacy numeric callback must dispatch kind 24 by its `atStart`/`atEnd` payload
+and kind 25 as a phase string.
+
 ### Configurable scroll edge thresholds
 
 `Lui_elements.list` and `Lui_elements.virtual_list` accept optional
@@ -73,7 +98,7 @@ list
   rows
 ```
 
-`Lui_ai.Transcript` now sets this contract for anchored transcripts. A newly
+`Lui_ai.Transcript` now sets this contract for anchored transcripts. A
 newly appended user item also re-pins the transcript and follows the tail, even when an assistant placeholder is appended behind it,
 matching the local-send behavior of chat applications; assistant/appended
 stream rows still do not move an unpinned viewport. Applications need no

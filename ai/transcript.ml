@@ -32,6 +32,8 @@ let request_slot = Signal.state_slot "lui-ai-scroll-request"
 let scroll_anchor_slot = Signal.state_slot "lui-ai-scroll-anchor"
 let at_top_slot = Signal.state_slot "lui-ai-at-top"
 let edge_top_slot = Signal.state_slot "lui-ai-edge-top"
+let edge_bottom_slot = Signal.state_slot "lui-ai-edge-bottom"
+let user_scrolling_slot = Signal.state_slot "lui-ai-user-scrolling"
 let first_row_visible_slot = Signal.state_slot "lui-ai-first-row-visible"
 let visible_first_slot = Signal.state_slot "lui-ai-visible-first"
 let history_anchor_slot = Signal.state_slot "lui-ai-history-anchor"
@@ -406,7 +408,7 @@ let jump_pill pinned rows_s scroll_to scroll_animated : t =
           ~accessibility_identifier:"lui-ai-jump" ~on_press:jump_now []))
 
 let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
-    ~on_visible_range ?scroll_start_threshold ?scroll_end_threshold ~request
+    ~on_visible_range ~on_scroll_phase ?scroll_start_threshold ?scroll_end_threshold ~request
     ~anchor_request ~scroll_animated ~container_class
     ~container_data_attrs ~container_data_attrs_signal
     ?on_scroll_completed rows : t =
@@ -416,6 +418,7 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
         ~min_height:0 ~min_width:0
         ~track_visible_range:true ~on_visible_range
         ?scroll_start_threshold ?scroll_end_threshold ~scroll_end_pin:true
+        ~on_scroll_phase
         ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
@@ -428,6 +431,7 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
         ?item_extent ~min_height:0 ~min_width:0
         ~track_visible_range:true ~on_visible_range
         ?scroll_start_threshold ?scroll_end_threshold ~scroll_end_pin:true
+        ~on_scroll_phase
         ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
@@ -536,6 +540,8 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
                   scroll_to ~anchor:`top ~key:anchor ~animated:false
                 | _ -> ())));
     let edge_top = scoped_state context edge_top_slot false in
+    let edge_bottom = scoped_state context edge_bottom_slot true in
+    let user_scrolling = scoped_state context user_scrolling_slot false in
     let first_row_visible =
       scoped_state context first_row_visible_slot false in
     let visible_first = scoped_state context visible_first_slot 0 in
@@ -575,11 +581,23 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
       (match ev with
        | Edges { at_start = top; at_end = bottom } ->
          Signal.set edge_top top;
-         set_pinned bottom
+         Signal.set edge_bottom bottom;
+         if current_state user_scrolling then evaluate_top ()
+         else set_pinned bottom
        | Range { first; last } ->
          Signal.set visible_first first;
          Signal.set first_row_visible (first = 0 && last >= first);
          evaluate_top ())
+    in
+    let on_scroll_phase phase =
+      match phase with
+      | "interacting" | "decelerating" ->
+        Signal.set user_scrolling true;
+        set_pinned false
+      | "idle" when current_state user_scrolling ->
+        Signal.set user_scrolling false;
+        set_pinned (current_state edge_bottom)
+      | _ -> ()
     in
     let anchored =
       match viewport with
@@ -592,7 +610,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     in
     let list_el =
       list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
-        ~on_visible_range ?scroll_start_threshold ?scroll_end_threshold ~request
+        ~on_visible_range ~on_scroll_phase ?scroll_start_threshold ?scroll_end_threshold ~request
         ~anchor_request ~scroll_animated ~container_class
         ~container_data_attrs ~container_data_attrs_signal
         ?on_scroll_completed rows

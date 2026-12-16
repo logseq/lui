@@ -7585,6 +7585,34 @@ struct LUIScrollEdgeState: Equatable {
     }
 }
 
+
+@available(iOS 18.0, macOS 15.0, *)
+func luiScrollPhaseName(_ phase: ScrollPhase) -> String {
+    switch phase {
+    case .idle: return "idle"
+    case .tracking: return "tracking"
+    case .interacting: return "interacting"
+    case .decelerating: return "decelerating"
+    case .animating: return "animating"
+    }
+}
+
+struct LUIScrollPhaseTrackingModifier: ViewModifier {
+    let emit: (String) -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            content
+                .onScrollPhaseChange { _, phase, _ in
+                    emit(luiScrollPhaseName(phase))
+                }
+        } else {
+            content
+        }
+    }
+}
+
 struct LUIScrollEdgeTrackingModifier: ViewModifier {
     let enabled: Bool
     let requiresEndBeforeStart: Bool
@@ -7661,6 +7689,9 @@ private struct LUIListView: View {
                                         atEnd: edges.atEnd
                                     )
                                 })
+                                .modifier(LUIScrollPhaseTrackingModifier { phase in
+                                    backend.performScrollPhase(node: model.id, phase: phase)
+                                })
                         } else {
                             nativeList
                                 .modifier(LUIScrollEdgeTrackingModifier(
@@ -7674,6 +7705,9 @@ private struct LUIListView: View {
                                         atStart: edges.atStart,
                                         atEnd: edges.atEnd
                                     )
+                                })
+                                .modifier(LUIScrollPhaseTrackingModifier { phase in
+                                    backend.performScrollPhase(node: model.id, phase: phase)
                                 })
                         }
                     }
@@ -8257,6 +8291,9 @@ private struct LUIVirtualListView: View {
                     atStart: edges.atStart,
                     atEnd: edges.atEnd
                 )
+            })
+            .modifier(LUIScrollPhaseTrackingModifier { phase in
+                backend.performScrollPhase(node: model.id, phase: phase)
             })
             .onAppear {
                 if !rows.usesMeasuredStack, let request {

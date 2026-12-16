@@ -406,6 +406,7 @@ type event =
   | VirtualRetention of int * int * string
   | SelectionChanged of int * int * int
   | TextEdit of int * int * int * string
+  | ScrollPhase of int * string
 
 type patch_op =
   | CreateNode of int * node_kind
@@ -469,6 +470,7 @@ let event_node event =
   | VirtualRetention (node, _, _)
   | SelectionChanged (node, _, _)
   | TextEdit (node, _, _, _)
+  | ScrollPhase (node, _)
   | ExtensionEvent (node, _, _, _) -> node
 
 let modal_surface kind = kind = Dialog || kind = Drawer || kind = Sheet
@@ -613,7 +615,7 @@ let event_supported kind event =
     | _ -> false)
   | DoublePress _ -> kind = ListItem
   | Appear _ -> kind <> Root
-  | ScrollCompleted _ | VisibleRange _ | ScrollEdges _ ->
+  | ScrollCompleted _ | VisibleRange _ | ScrollEdges _ | ScrollPhase _ ->
       kind = ListContainer || kind = VirtualList
   | VirtualWindow _ -> kind = VirtualList
   | VirtualRetention _ -> kind = Scroll

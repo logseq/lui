@@ -1144,6 +1144,7 @@ val list :
   ?scroll_end_pin:bool ->
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
+  ?on_scroll_phase:(string -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and
       focus-retained rows excluded) and [ScrollEdges] (whether the
       scroll viewport touches its top/bottom edges — the typed signal
@@ -1216,6 +1217,7 @@ val virtual_list :
   ?scroll_end_pin:bool ->
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
+  ?on_scroll_phase:(string -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and
       focus-retained rows excluded) and [ScrollEdges] (whether the
       scroll viewport touches its top/bottom edges — the typed signal
@@ -5650,6 +5652,7 @@ val tree_virtual_list :
   ?scroll_end_pin:bool ->
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
+  ?on_scroll_phase:(string -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and
       focus-retained rows excluded) and [ScrollEdges] (whether the
       scroll viewport touches its top/bottom edges — the typed signal
