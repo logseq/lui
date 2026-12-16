@@ -448,6 +448,10 @@ final class LUINodeModel: Identifiable {
             ?? properties[.scrollEndThreshold]?.intValue.map(Double.init)
             ?? 1
     }
+    var scrollEndPin: Bool { properties[.scrollEndPin]?.boolValue ?? false }
+    var usesEndPinnedScrollSurface: Bool {
+        scrollEndPin || scrollAnchor == "bottom"
+    }
     var containerRelativeFrame: String? {
         properties[.containerRelativeFrame]?.stringValue
     }

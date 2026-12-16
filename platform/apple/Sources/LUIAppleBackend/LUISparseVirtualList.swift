@@ -693,7 +693,7 @@ struct LUISparseVirtualListView: View {
         }
         .modifier(LUIScrollEdgeTrackingModifier(
           enabled: model.tracksVisibleRange,
-          requiresEndBeforeStart: model.scrollAnchor == "bottom",
+          requiresEndBeforeStart: model.usesEndPinnedScrollSurface,
           startThreshold: model.scrollStartThreshold,
           endThreshold: model.scrollEndThreshold
         ) { edges in

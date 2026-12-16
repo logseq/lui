@@ -2490,6 +2490,11 @@
       "lg": "ScrollEndThreshold",
       "wire": "scroll-end-threshold",
       "swift": "scrollEndThreshold"
+    },
+    {
+      "lg": "ScrollEndPin",
+      "wire": "scroll-end-pin",
+      "swift": "scrollEndPin"
     }
   ],
   "events": [

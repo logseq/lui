@@ -396,7 +396,7 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
       list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ~style:`plain
         ~min_height:0 ~min_width:0
         ~track_visible_range:true ~on_visible_range
-        ?scroll_start_threshold ?scroll_end_threshold
+        ?scroll_start_threshold ?scroll_end_threshold ~scroll_end_pin:true
         ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
@@ -408,7 +408,7 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
       virtual_list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ?overscan
         ?item_extent ~min_height:0 ~min_width:0
         ~track_visible_range:true ~on_visible_range
-        ?scroll_start_threshold ?scroll_end_threshold
+        ?scroll_start_threshold ?scroll_end_threshold ~scroll_end_pin:true
         ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
@@ -482,7 +482,15 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
              them. Rebuilt-but-equal rows must not scroll again, or edge
              flicker becomes a feedback loop. *)
            if rows <> !followed_rows then begin
+             let outgoing_user_appended =
+               match List.rev rows with
+               | Single item :: _ when item.kind = User ->
+                 not (List.exists (fun row -> row_key row = item.id)
+                        !followed_rows)
+               | _ -> false
+             in
              followed_rows := rows;
+             if outgoing_user_appended then Signal.set pinned true;
              if current_state pinned && rows <> [] then
                match last_row_key rows with
                | Some key -> scroll_to ~anchor:`bottom ~key ~animated:false

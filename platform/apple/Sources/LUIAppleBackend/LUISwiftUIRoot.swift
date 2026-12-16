@@ -1737,6 +1737,38 @@ private struct LUIInFusedCapsuleKey: EnvironmentKey {
 /// the environment; only accessed on the main actor.
 private final class LUIListRowTracker: @unchecked Sendable {
     var onChange: ((Int, Bool) -> Void)?
+    private var viewportFrame: CGRect?
+    private var rowFrames: [Int: CGRect] = [:]
+    private var visibleRows: Set<Int> = []
+
+    func updateViewport(_ frame: CGRect) {
+        viewportFrame = frame
+        for rowID in rowFrames.keys { reevaluate(rowID) }
+    }
+
+    func updateRow(_ rowID: Int, frame: CGRect) {
+        rowFrames[rowID] = frame
+        reevaluate(rowID)
+    }
+
+    func removeRow(_ rowID: Int) {
+        rowFrames[rowID] = nil
+        guard visibleRows.remove(rowID) != nil else { return }
+        onChange?(rowID, false)
+    }
+
+    private func reevaluate(_ rowID: Int) {
+        guard let frame = rowFrames[rowID], let viewportFrame else { return }
+        let visible = frame.intersects(viewportFrame)
+        let wasVisible = visibleRows.contains(rowID)
+        guard visible != wasVisible else { return }
+        if visible {
+            visibleRows.insert(rowID)
+        } else {
+            visibleRows.remove(rowID)
+        }
+        onChange?(rowID, visible)
+    }
 }
 
 private struct LUIListRowTrackerKey: EnvironmentKey {
@@ -6002,10 +6034,17 @@ private struct LUIRowVisibilityModifier: ViewModifier {
     let rowID: Int
     @Environment(\.luiListRowTracker) private var tracker
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .onAppear { tracker?.onChange?(rowID, true) }
-            .onDisappear { tracker?.onChange?(rowID, false) }
+        if let tracker {
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    tracker.updateRow(rowID, frame: frame)
+                }
+                .onDisappear { tracker.removeRow(rowID) }
+        } else {
+            content
+        }
     }
 }
 
@@ -7608,7 +7647,7 @@ private struct LUIListView: View {
             } else {
                 ScrollViewReader { proxy in
                     Group {
-                        if model.scrollAnchor == "bottom" {
+                        if model.usesEndPinnedScrollSurface {
                             scrollableFallbackList
                                 .modifier(LUIScrollEdgeTrackingModifier(
                                     enabled: model.tracksVisibleRange,
@@ -7646,6 +7685,9 @@ private struct LUIListView: View {
             }
         }
         .environment(\.luiListRowTracker, listRowTracker)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            rowTracker.updateViewport(frame)
+        }
         .onChange(of: flatRowOrder) { _, _ in
             // Row insert/remove/reorder shifts flat positions without any
             // appear/disappear — re-emit so the range stays accurate.
@@ -7677,7 +7719,7 @@ private struct LUIListView: View {
                     fallbackSectionSlot(footerID, isHeader: false)
                 }
             }
-            if model.scrollAnchor == "bottom" {
+            if model.usesEndPinnedScrollSurface {
                 Color.clear
                     .frame(height: 0)
                     .id("lui-list-bottom-sentinel")
@@ -8206,7 +8248,7 @@ private struct LUIVirtualListView: View {
             }
             .modifier(LUIScrollEdgeTrackingModifier(
                 enabled: model.tracksVisibleRange,
-                requiresEndBeforeStart: model.scrollAnchor == "bottom",
+                requiresEndBeforeStart: model.usesEndPinnedScrollSurface,
                 startThreshold: model.scrollStartThreshold,
                 endThreshold: model.scrollEndThreshold
             ) { edges in
@@ -8298,7 +8340,7 @@ private struct LUIVirtualListView: View {
             ForEach(LUIVirtualRowIndices(count: rows.endIndex, editor: rows.editor), id: \.id) { slot in
                 stackRow(slot, rows: rows, contentSpace: contentSpace).id(slot.id)
             }
-            if model.scrollAnchor == "bottom" {
+            if model.usesEndPinnedScrollSurface {
                 Color.clear
                     .frame(height: 0)
                     .id("lui-virtual-bottom-sentinel")

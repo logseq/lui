@@ -1141,6 +1141,7 @@ val list :
   ?track_visible_range:bool ->
   ?scroll_start_threshold:float ->
   ?scroll_end_threshold:float ->
+  ?scroll_end_pin:bool ->
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and
@@ -1212,6 +1213,7 @@ val virtual_list :
   ?track_visible_range:bool ->
   ?scroll_start_threshold:float ->
   ?scroll_end_threshold:float ->
+  ?scroll_end_pin:bool ->
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and
@@ -5645,6 +5647,7 @@ val tree_virtual_list :
   ?track_visible_range:bool ->
   ?scroll_start_threshold:float ->
   ?scroll_end_threshold:float ->
+  ?scroll_end_pin:bool ->
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and

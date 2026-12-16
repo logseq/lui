@@ -34,6 +34,39 @@ Lui_ai.Transcript.transcript
 Applications that omit the new arguments need no migration; exact-edge
 reporting and row visible-range events are unchanged.
 
+### End-pinned transcript scrolling
+
+`Lui_elements.list` and `Lui_elements.virtual_list` accept optional
+`~scroll_end_pin:bool`. End pinning is the persistent tail-follow surface
+contract, distinct from `~scroll_anchor`, which describes where one scroll
+request places its target. On Apple, an end-pinned list keeps the scrolling
+`LazyVStack` chat surface even while a history restoration request temporarily
+uses a top target anchor. Existing lists that only use
+`scroll-anchor="bottom"` keep the previous compatibility behavior, but new
+tail-follow surfaces should prefer the explicit pin:
+
+```ocaml
+list
+  ~track_visible_range:true
+  ~scroll_end_pin:true
+  ~scroll_target_signal:target
+  ~scroll_anchor_signal:anchor
+  ~scroll_token_signal:token
+  rows
+```
+
+`Lui_ai.Transcript` now sets this contract for anchored transcripts. A newly
+appended trailing user item also re-pins the transcript and follows the tail,
+matching the local-send behavior of chat applications; assistant/appended
+stream rows still do not move an unpinned viewport. Applications need no
+source migration.
+
+Apple visible-range reporting for tracked lists now uses geometric row/frame
+intersection with the viewport rather than treating realized lazily buffered
+rows as visible. `VisibleRange` therefore more accurately names the rows a
+user can see, especially while `LazyVStack` keeps offscreen rows realized.
+Applications need no migration.
+
 ### Controlled Apple textarea selections
 
 `Lui_elements.textarea` accepts optional `~selection_anchor` and
