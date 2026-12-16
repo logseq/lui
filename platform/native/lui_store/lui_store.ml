@@ -105,7 +105,12 @@ let paint_sem_props =
    selected prop moves it in and out of popup flow). *)
 let state_prefixes = [ "hover-"; "pressed-"; "selected-"; "disabled-"; "focus-" ]
 
-let has_prefix s p = String.starts_with ~prefix:p s
+let rec prefix_chars_equal s prefix i len =
+  i = len || (s.[i] = prefix.[i] && prefix_chars_equal s prefix (i + 1) len)
+
+let has_prefix s prefix =
+  let len = String.length prefix in
+  String.length s >= len && prefix_chars_equal s prefix 0 len
 
 (* Semantics-only props: the a11y tree cares, paint and layout do not. *)
 let semantics_prop_names =
