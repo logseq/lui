@@ -7601,13 +7601,24 @@ func luiScrollPhaseName(_ phase: ScrollPhase) -> String {
 }
 
 struct LUIScrollPhaseTrackingModifier: ViewModifier {
+    var startThreshold: CGFloat = 1
+    var endThreshold: CGFloat = 1
+    var emitEdges: ((LUIScrollEdgeState) -> Void)?
     let emit: (String) -> Void
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {
             content
-                .onScrollPhaseChange { _, phase, _ in
+                .onScrollPhaseChange { _, phase, context in
+                    if let emitEdges {
+                        let edges = LUIScrollEdgeState(
+                            geometry: context.geometry,
+                            startThreshold: startThreshold,
+                            endThreshold: endThreshold
+                        )
+                        if edges.isMeasurable { emitEdges(edges) }
+                    }
                     emit(luiScrollPhaseName(phase))
                 }
         } else {
@@ -7738,7 +7749,13 @@ private struct LUIListView: View {
                                         atEnd: edges.atEnd
                                     )
                                 })
-                                .modifier(LUIScrollPhaseTrackingModifier { phase in
+                                .modifier(LUIScrollPhaseTrackingModifier(
+                                    startThreshold: model.scrollStartThreshold,
+                                    endThreshold: model.scrollEndThreshold,
+                                    emitEdges: model.tracksVisibleRange ? { edges in
+                                        backend.performScrollEdges(node: model.id, atStart: edges.atStart, atEnd: edges.atEnd)
+                                    } : nil
+                                ) { phase in
                                     backend.performScrollPhase(node: model.id, phase: phase)
                                 })
                         } else {
@@ -7755,7 +7772,13 @@ private struct LUIListView: View {
                                         atEnd: edges.atEnd
                                     )
                                 })
-                                .modifier(LUIScrollPhaseTrackingModifier { phase in
+                                .modifier(LUIScrollPhaseTrackingModifier(
+                                    startThreshold: model.scrollStartThreshold,
+                                    endThreshold: model.scrollEndThreshold,
+                                    emitEdges: model.tracksVisibleRange ? { edges in
+                                        backend.performScrollEdges(node: model.id, atStart: edges.atStart, atEnd: edges.atEnd)
+                                    } : nil
+                                ) { phase in
                                     backend.performScrollPhase(node: model.id, phase: phase)
                                 })
                         }
@@ -8349,7 +8372,13 @@ private struct LUIVirtualListView: View {
                     atEnd: edges.atEnd
                 )
             })
-            .modifier(LUIScrollPhaseTrackingModifier { phase in
+            .modifier(LUIScrollPhaseTrackingModifier(
+                startThreshold: model.scrollStartThreshold,
+                endThreshold: model.scrollEndThreshold,
+                emitEdges: model.tracksVisibleRange ? { edges in
+                    backend.performScrollEdges(node: model.id, atStart: edges.atStart, atEnd: edges.atEnd)
+                } : nil
+            ) { phase in
                 backend.performScrollPhase(node: model.id, phase: phase)
             })
             .onAppear {

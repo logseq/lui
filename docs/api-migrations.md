@@ -1,5 +1,14 @@
 # LUI API migration guide
 
+### Scroll phase edge ordering
+
+On Apple platforms, a scroll-phase transition now emits the geometric
+`scrollEdges` state measured from that transition's `ScrollGeometry` immediately
+before the `scrollPhase` event. Consumers that restore tail following on `idle`
+therefore observe edge state belonging to the same scroll position instead of a
+stale measurement from earlier in the gesture. The event names and payload
+shapes are unchanged; backends without scroll geometry support are unchanged.
+
 ### Apple cyan color token
 
 The Apple backend resolves the color token `cyan` to SwiftUI's native
