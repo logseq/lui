@@ -103,8 +103,11 @@ list
 `Lui_ai.Transcript` now sets this contract for anchored transcripts. A
 newly appended user item also re-pins the transcript and follows the tail, even when an assistant placeholder is appended behind it,
 matching the local-send behavior of chat applications; assistant/appended
-stream rows still do not move an unpinned viewport. Applications need no
-source migration.
+stream rows still do not move an unpinned viewport. On Apple platforms running
+iOS 18 or macOS 15 and later, end-pinned tail requests use native
+`ScrollPosition` alignment so the tail remains above safe-area composer
+chrome; older Apple versions keep the previous `ScrollViewProxy` path.
+Applications need no source migration.
 
 Apple visible-range reporting for tracked lists now uses geometric row/frame
 intersection with the viewport rather than treating realized lazily buffered
