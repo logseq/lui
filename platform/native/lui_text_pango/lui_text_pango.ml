@@ -404,20 +404,49 @@ let edge_right_i (u : cunit) = if u.crtl then u.cs else u.ce
    for none); when it exceeds [stop] the gap is the line's newline and
    gets a half-em pseudo-unit so selections can light it up. *)
 let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
+  let glyph_count =
+    Array.fold_left (fun n (r : run) -> n + Array.length r.glyphs) 0 l.runs
+  in
+  let raw_bounds = Array.make (glyph_count + 2) 0 in
+  raw_bounds.(0) <- l.start;
+  raw_bounds.(1) <- l.stop;
+  let next_bound = ref 2 in
+  Array.iter
+    (fun (r : run) ->
+       Array.iter
+         (fun (g : glyph) ->
+            raw_bounds.(!next_bound) <- g.cluster;
+            incr next_bound)
+         r.glyphs)
+    l.runs;
+  Array.sort compare raw_bounds;
+  let unique_count = ref 1 in
+  for read = 1 to Array.length raw_bounds - 1 do
+    if raw_bounds.(read) <> raw_bounds.(!unique_count - 1) then begin
+      raw_bounds.(!unique_count) <- raw_bounds.(read);
+      incr unique_count
+    end
+  done;
   let bounds =
-    let acc = ref [ l.start; l.stop ] in
-    Array.iter
-      (fun (r : run) ->
-         Array.iter
-           (fun (g : glyph) -> acc := g.cluster :: !acc)
-           r.glyphs)
-      l.runs;
-    List.sort_uniq compare !acc |> Array.of_list
+    if !unique_count = Array.length raw_bounds then raw_bounds
+    else Array.sub raw_bounds 0 !unique_count
   in
   let is_caret i =
     i = l.start || i = l.stop || mem_break breaks i
   in
-  let cbs = Array.of_list (List.filter is_caret (Array.to_list bounds)) in
+  let caret_count = ref 0 in
+  Array.iter
+    (fun i ->
+       if is_caret i then begin
+         (* Compaction only writes positions the iteration already read. *)
+         bounds.(!caret_count) <- i;
+         incr caret_count
+       end)
+    bounds;
+  let cbs =
+    if !caret_count = Array.length bounds then bounds
+    else Array.sub bounds 0 !caret_count
+  in
   let count = max 0 (Array.length cbs - 1) in
   let x0s = Array.make count Float.max_float in
   let x1s = Array.make count (-.Float.max_float) in
