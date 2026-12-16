@@ -6027,3 +6027,26 @@ inclusive `first`/`last` indices and `(0, -1)` for an empty viewport, matching
 Apple `virtual_list`, Android and web. This corrects the previous ordinary-list
 off-by-one/empty encoding; applications that added a host-specific workaround
 for ordinary Apple lists should remove it. No OCaml source migration is needed.
+
+## Stationary Apple drawer motion and nested navigation
+
+Apple overlay drawers with the existing `drawer-stationary` style class now
+follow the stationary interaction contract more closely: compact panels can use
+up to 80% of the container width, panel opacity is tied directly to the visible
+fraction, over-opening rubber-bands the panel instead of clamping it at its
+final width, and Reduce Motion/Reduce Transparency use the platform-accessible
+motion and overlay forms. While a stationary drawer is open, horizontal pans in
+either direction may control it, matching the rubber-band close/overshoot
+interaction. Horizontal pans that begin in a horizontally scrollable view are
+rejected both while opening and while the stationary drawer is open, preserving
+the scroller's own interaction. A pan that interrupts an in-progress stationary
+transition now continues from the currently visible fraction instead of
+jumping back to the transition's target state.
+
+Stationary drawer pans are also rejected when the touch begins inside a nested
+`UINavigationController` stack with more than one view controller, so a pushed
+native detail screen keeps ownership of edge/drag interactions. Non-stationary
+drawers keep their existing width, opacity, direction and navigation behavior.
+Applications using `drawer-stationary` do not need a source migration, but any
+application-specific workaround that suppressed drawer gestures for pushed
+navigation destinations can be removed.
