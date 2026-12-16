@@ -703,7 +703,13 @@ struct LUISparseVirtualListView: View {
             atEnd: edges.atEnd
           )
         })
-        .modifier(LUIScrollPhaseTrackingModifier { phase in
+        .modifier(LUIScrollPhaseTrackingModifier(
+          startThreshold: model.scrollStartThreshold,
+          endThreshold: model.scrollEndThreshold,
+          emitEdges: { edges in
+            backend.performScrollEdges(node: model.id, atStart: edges.atStart, atEnd: edges.atEnd)
+          }
+        ) { phase in
           backend.performScrollPhase(node: model.id, phase: phase)
         })
       }
