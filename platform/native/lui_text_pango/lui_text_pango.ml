@@ -277,44 +277,49 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
   | [] -> shape ~width ~rtl f ""
   | { text = s; _ } :: _ ->
     let m = metrics f in
-    let rec lines_of base acc i =
-      (* Same '\n' split as [shape]: paragraphs are shaped one by one
-         and each span is clipped to the segment it intersects. *)
-      let next =
-        match String.index_from_opt s i '\n' with
-        | Some n -> n
-        | None -> String.length s
-      in
-      let seg = String.sub s i (next - i) in
-      let acc =
-        if seg = "" then
-          { start = base; stop = base; width = 0.; ascent = m.ascent;
-            descent = m.descent; leading = m.leading; runs = [||] }
-          :: acc
-        else
-          let attrs =
-            List.filter_map
-              (fun sp ->
-                 let a, b = sp.range in
-                 let lo = max a i and hi = min b next in
-                 if hi <= lo then None
-                 else
-                   Some
-                     ( lo - i, hi - i, sp.style.sfont,
-                       sp.style.scolor, sp.style.skern,
-                       sp.style.sunder,sp.style.sobject ))
-              spans
-          in
-          List.rev_append
-            (Array.to_list
-               (c_shape_spans f seg width rtl base
-                  (Array.of_list attrs)))
-            acc
-      in
-      if next >= String.length s then List.rev acc
-      else lines_of (next + 1) acc (next + 1)
+    let attrs_of i next =
+      List.filter_map
+        (fun sp ->
+           let a, b = sp.range in
+           let lo = max a i and hi = min b next in
+           if hi <= lo then None
+           else
+             Some
+               ( lo - i, hi - i, sp.style.sfont,
+                 sp.style.scolor, sp.style.skern,
+                 sp.style.sunder,sp.style.sobject ))
+        spans
     in
-    Array.of_list (lines_of 0 [] 0)
+    let empty_line base =
+      { start = base; stop = base; width = 0.; ascent = m.ascent;
+        descent = m.descent; leading = m.leading; runs = [||] }
+    in
+    if String.index_from_opt s 0 '\n' = None then
+      if s = "" then [| empty_line 0 |]
+      else c_shape_spans f s width rtl 0 (Array.of_list (attrs_of 0 (String.length s)))
+    else
+      let rec lines_of base acc i =
+        (* Same '\n' split as [shape]: paragraphs are shaped one by one
+           and each span is clipped to the segment it intersects. *)
+        let next =
+          match String.index_from_opt s i '\n' with
+          | Some n -> n
+          | None -> String.length s
+        in
+        let seg = String.sub s i (next - i) in
+        let acc =
+          if seg = "" then empty_line base :: acc
+          else
+            List.rev_append
+              (Array.to_list
+                 (c_shape_spans f seg width rtl base
+                    (Array.of_list (attrs_of i next))))
+              acc
+        in
+        if next >= String.length s then List.rev acc
+        else lines_of (next + 1) acc (next + 1)
+      in
+      Array.of_list (lines_of 0 [] 0)
 
 (* ---- grapheme clusters ---- *)
 
