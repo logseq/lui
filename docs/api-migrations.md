@@ -268,7 +268,6 @@ property values as valid wire values rather than assuming every value is a
 scalar.
 
 
-||||||| 80ea36e9
 ### Floating surfaces in overlays (ADR 0009)
 
 Keep the base and panel in the same child slots; move or raise the panel
@@ -5980,3 +5979,51 @@ history loading before the bottom anchor is restored; subsequent user- or
 scroll-request-driven edge updates are forwarded normally. Geometry measured
 before the scroll content and container have nonzero sizes is ignored.
 Applications do not need a source migration.
+
+## Apple bottom-anchored list scrolling
+
+Apple `list` surfaces with `scroll-anchor="bottom"` now use a scrolling
+`LazyVStack` chat surface with a permanent zero-height trailing anchor instead
+of relying on SwiftUI `List` row instantiation for bottom scrolls. Bottom
+scroll requests converge even when the target row has just been appended and
+is not yet instantiated. Non-bottom Apple lists continue to use native `List`.
+Applications need no source migration, but bottom-anchored lists no longer
+inherit native `List` row container behavior; row content should already own
+its chat bubble layout, as transcript rows do.
+
+Apple geometric scroll edges are now measured from `ScrollGeometry.visibleRect`
+in content coordinates rather than derived from `contentOffset` and
+`contentInsets`. Automatic platform insets previously made the bottom edge
+unreachable on macOS `ScrollView` surfaces and could leave transcript pin state
+stale. Event names and payload semantics are unchanged; applications need no
+source migration.
+
+## Transcript history scroll anchors
+
+`list` and `virtual_list` now accept optional typed
+`?scroll_anchor_signal` values alongside the existing static
+`?scroll_anchor`. The wire property is unchanged; applications that do not
+use the new signal keep the previous behavior.
+
+AI transcripts now preserve the reading position across history prepending:
+after `on_reach_top` fires, if older rows are inserted before the first row
+while the viewport remains at the top edge, the transcript issues a top-anchored
+scroll back to the previous first row. Applications that previously accepted
+the visual jump caused by prepending do not need a source migration; custom
+transcript implementations can use `scroll_anchor_signal` for the same
+behavior.
+
+`on_reach_top` now also fires when the first transcript row becomes visible
+after the user has left the bottom-follow state, rather than waiting for the
+exact geometric top edge. This starts history paging shortly before the edge
+on platforms that report visible row ranges. Initial visible-range reports are
+still suppressed while the transcript is bottom-pinned, so opening a bottom-
+anchored transcript does not recursively load history. Applications that
+implement `on_reach_top` should keep the callback idempotent; they do not need
+a source migration.
+
+Ordinary Apple `list` surfaces now report `VisibleRange` with the documented
+inclusive `first`/`last` indices and `(0, -1)` for an empty viewport, matching
+Apple `virtual_list`, Android and web. This corrects the previous ordinary-list
+off-by-one/empty encoding; applications that added a host-specific workaround
+for ordinary Apple lists should remove it. No OCaml source migration is needed.

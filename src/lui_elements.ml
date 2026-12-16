@@ -1360,7 +1360,7 @@ let scroll ?virtual_owner ?key ?gap ?grow ?padding ?padding_horizontal ?padding_
   mount_children context node children;
   node
 
-let list ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?style ?scroll_target ?scroll_anchor ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?on_scroll_completed ?on_visible_range ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : t =
+let list ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?style ?scroll_target ?scroll_anchor ?scroll_anchor_signal ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?on_scroll_completed ?on_visible_range ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.list context in
   apply_universal ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -1373,6 +1373,11 @@ let list ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vert
   Option.iter (Lui_ui.string_property context node ScrollTarget) scroll_target;
   Option.iter (Lui_ui.string_property context node ScrollAnchor)
     (Option.map scroll_anchor_value scroll_anchor);
+  Option.iter
+    (fun source ->
+       Lui_ui.string_property_signal context node ScrollAnchor
+         (owned_map context scroll_anchor_value source))
+    scroll_anchor_signal;
   Option.iter (Lui_ui.int_property context node ScrollToken) scroll_token;
   Option.iter
     (Lui_ui.string_property_signal context node ScrollTarget)
@@ -1390,7 +1395,7 @@ let list ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vert
   mount_children context node children;
   node
 
-let virtual_list ?viewport ?key ?overscan ?item_extent ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?scroll_target ?scroll_anchor ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?on_scroll_completed ?on_visible_range ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : _ el =
+let virtual_list ?viewport ?key ?overscan ?item_extent ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?scroll_target ?scroll_anchor ?scroll_anchor_signal ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?on_scroll_completed ?on_visible_range ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.virtual_list context in
   Option.iter (fun source ->
@@ -1423,6 +1428,11 @@ let virtual_list ?viewport ?key ?overscan ?item_extent ?gap ?main ?cross ?grow ?
   Option.iter (Lui_ui.string_property context node ScrollTarget) scroll_target;
   Option.iter (Lui_ui.string_property context node ScrollAnchor)
     (Option.map scroll_anchor_value scroll_anchor);
+  Option.iter
+    (fun source ->
+       Lui_ui.string_property_signal context node ScrollAnchor
+         (owned_map context scroll_anchor_value source))
+    scroll_anchor_signal;
   Option.iter (Lui_ui.int_property context node ScrollToken) scroll_token;
   Option.iter
     (Lui_ui.string_property_signal context node ScrollTarget)

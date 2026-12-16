@@ -7512,14 +7512,11 @@ private struct LUIScrollEdgeState: Equatable {
 
     @available(iOS 18.0, macOS 15.0, *)
     init(geometry: ScrollGeometry) {
-        let insets = geometry.contentInsets
-        let firstOffset = -insets.top
-        let lastOffset = max(
-            firstOffset,
-            geometry.contentSize.height + insets.bottom - geometry.containerSize.height
-        )
-        atStart = geometry.contentOffset.y <= firstOffset + 1
-        atEnd = geometry.contentOffset.y >= lastOffset - 1
+        // visibleRect is in content coordinates. Inferring edges from
+        // contentOffset/contentInsets double-counts automatic bottom insets on
+        // macOS ScrollView, whose resting end offset remains content-container.
+        atStart = geometry.visibleRect.minY <= 1
+        atEnd = geometry.visibleRect.maxY >= geometry.contentSize.height - 1
         isMeasurable = geometry.contentSize.height > 1 && geometry.containerSize.height > 1
     }
 }
@@ -7579,21 +7576,37 @@ private struct LUIListView: View {
                 fallbackList
             } else {
                 ScrollViewReader { proxy in
-                    nativeList
-                        .modifier(LUIScrollEdgeTrackingModifier(
-                            enabled: model.tracksVisibleRange,
-                            requiresEndBeforeStart: model.scrollAnchor == "bottom"
-                        ) { edges in
-                            backend.performScrollEdges(
-                                node: model.id,
-                                atStart: edges.atStart,
-                                atEnd: edges.atEnd
-                            )
-                        })
-                        .onChange(of: model.scrollToken, initial: true) { _, _ in
-                            handleScrollRequest(proxy: proxy)
+                    Group {
+                        if model.scrollAnchor == "bottom" {
+                            scrollableFallbackList
+                                .modifier(LUIScrollEdgeTrackingModifier(
+                                    enabled: model.tracksVisibleRange,
+                                    requiresEndBeforeStart: true
+                                ) { edges in
+                                    backend.performScrollEdges(
+                                        node: model.id,
+                                        atStart: edges.atStart,
+                                        atEnd: edges.atEnd
+                                    )
+                                })
+                        } else {
+                            nativeList
+                                .modifier(LUIScrollEdgeTrackingModifier(
+                                    enabled: model.tracksVisibleRange,
+                                    requiresEndBeforeStart: false
+                                ) { edges in
+                                    backend.performScrollEdges(
+                                        node: model.id,
+                                        atStart: edges.atStart,
+                                        atEnd: edges.atEnd
+                                    )
+                                })
                         }
-                        .onDisappear(perform: cancelPendingScroll)
+                    }
+                    .onChange(of: model.scrollToken, initial: true) { _, _ in
+                        handleScrollRequest(proxy: proxy)
+                    }
+                    .onDisappear(perform: cancelPendingScroll)
                 }
             }
         }
@@ -7615,7 +7628,7 @@ private struct LUIListView: View {
         return rowTracker
     }
 
-    private var fallbackList: some View {
+    private var fallbackRows: some View {
         LazyVStack(
             alignment: .leading,
             spacing: CGFloat(model.property(.gap)?.intValue ?? 0)
@@ -7629,7 +7642,24 @@ private struct LUIListView: View {
                     fallbackSectionSlot(footerID, isHeader: false)
                 }
             }
+            if model.scrollAnchor == "bottom" {
+                Color.clear
+                    .frame(height: 0)
+                    .id("lui-list-bottom-sentinel")
+            }
         }
+    }
+
+    private var scrollableFallbackList: some View {
+        ScrollView {
+            fallbackRows
+        }
+        .scrollContentBackground(.hidden)
+        .background(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : listBackground)
+    }
+
+    private var fallbackList: some View {
+        fallbackRows
         .onChange(of: model.scrollToken, initial: true) { _, _ in
             // No scroll surface of its own to scroll on; only tokens not
             // already handled report back.
@@ -7927,12 +7957,20 @@ private struct LUIListView: View {
             return
         }
         let anchor = scrollAnchorPoint
+        let scrollsToEnd = anchor == .bottom && rowID == flatRowOrder.last
+        func performScroll() {
+            if scrollsToEnd {
+                proxy.scrollTo("lui-list-bottom-sentinel", anchor: .bottom)
+            } else {
+                proxy.scrollTo(rowID, anchor: anchor)
+            }
+        }
         pendingScrollToken = token
         scrollTask = Task { @MainActor in
             if model.scrollAnimated {
-                withAnimation { proxy.scrollTo(rowID, anchor: anchor) }
+                withAnimation { performScroll() }
             } else {
-                proxy.scrollTo(rowID, anchor: anchor)
+                performScroll()
             }
             // Let the scroll animation/layout pass settle, then correct the
             // anchor once more: rich rows can finish measuring after the first
@@ -7940,9 +7978,9 @@ private struct LUIListView: View {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
             if model.scrollAnimated {
-                withAnimation { proxy.scrollTo(rowID, anchor: anchor) }
+                withAnimation { performScroll() }
             } else {
-                proxy.scrollTo(rowID, anchor: anchor)
+                performScroll()
             }
             pendingScrollToken = nil
             backend.performScrollCompleted(
@@ -7987,8 +8025,8 @@ private struct LUIListView: View {
             positions.append(index)
         }
         let range = positions.isEmpty
-            ? (0, 0)
-            : (positions.min() ?? 0, (positions.max() ?? 0) + 1)
+            ? (0, -1)
+            : (positions.min() ?? 0, positions.max() ?? 0)
         if let previous = lastEmittedRange, previous == range { return }
         lastEmittedRange = range
         backend.performVisibleRange(

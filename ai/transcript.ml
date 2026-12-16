@@ -29,7 +29,11 @@ type config = {
    die with the row/transcript instead of leaking across remounts. *)
 let pinned_slot = Signal.state_slot "lui-ai-pinned"
 let request_slot = Signal.state_slot "lui-ai-scroll-request"
+let scroll_anchor_slot = Signal.state_slot "lui-ai-scroll-anchor"
 let at_top_slot = Signal.state_slot "lui-ai-at-top"
+let edge_top_slot = Signal.state_slot "lui-ai-edge-top"
+let first_row_visible_slot = Signal.state_slot "lui-ai-first-row-visible"
+let history_anchor_slot = Signal.state_slot "lui-ai-history-anchor"
 let think_open_slot = Signal.state_slot "lui-ai-think-open"
 let tool_open_slot = Signal.state_slot "lui-ai-tool-open"
 let group_open_slot = Signal.state_slot "lui-ai-group-open"
@@ -37,6 +41,11 @@ let group_open_slot = Signal.state_slot "lui-ai-group-open"
 let scoped_state context slot init =
   Signal.state_at context.Lui_ui.ui_scheduler context.ui_state_scope slot
     init
+
+let current_state state =
+  match Signal.state_pending state with
+  | Some value -> value
+  | None -> Signal.get_state state
 
 let own context signal = Signal.own_signal context.Lui_ui.ui_scope signal
 
@@ -325,7 +334,9 @@ let item_row_of cfg context (item_s : item Signal.signal) : t =
 let row_of cfg (row_s : row Signal.signal) : t =
   scoped (fun context ->
     match sample row_s with
-    | Tool_group _ -> tool_group cfg row_s
+    | Tool_group _ ->
+        list_item ~key:(row_key (sample row_s)) ~separator:`hidden
+          [ tool_group cfg row_s ]
     | Single _ ->
         let item_s =
           own context
@@ -344,49 +355,28 @@ let row_of cfg (row_s : row Signal.signal) : t =
 let last_row_key (rows : row list) =
   match List.rev rows with r :: _ -> Some (row_key r) | [] -> None
 
-(* While pinned, content changes re-issue a scroll to the tail row. The
-   rows themselves are the fingerprint: truncating a polymorphic hash can
-   miss appends in long transcripts. *)
-let follow_requests rows_s (pinned : bool Signal.state) =
-  Signal.map2
-    (fun (rows : row list) (pinned : bool) ->
-       if pinned && rows <> [] then
-         Option.map (fun key -> (key, rows)) (last_row_key rows)
-       else None)
-    rows_s (Signal.value pinned)
-
 (* Pinned-tail state and the scroll intent live in transcript scope. *)
 let scroll_state context viewport =
   let pinned = scoped_state context pinned_slot true in
   let request = scoped_state context request_slot ("", 0) in
+  let anchor_request = scoped_state context scroll_anchor_slot `bottom in
   let at_top = scoped_state context at_top_slot false in
   let seq = ref 0 in
-  let scroll_to ~key ~animated =
+  let scroll_to ~anchor ~key ~animated =
     match viewport with
     | Anchored | Anchored_list ->
+        Signal.set anchor_request anchor;
         incr seq;
         Signal.set request (key, !seq)
     | Host_driven h -> h.scroll_to ~key ~animated
   in
-  (pinned, request, at_top, scroll_to)
-
-let on_visible_range_of pinned at_top on_reach_top
-    (ev : visible_range) =
-  match ev with
-  | Edges { at_start = top; at_end = bottom } ->
-      Signal.set pinned bottom;
-      if top && not (Signal.get_state at_top) then begin
-        Signal.set at_top true;
-        Option.iter (fun f -> f ()) on_reach_top
-      end
-      else if not top then Signal.set at_top false
-  | _ -> ()
+  (pinned, request, anchor_request, at_top, scroll_to)
 
 let jump_pill pinned rows_s scroll_to scroll_animated : t =
   let jump_now _ =
     Signal.set pinned true;
     match last_row_key (get rows_s) with
-    | Some key -> scroll_to ~key ~animated:scroll_animated
+    | Some key -> scroll_to ~anchor:`bottom ~key ~animated:scroll_animated
     | None -> ()
   in
   align `bottom
@@ -396,7 +386,7 @@ let jump_pill pinned rows_s scroll_to scroll_animated : t =
           ~accessibility_identifier:"lui-ai-jump" ~on_press:jump_now []))
 
 let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
-    ~on_visible_range ~request ~scroll_animated ~container_class
+    ~on_visible_range ~request ~anchor_request ~scroll_animated ~container_class
     ~container_data_attrs ~container_data_attrs_signal
     ?on_scroll_completed rows : t =
   match container_kind, anchored with
@@ -404,7 +394,7 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
       list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ~style:`plain
         ~min_height:0 ~min_width:0
         ~track_visible_range:true ~on_visible_range
-        ~scroll_anchor:`bottom
+        ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
         ~scroll_animated ?style_class:container_class
@@ -415,7 +405,7 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
       virtual_list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ?overscan
         ?item_extent ~min_height:0 ~min_width:0
         ~track_visible_range:true ~on_visible_range
-        ~scroll_anchor:`bottom
+        ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
         ~scroll_animated ?style_class:container_class
@@ -463,7 +453,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     let context =
       Lui_ui.child_context context (Lui_ui.owner_name context "lui-ai")
     in
-    let pinned, request, at_top, scroll_to =
+    let pinned, request, anchor_request, at_top, scroll_to =
       scroll_state context viewport
     in
     let cfg =
@@ -480,23 +470,79 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     let rows_s =
       own context (Signal.map (group_rows ~group:group_tools) messages)
     in
-    let follow =
-      own context
-        (Signal.cutoff (fun a b -> a = b)
-           (follow_requests rows_s pinned))
+    let followed_rows = ref [] in
+    own_sub context
+      (Signal.subscribe rows_s (fun rows ->
+           (* Row changes are the follow trigger; pin transitions only gate
+             them. Rebuilt-but-equal rows must not scroll again, or edge
+             flicker becomes a feedback loop. *)
+           if rows <> !followed_rows then begin
+             followed_rows := rows;
+             if current_state pinned && rows <> [] then
+               match last_row_key rows with
+               | Some key -> scroll_to ~anchor:`bottom ~key ~animated:false
+               | None -> ()
+           end));
+    let history_anchor = scoped_state context history_anchor_slot None in
+    let first_row_key = function
+      | [] -> None
+      | row :: _ -> Some (row_key row)
     in
     own_sub context
-      (Signal.subscribe follow (fun req ->
-           match req with
-           | Some (key, _) -> scroll_to ~key ~animated:false
-           | None -> ()));
+      (Signal.subscribe rows_s (fun rows ->
+           match Signal.get_state history_anchor with
+           | None -> ()
+           | Some (anchor, original_count) ->
+             if not (List.exists (fun row -> row_key row = anchor) rows) then
+               Signal.set history_anchor None
+             else
+               (match first_row_key rows with
+                | Some first when first <> anchor && List.length rows > original_count ->
+                  Signal.set history_anchor None;
+                  scroll_to ~anchor:`top ~key:anchor ~animated:false
+                | Some first when first <> anchor ->
+                  Signal.set history_anchor None
+                | _ -> ())));
+    let edge_top = scoped_state context edge_top_slot false in
+    let first_row_visible =
+      scoped_state context first_row_visible_slot false in
+    let evaluate_top () =
+      let near_top =
+        current_state edge_top || current_state first_row_visible
+      in
+      if near_top && not (current_state pinned) && not (current_state at_top) then begin
+        Signal.set at_top true;
+        (match on_reach_top with
+         | Some reach_top ->
+           Signal.set history_anchor
+             (match first_row_key (sample rows_s) with
+              | Some key -> Some (key, List.length (sample rows_s))
+              | None -> None);
+           reach_top ()
+         | None -> ())
+      end
+      else if not near_top then begin
+        Signal.set at_top false;
+        Signal.set history_anchor None
+      end
+    in
+    let set_pinned value =
+      Signal.set pinned value;
+      evaluate_top ()
+    in
     (match viewport with
      | Host_driven h ->
          own_sub context
-           (Signal.subscribe h.at_bottom (fun b -> Signal.set pinned b))
+           (Signal.subscribe h.at_bottom (fun b -> set_pinned b))
      | Anchored | Anchored_list -> ());
-    let on_visible_range =
-      on_visible_range_of pinned at_top on_reach_top
+    let on_visible_range ev =
+      (match ev with
+       | Edges { at_start = top; at_end = bottom } ->
+         Signal.set edge_top top;
+         set_pinned bottom
+       | Range { first; last } ->
+         Signal.set first_row_visible (first = 0 && last >= first);
+         evaluate_top ())
     in
     let anchored =
       match viewport with
@@ -509,7 +555,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     in
     let list_el =
       list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
-        ~on_visible_range ~request ~scroll_animated ~container_class
+        ~on_visible_range ~request ~anchor_request ~scroll_animated ~container_class
         ~container_data_attrs ~container_data_attrs_signal
         ?on_scroll_completed rows
     in
