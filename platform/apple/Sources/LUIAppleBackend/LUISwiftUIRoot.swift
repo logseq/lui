@@ -7752,9 +7752,9 @@ private struct LUIListView: View {
                                 .modifier(LUIScrollPhaseTrackingModifier(
                                     startThreshold: model.scrollStartThreshold,
                                     endThreshold: model.scrollEndThreshold,
-                                    emitEdges: { edges in
+                                    emitEdges: model.tracksVisibleRange ? { edges in
                                         backend.performScrollEdges(node: model.id, atStart: edges.atStart, atEnd: edges.atEnd)
-                                    }
+                                    } : nil
                                 ) { phase in
                                     backend.performScrollPhase(node: model.id, phase: phase)
                                 })
@@ -7775,9 +7775,9 @@ private struct LUIListView: View {
                                 .modifier(LUIScrollPhaseTrackingModifier(
                                     startThreshold: model.scrollStartThreshold,
                                     endThreshold: model.scrollEndThreshold,
-                                    emitEdges: { edges in
+                                    emitEdges: model.tracksVisibleRange ? { edges in
                                         backend.performScrollEdges(node: model.id, atStart: edges.atStart, atEnd: edges.atEnd)
-                                    }
+                                    } : nil
                                 ) { phase in
                                     backend.performScrollPhase(node: model.id, phase: phase)
                                 })
@@ -8375,9 +8375,9 @@ private struct LUIVirtualListView: View {
             .modifier(LUIScrollPhaseTrackingModifier(
                 startThreshold: model.scrollStartThreshold,
                 endThreshold: model.scrollEndThreshold,
-                emitEdges: { edges in
+                emitEdges: model.tracksVisibleRange ? { edges in
                     backend.performScrollEdges(node: model.id, atStart: edges.atStart, atEnd: edges.atEnd)
-                }
+                } : nil
             ) { phase in
                 backend.performScrollPhase(node: model.id, phase: phase)
             })
