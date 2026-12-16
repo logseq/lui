@@ -398,6 +398,37 @@ let trail_x (u : cunit) = if u.crtl then u.cx0 else u.cx1
 let edge_left_i (u : cunit) = if u.crtl then u.ce else u.cs
 let edge_right_i (u : cunit) = if u.crtl then u.cs else u.ce
 
+let rec sift_down_ints a start stop =
+  let child = (2 * start) + 1 in
+  if child <= stop then begin
+    let child =
+      if child + 1 <= stop && a.(child) < a.(child + 1) then child + 1
+      else child
+    in
+    if a.(start) < a.(child) then begin
+      let tmp = a.(start) in
+      a.(start) <- a.(child);
+      a.(child) <- tmp;
+      sift_down_ints a child stop
+    end
+  end
+
+(* Duplicate boundaries are removed immediately after sorting, so the
+   order of equal integers is unobservable here. An in-place heap sort
+   keeps the same O(n log n) worst case as [Array.sort] without the
+   stdlib implementation's temporary allocations. *)
+let sort_ints_in_place a =
+  let len = Array.length a in
+  for start = (len / 2) - 1 downto 0 do
+    sift_down_ints a start (len - 1)
+  done;
+  for stop = len - 1 downto 1 do
+    let tmp = a.(0) in
+    a.(0) <- a.(stop);
+    a.(stop) <- tmp;
+    sift_down_ints a 0 (stop - 1)
+  done
+
 (* A line's caret units: grapheme ∩ cluster boundaries tile the line's
    bytes; each unit's interval is the union of the glyphs whose cluster
    starts inside it. [next_start] is the following line's [start] (-1
@@ -419,7 +450,7 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
             incr next_bound)
          r.glyphs)
     l.runs;
-  Array.sort compare raw_bounds;
+  sort_ints_in_place raw_bounds;
   let unique_count = ref 1 in
   for read = 1 to Array.length raw_bounds - 1 do
     if raw_bounds.(read) <> raw_bounds.(!unique_count - 1) then begin
@@ -444,8 +475,8 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
   let count = max 0 (!caret_count - 1) in
   let x0s = Array.make count Float.max_float in
   let x1s = Array.make count (-.Float.max_float) in
-  let dirs = Array.make count rtl in
-  let nglyphs = Array.make count 0 in
+  (* 0 = no glyph yet, 1 = first glyph ltr, 2 = first glyph rtl. *)
+  let dirs = Array.make count 0 in
   let unit_index cluster =
     if count = 0 then -1
     else begin
@@ -465,8 +496,7 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
          (fun (g : glyph) ->
             let k = unit_index g.cluster in
             if k >= 0 then begin
-              if nglyphs.(k) = 0 then dirs.(k) <- r.rtl;
-              nglyphs.(k) <- nglyphs.(k) + 1;
+              if dirs.(k) = 0 then dirs.(k) <- (if r.rtl then 2 else 1);
               let a = min g.x (g.x +. g.advance) in
               let b = max g.x (g.x +. g.advance) in
               if a < x0s.(k) then x0s.(k) <- a;
@@ -477,7 +507,8 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
   let empty_unit =
     { cs = 0; ce = 0; cx0 = 0.; cx1 = 0.; crtl = rtl; cnl = false }
   in
-  let base_arr = Array.make count empty_unit in
+  let has_newline = next_start > l.stop in
+  let base_arr = Array.make (count + if has_newline then 1 else 0) empty_unit in
   let next_x1 = ref 0. in
   for k = count - 1 downto 0 do
     let cs = raw_bounds.(k) and ce = raw_bounds.(k + 1) in
@@ -485,20 +516,20 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
        unit a zero-width interval at the following unit's trailing edge
        rather than dropping its bytes from caret coverage. *)
     let x0, x1 =
-      if nglyphs.(k) > 0 then (x0s.(k), x1s.(k))
+      if dirs.(k) <> 0 then (x0s.(k), x1s.(k))
       else (!next_x1, !next_x1)
     in
     base_arr.(k) <-
-      { cs; ce; cx0 = x0; cx1 = x1; crtl = dirs.(k); cnl = false };
+      { cs; ce; cx0 = x0; cx1 = x1;
+        crtl = (dirs.(k) = 2 || (dirs.(k) = 0 && rtl)); cnl = false };
     next_x1 := x1
   done;
-  if next_start > l.stop then begin
+  if has_newline then begin
     (* The [\n] sits past the last unit's trailing edge: right of it
        in an ltr line, left in an rtl one. *)
-    let n = Array.length base_arr in
     let anchor, dir =
-      if n > 0 then
-        let u = base_arr.(n - 1) in
+      if count > 0 then
+        let u = base_arr.(count - 1) in
         if u.crtl then (u.cx0, true) else (u.cx1, false)
       else ((if rtl && wrap > 0. then wrap else 0.), rtl)
     in
@@ -506,11 +537,11 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
       if dir then (anchor -. em /. 2., anchor)
       else (anchor, anchor +. em /. 2.)
     in
-    Array.append base_arr
-      [| { cs = l.stop; ce = next_start; cx0 = x0; cx1 = x1;
-           crtl = dir; cnl = true } |]
-  end
-  else base_arr
+    base_arr.(count) <-
+      { cs = l.stop; ce = next_start; cx0 = x0; cx1 = x1;
+        crtl = dir; cnl = true }
+  end;
+  base_arr
 
 let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height f s
     (lines : line array) =
