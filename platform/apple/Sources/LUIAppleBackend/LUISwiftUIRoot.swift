@@ -7550,15 +7550,17 @@ enum LUIScrollEdgeMetrics {
         visibleMaxY: CGFloat,
         contentHeight: CGFloat,
         containerHeight: CGFloat,
+        bottomInset: CGFloat,
         startThreshold: CGFloat,
         endThreshold: CGFloat
     ) -> (atStart: Bool, atEnd: Bool, isMeasurable: Bool) {
-        // visibleRect is in content coordinates. Inferring edges from
-        // contentOffset/contentInsets double-counts automatic bottom insets on
-        // macOS ScrollView, whose resting end offset remains content-container.
+        // Bottom content insets are part of visibleRect even when the pinned
+        // overlay visually covers them. Remove that inset before measuring the
+        // content distance, matching SwiftUI chat transcript behavior.
+        let safeBottom = visibleMaxY - bottomInset
         return (
             atStart: visibleMinY <= startThreshold,
-            atEnd: contentHeight - visibleMaxY <= endThreshold,
+            atEnd: contentHeight - safeBottom <= endThreshold,
             isMeasurable: contentHeight > 1 && containerHeight > 1
         )
     }
@@ -7576,6 +7578,7 @@ struct LUIScrollEdgeState: Equatable {
             visibleMaxY: geometry.visibleRect.maxY,
             contentHeight: geometry.contentSize.height,
             containerHeight: geometry.containerSize.height,
+            bottomInset: geometry.contentInsets.bottom,
             startThreshold: startThreshold,
             endThreshold: endThreshold
         )
