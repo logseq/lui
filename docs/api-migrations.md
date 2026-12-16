@@ -5980,6 +5980,24 @@ scroll-request-driven edge updates are forwarded normally. Geometry measured
 before the scroll content and container have nonzero sizes is ignored.
 Applications do not need a source migration.
 
+## Apple bottom-anchored list scrolling
+
+Apple `list` surfaces with `scroll-anchor="bottom"` now use a scrolling
+`LazyVStack` chat surface with a permanent zero-height trailing anchor instead
+of relying on SwiftUI `List` row instantiation for bottom scrolls. Bottom
+scroll requests converge even when the target row has just been appended and
+is not yet instantiated. Non-bottom Apple lists continue to use native `List`.
+Applications need no source migration, but bottom-anchored lists no longer
+inherit native `List` row container behavior; row content should already own
+its chat bubble layout, as transcript rows do.
+
+Apple geometric scroll edges are now measured from `ScrollGeometry.visibleRect`
+in content coordinates rather than derived from `contentOffset` and
+`contentInsets`. Automatic platform insets previously made the bottom edge
+unreachable on macOS `ScrollView` surfaces and could leave transcript pin state
+stale. Event names and payload semantics are unchanged; applications need no
+source migration.
+
 ## Transcript history scroll anchors
 
 `list` and `virtual_list` now accept optional typed
