@@ -6669,6 +6669,9 @@ let test_rejections_change_nothing () =
          op "type" ~fields:[ ("selector", "kind:button&text:+"); ("text", "x") ],
          "does not handle type");
         ("missing field", op "type" ~fields:[ ("selector", "kind:text-field&prop:placeholder=What*") ], "missing text");
+        ("negative clock advance",
+         request [ ("op", "\"clock\""); ("action", "\"advance\""); ("ms", "-1") ],
+         "ms must be finite and >= 0");
         ("no key surface", op "key" ~fields:[ ("combo", "cmd+k") ], "no key-surface") ]
     in
     List.iter

@@ -708,7 +708,11 @@ let clock_action fields =
   match string_field fields "action" with
   | "pause" -> Clock_pause
   | "resume" -> Clock_resume
-  | "advance" -> Clock_advance (number_field fields "ms")
+  | "advance" ->
+    let ms = number_field fields "ms" in
+    if not (Float.is_finite ms && ms >= 0.) then
+      reject "ms must be finite and >= 0";
+    Clock_advance ms
   | "settle" -> Clock_settle (optional_int_field fields "limit" 10_000)
   | action -> reject ("unknown clock action: " ^ action)
 

@@ -27,7 +27,9 @@ without a certified replay shadow omit `replay`. `evidence` names the latest
 batch through `status`, `batchGeneration` and `operationCount`, while `flushStatus`,
 `flushGeneration` and `flushOperationCount` describe the latest flush attempt.
 Existing version-1 clients need no migration; clients using the new operations
-should check `hello`'s `version` and `ops`.
+should check `hello`'s `version` and `ops`. Clock `advance` rejects a negative
+or non-finite `ms` as a protocol error instead of raising out of the request
+handler.
 
 `Lui_app.create_replayable` and `Lui_app.create_replayable_with_extensions`
 are new additive constructors. Use them only when the initial model, reducer
