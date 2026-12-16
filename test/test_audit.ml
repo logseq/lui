@@ -268,6 +268,47 @@ let boundary_journal_savepoints () =
   check_failure "stale savepoint rejected" (attempt (fun () -> Lui_runtime.rollback_boundary app saved));
   Signal.dispose_scope scope
 
+(* TEST DECISION: KEEP — proves the checkpoint-consistency regression test is
+   sensitive to the defect it guards. The seeded mutation represents a lost
+   rollback journal entry; correct production behavior is unchanged. *)
+let boundary_journal_savepoint_seed_sensitivity () =
+  let run seed_lost_journal =
+    let app, scope, context, _ = boundary_fixture () in
+    let parent = Lui_ui.column context in
+    let outside = Lui_ui.text context "outside" in
+    let stable = Lui_ui.text context "stable" in
+    Lui_ui.append context parent stable;
+    ignore (Lui_runtime.flush app);
+    let saved = Lui_runtime.boundary_savepoint app in
+    Lui_ui.string_property context outside TextValue "partial";
+    let transient = Lui_ui.text context "transient" in
+    Lui_ui.append context parent transient;
+    Lui_runtime.on_event scope app outside (fun _ -> ());
+    let recovery = Lui_runtime.boundary_savepoint app in
+    Lui_ui.string_property context outside ForegroundValue "#334455";
+    let permanent = Lui_ui.text context "permanent" in
+    Lui_ui.append context parent permanent;
+    Lui_runtime.on_event scope app outside (fun _ -> ());
+    Lui_runtime.commit_boundary_recovery app recovery;
+    let entries_before_seed = List.length app.runtime_journal.journal_entries in
+    if seed_lost_journal then app.runtime_journal.journal_entries <- [];
+    Lui_runtime.rollback_boundary app saved;
+    let consistent =
+      Lui_runtime.children app parent = [ stable; permanent ]
+      && not (Lui_runtime.node_live app transient)
+      && List.sort String.compare (text_values app) = [ "outside"; "permanent"; "stable" ]
+      && Lui_runtime.handler_count app = 1
+    in
+    Signal.dispose_scope scope;
+    (entries_before_seed > 0, consistent)
+  in
+  let normal_entries, normal_consistent = run false in
+  let seeded_entries, seeded_consistent = run true in
+  Alcotest.(check bool) "normal savepoint exercised rollback entries" true normal_entries;
+  Alcotest.(check bool) "normal savepoint satisfies the law" true normal_consistent;
+  Alcotest.(check bool) "seeded savepoint exercised rollback entries" true seeded_entries;
+  Alcotest.(check bool) "lost journal violates the law" false seeded_consistent
+
 let boundary_nested_mount_rollback () =
   let app, scope, context, emitted = boundary_fixture () in
   let inner = Lui_elements.error_boundary ~fallback:(fun _ ->
@@ -1327,6 +1368,7 @@ let existing_tests = List.map (fun (name, f) -> Alcotest.test_case name `Quick f
    "boundary sibling mount work", boundary_sibling_mount_work;
    "boundary committed outer recovery", boundary_committed_outer_recovery;
    "boundary journal savepoints", boundary_journal_savepoints;
+   "boundary journal seeded sensitivity", boundary_journal_savepoint_seed_sensitivity;
    "boundary journal compaction", boundary_journal_compaction;
    "boundary nested mount rollback", boundary_nested_mount_rollback;
    "boundary echo rollback", boundary_echo_rollback;

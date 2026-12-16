@@ -62,6 +62,112 @@ let counter_view _context model_source send =
 
 let counter_reducer model `Increment = model + 1
 
+(* TEST DECISION: KEEP — protects the stable asynchronous identity/order
+   contract at the pure door boundary; no existing coverage exercises wrong
+   sessions, cancellation, suspension, owner retirement, or ordered delivery. *)
+let test_capability_door () =
+  let door = Lui_capability.create_door ~session:7 () in
+  let owner = Lui_capability.Service_owner "fetch" in
+  Lui_capability.register_owner door owner;
+  let read = Lui_capability.mint door owner Lui_capability.Read_completion in
+  Alcotest.(check bool) "minted capability is admitted" true
+    (Lui_capability.deliver door read Lui_capability.Read_completion = Ok ());
+  Alcotest.(check bool) "consumed capability cannot repeat" true
+    (Lui_capability.deliver door read Lui_capability.Read_completion
+     = Error Lui_capability.Invalid_identity);
+
+  let wrong_endpoint =
+    Lui_capability.mint door owner Lui_capability.Write_completion
+  in
+  Alcotest.(check bool) "wrong class is refused" true
+    (Lui_capability.deliver door wrong_endpoint Lui_capability.Read_completion
+     = Error Lui_capability.Wrong_class);
+
+  let first = Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Effect_completion in
+  let second = Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Effect_completion in
+  Alcotest.(check bool) "ordered completion cannot skip ahead" true
+    (Lui_capability.deliver door second Lui_capability.Effect_completion
+     = Error Lui_capability.Wrong_sequence);
+  Alcotest.(check bool) "first ordered completion remains ordered" true
+    (Lui_capability.deliver door first Lui_capability.Effect_completion = Ok ());
+
+  let cancelled = Lui_capability.mint door owner Lui_capability.Timer_completion in
+  Lui_capability.cancel door cancelled;
+  Alcotest.(check bool) "cancelled completion is invalid" true
+    (Lui_capability.deliver door cancelled Lui_capability.Timer_completion
+     = Error Lui_capability.Invalid_identity);
+
+  (* TEST DECISION: KEEP — protects the ordered-completion liveness contract.
+     Discarded work must never apply its effect, but it also must not leave a
+     permanent sequence gap that rejects every later completion. *)
+  let skipped_first =
+    Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Timer_completion
+  in
+  let skipped_second =
+    Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Timer_completion
+  in
+  Lui_capability.cancel door skipped_first;
+  Alcotest.(check bool) "cancelled ordered work does not stall the stream" true
+    (Lui_capability.deliver door skipped_second Lui_capability.Timer_completion
+     = Ok ());
+
+  let before_suspend = Lui_capability.mint door owner Lui_capability.Read_completion in
+  Lui_capability.suspend door;
+  Alcotest.(check bool) "suspension invalidates outstanding work" true
+    (Lui_capability.deliver door before_suspend Lui_capability.Read_completion
+     = Error Lui_capability.Invalid_identity);
+  let during_suspend = Lui_capability.mint door owner Lui_capability.Read_completion in
+  Alcotest.(check bool) "suspended delivery is refused once" true
+    (Lui_capability.deliver door during_suspend Lui_capability.Read_completion
+     = Error Lui_capability.Door_suspended);
+  Lui_capability.resume door;
+  let after_resume = Lui_capability.mint door owner Lui_capability.Read_completion in
+  Alcotest.(check bool) "resume admits fresh work" true
+    (Lui_capability.deliver door after_resume Lui_capability.Read_completion = Ok ());
+
+  let before_generation = Lui_capability.mint door owner Lui_capability.Read_completion in
+  let ordered_before_generation =
+    Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Write_completion
+  in
+  ignore (Lui_capability.advance_generation door);
+  Alcotest.(check bool) "generation advance invalidates work" true
+    (Lui_capability.deliver door before_generation Lui_capability.Read_completion
+     = Error Lui_capability.Invalid_identity);
+  let ordered_after_generation =
+    Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Write_completion
+  in
+  Alcotest.(check bool) "generation advance does not stall ordered work" true
+    (Lui_capability.deliver door ordered_after_generation Lui_capability.Write_completion
+     = Ok ());
+  Alcotest.(check bool) "invalidated earlier ordered work stays invalid" true
+    (Lui_capability.deliver door ordered_before_generation Lui_capability.Write_completion
+     = Error Lui_capability.Invalid_identity);
+
+  let before_retire = Lui_capability.mint door owner Lui_capability.Read_completion in
+  Lui_capability.retire_owner door owner;
+  Alcotest.(check bool) "owner retirement invalidates work" true
+    (Lui_capability.deliver door before_retire Lui_capability.Read_completion
+     = Error Lui_capability.Invalid_identity);
+  Alcotest.(check bool) "retired owner cannot mint" true
+    (try ignore (Lui_capability.mint door owner Lui_capability.Read_completion); false
+     with Invalid_argument _ -> true);
+
+  let door_a = Lui_capability.create_door ~session:101 () in
+  let door_b = Lui_capability.create_door ~session:102 () in
+  Lui_capability.register_owner door_a owner;
+  Lui_capability.register_owner door_b owner;
+  let victim = Lui_capability.mint door_a owner Lui_capability.Read_completion in
+  let foreign = Lui_capability.mint door_b owner Lui_capability.Read_completion in
+  Lui_capability.cancel door_a foreign;
+  Alcotest.(check bool) "foreign door capability cannot cancel a local ticket" true
+    (Lui_capability.deliver door_a victim Lui_capability.Read_completion = Ok ())
+
 let test_app_lifecycle () =
   let app =
     Lui_app.create (recording_backend ()) [ "write tests" ]
@@ -6661,6 +6767,9 @@ let () =
           Alcotest.test_case "large subtree drop is one detach" `Quick
             test_drop_large_subtree_is_one_detach;
         ] );
+      ( "completion door",
+        [ Alcotest.test_case "identity ordering cancellation and retirement" `Quick
+            test_capability_door ] );
       ( "protocol",
         [
           Alcotest.test_case "choice label opacity" `Quick test_choice_label_opacity;

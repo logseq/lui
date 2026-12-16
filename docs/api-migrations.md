@@ -8,6 +8,17 @@ dynamic cyan color instead of a transparent unresolved color. Applications
 that need a fixed RGB value can continue to supply an explicit hex color; no
 source migration is required.
 
+### Typed asynchronous completion door
+
+`Lui_capability` is a new additive core module for subsystems that start work
+which completes asynchronously. The door mints capabilities carrying session,
+generation, owner, class, ordering, sequence and ticket identity; completions
+must be admitted through `Lui_capability.deliver` before touching application
+state. Existing applications need no migration. Subsystems adopting the door
+should mint before starting work, cancel on owner disposal, retire owners when
+their incarnation ends, and treat every refusal as terminal for that
+completion.
+
 ### Idle tiled renderer staging
 
 A host that keeps its own copies of presented tiles can call
