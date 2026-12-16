@@ -11,6 +11,7 @@ struct LUIScrollEdgeThresholdTests {
             visibleMaxY: 500,
             contentHeight: 1_000,
             containerHeight: 300,
+            bottomInset: 0,
             startThreshold: 200,
             endThreshold: 1
         ).atStart)
@@ -19,6 +20,7 @@ struct LUIScrollEdgeThresholdTests {
             visibleMaxY: 500,
             contentHeight: 1_000,
             containerHeight: 300,
+            bottomInset: 0,
             startThreshold: 200,
             endThreshold: 1
         ).atStart)
@@ -27,6 +29,7 @@ struct LUIScrollEdgeThresholdTests {
             visibleMaxY: 989,
             contentHeight: 1_000,
             containerHeight: 300,
+            bottomInset: 0,
             startThreshold: 1,
             endThreshold: 12
         ).atEnd)
@@ -35,6 +38,7 @@ struct LUIScrollEdgeThresholdTests {
             visibleMaxY: 987,
             contentHeight: 1_000,
             containerHeight: 300,
+            bottomInset: 0,
             startThreshold: 1,
             endThreshold: 12
         ).atEnd)
@@ -43,6 +47,34 @@ struct LUIScrollEdgeThresholdTests {
             visibleMaxY: 1_000,
             contentHeight: 1_000,
             containerHeight: 300,
+            bottomInset: 0,
+            startThreshold: 1,
+            endThreshold: 12
+        ).atEnd)
+        #expect(!LUIScrollEdgeMetrics.edges(
+            visibleMinY: 0,
+            visibleMaxY: 1_080,
+            contentHeight: 1_000,
+            containerHeight: 300,
+            bottomInset: 100,
+            startThreshold: 1,
+            endThreshold: 12
+        ).atEnd)
+        #expect(LUIScrollEdgeMetrics.edges(
+            visibleMinY: 0,
+            visibleMaxY: 1_095,
+            contentHeight: 1_000,
+            containerHeight: 300,
+            bottomInset: 100,
+            startThreshold: 1,
+            endThreshold: 12
+        ).atEnd)
+        #expect(LUIScrollEdgeMetrics.edges(
+            visibleMinY: 0,
+            visibleMaxY: 1_100,
+            contentHeight: 1_000,
+            containerHeight: 300,
+            bottomInset: 100,
             startThreshold: 1,
             endThreshold: 12
         ).atEnd)

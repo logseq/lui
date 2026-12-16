@@ -327,6 +327,25 @@ let test_autoscroll_follow () =
      | Some (StringValue v) -> Some v | _ -> None);
   drive_dispose s
 
+let test_scroll_phase_delays_tail_pin_until_idle () =
+  let initial = List.init 4 (fun i -> user (Printf.sprintf "u%d" i) "x") in
+  let s = drive_mount ~initial ~view:transcript_view in
+  let list_el = container_node s in
+  let token () =
+    match node_prop list_el "scroll-token" with
+    | Some (IntValue v) -> v | _ -> -1 in
+  send_event s (ScrollPhase (list_el.Drive.Model.id, "interacting"));
+  let interacting = token () in
+  drive_send_model s (fun m -> m @ [ assistant "during" "x" ]);
+  Alcotest.(check int) "interaction unpins before row growth" interacting (token ());
+  send_event s (ScrollEdges (list_el.Drive.Model.id, false, true));
+  drive_send_model s (fun m -> m @ [ assistant "gesture-bottom" "x" ]);
+  Alcotest.(check int) "bottom reached during interaction does not re-pin" interacting (token ());
+  send_event s (ScrollPhase (list_el.Drive.Model.id, "idle"));
+  drive_send_model s (fun m -> m @ [ assistant "settled" "x" ]);
+  Alcotest.(check bool) "idle at the bottom restores following" true (token () > interacting);
+  drive_dispose s
+
 let test_pin_edge_transition_does_not_scroll_without_row_change () =
   let initial = List.init 4 (fun i -> user (Printf.sprintf "u%d" i) "x") in
   let s = drive_mount ~initial ~view:transcript_view in
@@ -858,6 +877,8 @@ let tests =
         Alcotest.test_case "single host metadata updates" `Quick test_single_host_metadata_updates;
         Alcotest.test_case "grouped host lifetime" `Quick test_grouped_host_lifetime;
         Alcotest.test_case "autoscroll follow" `Quick test_autoscroll_follow;
+        Alcotest.test_case "scroll phase pins at idle" `Quick
+          test_scroll_phase_delays_tail_pin_until_idle;
         Alcotest.test_case "pin edge transition does not scroll" `Quick
           test_pin_edge_transition_does_not_scroll_without_row_change;
         Alcotest.test_case "long transcript append follows" `Quick

@@ -703,6 +703,9 @@ struct LUISparseVirtualListView: View {
             atEnd: edges.atEnd
           )
         })
+        .modifier(LUIScrollPhaseTrackingModifier { phase in
+          backend.performScrollPhase(node: model.id, phase: phase)
+        })
       }
     }
     .onChange(of: model.revision, initial: true) { _, _ in

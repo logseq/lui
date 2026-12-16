@@ -750,6 +750,7 @@ let is_load = function Load _ -> true | _ -> false
 let is_appear = function Appear _ -> true | _ -> false
 let is_resize = function ValueChanged _ -> true | _ -> false
 let is_scroll_completed = function ScrollCompleted _ -> true | _ -> false
+let is_scroll_phase = function ScrollPhase _ -> true | _ -> false
 let is_visible_range = function
   | VisibleRange _ | ScrollEdges _ -> true
   | _ -> false
@@ -880,6 +881,12 @@ let register_visible_range context node handler =
   require_event_supported context node (VisibleRange (node, 0, 0))
     "visible-range";
   ignore (on_event context node is_visible_range (typed_handler "on_visible_range" Lui_event_payloads.on_visible_range handler))
+
+let register_scroll_phase context node handler =
+  enable context node PointerEnabled;
+  require_event_supported context node (ScrollPhase (node, "idle"))
+    "scroll-phase";
+  ignore (on_event context node is_scroll_phase (typed_handler "on_scroll_phase" Lui_event_payloads.on_scroll_phase handler))
 
 let is_press_detail = function PressDetail _ -> true | _ -> false
 let is_pointer_down = function PointerDown _ -> true | _ -> false
@@ -1395,7 +1402,7 @@ let scroll ?virtual_owner ?key ?gap ?grow ?padding ?padding_horizontal ?padding_
   mount_children context node children;
   node
 
-let list ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?style ?scroll_target ?scroll_anchor ?scroll_anchor_signal ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?scroll_start_threshold ?scroll_end_threshold ?scroll_end_pin ?on_scroll_completed ?on_visible_range ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : t =
+let list ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?style ?scroll_target ?scroll_anchor ?scroll_anchor_signal ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?scroll_start_threshold ?scroll_end_threshold ?scroll_end_pin ?on_scroll_completed ?on_visible_range ?on_scroll_phase ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.list context in
   apply_universal ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -1431,11 +1438,12 @@ let list ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vert
   Option.iter (Lui_ui.bool_property context node ScrollEndPin) scroll_end_pin;
   Option.iter (register_scroll_completed context node) on_scroll_completed;
   Option.iter (register_visible_range context node) on_visible_range;
+  Option.iter (register_scroll_phase context node) on_scroll_phase;
   attach context parent node;
   mount_children context node children;
   node
 
-let virtual_list ?viewport ?key ?overscan ?item_extent ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?scroll_target ?scroll_anchor ?scroll_anchor_signal ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?scroll_start_threshold ?scroll_end_threshold ?scroll_end_pin ?on_scroll_completed ?on_visible_range ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : _ el =
+let virtual_list ?viewport ?key ?overscan ?item_extent ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?scroll_target ?scroll_anchor ?scroll_anchor_signal ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?scroll_start_threshold ?scroll_end_threshold ?scroll_end_pin ?on_scroll_completed ?on_visible_range ?on_scroll_phase ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.virtual_list context in
   Option.iter (fun source ->
@@ -1491,6 +1499,7 @@ let virtual_list ?viewport ?key ?overscan ?item_extent ?gap ?main ?cross ?grow ?
   Option.iter (Lui_ui.bool_property context node ScrollEndPin) scroll_end_pin;
   Option.iter (register_scroll_completed context node) on_scroll_completed;
   Option.iter (register_visible_range context node) on_visible_range;
+  Option.iter (register_scroll_phase context node) on_scroll_phase;
   attach context parent node;
   mount_children context node children;
   let segments = Option.value

@@ -7550,15 +7550,17 @@ enum LUIScrollEdgeMetrics {
         visibleMaxY: CGFloat,
         contentHeight: CGFloat,
         containerHeight: CGFloat,
+        bottomInset: CGFloat,
         startThreshold: CGFloat,
         endThreshold: CGFloat
     ) -> (atStart: Bool, atEnd: Bool, isMeasurable: Bool) {
-        // visibleRect is in content coordinates. Inferring edges from
-        // contentOffset/contentInsets double-counts automatic bottom insets on
-        // macOS ScrollView, whose resting end offset remains content-container.
+        // Bottom content insets are part of visibleRect even when the pinned
+        // overlay visually covers them. Remove that inset before measuring the
+        // content distance, matching SwiftUI chat transcript behavior.
+        let safeBottom = visibleMaxY - bottomInset
         return (
             atStart: visibleMinY <= startThreshold,
-            atEnd: contentHeight - visibleMaxY <= endThreshold,
+            atEnd: contentHeight - safeBottom <= endThreshold,
             isMeasurable: contentHeight > 1 && containerHeight > 1
         )
     }
@@ -7576,12 +7578,86 @@ struct LUIScrollEdgeState: Equatable {
             visibleMaxY: geometry.visibleRect.maxY,
             contentHeight: geometry.contentSize.height,
             containerHeight: geometry.containerSize.height,
+            bottomInset: geometry.contentInsets.bottom,
             startThreshold: startThreshold,
             endThreshold: endThreshold
         )
         atStart = edges.atStart
         atEnd = edges.atEnd
         isMeasurable = edges.isMeasurable
+    }
+}
+
+
+@available(iOS 18.0, macOS 15.0, *)
+func luiScrollPhaseName(_ phase: ScrollPhase) -> String {
+    switch phase {
+    case .idle: return "idle"
+    case .tracking: return "tracking"
+    case .interacting: return "interacting"
+    case .decelerating: return "decelerating"
+    case .animating: return "animating"
+    }
+}
+
+struct LUIScrollPhaseTrackingModifier: ViewModifier {
+    let emit: (String) -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            content
+                .onScrollPhaseChange { _, phase, _ in
+                    emit(luiScrollPhaseName(phase))
+                }
+        } else {
+            content
+        }
+    }
+}
+
+
+private final class LUIEndPinnedScrollController {
+    var scrollToBottom: (() -> Void)?
+}
+
+@available(iOS 18.0, macOS 15.0, *)
+private struct LUIEndPinnedScrollPositionModifier: ViewModifier {
+    let controller: LUIEndPinnedScrollController
+
+    #if os(iOS)
+    @State private var position = ScrollPosition(id: "lui-list-bottom-sentinel", anchor: .bottom)
+    #else
+    @State private var position = ScrollPosition(edge: .bottom)
+    #endif
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onAppear {
+                let positionBinding = $position
+                controller.scrollToBottom = {
+                    #if os(iOS)
+                    positionBinding.wrappedValue.scrollTo(id: "lui-list-bottom-sentinel", anchor: .bottom)
+                    #else
+                    positionBinding.wrappedValue.scrollTo(edge: .bottom)
+                    #endif
+                }
+            }
+            .onDisappear {
+                controller.scrollToBottom = nil
+            }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func luiEndPinnedScrollPosition(controller: LUIEndPinnedScrollController) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            modifier(LUIEndPinnedScrollPositionModifier(controller: controller))
+        } else {
+            self
+        }
     }
 }
 
@@ -7637,6 +7713,7 @@ private struct LUIListView: View {
     @State private var visibleRowIDs = Set<Int>()
     @State private var lastEmittedRange: (Int, Int)?
     @State private var rangeDebounce: Task<Void, Never>?
+    @State private var endScrollController = LUIEndPinnedScrollController()
 
     var body: some View {
         Group {
@@ -7661,6 +7738,9 @@ private struct LUIListView: View {
                                         atEnd: edges.atEnd
                                     )
                                 })
+                                .modifier(LUIScrollPhaseTrackingModifier { phase in
+                                    backend.performScrollPhase(node: model.id, phase: phase)
+                                })
                         } else {
                             nativeList
                                 .modifier(LUIScrollEdgeTrackingModifier(
@@ -7674,6 +7754,9 @@ private struct LUIListView: View {
                                         atStart: edges.atStart,
                                         atEnd: edges.atEnd
                                     )
+                                })
+                                .modifier(LUIScrollPhaseTrackingModifier { phase in
+                                    backend.performScrollPhase(node: model.id, phase: phase)
                                 })
                         }
                     }
@@ -7721,16 +7804,20 @@ private struct LUIListView: View {
             }
             if model.usesEndPinnedScrollSurface {
                 Color.clear
-                    .frame(height: 0)
+                    .frame(height: 1)
                     .id("lui-list-bottom-sentinel")
             }
         }
+        #if os(iOS)
+        .scrollTargetLayout()
+        #endif
     }
 
     private var scrollableFallbackList: some View {
         ScrollView {
             fallbackRows
         }
+        .luiEndPinnedScrollPosition(controller: endScrollController)
         .scrollContentBackground(.hidden)
         .background(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : listBackground)
     }
@@ -8037,7 +8124,11 @@ private struct LUIListView: View {
         let scrollsToEnd = anchor == .bottom && rowID == flatRowOrder.last
         func performScroll() {
             if scrollsToEnd {
-                proxy.scrollTo("lui-list-bottom-sentinel", anchor: .bottom)
+                if let scrollToBottom = endScrollController.scrollToBottom {
+                    scrollToBottom()
+                } else {
+                    proxy.scrollTo("lui-list-bottom-sentinel", anchor: .bottom)
+                }
             } else {
                 proxy.scrollTo(rowID, anchor: anchor)
             }
@@ -8257,6 +8348,9 @@ private struct LUIVirtualListView: View {
                     atStart: edges.atStart,
                     atEnd: edges.atEnd
                 )
+            })
+            .modifier(LUIScrollPhaseTrackingModifier { phase in
+                backend.performScrollPhase(node: model.id, phase: phase)
             })
             .onAppear {
                 if !rows.usesMeasuredStack, let request {

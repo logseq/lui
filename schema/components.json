@@ -113,6 +113,12 @@
         "ScrollEdges"
       ]
     },
+    "on_scroll_phase": {
+      "payload": "string",
+      "events": [
+        "ScrollPhase"
+      ]
+    },
     "on_press_detail": {
       "payload": "pointer_detail",
       "events": [
@@ -2707,6 +2713,11 @@
     {
       "lg": "TextEdit",
       "fields": [":int", ":int", ":int", ":string"],
+      "afterExtension": true
+    },
+    {
+      "lg": "ScrollPhase",
+      "fields": [":int", ":string"],
       "afterExtension": true
     }
   ],

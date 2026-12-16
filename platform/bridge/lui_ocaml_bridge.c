@@ -191,6 +191,23 @@ LUI_EXPORT int32_t lui_ocaml_scroll_edges(int64_t node, int32_t at_start,
   return accepted;
 }
 
+LUI_EXPORT int32_t lui_ocaml_scroll_phase_utf8(int64_t node, const char *phase,
+                                                int32_t byte_length) {
+  int32_t accepted;
+  caml_leave_blocking_section();
+  accepted = lui_dispatch_bytes("lui_ocaml_scroll_phase", node, phase,
+                                byte_length, deliver);
+  caml_enter_blocking_section();
+  return accepted;
+}
+
+LUI_EXPORT int32_t lui_ocaml_scroll_phase(int64_t node, const char *phase) {
+  if (phase == NULL) {
+    return 0;
+  }
+  return lui_ocaml_scroll_phase_utf8(node, phase, (int32_t)strlen(phase));
+}
+
 LUI_EXPORT int32_t lui_ocaml_stop(void) {
   int32_t accepted;
   caml_leave_blocking_section();

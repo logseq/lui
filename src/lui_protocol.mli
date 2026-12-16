@@ -396,6 +396,7 @@ type event =
   | VirtualRetention of int * int * string
   | SelectionChanged of int * int * int
   | TextEdit of int * int * int * string
+  | ScrollPhase of int * string
 
 type patch_op =
   | CreateNode of int * node_kind
