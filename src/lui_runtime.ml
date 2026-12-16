@@ -2047,6 +2047,14 @@ let rec descendant application root target =
     | Some parent -> descendant application root parent
     | None -> false
 
+(* Most mount-time insertions attach a not-yet-populated node. Such a leaf
+   cannot already contain the proposed parent, so only a self-insert needs
+   the cycle rejection; populated subtree roots still walk the parent chain. *)
+let subtree_may_have_descendants application node =
+  match Hashtbl.find application.runtime_children node with
+  | children -> Lui_sequence.length children > 0
+  | exception Not_found -> true
+
 let require_standard_node_kind application node =
   match
     Hashtbl.find_opt application.mounted_nodes
@@ -2625,8 +2633,10 @@ let insert_child application parent child index =
     invalid_arg "child is already attached";
   if index < 0 || index > Lui_sequence.length current then
     invalid_arg "child index is out of bounds";
-  if descendant application child parent then
-    invalid_arg "child insertion would create a cycle";
+  if parent = child
+     || (subtree_may_have_descendants application child
+         && descendant application child parent)
+  then invalid_arg "child insertion would create a cycle";
   validate_flat_virtual_insertion application parent child;
   journal_child ~parent application child;
   Hashtbl.replace application.runtime_children parent (Lui_sequence.insert current index child);
