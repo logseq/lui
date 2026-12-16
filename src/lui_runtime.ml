@@ -167,7 +167,7 @@ type runtime_checkpoint = {
   checkpoint_children : (int, int Lui_sequence.t) Hashtbl.t;
   checkpoint_parents : (int, int) Hashtbl.t;
   checkpoint_pending_ops : patch_op list;
-  checkpoint_pending_creates : (int, unit) Hashtbl.t;
+  checkpoint_pending_creates : (int, unit) Hashtbl.t Lazy.t;
   checkpoint_elision_ghosts : (int, unit) Hashtbl.t;
   checkpoint_elision_root : (int, int) Hashtbl.t;
   checkpoint_elision_members : (int, int list) Hashtbl.t;
@@ -670,6 +670,22 @@ let checkpoint ?nodes application =
         | Some value -> Hashtbl.replace saved node value | None -> ()) nodes;
       saved in
   let segments = copy application.dynamic_segments in
+  let pending_ops = !(application.pending_ops) in
+  let elision_ghosts = snapshot_hashtbl application.elision_ghosts in
+  let pending_create_count = Hashtbl.length application.pending_creates in
+  (* [pending_creates] is derived from the immutable pending-op snapshot:
+     create operations enter the set, while already-elided same-batch drops
+     stay out of it. Compute it lazily because speculative checkpoints are
+     usually committed without ever restoring or reconciling through them. *)
+  let pending_creates = lazy (
+    let saved = Hashtbl.create pending_create_count in
+    List.iter (fun operation ->
+      match operation with
+      | CreateNode (node, _) | CreateExtension (node, _, _) ->
+        if not (Hashtbl.mem elision_ghosts node) then
+          Hashtbl.replace saved node ()
+      | _ -> ()) pending_ops;
+    saved) in
   {
     checkpoint_virtual_sources = snapshot_hashtbl application.runtime_virtual_sources;
     checkpoint_virtual_owners = snapshot_hashtbl application.runtime_virtual_owners;
@@ -688,16 +704,17 @@ let checkpoint ?nodes application =
       copy application.runtime_extension_properties;
     checkpoint_children = copy application.runtime_children;
     checkpoint_parents = copy application.runtime_parents;
-    checkpoint_pending_ops = !(application.pending_ops);
-    (* Pending creates are a batch-global set: restore clears the live
-       table and replays this snapshot, so a subtree checkpoint must
-       still keep creates that belong to other nodes in the same batch.
-       The set is empty after a flush, so a local update does not copy
-       the mounted tree. Echo is per-node state and follows [nodes]. *)
-    checkpoint_pending_creates = snapshot_hashtbl application.pending_creates;
+    checkpoint_pending_ops = pending_ops;
+    (* Pending creates are batch-global: restore clears the live table and
+       replays every create in the checkpoint, including creates that belong
+       to nodes outside a subtree checkpoint. The lazy reconstruction keeps
+       the same set as the live table at checkpoint time because creates are
+       added with their pending op and removed when the op is elided. Echo
+       is per-node state and follows [nodes]. *)
+    checkpoint_pending_creates = pending_creates;
     (* Elision marks are batch-global too: a scoped checkpoint still keeps
        drops whose group belongs to other nodes in the same batch. *)
-    checkpoint_elision_ghosts = snapshot_hashtbl application.elision_ghosts;
+    checkpoint_elision_ghosts = elision_ghosts;
     checkpoint_elision_root = snapshot_hashtbl application.elision_root;
     checkpoint_elision_members = snapshot_hashtbl application.elision_members;
     checkpoint_elision_edges = snapshot_hashtbl application.elision_edges;
@@ -832,7 +849,7 @@ let restore application saved =
   journal_clear application Pending_creates application.pending_creates;
   Hashtbl.iter
     (fun node () -> journal_replace application Pending_creates application.pending_creates node ())
-    saved.checkpoint_pending_creates;
+    (Lazy.force saved.checkpoint_pending_creates);
   journal_clear application Elision_ghosts application.elision_ghosts;
   journal_clear application Elision_root application.elision_root;
   journal_clear application Elision_members application.elision_members;
@@ -1809,7 +1826,7 @@ let reconcile_forest ?range application saved parent old_roots candidate_roots =
   journal_clear application Pending_creates application.pending_creates;
   Hashtbl.iter
     (fun node () -> journal_replace application Pending_creates application.pending_creates node ())
-    saved.checkpoint_pending_creates;
+    (Lazy.force saved.checkpoint_pending_creates);
   journal_clear application Elision_ghosts application.elision_ghosts;
   journal_clear application Elision_root application.elision_root;
   journal_clear application Elision_members application.elision_members;
