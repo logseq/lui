@@ -369,6 +369,10 @@ let vlist_scroll_profile ~name ~n ~frames ~offset_of_iter ~item_h ~width ~height
   let t0 = H.now () in
   ignore (H.apply t (mount_vlist ~n ~item_h));
   let mount_apply_ms = (H.now () -. t0) *. 1000. in
+  (* The first layout publishes the virtual list's rect; only the second
+     repaint can feed its real viewport height. Both are warmup so measured
+     frames start from an already materialized steady window. *)
+  ignore (H.run_repaint_frame t ~act:(fun () -> ()));
   ignore (H.run_repaint_frame t ~act:(fun () -> ()));
   let samples =
     List.init frames (fun i ->
