@@ -671,34 +671,41 @@ let selection_rects (lay : layout) (a, b) =
     let rects = ref [] in
     Array.iter
       (fun (lb : line_layout) ->
-         let cov =
-           Array.to_list lb.ll_units
-           |> List.filter (fun u -> u.cs < hi && u.ce > lo)
-           |> List.sort (fun (a : cunit) (b : cunit) ->
-                compare a.cx0 b.cx0)
-         in
-         (* Covered intervals merge only while they touch: a unit left
-            out between two covered ones (a bidi gap) stays a gap. *)
-         match cov with
-         | [] -> ()
-         | u0 :: rest ->
-           let x0 = ref u0.cx0 and x1 = ref u0.cx1 in
-           List.iter
+         let covered = ref 0 in
+         Array.iter
+           (fun u -> if u.cs < hi && u.ce > lo then incr covered)
+           lb.ll_units;
+         if !covered > 0 then begin
+           let cov = Array.make !covered lb.ll_units.(0) in
+           let next = ref 0 in
+           Array.iter
              (fun u ->
-                if u.cx0 <= !x1 +. 0.01 then x1 := max !x1 u.cx1
-                else begin
-                  rects :=
-                    { rx = !x0; ry = lb.ll_top; rw = !x1 -. !x0;
-                      rh = lb.ll_height }
-                    :: !rects;
-                  x0 := u.cx0;
-                  x1 := u.cx1
+                if u.cs < hi && u.ce > lo then begin
+                  cov.(!next) <- u;
+                  incr next
                 end)
-             rest;
+             lb.ll_units;
+           Array.sort (fun (a : cunit) (b : cunit) -> compare a.cx0 b.cx0) cov;
+           (* Covered intervals merge only while they touch: a unit left
+              out between two covered ones (a bidi gap) stays a gap. *)
+           let x0 = ref cov.(0).cx0 and x1 = ref cov.(0).cx1 in
+           for k = 1 to !covered - 1 do
+             let u = cov.(k) in
+             if u.cx0 <= !x1 +. 0.01 then x1 := max !x1 u.cx1
+             else begin
+               rects :=
+                 { rx = !x0; ry = lb.ll_top; rw = !x1 -. !x0;
+                   rh = lb.ll_height }
+                 :: !rects;
+               x0 := u.cx0;
+               x1 := u.cx1
+             end
+           done;
            rects :=
              { rx = !x0; ry = lb.ll_top; rw = !x1 -. !x0;
                rh = lb.ll_height }
-             :: !rects)
+             :: !rects
+         end)
       lay.lay_lines;
     List.rev !rects
   end
