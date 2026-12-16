@@ -407,6 +407,30 @@ module Journal_map (Values : Map.S) = struct
     end;
     Hashtbl.replace table node desired
 
+  (* [desired] must be the current map with only [key] changed. Single
+     property updates are the common path; merging both whole maps just to
+     rediscover that one difference makes per-node updates quadratic in the
+     number of properties on the node. *)
+  let replace_one application table_slot value_slot table node key
+      (desired : wire_value Values.t) =
+    if not (Hashtbl.mem table node) then
+      journal_replace application table_slot table node Values.empty;
+    if journal_recording application then begin
+      let previous = Hashtbl.find table node in
+      let before = Values.find_opt key previous in
+      let after = Values.find_opt key desired in
+      if before <> after then
+        journal_record application (value_slot key, node) (fun () ->
+          match Hashtbl.find_opt table node with
+          | None -> ()
+          | Some current ->
+              let restored = match before with
+                | None -> Values.remove key current
+                | Some value -> Values.add key value current in
+              Hashtbl.replace table node restored)
+    end;
+    Hashtbl.replace table node desired
+
   let remove application table_slot value_slot table node =
     replace application table_slot value_slot table node Values.empty;
     journal_remove application table_slot table node
@@ -419,8 +443,16 @@ let journal_properties application =
   Journal_properties.replace application Properties (fun property -> Property_value property)
     application.runtime_properties
 
+let journal_property application =
+  Journal_properties.replace_one application Properties (fun property -> Property_value property)
+    application.runtime_properties
+
 let journal_extension_properties application =
   Journal_extension_properties.replace application Extension_properties
+    (fun property -> Extension_value property) application.runtime_extension_properties
+
+let journal_extension_property application =
+  Journal_extension_properties.replace_one application Extension_properties
     (fun property -> Extension_value property) application.runtime_extension_properties
 
 let insert_list index value values =
@@ -2363,7 +2395,7 @@ let set_prop application node property value =
     (* A segment callback may have updated another property on this node. *)
     let current = Option.value
       (Hashtbl.find_opt application.runtime_properties node) ~default:Property_map.empty in
-    journal_properties application node
+    journal_property application node property
       (Property_map.add property value current);
     note_sent_echo application node property value;
     enqueue application (set_prop_op node property value)
@@ -2385,7 +2417,7 @@ let remove_prop application node property =
     notify_segment_property application node property None;
     let current = Option.value
       (Hashtbl.find_opt application.runtime_properties node) ~default:Property_map.empty in
-    journal_properties application node
+    journal_property application node property
       (Property_map.remove property current);
     note_removed_echo application node property;
     enqueue application (remove_prop_op node property)
@@ -2406,7 +2438,7 @@ let set_extension_prop application node property value =
     | None -> String_map.empty
   in
   if String_map.find_opt property current <> Some value then begin
-    journal_extension_properties application node
+    journal_extension_property application node property
       (String_map.add property value current);
     application.runtime_extension_dirty := true;
     enqueue application (set_extension_prop_op node property value)
@@ -2423,7 +2455,7 @@ let remove_extension_prop application node property =
     | Some values -> values
     | None -> String_map.empty
   in
-  journal_extension_properties application node
+  journal_extension_property application node property
     (String_map.remove property current);
   application.runtime_extension_dirty := true;
   enqueue application (remove_extension_prop_op node property)
