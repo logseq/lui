@@ -1000,7 +1000,7 @@ private struct LUIDrawerNativeInteraction: UIViewRepresentable {
                    root.hitTest(origin, with: nil).map(hasNestedNavigationAncestor) == true {
                     return false
                 }
-                if !configuration.isPresented,
+                if (configuration.rejectsNestedNavigation || !configuration.isPresented),
                    LUIDrawerScrollInteractionPolicy.defersToHorizontalScroll(from: root.hitTest(origin, with: nil)) {
                     return false
                 }

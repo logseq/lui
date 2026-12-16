@@ -6037,7 +6037,9 @@ fraction, over-opening rubber-bands the panel instead of clamping it at its
 final width, and Reduce Motion/Reduce Transparency use the platform-accessible
 motion and overlay forms. While a stationary drawer is open, horizontal pans in
 either direction may control it, matching the rubber-band close/overshoot
-interaction.
+interaction. Horizontal pans that begin in a horizontally scrollable view are
+rejected both while opening and while the stationary drawer is open, preserving
+the scroller's own interaction.
 
 Stationary drawer pans are also rejected when the touch begins inside a nested
 `UINavigationController` stack with more than one view controller, so a pushed
