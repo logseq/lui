@@ -24,9 +24,9 @@
 let fmin = Float.min and fmax = Float.max
 let ifloor v = int_of_float (Float.floor v)
 let iceil v = int_of_float (Float.ceil v)
-let clamp01 v = if v <= 0. then 0. else if v >= 1. then 1. else v
-let to8 v = if v <= 0. then 0 else if v >= 1. then 255 else int_of_float (v *. 255. +. 0.5)
-let finite v = v = v && v <> Float.infinity && v <> Float.neg_infinity
+let[@inline always] clamp01 v = if v <= 0. then 0. else if v >= 1. then 1. else v
+let[@inline always] to8 v = if v <= 0. then 0 else if v >= 1. then 255 else int_of_float (v *. 255. +. 0.5)
+let[@inline always] finite v = v = v && v <> Float.infinity && v <> Float.neg_infinity
 
 type pt = float * float
 
@@ -510,7 +510,9 @@ let mat_mul m1 m2 =
     e = m1.a *. m2.e +. m1.c *. m2.f +. m1.e;
     f = m1.b *. m2.e +. m1.d *. m2.f +. m1.f }
 
-let mat_map m (x, y) = (m.a *. x +. m.c *. y +. m.e, m.b *. x +. m.d *. y +. m.f)
+let[@inline always] map_x m x y = m.a *. x +. m.c *. y +. m.e
+let[@inline always] map_y m x y = m.b *. x +. m.d *. y +. m.f
+let mat_map m (x, y) = (map_x m x y, map_y m x y)
 
 let mat_det m = m.a *. m.d -. m.b *. m.c
 
@@ -1635,7 +1637,7 @@ let gradient_of doc rules ~(pct : float) (e : xml) ~(bb : float * float * float 
       end
   end
 
-let spread_t spread t =
+let[@inline always] spread_t spread t =
   match spread with
   | `Pad -> clamp01 t
   | `Repeat -> t -. Float.floor t
@@ -1644,30 +1646,56 @@ let spread_t spread t =
     let m = if m < 0. then m +. 2. else m in
     if m > 1. then 2. -. m else m
 
-let stop_color (stops : (float * color) array) t =
-  let n = Array.length stops in
-  if n = 0 then clear_c
-  else if t <= fst stops.(0) then snd stops.(0)
-  else if t >= fst stops.(n - 1) then snd stops.(n - 1)
+(* Solid colors do not depend on pixel coordinates. Premultiply once
+   per fill or stroke and keep the inverse transform only for gradients. *)
+type paint = Solid of color | Gradient of grad * mat * float
+
+let premultiply opacity (r, g, b, a) =
+  let alpha = a *. opacity in
+  (r *. alpha, g *. alpha, b *. alpha, alpha)
+
+let resolve_paint doc rules ~pct ~bb ~color ~opacity inv = function
+  | PNone | PInherit -> None
+  | PColor c -> Some (Solid (premultiply opacity c))
+  | PCurrent -> Some (Solid (premultiply opacity color))
+  | PUrl (id, fallback) ->
+      let gradient =
+        match Hashtbl.find_opt doc.ids id with
+        | Some ge when local_name ge.xtag = "lineargradient"
+                    || local_name ge.xtag = "radialgradient" ->
+            gradient_of doc rules ~pct ge ~bb
+        | _ -> None
+      in
+      match gradient with
+      | Some g -> Some (Gradient (g, inv, opacity))
+      | None -> Option.map (fun c -> Solid (premultiply opacity c)) fallback
+
+(* ============================ rasterizer ============================ *)
+
+(* Same blend convention as lui_raster: premultiplied BGRA bytes,
+   pixel centers at x+0.5, source-over with coverage. *)
+let[@inline always] byte_f p i = float (Char.code (Bytes.get p i)) /. 255.
+
+let[@inline always] blend p i cov r_ g_ b_ a_ =
+  let a = a_ *. cov in
+  if a <= 0. then ()
   else begin
-    let rec bin lo hi =
-      if hi - lo <= 1 then lo
-      else let mid = (lo + hi) / 2 in
-        if fst stops.(mid) <= t then bin mid hi else bin lo mid
-    in
-    let i = bin 0 (n - 1) in
-    let o0, c0 = stops.(i) and o1, c1 = stops.(i + 1) in
-    if o1 -. o0 <= 0. then c1
-    else begin
-      let u = (t -. o0) /. (o1 -. o0) in
-      let (r0, g0, b0, a0) = c0 and (r1, g1, b1, a1) = c1 in
-      (r0 +. u *. (r1 -. r0), g0 +. u *. (g1 -. g0),
-       b0 +. u *. (b1 -. b0), a0 +. u *. (a1 -. a0))
-    end
+    let inv = 1. -. a in
+    Bytes.set p i (Char.chr (to8 (b_ *. cov +. byte_f p i *. inv)));
+    Bytes.set p (i + 1) (Char.chr (to8 (g_ *. cov +. byte_f p (i + 1) *. inv)));
+    Bytes.set p (i + 2) (Char.chr (to8 (r_ *. cov +. byte_f p (i + 2) *. inv)));
+    Bytes.set p (i + 3) (Char.chr (to8 (a +. byte_f p (i + 3) *. inv)))
   end
 
-let grad_color g ux uy =
-  let qx, qy = mat_map g.g_u2g (ux, uy) in
+let[@inline always] blend_stop p i cov opacity r g b a =
+  let alpha = a *. opacity in
+  if alpha > 0. then blend p i cov (r *. alpha) (g *. alpha) (b *. alpha) alpha
+
+(* Interpolate straight channels before applying opacity. Keep the two
+   transforms separate so rounding at gradient stops stays unchanged. *)
+let[@inline always] blend_gradient p i cov g inv opacity x y =
+  let ux = map_x inv x y and uy = map_y inv x y in
+  let qx = map_x g.g_u2g ux uy and qy = map_y g.g_u2g ux uy in
   let t =
     if g.g_radial then begin
       let (fx, fy, cx, cy) = g.g_p in
@@ -1694,50 +1722,28 @@ let grad_color g ux uy =
       else ((qx -. x1) *. dx +. (qy -. y1) *. dy) /. dd
     end
   in
-  if not (finite t) then clear_c
-  else stop_color g.g_stops (spread_t g.g_spread t)
-
-(* Resolve a style paint spec to a straight-color function of a
-   user-space point; [bb] is the element's user-space bounding box. *)
-let paint_fn doc rules ~pct ~(bb : float * float * float * float)
-    ~(color : color) (ps : pspec) : (float -> float -> color) option =
-  match ps with
-  | PNone -> None
-  | PInherit -> None
-  | PColor (r, g, b, a) -> Some (fun _ _ -> (r, g, b, a))
-  | PCurrent ->
-    let (r, g, b, a) = color in
-    Some (fun _ _ -> (r, g, b, a))
-  | PUrl (id, fb) ->
-    (match Hashtbl.find_opt doc.ids id with
-     | Some ge when local_name ge.xtag = "lineargradient"
-                 || local_name ge.xtag = "radialgradient" ->
-       (match gradient_of doc rules ~pct ge ~bb with
-        | Some g -> Some (fun ux uy -> grad_color g ux uy)
-        | None -> (match fb with
-            | Some (r, g, b, a) -> Some (fun _ _ -> (r, g, b, a))
-            | None -> None))
-     | _ ->
-       (* unresolved paint server: fallback color or none *)
-       (match fb with
-        | Some (r, g, b, a) -> Some (fun _ _ -> (r, g, b, a))
-        | None -> None))
-
-(* ============================ rasterizer ============================ *)
-
-(* Same blend convention as lui_raster: premultiplied BGRA bytes,
-   pixel centers at x+0.5, source-over with coverage. *)
-let byte_f p i = float (Char.code (Bytes.get p i)) /. 255.
-
-let blend p i (r_, g_, b_, a_) cov =
-  let a = a_ *. cov in
-  if a <= 0. then ()
-  else begin
-    let inv = 1. -. a in
-    Bytes.set p i (Char.chr (to8 (b_ *. cov +. byte_f p i *. inv)));
-    Bytes.set p (i + 1) (Char.chr (to8 (g_ *. cov +. byte_f p (i + 1) *. inv)));
-    Bytes.set p (i + 2) (Char.chr (to8 (r_ *. cov +. byte_f p (i + 2) *. inv)));
-    Bytes.set p (i + 3) (Char.chr (to8 (a +. byte_f p (i + 3) *. inv)))
+  let stops = g.g_stops in
+  let n = Array.length stops in
+  if finite t && n > 0 then begin
+    let t = spread_t g.g_spread t in
+    if t <= fst stops.(0) || t >= fst stops.(n - 1) then begin
+      let r, g, b, a = snd stops.(if t <= fst stops.(0) then 0 else n - 1) in
+      blend_stop p i cov opacity r g b a
+    end else begin
+      let lo = ref 0 and hi = ref (n - 1) in
+      while !hi - !lo > 1 do
+        let mid = (!lo + !hi) / 2 in
+        if fst stops.(mid) <= t then lo := mid else hi := mid
+      done;
+      let o0, (r0, g0, b0, a0) = stops.(!lo) in
+      let o1, (r1, g1, b1, a1) = stops.(!hi) in
+      if o1 -. o0 <= 0. then blend_stop p i cov opacity r1 g1 b1 a1
+      else
+        let u = (t -. o0) /. (o1 -. o0) in
+        blend_stop p i cov opacity
+          (r0 +. u *. (r1 -. r0)) (g0 +. u *. (g1 -. g0))
+          (b0 +. u *. (b1 -. b0)) (a0 +. u *. (a1 -. a0))
+    end
   end
 
 type redge = {
@@ -1747,23 +1753,27 @@ type redge = {
   re_dir : float;                 (* +1 when the original edge went down *)
 }
 
-let redges_of_poly (pts : pt array) (closed : bool) (m : mat) : redge list =
+let redges_of_poly (pts : pt array) (m : mat) : redge list =
   let n = Array.length pts in
   if n < 2 then []
   else begin
     let acc = ref [] in
-    let last = if closed then n else n - 1 in
-    for k = 0 to last - 1 do
-      let a = mat_map m pts.(k) in
-      let b = mat_map m pts.((k + 1) mod n) in
-      let (x0, y0) = a and (x1, y1) = b in
-      if y0 <> y1 then begin
-        let (x0, y0, x1, y1, dir) =
-          if y0 < y1 then (x0, y0, x1, y1, 1.) else (x1, y1, x0, y0, -1.)
-        in
-        acc := { re_y0 = y0; re_y1 = y1; re_x0 = x0;
-                 re_dxdy = (x1 -. x0) /. (y1 -. y0); re_dir = dir } :: !acc
-      end
+    (* Start with the closing edge so each endpoint feeds the next edge. *)
+    let x, y = pts.(n - 1) in
+    let x0 = ref (map_x m x y) and y0 = ref (map_y m x y) in
+    for k = 0 to n - 1 do
+      let x, y = pts.(k) in
+      let x1 = map_x m x y and y1 = map_y m x y in
+      if !y0 <> y1 then begin
+        let down = !y0 < y1 in
+        acc := { re_y0 = (if down then !y0 else y1);
+                 re_y1 = (if down then y1 else !y0);
+                 re_x0 = (if down then !x0 else x1);
+                 re_dxdy = (x1 -. !x0) /. (y1 -. !y0);
+                 re_dir = (if down then 1. else -1.) } :: !acc
+      end;
+      x0 := x1;
+      y0 := y1
     done;
     !acc
   end
@@ -1805,10 +1815,10 @@ let clip_poly_rect pts (x0, y0, x1, y1) =
 
 let redges_of_poly_root_clipped pts ctm clipf =
   match clipf with
-  | None -> redges_of_poly pts true ctm
+  | None -> redges_of_poly pts ctm
   | Some rect ->
     let pts = Array.map (mat_map ctm) pts in
-    redges_of_poly (clip_poly_rect pts rect) true mat_id
+    redges_of_poly (clip_poly_rect pts rect) mat_id
 
 (* Fill [edges] into [surf] under the winding/evenodd rule. AA is the
    coverage-span scheme: [ss] vertical sub-scanlines per pixel row,
@@ -1816,72 +1826,112 @@ let redges_of_poly_root_clipped pts ctm clipf =
    quality class lui_raster's coverage math produces. *)
 let ss = 8
 
-let fill_edges ~(surf : Bytes.t) ~w ~h ~(cmask : float array)
+let[@inline always] add_coverage cov px0 px1 xa xb =
+  let a = fmax xa (float px0) and b = fmin xb (float px1) in
+  if b > a then begin
+    let i0 = max px0 (ifloor a) and i1 = min px1 (iceil b) in
+    for x = i0 to i1 - 1 do
+      let l = fmax a (float x) and r = fmin b (float x +. 1.) in
+      let i = x - px0 in
+      if r > l then cov.(i) <- cov.(i) +. (r -. l) /. float ss
+    done
+  end
+
+(* An absent mask covers the entire surface. Only clips and masks
+   need a separate coverage buffer. *)
+let[@inline always] coverage mask i =
+  match mask with None -> 1. | Some values -> values.(i)
+
+let fill_edges ~(surf : Bytes.t) ~w ~h ~cmask
     ~clipr:(clipx0, clipy0, clipx1, clipy1)
     (edges : redge list) (evenodd : bool)
-    (paint : float -> float -> color)
-    (paint_a : float) (inv_ctm : mat option) =
-  if edges = [] || paint_a <= 0. then ()
+    (paint : paint) =
+  if edges = [] then ()
   else begin
-    (* device-space bounds of all edges *)
-    let y0e = List.fold_left (fun a e -> fmin a e.re_y0) Float.infinity edges in
-    let y1e = List.fold_left (fun a e -> fmax a e.re_y1) Float.neg_infinity edges in
-    let x0e = List.fold_left (fun a e -> fmin a (fmin e.re_x0 (e.re_x0 +. e.re_dxdy *. (e.re_y1 -. e.re_y0)))) Float.infinity edges in
-    let x1e = List.fold_left (fun a e -> fmax a (fmax e.re_x0 (e.re_x0 +. e.re_dxdy *. (e.re_y1 -. e.re_y0)))) Float.neg_infinity edges in
-    let py0 = max 0 (max clipy0 (ifloor y0e)) in
-    let py1 = min h (min clipy1 (iceil y1e)) in
-    let px0 = max 0 (max clipx0 (ifloor (x0e -. 1.))) in
-    let px1 = min w (min clipx1 (iceil (x1e +. 1.))) in
+    let edges = Array.of_list edges in
+    let x0 = ref Float.infinity and x1 = ref Float.neg_infinity in
+    let y0 = ref Float.infinity and y1 = ref Float.neg_infinity in
+    for i = 0 to Array.length edges - 1 do
+      let e = edges.(i) in
+      let stop = e.re_x0 +. e.re_dxdy *. (e.re_y1 -. e.re_y0) in
+      x0 := fmin !x0 (fmin e.re_x0 stop);
+      x1 := fmax !x1 (fmax e.re_x0 stop);
+      y0 := fmin !y0 e.re_y0;
+      y1 := fmax !y1 e.re_y1
+    done;
+    let py0 = max 0 (max clipy0 (ifloor !y0)) in
+    let py1 = min h (min clipy1 (iceil !y1)) in
+    let px0 = max 0 (max clipx0 (ifloor (!x0 -. 1.))) in
+    let px1 = min w (min clipx1 (iceil (!x1 +. 1.))) in
     if py0 < py1 && px0 < px1 then begin
-      (* bucket edges by covered sub-scanline *)
-      let nsubs = h * ss in
-      let buckets = Array.make (nsubs + 1) [] in
-      List.iter (fun e ->
-          let lo = max 0 (iceil (e.re_y0 *. float ss -. 0.5)) in
-          let hi = min nsubs (iceil (e.re_y1 *. float ss -. 0.5)) in
-          for si = lo to hi - 1 do
-            buckets.(si) <- e :: buckets.(si)
-          done)
-        edges;
-      let cov = Array.make w 0. in
-      let xs = Array.make (List.length edges * 2 + 2) 0. in
-      let ds = Array.make (Array.length xs) 0. in
+      (* Keep active edges in the prefix and unvisited edges in the
+         sorted suffix. A tall edge occupies one slot across all samples. *)
+      Array.sort (fun a b -> Float.compare a.re_y0 b.re_y0) edges;
+      let len = Array.length edges in
+      let active = ref 0 and next = ref 0 in
+      let cov = Array.make (px1 - px0) 0. in
+      let xs = Array.make len 0. and idx = Array.make (min len 32) 0 in
+      let dense = ref [||] in
+      let by_x a b = Float.compare xs.(a) xs.(b) in
       for y = py0 to py1 - 1 do
-        Array.fill cov 0 w 0.;
+        Array.fill cov 0 (Array.length cov) 0.;
         for s = 0 to ss - 1 do
-          let si = y * ss + s in
           let ys = float y +. (float s +. 0.5) /. float ss in
-          (* crossings on this sub-scanline *)
+          while !next < len && edges.(!next).re_y0 <= ys do
+            edges.(!active) <- edges.(!next);
+            incr active;
+            incr next
+          done;
           let nx = ref 0 in
-          List.iter (fun e ->
-              if e.re_y0 <= ys && ys < e.re_y1 then begin
-                xs.(!nx) <- e.re_x0 +. (ys -. e.re_y0) *. e.re_dxdy;
-                ds.(!nx) <- e.re_dir;
-                incr nx
-              end)
-            buckets.(si);
+          for i = 0 to !active - 1 do
+            let e = edges.(i) in
+            if ys < e.re_y1 then begin
+              edges.(!nx) <- e;
+              xs.(!nx) <- e.re_x0 +. (ys -. e.re_y0) *. e.re_dxdy;
+              incr nx
+            end
+          done;
           let n = !nx in
+          active := n;
           if n > 1 then begin
             (* sort by x *)
-            let idx = Array.init n (fun i -> i) in
-            Array.sort (fun a b -> compare xs.(a) xs.(b)) idx;
+            let ordered =
+              if n <= 32 then begin
+                for i = 0 to n - 1 do
+                  idx.(i) <- i
+                done;
+                (* Crossing counts per sub-scanline are small and spatially
+                   coherent. Stable insertion over the reused prefix avoids a
+                   fresh index array for every scanline; equal-x crossings only
+                   bound zero-width runs, so their ordering cannot affect
+                   coverage. *)
+                for i = 1 to n - 1 do
+                  let v = idx.(i) in
+                  let xv = xs.(v) in
+                  let j = ref i in
+                  while !j > 0 && xs.(idx.(!j - 1)) > xv do
+                    idx.(!j) <- idx.(!j - 1);
+                    decr j
+                  done;
+                  idx.(!j) <- v
+                done;
+                idx
+              end
+              else begin
+                if Array.length !dense <> n then dense := Array.init n Fun.id;
+                (* Dense paths often retain the previous crossing order. *)
+                let i = ref 1 in
+                while !i < n && by_x !dense.(!i - 1) !dense.(!i) <= 0 do incr i done;
+                if !i < n then Array.sort by_x !dense;
+                !dense
+              end
+            in
             (* build interior runs and add horizontal coverage *)
             let wind = ref 0. and inside = ref false in
             let run_x = ref Float.nan in
-            let add_cov xa xb =
-              (* overlap of [xa,xb] with pixel columns px0..px1 *)
-              let a = fmax xa (float px0) and b = fmin xb (float px1) in
-              if b > a then begin
-                let i0 = max px0 (ifloor a) and i1 = min px1 (iceil b) in
-                for x = i0 to i1 - 1 do
-                  let l = fmax a (float x) and r = fmin b (float x +. 1.) in
-                  if r > l then cov.(x) <- cov.(x) +. (r -. l) /. float ss
-                done
-              end
-            in
             for k = 0 to n - 1 do
-              let x = xs.(idx.(k)) and d = ds.(idx.(k)) in
-              if !inside then add_cov !run_x x;
+              let x = xs.(ordered.(k)) and d = edges.(ordered.(k)).re_dir in
+              if !inside then add_coverage cov px0 px1 !run_x x;
               wind := !wind +. d;
               inside := if evenodd then not !inside else !wind <> 0.;
               if !inside then run_x := x
@@ -1891,21 +1941,16 @@ let fill_edges ~(surf : Bytes.t) ~w ~h ~(cmask : float array)
         (* paint the row *)
         let row = y * (4 * w) in
         for x = px0 to px1 - 1 do
-          let c = cov.(x) in
+          let c = cov.(x - px0) in
           if c > 0. then begin
-            let m = cmask.(y * w + x) in
+            let m = coverage cmask (y * w + x) in
             let ce = c *. m in
             if ce > 0. then begin
-              let ux, uy =
-                match inv_ctm with
-                | Some m -> mat_map m (float x +. 0.5, float y +. 0.5)
-                | None -> (float x +. 0.5, float y +. 0.5)
-              in
-              let (r, g, b, a) = paint ux uy in
-              let at = a *. paint_a in
-              if at > 0. then
-                blend surf (row + 4 * x)
-                  (r *. at, g *. at, b *. at, at) (fmin 1. ce)
+              let i = row + 4 * x and amount = fmin 1. ce in
+              match paint with
+              | Solid (r, g, b, a) -> blend surf i amount r g b a
+              | Gradient (g, inv, opacity) ->
+                  blend_gradient surf i amount g inv opacity (float x +. 0.5) (float y +. 0.5)
             end
           end
         done
@@ -2281,18 +2326,24 @@ let composite ~dst ~src ~w ~h ~alpha =
     end
   done
 
-let extract_alpha ~src ~w ~h =
-  Array.init (w * h) (fun i -> byte_f src (4 * i + 3))
+let[@inline always] mask_value src i alpha_type =
+  if alpha_type then byte_f src (4 * i + 3)
+  else
+    (* The premultiplied channels already include alpha. *)
+    let b = byte_f src (4 * i) and g = byte_f src (4 * i + 1)
+    and r = byte_f src (4 * i + 2) in
+    0.2126 *. r +. 0.7152 *. g +. 0.0722 *. b
 
-let extract_mask ~src ~w ~h ~alpha_type =
-  Array.init (w * h) (fun i ->
-      let a = byte_f src (4 * i + 3) in
-      if alpha_type then a
-      else begin
-        (* luminance of the premultiplied color ≈ premul-weighted luma *)
-        let b = byte_f src (4 * i) and g = byte_f src (4 * i + 1) and r = byte_f src (4 * i + 2) in
-        (0.2126 *. r +. 0.7152 *. g +. 0.0722 *. b) (* already includes alpha *)
-      end)
+let combine_mask parent src ~w ~h ~alpha_type (x0, y0, x1, y1) =
+  let values = Array.make (w * h) 0. in
+  if x0 < x1 && y0 < y1 then
+    for y = y0 to y1 - 1 do
+      for x = x0 to x1 - 1 do
+        let i = y * w + x in
+        values.(i) <- coverage parent i *. mask_value src i alpha_type
+      done
+    done;
+  Some values
 
 (* Recursion guards. *)
 let max_depth = 64
@@ -2328,15 +2379,14 @@ let rec render_elem env ~surf ~cmask ~clipr ~ctm ~pst ~ancs ~depth (e : xml) : u
                  | _ -> ctm2
                in
                let tmp = Bytes.make (4 * env.ew * env.eh) '\000' in
-               let ones = Array.make (env.ew * env.eh) 1. in
                List.iter
-                 (render_elem { env with clipf = None } ~surf:tmp ~cmask:ones
+                 (render_elem { env with clipf = None } ~surf:tmp ~cmask:None
                     ~clipr:(0, 0, env.ew, env.eh)
                     ~ctm:cctm ~pst:(default_style ())
                     ~ancs:[ cpe ] ~depth:(depth + 1))
                  cpe.xkids;
-               let am = extract_alpha ~src:tmp ~w:env.ew ~h:env.eh in
-               Array.mapi (fun i m -> m *. am.(i)) cmask
+               combine_mask cmask tmp ~w:env.ew ~h:env.eh ~alpha_type:true
+                 (0, 0, env.ew, env.eh)
              | _ -> cmask)
         in
         let cmask2 =
@@ -2377,9 +2427,8 @@ let rec render_elem env ~surf ~cmask ~clipr ~ctm ~pst ~ancs ~depth (e : xml) : u
                  | _ -> ctm2
                in
                let tmp = Bytes.make (4 * env.ew * env.eh) '\000' in
-               let ones = Array.make (env.ew * env.eh) 1. in
                List.iter
-                 (render_elem { env with clipf = None } ~surf:tmp ~cmask:ones
+                 (render_elem { env with clipf = None } ~surf:tmp ~cmask:None
                     ~clipr:(0, 0, env.ew, env.eh)
                     ~ctm:cctm ~pst:(default_style ())
                     ~ancs:[ me ] ~depth:(depth + 1))
@@ -2389,8 +2438,6 @@ let rec render_elem env ~surf ~cmask ~clipr ~ctm ~pst ~ancs ~depth (e : xml) : u
                  | Some v -> lower (trim v) = "alpha"
                  | None -> false
                in
-               let mv = extract_mask ~src:tmp ~w:env.ew ~h:env.eh
-                          ~alpha_type in
                (* region rect: outside it the mask is transparent *)
                let corners =
                  [ (rx, ry); (rx +. rw, ry); (rx, ry +. rh);
@@ -2406,11 +2453,8 @@ let rec render_elem env ~surf ~cmask ~clipr ~ctm ~pst ~ancs ~depth (e : xml) : u
                in
                let rx0 = max 0 (ifloor dx0) and rx1 = min env.ew (iceil dx1) in
                let ry0 = max 0 (ifloor dy0) and ry1 = min env.eh (iceil dy1) in
-               Array.init (env.ew * env.eh) (fun i ->
-                   let y = i / env.ew and x = i mod env.ew in
-                   if x >= rx0 && x < rx1 && y >= ry0 && y < ry1
-                   then cmask.(i) *. mv.(i)
-                   else 0.)
+               combine_mask cmask tmp ~w:env.ew ~h:env.eh ~alpha_type
+                 (rx0, ry0, rx1, ry1)
              | _ -> cmask2)
         in
         (* group opacity / all element dispatch *)
@@ -2464,25 +2508,26 @@ and draw_shape env ~surf ~cmask ~clipr ~ctm ~st (e : xml) : unit =
     else begin
       let bb = polys_bbox polys in
       let inv = mat_inv ctm in
-      let resolve ps =
+      let resolve ps opacity =
         match inv with
         | None -> None
-        | Some _ -> paint_fn env.d env.d.rules ~pct:env.pct ~bb
-                      ~color:st.st_color ps
+        | Some _ when opacity <= 0. -> None
+        | Some m -> resolve_paint env.d env.d.rules ~pct:env.pct ~bb
+                      ~color:st.st_color ~opacity m ps
       in
       (* fill *)
-      (match resolve st.st_fill with
+      (match resolve st.st_fill st.st_fill_a with
        | Some paint ->
          let edges =
            List.concat_map
              (fun p -> redges_of_poly_root_clipped p.pts ctm env.clipf) polys
          in
          fill_edges ~surf ~w:env.ew ~h:env.eh ~cmask ~clipr
-           edges (st.st_fill_rule = `Evenodd) paint st.st_fill_a inv
+           edges (st.st_fill_rule = `Evenodd) paint
        | None -> ());
       (* stroke *)
       if st.st_stroke_w > 0. then begin
-        match resolve st.st_stroke with
+        match resolve st.st_stroke st.st_stroke_a with
         | Some paint ->
           let pat =
             let n = Array.length st.st_dash in
@@ -2518,7 +2563,7 @@ and draw_shape env ~surf ~cmask ~clipr ~ctm ~st (e : xml) : unit =
               (List.map Array.of_list stroke_polys)
           in
           fill_edges ~surf ~w:env.ew ~h:env.eh ~cmask ~clipr
-            edges false paint st.st_stroke_a inv
+            edges false paint
         | None -> ()
       end
     end
@@ -2657,13 +2702,12 @@ let rasterize doc ~w ~h : Bytes.t =
         in
         mat_id, (0, 0, clip_dimension w vw, clip_dimension h vh)
     in
-    let cmask = Array.make (w * h) 1. in
     let root = doc.root in
     let st = style_of doc.rules ~parent:(default_style ()) [] root env.pct in
     if st.st_display && st.st_visible then begin
       (* the root svg clips to its viewport *)
       List.iter
-        (render_elem env ~surf ~cmask ~clipr:root_clip
+        (render_elem env ~surf ~cmask:None ~clipr:root_clip
            ~ctm ~pst:st ~ancs:[ root ] ~depth:0)
         root.xkids
     end;
@@ -2673,13 +2717,13 @@ let rasterize doc ~w ~h : Bytes.t =
 let to_scene_image ~w ~h (pix : Bytes.t) : Lui_scene.image =
   let n = w * h * 4 in
   let out = Bytes.make n '\000' in
-  let src = Bytes.sub pix 0 (min n (Bytes.length pix)) in
-  for i = 0 to (Bytes.length src / 4) - 1 do
+  let pixels = min n (Bytes.length pix) / 4 in
+  for i = 0 to pixels - 1 do
     let o = 4 * i in
-    Bytes.set out o (Bytes.get src (o + 2));
-    Bytes.set out (o + 1) (Bytes.get src (o + 1));
-    Bytes.set out (o + 2) (Bytes.get src o);
-    Bytes.set out (o + 3) (Bytes.get src (o + 3))
+    Bytes.set out o (Bytes.get pix (o + 2));
+    Bytes.set out (o + 1) (Bytes.get pix (o + 1));
+    Bytes.set out (o + 2) (Bytes.get pix o);
+    Bytes.set out (o + 3) (Bytes.get pix (o + 3))
   done;
   Lui_scene.new_image ~w ~h out
 
