@@ -149,7 +149,7 @@ let advance clock ms =
   clock.host_offset <- Option.map (fun offset -> offset -. ms) clock.host_offset;
   fire_through clock (clock.current +. ms)
 
-let settle ?(limit = 10_000) clock =
+let settle ?(limit = 10_000) ?(step = fun () -> ()) clock =
   let rec loop fired =
     match next_deadline clock with
     | None -> fired
@@ -157,7 +157,11 @@ let settle ?(limit = 10_000) clock =
       failwith
         (Printf.sprintf "Lui_clock.settle: more than %d timers fired" limit)
     | Some deadline ->
-      loop (fired + advance clock (Float.max 0. (deadline -. clock.current)))
+      let fired_now =
+        advance clock (Float.max 0. (deadline -. clock.current))
+      in
+      step ();
+      loop (fired + fired_now)
   in
   loop 0
 

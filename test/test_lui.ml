@@ -6480,7 +6480,7 @@ let test_actions () =
     Alcotest.(check int) "presses reach the reducer" 2
       (Drive.Session.read_model session).Model.count;
     ok "the view followed"
-      (agent (op "find" ~fields:[ ("selector", "text:count=2") ]));
+      (agent (op "find" ~fields:[ ("selector", "text:count=3") ]));
     ok "type"
       (agent
          (op "type" ~fields:[ ("selector", "kind:text-field&prop:placeholder=What*"); ("text", "Write tests") ]));
@@ -6543,7 +6543,13 @@ let test_extension_float_events_accept_whole_numbers () =
    agent debugging non-reproducible while still appearing to answer queries. *)
 let test_session_evidence_and_replay () =
   let timed_counter_view context model_source send =
-    ignore (Lui_ui.after context 100. (fun () -> ignore (send `Increment)));
+    let timer = ref None in
+    timer :=
+      Some
+        (Lui_ui.every context 100. (fun () ->
+           ignore (send `Increment);
+           if Signal.sample model_source >= 2 then
+             Option.iter Lui_clock.cancel !timer));
     counter_view context model_source send
   in
   let session =
@@ -6558,18 +6564,18 @@ let test_session_evidence_and_replay () =
     ok "checkpoint" (agent (op "checkpoint"));
     ok "journaled press"
       (agent (op "press" ~fields:[ ("selector", "kind:button&text:Increment") ]));
-    let advanced =
+    let settled =
       agent
         (request
-           [ ("op", "\"clock\""); ("action", "\"advance\""); ("ms", "100") ])
+           [ ("op", "\"clock\""); ("action", "\"settle\"") ])
     in
-    check_contains "the timer fired through clock control" advanced "\"fired\":1";
-    Alcotest.(check int) "reducer reached the replayed state" 2
+    check_contains "settle publishes progress between deadlines" settled "\"fired\":2";
+    Alcotest.(check int) "reducer reached the replayed state" 3
       (Drive.Session.read_model session);
     let journal = agent (op "journal") in
     check_contains "journal records input order" journal "\"sequence\":1";
     check_contains "journal records provenance nodes" journal "\"patchNodes\":[";
-    let why = agent (op "why" ~fields:[ ("selector", "text:count=2") ]) in
+    let why = agent (op "why" ~fields:[ ("selector", "text:count=3") ]) in
     check_contains "why names the causing input" why "\"op\":\"press\"";
     check_contains "why names the clock step" why "\"op\":\"clock\"";
     check_contains "why carries generation evidence" why "\"generationAfter\":";
@@ -6583,8 +6589,8 @@ let test_session_evidence_and_replay () =
     check_contains "replay reconstructs the checkpoint" replay "\"checkpointMatches\":true";
     check_contains "replay converges to the same tree" replay "\"matches\":true";
     ok "the live tree is not mutated by shadow replay"
-      (agent (op "find" ~fields:[ ("selector", "text:count=2") ]));
-    Alcotest.(check int) "shadow replay leaves the live model intact" 2
+      (agent (op "find" ~fields:[ ("selector", "text:count=3") ]));
+    Alcotest.(check int) "shadow replay leaves the live model intact" 3
       (Drive.Session.read_model session);
     ignore (Lui_app.send session.Drive.Session.app `Increment);
     ignore (Lui_app.flush session.Drive.Session.app);

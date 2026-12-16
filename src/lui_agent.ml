@@ -668,7 +668,8 @@ let execute_clock target = function
     Lui_clock.resume (require_clock target);
     0
   | Clock_advance ms -> Lui_clock.advance (require_clock target) ms
-  | Clock_settle limit -> Lui_clock.settle ~limit (require_clock target)
+  | Clock_settle limit ->
+    Lui_clock.settle ~limit ~step:target.flush (require_clock target)
 
 let add_clock_state target buffer =
   let clock = require_clock target in

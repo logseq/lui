@@ -30,6 +30,8 @@ a non-reloadable reducer application against a supplied backend. It is intended
 for controlled replay and test tooling. Reloadable applications currently
 return `None`. `Lui_agent.target` also gained session-state fields; construct
 targets with `Lui_agent.app_target` rather than filling the record directly.
+`Lui_clock.settle` gained the additive optional `~step` callback so callers
+can publish timer effects between deadlines; existing callers are unchanged.
 
 ### Semantic node-kind contract
 
