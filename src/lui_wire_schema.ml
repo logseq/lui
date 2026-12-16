@@ -468,6 +468,143 @@ let all_properties = [ TextValue; Enabled; Gap; MainAlignment; CrossAlignment; G
 
 let property_web_only property = List.mem property [ ShrinkValue ]
 
+type semantic_role =
+  | SemanticGroup
+  | SemanticText
+  | SemanticHeading
+  | SemanticButton
+  | SemanticSwitch
+  | SemanticCheckbox
+  | SemanticRadio
+  | SemanticRadioGroup
+  | SemanticSlider
+  | SemanticSpinButton
+  | SemanticTextInput
+  | SemanticSearchInput
+  | SemanticProgress
+  | SemanticSeparator
+  | SemanticList
+  | SemanticListItem
+  | SemanticCombobox
+  | SemanticTabGroup
+  | SemanticTab
+  | SemanticMenu
+  | SemanticMenuItem
+  | SemanticImage
+  | SemanticTable
+  | SemanticTableRow
+  | SemanticTableCell
+  | SemanticTree
+  | SemanticDialog
+  | SemanticAlert
+  | SemanticTooltip
+  | SemanticStatus
+  | SemanticToolbar
+  | SemanticNavigation
+  | SemanticLink
+  | SemanticCustom
+
+type node_semantics = {
+  semantic_role : semantic_role;
+  semantic_interactive : bool;
+  semantic_focusable : bool;
+  semantic_text_input : bool;
+  semantic_scroll_container : bool;
+  semantic_requires_accessible_name : bool;
+  semantic_layout_only : bool;
+}
+
+let node_semantics kind =
+  match kind with
+  | Root -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Row -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = true }
+  | Column -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = true }
+  | Grid -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = true }
+  | Stack -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = true }
+  | EdgeInset -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = true }
+  | Overlay -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = true }
+  | ViewThatFits -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = true }
+  | Panel -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Card -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Alert -> { semantic_role = SemanticAlert; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Bubble -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Box -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = true }
+  | Text -> { semantic_role = SemanticText; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Heading -> { semantic_role = SemanticHeading; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Paragraph -> { semantic_role = SemanticText; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Label -> { semantic_role = SemanticText; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Button -> { semantic_role = SemanticButton; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | ToggleButton -> { semantic_role = SemanticButton; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Toggle -> { semantic_role = SemanticSwitch; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | RadioGroup -> { semantic_role = SemanticRadioGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Radio -> { semantic_role = SemanticRadio; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Slider -> { semantic_role = SemanticSlider; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | NumberStepper -> { semantic_role = SemanticSpinButton; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | TextField -> { semantic_role = SemanticTextInput; semantic_interactive = true; semantic_focusable = true; semantic_text_input = true; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | SecureField -> { semantic_role = SemanticTextInput; semantic_interactive = true; semantic_focusable = true; semantic_text_input = true; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Input -> { semantic_role = SemanticTextInput; semantic_interactive = true; semantic_focusable = true; semantic_text_input = true; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | SearchField -> { semantic_role = SemanticSearchInput; semantic_interactive = true; semantic_focusable = true; semantic_text_input = true; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Textarea -> { semantic_role = SemanticTextInput; semantic_interactive = true; semantic_focusable = true; semantic_text_input = true; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Checkbox -> { semantic_role = SemanticCheckbox; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | SwitchControl -> { semantic_role = SemanticSwitch; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Progress -> { semantic_role = SemanticProgress; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Paint -> { semantic_role = SemanticCustom; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Divider -> { semantic_role = SemanticSeparator; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Scroll -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = true; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | ListContainer -> { semantic_role = SemanticList; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = true; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | VirtualList -> { semantic_role = SemanticList; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = true; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Tabs -> { semantic_role = SemanticTabGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | BottomTabs -> { semantic_role = SemanticTabGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | BottomTab -> { semantic_role = SemanticTab; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | ButtonGroup -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | ToggleGroup -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Spacer -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = true }
+  | Spinner -> { semantic_role = SemanticProgress; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Icon -> { semantic_role = SemanticImage; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Select -> { semantic_role = SemanticCombobox; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Combobox -> { semantic_role = SemanticCombobox; semantic_interactive = true; semantic_focusable = true; semantic_text_input = true; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | DropdownMenu -> { semantic_role = SemanticMenu; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | ContextMenu -> { semantic_role = SemanticMenu; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | MenuItem -> { semantic_role = SemanticMenuItem; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | MenuTrigger -> { semantic_role = SemanticButton; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | ListItem -> { semantic_role = SemanticListItem; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Avatar -> { semantic_role = SemanticImage; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Image -> { semantic_role = SemanticImage; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | MediaSurface -> { semantic_role = SemanticCustom; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Stepper -> { semantic_role = SemanticList; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Step -> { semantic_role = SemanticListItem; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Timeline -> { semantic_role = SemanticList; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | TimelineItem -> { semantic_role = SemanticListItem; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | InputGroup -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | InputGroupActions -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = true }
+  | Breadcrumb -> { semantic_role = SemanticNavigation; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Pagination -> { semantic_role = SemanticNavigation; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Accordion -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Table -> { semantic_role = SemanticTable; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | TableRow -> { semantic_role = SemanticTableRow; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | TableCell -> { semantic_role = SemanticTableCell; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Tree -> { semantic_role = SemanticTree; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Resizable -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = true }
+  | Split -> { semantic_role = SemanticSeparator; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Dialog -> { semantic_role = SemanticDialog; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Drawer -> { semantic_role = SemanticDialog; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Sheet -> { semantic_role = SemanticDialog; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Tooltip -> { semantic_role = SemanticTooltip; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Toast -> { semantic_role = SemanticStatus; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Toolbar -> { semantic_role = SemanticToolbar; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | StatusBar -> { semantic_role = SemanticStatus; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | ListSection -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | ListSectionHeader -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | ListSectionFooter -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | SwipeActions -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | SwipeAction -> { semantic_role = SemanticButton; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | FilePicker -> { semantic_role = SemanticButton; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | Kbd -> { semantic_role = SemanticText; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Link -> { semantic_role = SemanticLink; semantic_interactive = true; semantic_focusable = true; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+  | FileImage -> { semantic_role = SemanticImage; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | FilePreview -> { semantic_role = SemanticGroup; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = false; semantic_layout_only = false }
+  | Popover -> { semantic_role = SemanticDialog; semantic_interactive = false; semantic_focusable = false; semantic_text_input = false; semantic_scroll_container = false; semantic_requires_accessible_name = true; semantic_layout_only = false }
+
 
 type view_value =
   | ViewString | ViewBool | ViewInt | ViewFloat

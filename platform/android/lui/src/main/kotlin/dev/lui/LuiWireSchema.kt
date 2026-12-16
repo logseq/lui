@@ -99,6 +99,146 @@ enum class LuiNodeKind(val wireName: String, val isContainer: Boolean) {
     }
 }
 
+enum class LuiSemanticRole(val wireName: String) {
+    group("group"),
+    text("text"),
+    heading("heading"),
+    button("button"),
+    switch("switch"),
+    checkbox("checkbox"),
+    radio("radio"),
+    radioGroup("radio-group"),
+    slider("slider"),
+    spinButton("spin-button"),
+    textInput("text-input"),
+    searchInput("search-input"),
+    progress("progress"),
+    separator("separator"),
+    list("list"),
+    listItem("list-item"),
+    combobox("combobox"),
+    tabGroup("tab-group"),
+    tab("tab"),
+    menu("menu"),
+    menuItem("menu-item"),
+    image("image"),
+    table("table"),
+    tableRow("table-row"),
+    tableCell("table-cell"),
+    tree("tree"),
+    dialog("dialog"),
+    alert("alert"),
+    tooltip("tooltip"),
+    status("status"),
+    toolbar("toolbar"),
+    navigation("navigation"),
+    link("link"),
+    custom("custom"),
+    ;
+}
+
+data class LuiNodeSemantics(
+    val role: LuiSemanticRole,
+    val interactive: Boolean,
+    val focusable: Boolean,
+    val textInput: Boolean,
+    val scrollContainer: Boolean,
+    val requiresAccessibleName: Boolean,
+    val layoutOnly: Boolean,
+)
+
+val LuiNodeKind.semantics: LuiNodeSemantics
+    get() = when (this) {
+        LuiNodeKind.root -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.row -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, true)
+        LuiNodeKind.column -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, true)
+        LuiNodeKind.grid -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, true)
+        LuiNodeKind.stack -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, true)
+        LuiNodeKind.edgeInset -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, true)
+        LuiNodeKind.overlay -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, true)
+        LuiNodeKind.viewThatFits -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, true)
+        LuiNodeKind.panel -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.card -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.alert -> LuiNodeSemantics(LuiSemanticRole.alert, false, false, false, false, true, false)
+        LuiNodeKind.bubble -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.box -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, true)
+        LuiNodeKind.text -> LuiNodeSemantics(LuiSemanticRole.text, false, false, false, false, false, false)
+        LuiNodeKind.heading -> LuiNodeSemantics(LuiSemanticRole.heading, false, false, false, false, false, false)
+        LuiNodeKind.paragraph -> LuiNodeSemantics(LuiSemanticRole.text, false, false, false, false, false, false)
+        LuiNodeKind.label -> LuiNodeSemantics(LuiSemanticRole.text, false, false, false, false, false, false)
+        LuiNodeKind.button -> LuiNodeSemantics(LuiSemanticRole.button, true, true, false, false, true, false)
+        LuiNodeKind.toggleButton -> LuiNodeSemantics(LuiSemanticRole.button, true, true, false, false, true, false)
+        LuiNodeKind.toggle -> LuiNodeSemantics(LuiSemanticRole.switch, true, true, false, false, true, false)
+        LuiNodeKind.radioGroup -> LuiNodeSemantics(LuiSemanticRole.radioGroup, false, false, false, false, true, false)
+        LuiNodeKind.radio -> LuiNodeSemantics(LuiSemanticRole.radio, true, true, false, false, true, false)
+        LuiNodeKind.slider -> LuiNodeSemantics(LuiSemanticRole.slider, true, true, false, false, true, false)
+        LuiNodeKind.numberStepper -> LuiNodeSemantics(LuiSemanticRole.spinButton, true, true, false, false, true, false)
+        LuiNodeKind.textField -> LuiNodeSemantics(LuiSemanticRole.textInput, true, true, true, false, true, false)
+        LuiNodeKind.secureField -> LuiNodeSemantics(LuiSemanticRole.textInput, true, true, true, false, true, false)
+        LuiNodeKind.input -> LuiNodeSemantics(LuiSemanticRole.textInput, true, true, true, false, true, false)
+        LuiNodeKind.searchField -> LuiNodeSemantics(LuiSemanticRole.searchInput, true, true, true, false, true, false)
+        LuiNodeKind.textarea -> LuiNodeSemantics(LuiSemanticRole.textInput, true, true, true, false, true, false)
+        LuiNodeKind.checkbox -> LuiNodeSemantics(LuiSemanticRole.checkbox, true, true, false, false, true, false)
+        LuiNodeKind.switchControl -> LuiNodeSemantics(LuiSemanticRole.switch, true, true, false, false, true, false)
+        LuiNodeKind.progress -> LuiNodeSemantics(LuiSemanticRole.progress, false, false, false, false, false, false)
+        LuiNodeKind.paint -> LuiNodeSemantics(LuiSemanticRole.custom, false, false, false, false, false, false)
+        LuiNodeKind.divider -> LuiNodeSemantics(LuiSemanticRole.separator, false, false, false, false, false, false)
+        LuiNodeKind.scroll -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, true, false, false)
+        LuiNodeKind.list -> LuiNodeSemantics(LuiSemanticRole.list, false, false, false, true, false, false)
+        LuiNodeKind.virtualList -> LuiNodeSemantics(LuiSemanticRole.list, false, false, false, true, false, false)
+        LuiNodeKind.tabs -> LuiNodeSemantics(LuiSemanticRole.tabGroup, false, false, false, false, false, false)
+        LuiNodeKind.bottomTabs -> LuiNodeSemantics(LuiSemanticRole.tabGroup, false, false, false, false, false, false)
+        LuiNodeKind.bottomTab -> LuiNodeSemantics(LuiSemanticRole.tab, true, true, false, false, true, false)
+        LuiNodeKind.buttonGroup -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.toggleGroup -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.spacer -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, true)
+        LuiNodeKind.spinner -> LuiNodeSemantics(LuiSemanticRole.progress, false, false, false, false, false, false)
+        LuiNodeKind.icon -> LuiNodeSemantics(LuiSemanticRole.image, false, false, false, false, false, false)
+        LuiNodeKind.select -> LuiNodeSemantics(LuiSemanticRole.combobox, true, true, false, false, true, false)
+        LuiNodeKind.combobox -> LuiNodeSemantics(LuiSemanticRole.combobox, true, true, true, false, true, false)
+        LuiNodeKind.dropdownMenu -> LuiNodeSemantics(LuiSemanticRole.menu, false, false, false, false, false, false)
+        LuiNodeKind.contextMenu -> LuiNodeSemantics(LuiSemanticRole.menu, false, false, false, false, false, false)
+        LuiNodeKind.menuItem -> LuiNodeSemantics(LuiSemanticRole.menuItem, true, true, false, false, true, false)
+        LuiNodeKind.menuTrigger -> LuiNodeSemantics(LuiSemanticRole.button, true, true, false, false, true, false)
+        LuiNodeKind.listItem -> LuiNodeSemantics(LuiSemanticRole.listItem, false, false, false, false, false, false)
+        LuiNodeKind.avatar -> LuiNodeSemantics(LuiSemanticRole.image, false, false, false, false, false, false)
+        LuiNodeKind.image -> LuiNodeSemantics(LuiSemanticRole.image, false, false, false, false, false, false)
+        LuiNodeKind.mediaSurface -> LuiNodeSemantics(LuiSemanticRole.custom, false, false, false, false, false, false)
+        LuiNodeKind.stepper -> LuiNodeSemantics(LuiSemanticRole.list, false, false, false, false, false, false)
+        LuiNodeKind.step -> LuiNodeSemantics(LuiSemanticRole.listItem, false, false, false, false, false, false)
+        LuiNodeKind.timeline -> LuiNodeSemantics(LuiSemanticRole.list, false, false, false, false, false, false)
+        LuiNodeKind.timelineItem -> LuiNodeSemantics(LuiSemanticRole.listItem, false, false, false, false, false, false)
+        LuiNodeKind.inputGroup -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.inputGroupActions -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, true)
+        LuiNodeKind.breadcrumb -> LuiNodeSemantics(LuiSemanticRole.navigation, false, false, false, false, false, false)
+        LuiNodeKind.pagination -> LuiNodeSemantics(LuiSemanticRole.navigation, false, false, false, false, false, false)
+        LuiNodeKind.accordion -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.table -> LuiNodeSemantics(LuiSemanticRole.table, false, false, false, false, false, false)
+        LuiNodeKind.tableRow -> LuiNodeSemantics(LuiSemanticRole.tableRow, false, false, false, false, false, false)
+        LuiNodeKind.tableCell -> LuiNodeSemantics(LuiSemanticRole.tableCell, false, false, false, false, false, false)
+        LuiNodeKind.tree -> LuiNodeSemantics(LuiSemanticRole.tree, false, false, false, false, false, false)
+        LuiNodeKind.resizable -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, true)
+        LuiNodeKind.split -> LuiNodeSemantics(LuiSemanticRole.separator, true, true, false, false, true, false)
+        LuiNodeKind.dialog -> LuiNodeSemantics(LuiSemanticRole.dialog, false, false, false, false, true, false)
+        LuiNodeKind.drawer -> LuiNodeSemantics(LuiSemanticRole.dialog, false, false, false, false, true, false)
+        LuiNodeKind.sheet -> LuiNodeSemantics(LuiSemanticRole.dialog, false, false, false, false, true, false)
+        LuiNodeKind.tooltip -> LuiNodeSemantics(LuiSemanticRole.tooltip, false, false, false, false, false, false)
+        LuiNodeKind.toast -> LuiNodeSemantics(LuiSemanticRole.status, false, false, false, false, false, false)
+        LuiNodeKind.toolbar -> LuiNodeSemantics(LuiSemanticRole.toolbar, false, false, false, false, false, false)
+        LuiNodeKind.statusBar -> LuiNodeSemantics(LuiSemanticRole.status, false, false, false, false, false, false)
+        LuiNodeKind.listSection -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.listSectionHeader -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.listSectionFooter -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.swipeActions -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.swipeAction -> LuiNodeSemantics(LuiSemanticRole.button, true, true, false, false, true, false)
+        LuiNodeKind.filePicker -> LuiNodeSemantics(LuiSemanticRole.button, true, true, false, false, true, false)
+        LuiNodeKind.kbd -> LuiNodeSemantics(LuiSemanticRole.text, false, false, false, false, false, false)
+        LuiNodeKind.link -> LuiNodeSemantics(LuiSemanticRole.link, true, true, false, false, true, false)
+        LuiNodeKind.fileImage -> LuiNodeSemantics(LuiSemanticRole.image, false, false, false, false, false, false)
+        LuiNodeKind.filePreview -> LuiNodeSemantics(LuiSemanticRole.group, false, false, false, false, false, false)
+        LuiNodeKind.popover -> LuiNodeSemantics(LuiSemanticRole.dialog, false, false, false, false, true, false)
+    }
+
 enum class LuiProperty(val wireName: String) {
     text("text"),
     enabled("enabled"),
