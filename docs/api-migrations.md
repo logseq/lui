@@ -28,11 +28,15 @@ shadow replay verification. `evidence` names the latest batch through
 Existing version-1 clients need no migration; clients using the new operations
 should check `hello`'s `version` and `ops`.
 
+`Lui_app.create_replayable` and `Lui_app.create_replayable_with_extensions`
+are new additive constructors. Use them only when the initial model, reducer
+and view closure can be re-run without mutating or depending on external
+mutable state, hidden process state, wall-clock time, or host navigation.
 `Lui_app.spawn` is a new additive API that creates a fresh independent copy of
-a non-reloadable reducer application against a supplied backend. It is intended
-for controlled replay and test tooling. Reloadable applications currently
-return `None`. `Lui_agent.target` also gained session-state fields; construct
-targets with `Lui_agent.app_target` rather than filling the record directly.
+such a certified non-reloadable reducer application against a supplied backend.
+Uncertified and reloadable applications return `None`.
+`Lui_agent.target` also gained session-state fields; construct targets with
+`Lui_agent.app_target` rather than filling the record directly.
 `Lui_clock.settle` gained the additive optional `~step` callback so callers
 can publish timer effects between deadlines; existing callers are unchanged.
 
@@ -3927,8 +3931,9 @@ The protocol has these parts:
   `evidence` reports runtime flush diagnostics and explicitly keeps visual
   presentation unknown until a host acknowledgement contract exists.
 - **Checkpoints and replay.** Version-2 `checkpoint` stores canonical tree
-  evidence. `replay` constructs a fresh shadow reducer application, replays
-  the journal, and reports whether checkpoint and final trees match. It never
+  evidence. `replay` constructs a fresh shadow reducer application only when
+  that application opted in with `Lui_app.create_replayable`, replays the
+  journal, and reports whether checkpoint and final trees match. It never
   rewinds or mutates the live application.
 
 The new APIs, by layer:

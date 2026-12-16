@@ -66,8 +66,8 @@ let prune_state_scopes state_scopes active =
   Hashtbl.iter (Hashtbl.replace state_scopes) retained;
   true
 
-let rec create_with_extensions ?virtual_rows ?virtual_capabilities backend registry initial_model reducer
-    view =
+let rec create_with_extensions_impl ?virtual_rows ?virtual_capabilities
+    ~certify_closed_replay backend registry initial_model reducer view =
   let scheduler = Signal.scheduler () in
   let application =
     Lui_runtime.create_with_extensions ?virtual_rows ?virtual_capabilities scheduler backend registry
@@ -97,15 +97,33 @@ let rec create_with_extensions ?virtual_rows ?virtual_capabilities backend regis
     app_lifecycle_state = lifecycle;
     app_reload_state = None;
     app_spawn =
-      Some
-        (fun replay_backend ->
-           create_with_extensions ?virtual_rows ?virtual_capabilities
-             replay_backend registry initial_model reducer view);
+      (if certify_closed_replay then
+         Some
+           (fun replay_backend ->
+              create_with_extensions_impl ?virtual_rows ?virtual_capabilities
+                ~certify_closed_replay replay_backend registry initial_model
+                reducer view)
+       else None);
   }
 
+let create_with_extensions ?virtual_rows ?virtual_capabilities backend registry
+    initial_model reducer view =
+  create_with_extensions_impl ?virtual_rows ?virtual_capabilities
+    ~certify_closed_replay:false backend registry initial_model reducer view
+
+let create_replayable_with_extensions ?virtual_rows ?virtual_capabilities backend
+    registry initial_model reducer view =
+  create_with_extensions_impl ?virtual_rows ?virtual_capabilities
+    ~certify_closed_replay:true backend registry initial_model reducer view
+
 let create ?virtual_rows ?virtual_capabilities backend initial_model reducer view =
-  create_with_extensions ?virtual_rows ?virtual_capabilities backend (Lui_extension.registry ()) initial_model
-    reducer view
+  create_with_extensions ?virtual_rows ?virtual_capabilities backend
+    (Lui_extension.registry ()) initial_model reducer view
+
+let create_replayable ?virtual_rows ?virtual_capabilities backend initial_model
+    reducer view =
+  create_replayable_with_extensions ?virtual_rows ?virtual_capabilities backend
+    (Lui_extension.registry ()) initial_model reducer view
 
 let create_reloadable_with_extensions ?virtual_rows ?virtual_capabilities backend registry source_hash
     contract_hash initial_model reducer view =

@@ -19,7 +19,8 @@
     provenance and flush evidence queries, evidence checkpoints, and shadow
     replay. Replay constructs a fresh reducer application against an accepting
     in-memory backend and compares trees; it never rewinds or mutates the live
-    application. *)
+    application. Applications expose that shadow only when created with
+    [Lui_app.create_replayable]. *)
 
 val protocol : string
 val version : int

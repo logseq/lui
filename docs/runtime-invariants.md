@@ -31,7 +31,7 @@ Evidence language is deliberate:
 | asynchronous completion identity | minting subsystem + `Lui_capability` door | the one delivery call named by the subsystem | cancellation, retirement, suspension, or generation advance invalidates it |
 | deterministic application time | `Lui_clock` owned by the runtime/application | host wakeup delay and agent clock control | time moves only through host ticks or explicit advances; pausing excludes host ticks |
 | agent input journal | one `Lui_agent` target/session | `journal` and `why` replies | accepted mutating inputs append in sequence; rejected requests cannot write |
-| replay shadow state | independent spawned reducer application | replay comparison receipt | shadow state cannot write to the live application or host |
+| replay shadow state | independent certified reducer application | replay comparison receipt | shadow state cannot write to the live application or host |
 
 ## Turn laws
 

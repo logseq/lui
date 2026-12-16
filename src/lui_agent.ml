@@ -768,7 +768,9 @@ let run_replay target fields =
   let spawn =
     match target.spawn_shadow with
     | Some spawn -> spawn
-    | None -> reject "this target cannot spawn a replay shadow"
+    | None ->
+      reject
+        "this target does not expose a certified replay shadow; create the app with Lui_app.create_replayable"
   in
   let expected = tree_evidence target.runtime in
   let prefix, suffix =

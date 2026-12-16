@@ -79,20 +79,25 @@ checkpoint evidence. It then re-dispatches the steps after the checkpoint and
 compares the final shadow tree with the live tree captured before replay. The
 reply reports both comparisons.
 
+Replay is explicit opt-in. The application must be created with
+`Lui_app.create_replayable`, certifying that its initial model, reducer and
+view closure do not mutate or depend on external mutable state, hidden process
+state, wall-clock time, or host navigation. Without that certification no
+shadow exists: replaying such a closure could replace live shared references
+with shadow references and corrupt the live application.
+
 Replay does not mutate the live application. This is deliberate: local
 `Signal` scopes own dynamic segments and effect cleanup, while hosts own
 already-presented native state. Rewinding those owners inside a live session
 would violate the ownership rules from ADR 0010. A fresh shadow is the only
 honest first implementation.
 
-Replay is therefore a verification tool for controlled sessions whose initial
-state is reproduced by constructing the same reducer application and whose
-meaningful inputs are present in the agent journal. Actions sent outside the
-agent, external side effects, host-initiated navigation, wall-clock time,
-host-owned live control state, hidden local `Signal` state that does not reach
-the retained tree, and nondeterministic reducers or views can make replay fail;
-that failure is evidence, not a protocol violation. Reloadable applications do
-not expose a shadow copy in this first slice.
+Certification does not make replay omniscient. Actions sent outside the
+agent, host-initiated navigation, host-owned live control state, hidden local
+`Signal` state that does not reach the retained tree, and nondeterminism
+inside a mistakenly certified reducer or view can still make replay diverge;
+that divergence is evidence, not a protocol violation. Reloadable applications
+do not expose a shadow copy in this first slice.
 
 ## Consequences
 
@@ -107,8 +112,8 @@ Positive:
 Negative / cost:
 
 - each shadow replay constructs a separate application and re-runs its inputs;
-- replay can re-run reducer side effects and is therefore appropriate for
-  controlled sessions, not arbitrary production driving;
+- applications must make an explicit purity certification before replay is
+  available;
 - host visual presentation still requires a separate acknowledgement contract.
 
 ## Migration

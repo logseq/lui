@@ -6554,7 +6554,8 @@ let test_session_evidence_and_replay () =
   in
   let session =
     Drive.Session.mount ~profile:(Lui_protocol.generic_profile ())
-      ~initial:0 ~reducer:counter_reducer ~view:timed_counter_view ()
+      ~certify_closed_replay:true ~initial:0 ~reducer:counter_reducer
+      ~view:timed_counter_view ()
   in
   Fun.protect ~finally:(fun () -> Drive.Session.dispose session) (fun () ->
     let target = Lui_agent.app_target ~host:"evidence" session.Drive.Session.app in
@@ -6604,6 +6605,16 @@ let test_session_evidence_and_replay () =
       "\"matches\":false";
     check_contains "the checkpoint itself still reconstructs" divergent_replay
       "\"checkpointMatches\":true")
+
+(* TEST DECISION: KEEP — protects the replay safety admission door. Replay
+   re-runs reducer and view code, so an application must explicitly certify
+   closed reducer/view behavior before a shadow can be spawned. *)
+let test_replay_requires_closed_certification () =
+  with_gallery (fun _session agent ->
+    ok "checkpoint" (agent (op "checkpoint"));
+    let replay = agent (request [ ("op", "\"replay\""); ("id", "1") ]) in
+    refused "uncertified apps cannot replay" replay;
+    check_contains "the refusal names certification" replay "certified replay")
 
 (* TEST DECISION: KEEP — protects provenance for keyed row moves. A moved row
    keeps its identity and properties, so only position-aware fingerprints can
@@ -6721,6 +6732,7 @@ let tests =
     Alcotest.test_case "extension whole float events" `Quick
       test_extension_float_events_accept_whole_numbers;
     Alcotest.test_case "session evidence checkpoints and replay" `Quick test_session_evidence_and_replay;
+    Alcotest.test_case "replay requires closed certification" `Quick test_replay_requires_closed_certification;
     Alcotest.test_case "why includes moved rows" `Quick test_why_includes_moved_rows;
     Alcotest.test_case "rejected requests change nothing" `Quick test_rejections_change_nothing;
     Alcotest.test_case "selectors match Drive's" `Quick test_selector_parity;
