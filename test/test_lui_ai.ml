@@ -350,6 +350,26 @@ let test_reach_top_hook () =
   Alcotest.(check int) "top edge fires on rising edge only" 2 !reached;
   drive_dispose s
 
+let test_first_visible_row_reaches_top_when_unpinned () =
+  let reached = ref 0 in
+  let view _ctx model_s _send =
+    Lui_ai.Transcript.transcript ~messages:model_s
+      ~on_reach_top:(fun () -> incr reached) () in
+  let s = drive_mount ~initial:[ assistant "a1" "x"; assistant "a2" "x" ] ~view in
+  let list_el = container_node s in
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 1));
+  Alcotest.(check int) "initial pinned range does not load history" 0 !reached;
+  send_event s (ScrollEdges (list_el.Drive.Model.id, false, false));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 0));
+  Alcotest.(check int) "empty range is not the first row" 0 !reached;
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 1));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 1));
+  Alcotest.(check int) "first visible row fires once while unpinned" 1 !reached;
+  send_event s (VisibleRange (list_el.Drive.Model.id, 1, 2));
+  send_event s (VisibleRange (list_el.Drive.Model.id, 0, 1));
+  Alcotest.(check int) "leaving and returning to the first row fires again" 2 !reached;
+  drive_dispose s
+
 let test_prepended_history_restores_top_anchor () =
   let items =
     tool_item "m0" `completed
@@ -793,6 +813,8 @@ let tests =
         Alcotest.test_case "long transcript append follows" `Quick
           test_follow_survives_long_transcript_append;
         Alcotest.test_case "reach-top hook" `Quick test_reach_top_hook;
+        Alcotest.test_case "first visible row reaches top when unpinned" `Quick
+          test_first_visible_row_reaches_top_when_unpinned;
         Alcotest.test_case "prepended history restores top anchor" `Quick
           test_prepended_history_restores_top_anchor;
         Alcotest.test_case "host-driven viewport" `Quick

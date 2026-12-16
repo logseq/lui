@@ -378,15 +378,20 @@ let scroll_state context viewport =
 
 let on_visible_range_of pinned at_top on_reach_top
     (ev : visible_range) =
+  let reach_top () =
+    if not (Signal.get_state at_top) then begin
+      Signal.set at_top true;
+      Option.iter (fun f -> f ()) on_reach_top
+    end
+  in
   match ev with
   | Edges { at_start = top; at_end = bottom } ->
       Signal.set pinned bottom;
-      if top && not (Signal.get_state at_top) then begin
-        Signal.set at_top true;
-        Option.iter (fun f -> f ()) on_reach_top
-      end
-      else if not top then Signal.set at_top false
-  | _ -> ()
+      if top then reach_top ()
+      else Signal.set at_top false
+  | Range { first; last } ->
+      if first = 0 && last > first && not (Signal.get_state pinned) then reach_top ()
+      else if first <> 0 then Signal.set at_top false
 
 let jump_pill pinned rows_s scroll_to scroll_animated : t =
   let jump_now _ =

@@ -5995,3 +5995,12 @@ scroll back to the previous first row. Applications that previously accepted
 the visual jump caused by prepending do not need a source migration; custom
 transcript implementations can use `scroll_anchor_signal` for the same
 behavior.
+
+`on_reach_top` now also fires when the first transcript row becomes visible
+after the user has left the bottom-follow state, rather than waiting for the
+exact geometric top edge. This starts history paging shortly before the edge
+on platforms that report visible row ranges. Initial visible-range reports are
+still suppressed while the transcript is bottom-pinned, so opening a bottom-
+anchored transcript does not recursively load history. Applications that
+implement `on_reach_top` should keep the callback idempotent; they do not need
+a source migration.
