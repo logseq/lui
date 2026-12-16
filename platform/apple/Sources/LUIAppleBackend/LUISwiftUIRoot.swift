@@ -7987,8 +7987,8 @@ private struct LUIListView: View {
             positions.append(index)
         }
         let range = positions.isEmpty
-            ? (0, 0)
-            : (positions.min() ?? 0, (positions.max() ?? 0) + 1)
+            ? (0, -1)
+            : (positions.min() ?? 0, positions.max() ?? 0)
         if let previous = lastEmittedRange, previous == range { return }
         lastEmittedRange = range
         backend.performVisibleRange(

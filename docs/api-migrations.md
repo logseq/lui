@@ -6004,3 +6004,9 @@ still suppressed while the transcript is bottom-pinned, so opening a bottom-
 anchored transcript does not recursively load history. Applications that
 implement `on_reach_top` should keep the callback idempotent; they do not need
 a source migration.
+
+Ordinary Apple `list` surfaces now report `VisibleRange` with the documented
+inclusive `first`/`last` indices and `(0, -1)` for an empty viewport, matching
+Apple `virtual_list`, Android and web. This corrects the previous ordinary-list
+off-by-one/empty encoding; applications that added a host-specific workaround
+for ordinary Apple lists should remove it. No OCaml source migration is needed.
