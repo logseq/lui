@@ -6452,11 +6452,11 @@ let test_hello () =
   with_gallery (fun _session agent ->
     let reply = agent (op "hello") in
     ok "hello" reply;
-    check_contains "protocol" reply "\"protocol\":\"lui-agent\",\"version\":1";
+    check_contains "protocol" reply "\"protocol\":\"lui-agent\",\"version\":2";
     check_contains "host" reply "\"host\":\"test\"";
     List.iter
       (fun name -> check_contains "advertised op" reply (Lui_wire.quoted name))
-      Lui_agent.operations)
+      (List.filter (fun name -> name <> "replay") Lui_agent.operations))
 
 let test_queries () =
   with_gallery (fun _session agent ->
@@ -6480,7 +6480,7 @@ let test_actions () =
     Alcotest.(check int) "presses reach the reducer" 2
       (Drive.Session.read_model session).Model.count;
     ok "the view followed"
-      (agent (op "find" ~fields:[ ("selector", "text:count=2") ]));
+      (agent (op "find" ~fields:[ ("selector", "text:count=3") ]));
     ok "type"
       (agent
          (op "type" ~fields:[ ("selector", "kind:text-field&prop:placeholder=What*"); ("text", "Write tests") ]));
@@ -6536,6 +6536,126 @@ let test_extension_float_events_accept_whole_numbers () =
       (Some 1.)
       (match !received with Some (FloatValue value) -> Some value | _ -> None))
 
+
+(* TEST DECISION: KEEP — protects the stable agent-session evidence and replay
+   contract across reducer state, retained runtime state, deterministic time,
+   provenance and applied-generation receipts. A regression here would make
+   agent debugging non-reproducible while still appearing to answer queries. *)
+let test_session_evidence_and_replay () =
+  let timed_counter_view context model_source send =
+    let timer = ref None in
+    timer :=
+      Some
+        (Lui_ui.every context 100. (fun () ->
+           ignore (send `Increment);
+           if Signal.sample model_source >= 2 then
+             Option.iter Lui_clock.cancel !timer));
+    counter_view context model_source send
+  in
+  let session =
+    Drive.Session.mount ~profile:(Lui_protocol.generic_profile ())
+      ~certify_closed_replay:true ~initial:0 ~reducer:counter_reducer
+      ~view:timed_counter_view ()
+  in
+  Fun.protect ~finally:(fun () -> Drive.Session.dispose session) (fun () ->
+    let target = Lui_agent.app_target ~host:"evidence" session.Drive.Session.app in
+    let agent = Lui_agent.handle target in
+    ignore (Lui_clock.tick (Lui_app.clock session.Drive.Session.app) ~now:10_000.);
+    ignore (Lui_clock.tick (Lui_app.clock session.Drive.Session.app) ~now:10_100.);
+    ignore (Lui_app.flush session.Drive.Session.app);
+    check_contains "certified hello advertises replay"
+      (agent (op "hello")) "\"replay\"";
+    ok "checkpoint before the first journaled step" (agent (op "checkpoint"));
+    ignore (Lui_clock.tick (Lui_app.clock session.Drive.Session.app) ~now:10_200.);
+    ignore (Lui_app.flush session.Drive.Session.app);
+    ok "pause after checkpoint"
+      (agent (op "clock" ~fields:[ ("action", "pause") ]));
+    ok "journaled press"
+      (agent (op "press" ~fields:[ ("selector", "kind:button&text:Increment") ]));
+    let settled =
+      agent
+        (request
+           [ ("op", "\"clock\""); ("action", "\"settle\"") ])
+    in
+    check_contains "settle publishes progress between deadlines" settled "\"fired\":1";
+    Alcotest.(check int) "reducer reached the replayed state" 4
+      (Drive.Session.read_model session);
+    let journal = agent (op "journal") in
+    check_contains "journal records input order" journal "\"sequence\":1";
+    check_contains "journal records provenance nodes" journal "\"patchNodes\":[";
+    let why = agent (op "why" ~fields:[ ("selector", "text:count=4") ]) in
+    check_contains "why names the causing input" why "\"op\":\"press\"";
+    check_contains "why names the clock step" why "\"op\":\"clock\"";
+    check_contains "why carries generation evidence" why "\"generationAfter\":";
+    let evidence = agent (op "evidence") in
+    check_contains "evidence keeps the preceding batch status" evidence "\"status\":\"applied\"";
+    check_contains "evidence keeps the preceding batch size" evidence "\"operationCount\":1";
+    check_contains "evidence still exposes the query flush" evidence "\"flushStatus\":\"no-batch\"";
+    check_contains "evidence reports the last applied batch" evidence "\"lastAppliedOperationCount\":";
+    check_contains "presentation stays honestly unknown" evidence "\"presentation\":\"unknown\"";
+    let replay =
+      agent
+        (request [ ("op", "\"replay\""); ("id", "1") ])
+    in
+    check_contains "replay reconstructs the checkpoint" replay "\"checkpointMatches\":true";
+    check_contains "replay converges to the same tree" replay "\"matches\":true";
+    let live = agent (op "find" ~fields:[ ("selector", "text:count=4") ]) in
+    check_contains "the live tree is not mutated by shadow replay" live "\"nodes\":[";
+    if contains live "\"nodes\":[]" then Alcotest.fail "live tree was mutated";
+    Alcotest.(check int) "shadow replay leaves the live model intact" 4
+      (Drive.Session.read_model session);
+    ignore (Lui_app.send session.Drive.Session.app `Increment);
+    ignore (Lui_app.flush session.Drive.Session.app);
+    let divergent_replay =
+      agent (request [ ("op", "\"replay\""); ("id", "1") ])
+    in
+    check_contains "unjournaled input is detected as divergence" divergent_replay
+      "\"matches\":false";
+    check_contains "the checkpoint itself still reconstructs" divergent_replay
+      "\"checkpointMatches\":true")
+
+(* TEST DECISION: KEEP — protects the replay safety admission door. Replay
+   re-runs reducer and view code, so an application must explicitly certify
+   closed reducer/view behavior before a shadow can be spawned. *)
+let test_replay_requires_closed_certification () =
+  with_gallery (fun _session agent ->
+    ok "checkpoint" (agent (op "checkpoint"));
+    let replay = agent (request [ ("op", "\"replay\""); ("id", "1") ]) in
+    refused "uncertified apps cannot replay" replay;
+    check_contains "the refusal names certification" replay "certified replay";
+    let hello = agent (op "hello") in
+    if contains hello "\"replay\"" then
+      Alcotest.fail "uncertified hello advertises replay";
+    let certified = agent (op "checkpoint") in
+    ok "checkpoint remains available without replay" certified)
+
+(* TEST DECISION: KEEP — protects provenance for keyed row moves. A moved row
+   keeps its identity and properties, so only position-aware fingerprints can
+   attribute the reorder to the input that caused it. *)
+let test_why_includes_moved_rows () =
+  let view _context model_source send =
+    Lui_elements.column
+      [
+        Lui_elements.keyed ~source:model_source
+          ~key:(fun (row : string) -> row) ~cmp:String.compare
+          ~mount:(fun row_source ->
+            Lui_elements.text ~value_signal:row_source []);
+        Lui_elements.button ~text:"Swap"
+          ~on_press:(Lui_elements.press send `Swap) [];
+      ]
+  in
+  let reducer model `Swap = List.rev model in
+  let session =
+    Drive.Session.mount ~profile:(Lui_protocol.generic_profile ())
+      ~initial:[ "a"; "b" ] ~reducer ~view ()
+  in
+  Fun.protect ~finally:(fun () -> Drive.Session.dispose session) (fun () ->
+    let target = Lui_agent.app_target ~host:"moves" session.Drive.Session.app in
+    let agent = Lui_agent.handle target in
+    ok "swap rows" (agent (op "press" ~fields:[ ("selector", "text:Swap") ]));
+    let why = agent (op "why" ~fields:[ ("selector", "text:a") ]) in
+    check_contains "why attributes the move to its input" why "\"op\":\"press\"")
+
 let test_rejections_change_nothing () =
   with_gallery (fun session agent ->
     let before = Model.(session |> Drive.Session.read_model |> fun m -> m.count) in
@@ -6549,6 +6669,9 @@ let test_rejections_change_nothing () =
          op "type" ~fields:[ ("selector", "kind:button&text:+"); ("text", "x") ],
          "does not handle type");
         ("missing field", op "type" ~fields:[ ("selector", "kind:text-field&prop:placeholder=What*") ], "missing text");
+        ("negative clock advance",
+         request [ ("op", "\"clock\""); ("action", "\"advance\""); ("ms", "-1") ],
+         "ms must be finite and >= 0");
         ("no key surface", op "key" ~fields:[ ("combo", "cmd+k") ], "no key-surface") ]
     in
     List.iter
@@ -6624,6 +6747,9 @@ let tests =
     Alcotest.test_case "actions dispatch through the runtime" `Quick test_actions;
     Alcotest.test_case "extension whole float events" `Quick
       test_extension_float_events_accept_whole_numbers;
+    Alcotest.test_case "session evidence checkpoints and replay" `Quick test_session_evidence_and_replay;
+    Alcotest.test_case "replay requires closed certification" `Quick test_replay_requires_closed_certification;
+    Alcotest.test_case "why includes moved rows" `Quick test_why_includes_moved_rows;
     Alcotest.test_case "rejected requests change nothing" `Quick test_rejections_change_nothing;
     Alcotest.test_case "selectors match Drive's" `Quick test_selector_parity;
     Alcotest.test_case "native bridge entry" `Quick test_native_bridge ]

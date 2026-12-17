@@ -17,6 +17,33 @@ dynamic cyan color instead of a transparent unresolved color. Applications
 that need a fixed RGB value can continue to supply an explicit hex color; no
 source migration is required.
 
+### Agent session evidence and replay
+
+`Lui_agent` protocol version 2 is additive for existing requests. It adds
+`clock`, `journal`, `why`, `evidence`, `checkpoint`, and `replay` operations
+for deterministic session control, input provenance, batch evidence, and
+shadow replay verification. `hello`'s `ops` are target capabilities: targets
+without a certified replay shadow omit `replay`. `evidence` names the latest
+batch through `status`, `batchGeneration` and `operationCount`, while `flushStatus`,
+`flushGeneration` and `flushOperationCount` describe the latest flush attempt.
+Existing version-1 clients need no migration; clients using the new operations
+should check `hello`'s `version` and `ops`. Clock `advance` rejects a negative
+or non-finite `ms` as a protocol error instead of raising out of the request
+handler.
+
+`Lui_app.create_replayable` and `Lui_app.create_replayable_with_extensions`
+are new additive constructors. Use them only when the initial model, reducer
+and view closure can be re-run without mutating or depending on external
+mutable state, hidden process state, wall-clock time, or host navigation.
+`Lui_app.spawn` is a new additive API that creates a fresh independent copy of
+such a certified non-reloadable reducer application against a supplied backend.
+Uncertified and reloadable applications return `None`.
+`Lui_agent.target` also gained session-state fields; construct targets with
+`Lui_agent.app_target` rather than filling the record directly.
+`Lui_clock.settle_with_step` is a new additive function for callers that
+publish timer effects between deadlines. `Lui_clock.settle` keeps its existing
+calling convention; existing callers are unchanged.
+
 ### Semantic node-kind contract
 
 `schema/components.json` now requires a `semantics` object for every standard
@@ -3883,8 +3910,9 @@ The protocol has these parts:
 
 - **Ops.** `hello`, `tree`, `dump`, `find`, `prop`, `press`, `long-press`,
   `double-press`, `submit`, `dismiss`, `appear`, `change`, `type`, `toggle`,
-  `value`, `key` and `ext`. `hello` reports `protocol` (`"lui-agent"`),
-  `version` (`1`), `host`, `generation` and `ops`.
+  `value`, `key` and `ext`. Protocol version 2 adds `clock`, `journal`,
+  `why`, `evidence`, `checkpoint` and `replay`. `hello` reports `protocol`
+  (`"lui-agent"`), `version`, `host`, `generation` and `ops`.
 - **Selectors.** They use the Drive scenario grammar: `id:N`, `kind:name`,
   `ext:identifier`, `text:needle`, `prop:name=value` and `prop:name=prefix*`,
   joined with `&`. A bare number is an id and a bare word is a text needle.
@@ -3900,7 +3928,20 @@ The protocol has these parts:
   before the reply.
 - **Clock.** An action may arm or cancel application-clock timers, so every
   native host re-reads the clock's next delay after each agent request, as it
-  does after an event.
+  does after an event. Version-2 `clock` requests can query, pause, resume,
+  advance or settle that deterministic clock.
+- **Session evidence.** Version-2 `journal` and `why` expose accepted input
+  and clock steps in order, with generation and retained-node provenance.
+  `evidence` reports runtime flush diagnostics and explicitly keeps visual
+  presentation unknown until a host acknowledgement contract exists.
+- **Checkpoints and replay.** Version-2 `checkpoint` stores canonical tree
+  evidence and deterministic clock time. `replay` constructs a fresh shadow
+  reducer application only when that application opted in with
+  `Lui_app.create_replayable`, advances the shadow clock to each journaled
+  step's recorded clock time and to the checkpoint clock time, replays the
+  journal, and reports whether checkpoint and final trees match. It never
+  rewinds or mutates the live application. Individual host ticks outside the
+  journal can still make replay diverge.
 
 The new APIs, by layer:
 
@@ -3964,8 +4005,11 @@ The new APIs, by layer:
 
 `tooling/lui_agent.mjs` is the client for every host. It accepts
 `--tcp HOST:PORT` or `--ws-listen PORT`, and runs Drive-vocabulary script lines
-(`press`, `type`, `toggle`, `expect`, `wait`, `expect-prop`, `dump`, …),
-reporting every failing line.
+(`press`, `type`, `toggle`, `expect`, `wait`, `expect-prop`, `dump`, …).
+Protocol-v2 hosts also accept `clock`, `journal`, `why`, `evidence`,
+`checkpoint` and `replay` script lines. The client speaks to version-1 and
+version-2 hosts; the new lines naturally fail on a version-1 host. It reports
+every failing line.
 
 The build scripts now write `<artifact>.lui-build.json`. It holds the
 artifact digest and the sha256 of every input file. The scripts that write it
@@ -4047,7 +4091,9 @@ Time is in milliseconds (float). Host time only moves forward; the first
 `Lui_clock.tick` anchors the clock without firing anything. `Lui_clock.pause`
 makes host ticks no-ops, `Lui_clock.advance clock ms` moves simulated time and
 fires due timers even while paused, and `Lui_clock.settle` fires every pending
-timer (raising after 10,000 firings to stop runaway `every` loops). Time cannot
+timer (raising after 10,000 firings to stop runaway `every` loops).
+`Lui_clock.settle_with_step` additionally runs a caller-supplied step after
+each deadline. Time cannot
 move from inside a timer action (`Invalid_argument`).
 
 Host contract, implemented by every maintained host in this release:

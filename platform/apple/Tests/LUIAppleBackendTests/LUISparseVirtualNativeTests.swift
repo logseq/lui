@@ -285,7 +285,12 @@
       #expect(answer("nope").hasPrefix(#"{"ok":false"#))
       let loadNode = try identified("sparse-load")
       let load = answer(#"{"op":"press","selector":"prop:accessibility-identifier=sparse-load"}"#)
-      #expect(load == #"{"ok":true,"op":"press","node":\#(loadNode)}"#, "\(load)")
+      let loadData = try #require(load.data(using: .utf8), "\(load)")
+      let loadObject = try JSONSerialization.jsonObject(with: loadData)
+      let loadReply = try #require(loadObject as? [String: Any], "\(load)")
+      #expect(loadReply["ok"] as? Bool == true, "\(load)")
+      #expect(loadReply["op"] as? String == "press", "\(load)")
+      #expect((loadReply["node"] as? NSNumber)?.intValue == loadNode, "\(load)")
       #expect(list?.property(.virtualTotalCount)?.intValue == 100000)
       let server = try LUIAgentServer { answer($0) }
       defer { server.stop() }

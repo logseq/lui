@@ -91,6 +91,33 @@ export function plan(line) {
     case "ext":
       need(3, "<selector> <identifier> <name> ['<json fields>']");
       return {request: {op: "ext", selector: rest[0], identifier: rest[1], name: rest[2], fields: rest.slice(3).join(" ") || "{}"}};
+    case "clock": {
+      if (!rest[0]) return {request: {op: "clock"}};
+      if (rest[0] === "pause" || rest[0] === "resume") return {request: {op: "clock", action: rest[0]}};
+      if (rest[0] === "advance") {
+        need(2, "advance <ms>");
+        const ms = Number(rest[1]);
+        if (!Number.isFinite(ms)) throw new Error(`clock advance needs milliseconds, got ${rest[1]}`);
+        return {request: {op: "clock", action: "advance", ms}};
+      }
+      if (rest[0] === "settle") {
+        const limit = rest[1] === undefined ? undefined : Number(rest[1]);
+        if (limit !== undefined && !Number.isInteger(limit)) throw new Error(`clock settle needs an integer limit, got ${rest[1]}`);
+        return {request: limit === undefined ? {op: "clock", action: "settle"} : {op: "clock", action: "settle", limit}};
+      }
+      throw new Error(`usage: clock [pause|resume|advance <ms>|settle [limit]]`);
+    }
+    case "journal":
+    case "evidence":
+    case "checkpoint":
+      return {request: {op: command}};
+    case "why":
+      need(1, "<selector>");
+      return {request: {op: "why", selector: rest[0]}};
+    case "replay":
+      need(1, "<checkpoint id>");
+      if (!Number.isInteger(Number(rest[0]))) throw new Error(`replay needs a checkpoint id, got ${rest[0]}`);
+      return {request: {op: "replay", id: Number(rest[0])}};
     case "expect":
     case "wait":
       need(1, "<selector> [seconds]");
@@ -349,6 +376,12 @@ function human(reply) {
   if (reply.op === "prop") return `#${reply.node} ${shown(reply.value)}`;
   if (reply.op === "hello") return `${reply.protocol} v${reply.version} on ${reply.host}`;
   if (reply.op === "tree") return JSON.stringify(reply.nodes, null, 1);
+  if (reply.op === "clock") return `clock now=${reply.now} paused=${reply.paused} pending=${reply.pending}`;
+  if (reply.op === "evidence") return `${reply.status} generation=${reply.generation} applied=${reply.lastAppliedGeneration}/${reply.lastAppliedOperationCount} presentation=${reply.presentation}`;
+  if (reply.op === "journal") return `journal entries=${reply.entries.length}`;
+  if (reply.op === "why") return `why #${reply.node} entries=${reply.entries.length}`;
+  if (reply.op === "checkpoint") return `checkpoint #${reply.id} generation=${reply.generation} journalLength=${reply.journalLength}`;
+  if (reply.op === "replay") return `replay #${reply.id} checkpointMatches=${reply.checkpointMatches} matches=${reply.matches}`;
   return `${reply.op} #${reply.node}`;
 }
 
@@ -406,7 +439,9 @@ export async function main(argv, {stdout = process.stdout, stderr = process.stde
       });
     const hello = await agent.request({op: "hello"});
     if (!hello.ok || hello.protocol !== "lui-agent") throw new Error(`not a lui-agent host: ${JSON.stringify(hello)}`);
-    if (hello.version !== 1) throw new Error(`host speaks lui-agent v${hello.version}; this client speaks v1`);
+    if (!Number.isInteger(hello.version) || hello.version < 1 || hello.version > 2) {
+      throw new Error(`host speaks lui-agent v${hello.version}; this client speaks v1-v2`);
+    }
   } catch (error) {
     stderr.write(`lui-agent: ${error.message}\n`);
     agent?.close();

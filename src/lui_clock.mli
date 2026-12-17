@@ -70,6 +70,11 @@ val advance : t -> float -> int
     timer that keeps the clock from settling. *)
 val settle : ?limit:int -> t -> int
 
+(** [settle_with_step ?limit ~step clock] is {!settle} with [step] run after
+    each deadline before the next one is observed, letting callers publish
+    timer actions before later timer logic reads their effects. *)
+val settle_with_step : ?limit:int -> step:(unit -> unit) -> t -> int
+
 (** [set_wakeup clock (Some wakeup)] lets an in-process host skip polling
     {!next_delay}: [wakeup delay] runs with the new {!next_delay} whenever
     a timer becomes the earliest one, time moves with timers still pending,

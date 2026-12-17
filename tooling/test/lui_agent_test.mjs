@@ -69,6 +69,13 @@ test("script lines use the Drive scenario vocabulary", () => {
   assert.deepEqual(plan(`type id:4 "a b"`).request, {op: "type", selector: "id:4", text: "a b"});
   assert.deepEqual(plan("toggle kind:checkbox true").request, {op: "toggle", selector: "kind:checkbox", value: true});
   assert.deepEqual(plan(`key "cmd+k"`).request, {op: "key", combo: "cmd+k"});
+  assert.deepEqual(plan("clock pause").request, {op: "clock", action: "pause"});
+  assert.deepEqual(plan("clock advance 100").request, {op: "clock", action: "advance", ms: 100});
+  assert.deepEqual(plan("clock settle 25").request, {op: "clock", action: "settle", limit: 25});
+  assert.deepEqual(plan("journal").request, {op: "journal"});
+  assert.deepEqual(plan("why text:Saved").request, {op: "why", selector: "text:Saved"});
+  assert.deepEqual(plan("checkpoint").request, {op: "checkpoint"});
+  assert.deepEqual(plan("replay 2").request, {op: "replay", id: 2});
   assert.deepEqual(plan("wait text:Saved 2"), {check: "present", selector: "text:Saved", timeout: 2});
   assert.deepEqual(plan("expect text:Saved"), {check: "present", selector: "text:Saved", timeout: 0});
   assert.equal(plan("# comment"), null);
@@ -101,7 +108,7 @@ function counterHost() {
   let count = 0;
   return fakeHost((request) => {
     switch (request.op) {
-      case "hello": return {ok: true, op: "hello", protocol: "lui-agent", version: 1, host: "Fake"};
+      case "hello": return {ok: true, op: "hello", protocol: "lui-agent", version: 2, host: "Fake"};
       case "press":
         if (request.selector === "Boom") {
           return {ok: false, refused: true, op: "press", error: "handler boom", diagnostic: {phase: "agent"}};

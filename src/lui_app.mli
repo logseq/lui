@@ -25,6 +25,8 @@ type ('model, 'action) reducer_app = {
   app_root_node : int;
   app_lifecycle_state : lifecycle_state ref;
   app_reload_state : ('model, 'action) reloadable_view_state option;
+  app_spawn :
+    (Lui_protocol.backend -> ('model, 'action) reducer_app) option;
 }
 val reduce : 'a Signal.state -> ('a -> 'b -> 'a) -> 'b -> unit
 val restore_state_scopes :
@@ -45,7 +47,32 @@ val create_with_extensions :
   ('a -> 'b -> 'a) ->
   (Lui_ui.ui_context -> 'a Signal.signal -> ('b -> bool) -> Lui_elements.t) ->
   ('a, 'b) reducer_app
+
+(** Like {!create_with_extensions}, but certifies that the initial model,
+    reducer and view closure are safe to re-run for shadow replay: they do not
+    mutate or depend on external mutable state, hidden process state,
+    wall-clock time, or host navigation. *)
+val create_replayable_with_extensions :
+  ?virtual_rows:bool ->
+  ?virtual_capabilities:Lui_virtual.capability list ->
+  Lui_protocol.backend ->
+  Lui_extension.extension_registry ->
+  'a ->
+  ('a -> 'b -> 'a) ->
+  (Lui_ui.ui_context -> 'a Signal.signal -> ('b -> bool) -> Lui_elements.t) ->
+  ('a, 'b) reducer_app
 val create :
+  ?virtual_rows:bool ->
+  ?virtual_capabilities:Lui_virtual.capability list ->
+  Lui_protocol.backend ->
+  'a ->
+  ('a -> 'b -> 'a) ->
+  (Lui_ui.ui_context -> 'a Signal.signal -> ('b -> bool) -> Lui_elements.t) ->
+  ('a, 'b) reducer_app
+
+(** Like {!create}, with the same closed-replay certification as
+    {!create_replayable_with_extensions}. *)
+val create_replayable :
   ?virtual_rows:bool ->
   ?virtual_capabilities:Lui_virtual.capability list ->
   Lui_protocol.backend ->
@@ -78,6 +105,21 @@ val start : ('a, 'b) reducer_app -> bool
 val flush : ('a, 'b) reducer_app -> bool
 val dispose : ('a, 'b) reducer_app -> bool
 val disposed : ('a, 'b) reducer_app -> bool
+
+(** Create a fresh independent copy of a reducer app against [backend],
+    preserving its initial model, reducer, view and extension registry. The
+    caller owns starting, flushing and disposing the copy.
+
+    A copy exists only when the app was created with
+    {!create_replayable} or
+    {!create_replayable_with_extensions}. That certification means the initial model,
+    reducer and view closure are safe to re-run: they do not mutate or depend
+    on external mutable state, hidden process state, wall-clock time, or host
+    navigation. Reloadable and uncertified apps return [None]. *)
+val spawn :
+  ('a, 'b) reducer_app ->
+  Lui_protocol.backend ->
+  ('a, 'b) reducer_app option
 
 (** Read the latest reduced model, including pending actions, without flushing
     signal publication or rendering patches. *)

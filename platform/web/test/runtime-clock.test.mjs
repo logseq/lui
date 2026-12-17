@@ -32,3 +32,11 @@ test('drive_clock fires view timers from browser timeouts',async()=>{
   assert.equal(App.model(app),1,'the timer action reached the reducer')
   }finally{App.dispose(app)}
 })
+
+test('settle keeps the existing JavaScript calling convention',()=>{
+  const clock=Clock.create(undefined,undefined)
+  let fired=false
+  Clock.after(clock,10,()=>{fired=true})
+  assert.equal(Clock.settle(undefined,clock),1)
+  assert.equal(fired,true)
+})
