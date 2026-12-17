@@ -12,6 +12,54 @@ val all_node_kinds : node_kind list
 val all_properties : property list
 val property_web_only : property -> bool
 
+type semantic_role =
+  | SemanticGroup
+  | SemanticText
+  | SemanticHeading
+  | SemanticButton
+  | SemanticSwitch
+  | SemanticCheckbox
+  | SemanticRadio
+  | SemanticRadioGroup
+  | SemanticSlider
+  | SemanticSpinButton
+  | SemanticTextInput
+  | SemanticSearchInput
+  | SemanticProgress
+  | SemanticSeparator
+  | SemanticList
+  | SemanticListItem
+  | SemanticCombobox
+  | SemanticTabGroup
+  | SemanticTab
+  | SemanticMenu
+  | SemanticMenuItem
+  | SemanticImage
+  | SemanticTable
+  | SemanticTableRow
+  | SemanticTableCell
+  | SemanticTree
+  | SemanticDialog
+  | SemanticAlert
+  | SemanticTooltip
+  | SemanticStatus
+  | SemanticToolbar
+  | SemanticNavigation
+  | SemanticLink
+  | SemanticCustom
+
+type node_semantics = {
+  semantic_role : semantic_role;
+  semantic_interactive : bool;
+  semantic_focusable : bool;
+  semantic_text_input : bool;
+  semantic_scroll_container : bool;
+  semantic_requires_accessible_name : bool;
+  semantic_layout_only : bool;
+}
+
+val node_semantics : node_kind -> node_semantics
+
 
 type view_value =
   | ViewString | ViewBool | ViewInt | ViewFloat

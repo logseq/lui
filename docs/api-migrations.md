@@ -17,6 +17,17 @@ dynamic cyan color instead of a transparent unresolved color. Applications
 that need a fixed RGB value can continue to supply an explicit hex color; no
 source migration is required.
 
+### Semantic node-kind contract
+
+`schema/components.json` now requires a `semantics` object for every standard
+node kind and the generated wire schema exposes additive semantic tables:
+`Lui_wire_schema.node_semantics` in OCaml, `LUINodeKind.semantics` in Swift,
+and `LuiNodeKind.semantics` in Kotlin. Existing applications need no migration.
+Backend and tooling authors should use these tables for new accessibility,
+focus, text-input, scrolling, and layout-only decisions instead of maintaining
+a second hand-written node classification. Host rendering behavior is
+unchanged in this first slice.
+
 ### Typed asynchronous completion door
 
 `Lui_capability` is a new additive core module for subsystems that start work

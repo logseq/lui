@@ -92,6 +92,148 @@ enum LUINodeKind: String, Decodable, Equatable {
     case popover = "popover"
 }
 
+enum LUISemanticRole: String, Decodable, Equatable {
+    case group = "group"
+    case text = "text"
+    case heading = "heading"
+    case button = "button"
+    case switchControl = "switch"
+    case checkbox = "checkbox"
+    case radio = "radio"
+    case radioGroup = "radio-group"
+    case slider = "slider"
+    case spinButton = "spin-button"
+    case textInput = "text-input"
+    case searchInput = "search-input"
+    case progress = "progress"
+    case separator = "separator"
+    case list = "list"
+    case listItem = "list-item"
+    case combobox = "combobox"
+    case tabGroup = "tab-group"
+    case tab = "tab"
+    case menu = "menu"
+    case menuItem = "menu-item"
+    case image = "image"
+    case table = "table"
+    case tableRow = "table-row"
+    case tableCell = "table-cell"
+    case tree = "tree"
+    case dialog = "dialog"
+    case alert = "alert"
+    case tooltip = "tooltip"
+    case status = "status"
+    case toolbar = "toolbar"
+    case navigation = "navigation"
+    case link = "link"
+    case custom = "custom"
+}
+
+struct LUINodeSemantics: Equatable {
+    let role: LUISemanticRole
+    let interactive: Bool
+    let focusable: Bool
+    let textInput: Bool
+    let scrollContainer: Bool
+    let requiresAccessibleName: Bool
+    let layoutOnly: Bool
+}
+
+extension LUINodeKind {
+    var semantics: LUINodeSemantics {
+        switch self {
+        case .root: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .row: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: true)
+        case .column: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: true)
+        case .grid: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: true)
+        case .stack: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: true)
+        case .edgeInset: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: true)
+        case .overlay: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: true)
+        case .viewThatFits: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: true)
+        case .panel: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .card: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .alert: return LUINodeSemantics(role: .alert, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .bubble: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .box: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: true)
+        case .text: return LUINodeSemantics(role: .text, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .heading: return LUINodeSemantics(role: .heading, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .paragraph: return LUINodeSemantics(role: .text, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .label: return LUINodeSemantics(role: .text, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .button: return LUINodeSemantics(role: .button, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .toggleButton: return LUINodeSemantics(role: .button, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .toggle: return LUINodeSemantics(role: .switchControl, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .radioGroup: return LUINodeSemantics(role: .radioGroup, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .radio: return LUINodeSemantics(role: .radio, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .slider: return LUINodeSemantics(role: .slider, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .numberStepper: return LUINodeSemantics(role: .spinButton, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .textField: return LUINodeSemantics(role: .textInput, interactive: true, focusable: true, textInput: true, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .secureField: return LUINodeSemantics(role: .textInput, interactive: true, focusable: true, textInput: true, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .input: return LUINodeSemantics(role: .textInput, interactive: true, focusable: true, textInput: true, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .searchField: return LUINodeSemantics(role: .searchInput, interactive: true, focusable: true, textInput: true, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .textarea: return LUINodeSemantics(role: .textInput, interactive: true, focusable: true, textInput: true, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .checkbox: return LUINodeSemantics(role: .checkbox, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .switchControl: return LUINodeSemantics(role: .switchControl, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .progress: return LUINodeSemantics(role: .progress, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .paint: return LUINodeSemantics(role: .custom, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .divider: return LUINodeSemantics(role: .separator, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .scroll: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: true, requiresAccessibleName: false, layoutOnly: false)
+        case .list: return LUINodeSemantics(role: .list, interactive: false, focusable: false, textInput: false, scrollContainer: true, requiresAccessibleName: false, layoutOnly: false)
+        case .virtualList: return LUINodeSemantics(role: .list, interactive: false, focusable: false, textInput: false, scrollContainer: true, requiresAccessibleName: false, layoutOnly: false)
+        case .tabs: return LUINodeSemantics(role: .tabGroup, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .bottomTabs: return LUINodeSemantics(role: .tabGroup, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .bottomTab: return LUINodeSemantics(role: .tab, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .buttonGroup: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .toggleGroup: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .spacer: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: true)
+        case .spinner: return LUINodeSemantics(role: .progress, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .icon: return LUINodeSemantics(role: .image, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .select: return LUINodeSemantics(role: .combobox, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .combobox: return LUINodeSemantics(role: .combobox, interactive: true, focusable: true, textInput: true, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .dropdownMenu: return LUINodeSemantics(role: .menu, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .contextMenu: return LUINodeSemantics(role: .menu, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .menuItem: return LUINodeSemantics(role: .menuItem, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .menuTrigger: return LUINodeSemantics(role: .button, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .listItem: return LUINodeSemantics(role: .listItem, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .avatar: return LUINodeSemantics(role: .image, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .image: return LUINodeSemantics(role: .image, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .mediaSurface: return LUINodeSemantics(role: .custom, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .stepper: return LUINodeSemantics(role: .list, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .step: return LUINodeSemantics(role: .listItem, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .timeline: return LUINodeSemantics(role: .list, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .timelineItem: return LUINodeSemantics(role: .listItem, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .inputGroup: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .inputGroupActions: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: true)
+        case .breadcrumb: return LUINodeSemantics(role: .navigation, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .pagination: return LUINodeSemantics(role: .navigation, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .accordion: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .table: return LUINodeSemantics(role: .table, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .tableRow: return LUINodeSemantics(role: .tableRow, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .tableCell: return LUINodeSemantics(role: .tableCell, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .tree: return LUINodeSemantics(role: .tree, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .resizable: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: true)
+        case .split: return LUINodeSemantics(role: .separator, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .dialog: return LUINodeSemantics(role: .dialog, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .drawer: return LUINodeSemantics(role: .dialog, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .sheet: return LUINodeSemantics(role: .dialog, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .tooltip: return LUINodeSemantics(role: .tooltip, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .toast: return LUINodeSemantics(role: .status, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .toolbar: return LUINodeSemantics(role: .toolbar, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .statusBar: return LUINodeSemantics(role: .status, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .listSection: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .listSectionHeader: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .listSectionFooter: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .swipeActions: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .swipeAction: return LUINodeSemantics(role: .button, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .filePicker: return LUINodeSemantics(role: .button, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .kbd: return LUINodeSemantics(role: .text, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .link: return LUINodeSemantics(role: .link, interactive: true, focusable: true, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        case .fileImage: return LUINodeSemantics(role: .image, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .filePreview: return LUINodeSemantics(role: .group, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: false, layoutOnly: false)
+        case .popover: return LUINodeSemantics(role: .dialog, interactive: false, focusable: false, textInput: false, scrollContainer: false, requiresAccessibleName: true, layoutOnly: false)
+        }
+    }
+}
+
 enum LUIProperty: String, Decodable, Hashable {
     case text = "text"
     case enabled = "enabled"

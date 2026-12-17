@@ -369,6 +369,49 @@ test('schema summary preserves the pinned public API boundary', () => {
   assert.ok(!summary.pending.includes('input-group-actions'));
 });
 
+const withoutSemantics = ({ semantics: _semantics, ...kind }) => kind;
+
+test('every node kind declares coherent semantics', () => {
+  const schema = JSON.parse(
+    readFileSync(join(repository, 'schema/components.json'), 'utf8'),
+  );
+  const fields = [
+    'role', 'interactive', 'focusable', 'textInput', 'scrollContainer',
+    'requiresAccessibleName', 'layoutOnly',
+  ];
+
+  assert.equal(schema.nodeKinds.length, 88);
+  for (const kind of schema.nodeKinds) {
+    assert.deepEqual(Object.keys(kind.semantics).sort(), [...fields].sort(),
+      `${kind.wire} must declare exactly the semantic contract fields`);
+    assert.equal(typeof kind.semantics.role, 'string');
+    for (const field of fields.slice(1)) {
+      assert.equal(typeof kind.semantics[field], 'boolean',
+        `${kind.wire}.${field} must be boolean`);
+    }
+    if (kind.semantics.layoutOnly) {
+      assert.equal(kind.semantics.interactive, false,
+        `${kind.wire} layout-only nodes cannot be interactive`);
+      assert.equal(kind.semantics.focusable, false,
+        `${kind.wire} layout-only nodes cannot be focusable`);
+      assert.equal(kind.semantics.scrollContainer, false,
+        `${kind.wire} layout-only nodes cannot own scrolling`);
+    }
+  }
+  assert.equal(schema.nodeKinds.find((kind) => kind.wire === 'button').semantics.requiresAccessibleName, true);
+  assert.equal(schema.nodeKinds.find((kind) => kind.wire === 'text-field').semantics.textInput, true);
+  assert.equal(schema.nodeKinds.find((kind) => kind.wire === 'virtual-list').semantics.scrollContainer, true);
+  assert.deepEqual(schema.nodeKinds.find((kind) => kind.wire === 'split').semantics, {
+    role: 'separator',
+    interactive: true,
+    focusable: true,
+    textInput: false,
+    scrollContainer: false,
+    requiresAccessibleName: true,
+    layoutOnly: false,
+  });
+});
+
 test('Bottom Tabs reserve distinct retained navigation node kinds', () => {
   const schema = JSON.parse(
     readFileSync(join(repository, 'schema/components.json'), 'utf8'),
@@ -376,7 +419,7 @@ test('Bottom Tabs reserve distinct retained navigation node kinds', () => {
 
   assert.deepEqual(
     schema.nodeKinds.filter((kind) =>
-      kind.wire === 'bottom-tabs' || kind.wire === 'bottom-tab'),
+      kind.wire === 'bottom-tabs' || kind.wire === 'bottom-tab').map(withoutSemantics),
     [
       {
         lg: 'BottomTabs',
@@ -400,7 +443,7 @@ test('schema reserves one internal transparent root node', () => {
   );
   const root = schema.nodeKinds.find((kind) => kind.wire === 'root');
 
-  assert.deepEqual(root, {
+  assert.deepEqual(withoutSemantics(root), {
     lg: 'Root',
     wire: 'root',
     swift: 'root',
