@@ -220,6 +220,7 @@ type property =
   | StepValue
   | Detents
   | Sizing
+  | InteractiveDismissDisabled
   | PathValue
   | UrlValue
   | MaxPixelSize
@@ -1260,7 +1261,7 @@ let common_property_supported kind property =
   | ResizeDuration | ResizeEasing | ResizeOrigin -> kind = Split
   | FirstPaneWidth | ResizeHandleWidth | ResizeHandleOffset -> kind = Split
   | MinValue | MaxValue | StepValue -> kind = NumberStepper || kind = Slider
-  | Detents | Sizing -> kind = Sheet
+  | Detents | Sizing | InteractiveDismissDisabled -> kind = Sheet
   | ThemeValue | ThemeMode -> can_contain_children kind
   | TextValue ->
     (match kind with
@@ -1944,6 +1945,7 @@ let property_value_supported property value =
   | StepValue, FloatValue value -> is_finite value && value > 0.0
   | Detents, StringValue _ -> true
   | Sizing, StringValue value -> sizing_supported value
+  | InteractiveDismissDisabled, BoolValue _ -> true
   | PathValue, StringValue _ | UrlValue, StringValue _ -> true
   | AltValue, StringValue _ -> true
   | LoadingValue, StringValue value -> value = "eager" || value = "lazy"

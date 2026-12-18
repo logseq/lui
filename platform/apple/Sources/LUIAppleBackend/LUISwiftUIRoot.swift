@@ -3075,6 +3075,9 @@ private struct LUIModalPresentationStyle: ViewModifier {
                     ? .visible
                     : .automatic
             )
+            .interactiveDismissDisabled(
+                LUIModalPresentationPolicy.interactiveDismissDisabled(for: model)
+            )
         if #available(iOS 18.0, macOS 15.0, *) {
             // `sizing` is a best-effort prop: absent or unrecognized values
             // keep the platform default.
@@ -3128,6 +3131,10 @@ enum LUIModalPresentationPolicy {
                   fraction > 0, fraction <= 1 else { return nil }
             return .fraction(CGFloat(fraction))
         }
+    }
+
+    static func interactiveDismissDisabled(for model: LUINodeModel) -> Bool {
+        model.property(.interactiveDismissDisabled)?.boolValue == true
     }
 
     static func sizing(for model: LUINodeModel) -> LUISheetSizing? {

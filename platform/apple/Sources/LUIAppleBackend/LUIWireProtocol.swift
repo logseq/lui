@@ -178,7 +178,8 @@ enum LUIWireValue: Decodable, Equatable {
              .selectionEnabled, .editEnabled,
              .doublePressEnabled, .appearEnabled, .pointerEnabled, .connector,
              .expanded, .enabled, .inert, .navigateEnabled, .navigationKeyEnabled,
-             .scrollAnimated, .trackVisibleRange, .scrollEndPin:
+             .scrollAnimated, .trackVisibleRange, .scrollEndPin,
+             .interactiveDismissDisabled:
             return boolValue != nil
         case .resizeHandleWidth:
             guard let value = intValue else { return false }

@@ -3385,6 +3385,8 @@ val sheet :
   ?detents_signal:string Signal.signal ->
   ?sizing:sheet_sizing ->
   ?sizing_signal:sheet_sizing Signal.signal ->
+  ?interactive_dismiss_disabled:bool ->
+  ?interactive_dismiss_disabled_signal:bool Signal.signal ->
   ?on_dismiss:(unit -> unit) ->
   ?transition:string -> t list -> t
 val tooltip :

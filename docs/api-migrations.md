@@ -6288,3 +6288,17 @@ drawers keep their existing width, opacity, direction and navigation behavior.
 Applications using `drawer-stationary` do not need a source migration, but any
 application-specific workaround that suppressed drawer gestures for pushed
 navigation destinations can be removed.
+
+## Sheet interactive dismissal control
+
+`sheet` now accepts optional `?interactive_dismiss_disabled` and
+`?interactive_dismiss_disabled_signal` Boolean values. When true, users cannot
+dismiss the sheet interactively: Apple sheets apply SwiftUI's
+`interactiveDismissDisabled`, Android sheets cannot settle into the hidden
+state through sheet gestures or final back dismissal, and web sheets ignore
+backdrop, Escape and swipe dismissal while retaining programmatic removal.
+The wire property is `interactive-dismiss-disabled` and is admitted only on
+`sheet`. Applications that do not use the new argument keep the previous
+interactive dismissal behavior; applications that previously prevented close
+only in reducer logic can keep that logic as the authoritative state guard and
+use this property to suppress the native gesture itself.

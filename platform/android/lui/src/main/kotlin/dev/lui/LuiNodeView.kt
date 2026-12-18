@@ -2667,8 +2667,12 @@ private fun LuiModalSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
         LuiNodeKind.sheet -> {
             val skipPartiallyExpanded = node.prop("detents")?.stringValue
                 ?.split(",")?.map { it.trim() }?.contains("medium") != true
+            val interactiveDismissDisabled = node.prop("interactive-dismiss-disabled")?.boolValue == true
             val sheetState = rememberModalBottomSheetState(
                 skipPartiallyExpanded = skipPartiallyExpanded,
+                confirmValueChange = { value ->
+                    !(interactiveDismissDisabled && value == SheetValue.Hidden)
+                },
             )
             val scope = rememberCoroutineScope()
             ModalBottomSheet(
@@ -2681,7 +2685,7 @@ private fun LuiModalSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
                 BackHandler {
                     if (!skipPartiallyExpanded && sheetState.currentValue == SheetValue.Expanded) {
                         scope.launch { sheetState.partialExpand() }
-                    } else {
+                    } else if (!interactiveDismissDisabled) {
                         onDismiss()
                     }
                 }

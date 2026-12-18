@@ -346,9 +346,18 @@ let modal_reset_swipe ctx =
   set_style_on ctx.modal_backdrop "--drawer-swipe-progress" "1";
   true
 
+let modal_interactive_dismiss_disabled ctx =
+  match
+    Store.property ctx.modal_renderer.web_store ctx.modal_node_id
+      InteractiveDismissDisabled
+  with
+  | Some (BoolValue true) -> true
+  | _ -> false
+
 let modal_dismiss ctx =
   if
-    topmost_modal ctx.modal_renderer ctx.modal_node_id
+    (not (modal_interactive_dismiss_disabled ctx))
+    && topmost_modal ctx.modal_renderer ctx.modal_node_id
     && W.Element.getAttribute "data-lui-modal-state" ctx.modal_layer
        = Some "open"
   then
@@ -369,6 +378,7 @@ let modal_pointer_down ctx event =
   then ignore (modal_reset_swipe ctx)
   else if
     ctx.modal_sheet && compact
+    && (not (modal_interactive_dismiss_disabled ctx))
     && Lui_web_util.pointer_type event = "touch"
     && W.MouseEvent.button mouse = 0
     && (not ignored) && not scroll_blocked
