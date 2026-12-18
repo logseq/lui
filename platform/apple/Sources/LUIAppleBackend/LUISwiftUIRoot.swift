@@ -11536,6 +11536,10 @@ private struct LUIAccessibilityModifier: ViewModifier {
                 .accessibilityHint(Text(hint))
         } else if let label {
             accessibleContent.accessibilityLabel(Text(label))
+        } else if let hint, let identifier {
+            accessibleContent
+                .accessibilityHint(Text(hint))
+                .accessibilityIdentifier(identifier)
         } else if let identifier {
             accessibleContent.accessibilityIdentifier(identifier)
         } else if let hint {
