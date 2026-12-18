@@ -98,7 +98,9 @@ test('element constructors expose only admitted properties and events', () => {
         assert.ok(contract, `missing payload contract for ${constructor}.${parameter}`);
         assert.equal(type, `(${contract.payload} -> unit)`,
           `incorrect payload type for ${constructor}.${parameter}`);
-        const handler = parameter.slice(3);
+        const callbackConstructor = schema.slotConstructors?.[constructor]?.constructor ?? constructor;
+        const callbackName = schema.eventCallbackOverrides?.[callbackConstructor]?.[parameter] ?? parameter;
+        const handler = callbackName.slice(3);
         const event = handler === 'change' && original === 'slider' ? 'ValueChanged'
           : handler === 'navigate' ? (['button', 'icon_button', 'row', 'box'].includes(original) ? 'NavigationKey' : 'NavigateNext')
           : eventAliases[handler] ?? handler.split('_').map(word => word[0].toUpperCase() + word.slice(1)).join('');

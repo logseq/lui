@@ -189,6 +189,9 @@
   "eventCallbackOverrides": {
     "slider": {
       "on_change": "on_resize"
+    },
+    "list": {
+      "on_refresh": "on_change"
     }
   },
   "eventPayloadRecords": {
@@ -3293,6 +3296,11 @@
       "lg": "ScrollEndPin",
       "wire": "scroll-end-pin",
       "swift": "scrollEndPin"
+    },
+    {
+      "lg": "RefreshCompletion",
+      "wire": "refresh-completion",
+      "swift": "refreshCompletion"
     }
   ],
   "events": [

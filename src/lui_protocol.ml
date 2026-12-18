@@ -337,6 +337,7 @@ type property =
   | ScrollStartThreshold
   | ScrollEndThreshold
   | ScrollEndPin
+  | RefreshCompletion
 
 module Property_map =
   Map.Make
@@ -592,7 +593,7 @@ let event_supported kind event =
     | Drawer
     | ListItem -> true
     | _ -> false)
-  | Change _ -> kind = Radio
+  | Change _ -> kind = Radio || kind = ListContainer
   | ValueChanged _ ->
     (match kind with
     | Slider
@@ -1254,6 +1255,7 @@ let common_property_supported kind property =
   | ScrollStartThreshold
   | ScrollEndThreshold
   | ScrollEndPin -> kind = ListContainer || kind = VirtualList
+  | RefreshCompletion -> kind = ListContainer
   | EdgeValue -> kind = SwipeAction || kind = EdgeInset
   | ResizeDuration | ResizeEasing | ResizeOrigin -> kind = Split
   | FirstPaneWidth | ResizeHandleWidth | ResizeHandleOffset -> kind = Split
@@ -1928,6 +1930,7 @@ let property_value_supported property value =
   | ScrollStartThreshold, FloatValue value
   | ScrollEndThreshold, FloatValue value -> is_finite value && value >= 0.0
   | ScrollEndPin, BoolValue _ -> true
+  | RefreshCompletion, IntValue value -> value >= 0
   | EdgeValue, StringValue value ->
     value = "top" || value = "bottom" || value = "leading"
     || value = "trailing"

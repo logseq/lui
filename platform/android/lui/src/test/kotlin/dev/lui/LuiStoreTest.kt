@@ -31,6 +31,18 @@ class LuiStoreTest {
     }
 
     @Test
+    fun `refreshable list accepts a wide completion token`() {
+        val token = 3_000_000_000L
+        val tree = tree()
+        tree.apply(batch(1,
+            LuiPatchOp.CreateNode(1L, LuiNodeKind.list),
+            LuiPatchOp.SetProp(1L, "change-enabled", LuiWireValue.Bool(true)),
+            LuiPatchOp.SetProp(1L, "refresh-completion", LuiWireValue.IntValue(token)),
+        ))
+        assertEquals(LuiWireValue.IntValue(token), tree.node(1L)!!.properties["refresh-completion"])
+    }
+
+    @Test
     fun `web-only writes and removals leave native properties absent`() {
         val tree = tree()
         tree.apply(batch(1, LuiPatchOp.CreateNode(1L, LuiNodeKind.row)))

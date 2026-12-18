@@ -496,7 +496,7 @@ internal object LuiKindRules {
                 value is LuiWireValue.Bool &&
                     (kind == LuiNodeKind.radio || isTextControl(kind) ||
                         kind == LuiNodeKind.slider || kind == LuiNodeKind.numberStepper ||
-                        kind == LuiNodeKind.split || isTreeRowKind(kind))
+                        kind == LuiNodeKind.split || kind == LuiNodeKind.list || isTreeRowKind(kind))
             "toggle-enabled" ->
                 value is LuiWireValue.Bool &&
                     (kind == LuiNodeKind.toggleButton || kind == LuiNodeKind.checkbox ||
@@ -800,6 +800,8 @@ internal object LuiKindRules {
             "scroll-start-threshold", "scroll-end-threshold" ->
                 value.numberValue?.let { it.isFinite() && it >= 0 } == true &&
                     (kind == LuiNodeKind.list || kind == LuiNodeKind.virtualList)
+            "refresh-completion" ->
+                (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 } == true && kind == LuiNodeKind.list
             "font-size", "line-height", "font-family" ->
                 value is LuiWireValue.Str &&
                     value.stringValue?.isNotBlank() == true &&
@@ -989,6 +991,7 @@ internal object LuiKindRules {
             "scroll-anchor" -> value.stringValue in setOf("top", "center", "bottom")
             "scroll-token" -> (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 && it <= Long.MAX_VALUE / 2 } == true
             "scroll-animated", "track-visible-range", "scroll-end-pin" -> value is LuiWireValue.Bool
+            "refresh-completion" -> (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 } == true
             "scroll-start-threshold", "scroll-end-threshold" ->
                 value.numberValue?.let { it.isFinite() && it >= 0 } == true
             "overscan" -> value.intValue?.let { it >= 0 } == true
