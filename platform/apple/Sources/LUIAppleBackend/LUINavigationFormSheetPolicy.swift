@@ -88,6 +88,7 @@ struct LUINavigationFormTitleStyle: ViewModifier {
 struct LUINavigationFormActionView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
+    var usesCapsule = false
     @Environment(\.luiSemanticColors) private var semanticColors
 
     var body: some View {
@@ -97,22 +98,75 @@ struct LUINavigationFormActionView: View {
 
     @ViewBuilder
     private var actionButton: some View {
-        Button(action: performPress) {
-            if let foreground = LUIThemeColorResolver.color(
-                model.property(.foreground)?.stringValue,
-                semanticColors: semanticColors
-            ) {
-                actionLabel.foregroundStyle(foreground.opacity(model.isEnabled ? 1 : 0.5))
-            } else {
-                actionLabel
-            }
-        }
-        .disabled(!model.isEnabled)
+        styledActionButton
+            .disabled(!model.isEnabled)
+            #if os(macOS)
+            .foregroundStyle(model.isEnabled ? .primary : .secondary)
+            #endif
+            .accessibilityIdentifier(actionAccessibilityIdentifier)
+            .accessibilityLabel(Text(verbatim: actionAccessibilityLabel))
+    }
+
+    @ViewBuilder
+    private var styledActionButton: some View {
         #if os(macOS)
-        .foregroundStyle(model.isEnabled ? .primary : .secondary)
+        if usesCapsule {
+            rawActionButton.buttonStyle(.plain)
+        } else {
+            rawActionButton
+        }
+        #else
+        rawActionButton
         #endif
-        .accessibilityIdentifier(actionAccessibilityIdentifier)
-        .accessibilityLabel(Text(verbatim: actionAccessibilityLabel))
+    }
+
+    private var rawActionButton: some View {
+        Button(action: performPress) {
+            decoratedActionLabel
+        }
+    }
+
+    @ViewBuilder
+    private var decoratedActionLabel: some View {
+        #if os(macOS)
+        if usesCapsule {
+            capsuleActionLabel
+        } else {
+            styledActionLabel
+        }
+        #else
+        styledActionLabel
+        #endif
+    }
+
+    #if os(macOS)
+    @ViewBuilder
+    private var capsuleActionLabel: some View {
+        let label = styledActionLabel
+            .padding(.horizontal, 9.33)
+            .padding(.vertical, 5.86)
+        if #available(macOS 26.0, *) {
+            label
+                .modifier(LUIToolbarMenuCapsule(enabled: true))
+                .contentShape(Capsule())
+        } else {
+            label
+                .background(.regularMaterial, in: Capsule())
+                .contentShape(Capsule())
+        }
+    }
+    #endif
+
+    @ViewBuilder
+    private var styledActionLabel: some View {
+        if let foreground = LUIThemeColorResolver.color(
+            model.property(.foreground)?.stringValue,
+            semanticColors: semanticColors
+        ) {
+            actionLabel.foregroundStyle(foreground.opacity(model.isEnabled ? 1 : 0.5))
+        } else {
+            actionLabel
+        }
     }
 
     private var actionAccessibilityIdentifier: String {

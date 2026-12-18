@@ -3538,51 +3538,11 @@ private struct LUINavigationFormHeader: View {
     @ViewBuilder
     private func capsuleAction(_ actionID: Int) -> some View {
         if let model = backend.model(id: actionID) {
-            let _ = model.revision
-            Button {
-                guard model.isEnabled else { return }
-                try? backend.performPress(node: model.id)
-            } label: {
-                decoratedActionLabel(model)
-            }
-            .buttonStyle(.plain)
-            .disabled(!model.isEnabled)
-            .opacity(model.isEnabled ? 1 : 0.5)
-            .accessibilityIdentifier(
-                model.property(.accessibilityIdentifier)?.stringValue ?? ""
+            LUINavigationFormActionView(
+                model: model,
+                backend: backend,
+                usesCapsule: true
             )
-            .accessibilityLabel(Text(verbatim:
-                model.property(.accessibilityLabel)?.stringValue ?? model.text
-            ))
-        }
-    }
-
-    @ViewBuilder
-    private func decoratedActionLabel(_ model: LUINodeModel) -> some View {
-        let label = actionLabel(model)
-            .padding(.horizontal, 9.33)
-            .padding(.vertical, 5.86)
-        if #available(macOS 26.0, *) {
-            label
-                .modifier(LUIToolbarMenuCapsule(enabled: true))
-                .contentShape(Capsule())
-        } else {
-            label
-                .background(.regularMaterial, in: Capsule())
-                .contentShape(Capsule())
-        }
-    }
-
-    @ViewBuilder
-    private func actionLabel(_ model: LUINodeModel) -> some View {
-        if LUINavigationFormSheetPolicy.usesNavigationBackIcon(
-            model.derived.styleClass
-        ) {
-            Image(systemName: "chevron.backward")
-                .accessibilityHidden(true)
-        } else {
-            Text(verbatim: model.text)
-                .accessibilityHidden(true)
         }
     }
 
@@ -4488,7 +4448,7 @@ private struct LUIToolbarGroupAnchor: View {
 }
 
 @available(iOS 26.0, macOS 26.0, *)
-private struct LUIToolbarMenuCapsule: ViewModifier {
+struct LUIToolbarMenuCapsule: ViewModifier {
     let enabled: Bool
 
     @ViewBuilder
