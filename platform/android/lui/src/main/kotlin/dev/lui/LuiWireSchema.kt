@@ -276,6 +276,7 @@ enum class LuiProperty(val wireName: String) {
     containerRelativeFrameInset("container-relative-frame-inset"),
     placeholder("placeholder"),
     accessibilityLabel("accessibility-label"),
+    accessibilityHint("accessibility-hint"),
     accessibilityIdentifier("accessibility-identifier"),
     styleClass("style-class"),
     headingLevel("heading-level"),

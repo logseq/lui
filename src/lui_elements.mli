@@ -2196,6 +2196,7 @@ val button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -2263,6 +2264,7 @@ val icon_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   label:string ->
+  ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -2326,6 +2328,7 @@ val toggle_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?checked:bool ->
@@ -3694,6 +3697,7 @@ val list_item :
   ?icon:icon ->
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
+  ?accessibility_hint:string ->
   ?role:role ->
   ?tree_level:int ->
   ?expanded:bool ->
@@ -4072,6 +4076,7 @@ val toolbar_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -4139,6 +4144,7 @@ val toolbar_icon_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   label:string ->
+  ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -4202,6 +4208,7 @@ val toolbar_toggle_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?checked:bool ->
@@ -5271,6 +5278,7 @@ val list_section_item :
   ?icon:icon ->
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
+  ?accessibility_hint:string ->
   ?role:role ->
   ?tree_level:int ->
   ?expanded:bool ->
@@ -5586,6 +5594,7 @@ val tree_list_item :
   ?icon:icon ->
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
+  ?accessibility_hint:string ->
   ?role:role ->
   ?tree_level:int ->
   ?expanded:bool ->

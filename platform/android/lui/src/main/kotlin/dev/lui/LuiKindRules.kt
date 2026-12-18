@@ -737,6 +737,9 @@ internal object LuiKindRules {
             "placeholder" ->
                 value is LuiWireValue.Str &&
                     (isTextControl(kind) || kind == LuiNodeKind.select)
+            "accessibility-hint" ->
+                value is LuiWireValue.Str &&
+                    (isButtonKind(kind) || kind == LuiNodeKind.listItem)
             "accessibility-label" ->
                 value is LuiWireValue.Str &&
                     (isButtonKind(kind) ||

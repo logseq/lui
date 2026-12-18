@@ -1,5 +1,18 @@
 # LUI API migration guide
 
+### Accessibility hints for buttons and list rows
+
+`button`, `icon_button`, `toggle_button`, `list_item`, and their toolbar,
+list-section, tree, and JSON-view forms accept an optional static
+`accessibility_hint`. The hint is carried by the new `accessibility-hint` wire
+property. Apple exposes it through the native control's accessibility hint,
+including navigation-form toolbar actions, and Web renders it as
+`aria-description`. Android retains the property but currently has no exact
+Compose accessibility-hint channel.
+
+This is additive: existing controls need no migration. Use hints only for
+action results that are not already clear from the control's accessible name.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list

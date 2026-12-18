@@ -105,6 +105,7 @@ struct LUINavigationFormActionView: View {
             #endif
             .accessibilityIdentifier(actionAccessibilityIdentifier)
             .accessibilityLabel(Text(verbatim: actionAccessibilityLabel))
+            .modifier(LUIOptionalAccessibilityHintModifier(hint: model.accessibilityHint(in: backend)))
     }
 
     @ViewBuilder

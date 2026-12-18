@@ -688,7 +688,9 @@ final class LUINodeModel: Identifiable {
         properties[.accessibilityIdentifier]?.stringValue
     }
 
-    func accessibilityHint(in backend: LUIAppleBackend) -> String? { nil }
+    func accessibilityHint(in backend: LUIAppleBackend) -> String? {
+        properties[.accessibilityHint]?.stringValue
+    }
 }
 
 /// Observable flags backing `LUIAppleBackend`'s frame reporting: the

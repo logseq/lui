@@ -150,6 +150,7 @@ type property =
   | ContainerRelativeFrameInset
   | PlaceholderValue
   | AccessibilityLabel
+  | AccessibilityHint
   | AccessibilityIdentifier
   | StyleClass
   | HeadingLevel
@@ -1100,6 +1101,8 @@ let common_property_supported kind property =
   | As ->
       kind = Text || kind = Heading || kind = Paragraph || kind = Label
       || kind = Column || kind = Row
+  | AccessibilityHint ->
+    kind = Button || kind = ToggleButton || kind = ListItem
   | AccessibilityLabel ->
     kind = Button
     || kind = MenuItem
@@ -1843,6 +1846,7 @@ let property_value_supported property value =
   | ContainerRelativeFrameInset, IntValue value -> value >= 0
   | PlaceholderValue, StringValue _ -> true
   | AccessibilityLabel, StringValue _ -> true
+  | AccessibilityHint, StringValue _ -> true
   | AccessibilityIdentifier, StringValue _ -> true
   | StyleClass, StringValue _ -> true
   | HeadingLevel, IntValue value -> value >= 1 && value <= 6

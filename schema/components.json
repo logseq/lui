@@ -2362,6 +2362,11 @@
       "swift": "accessibilityLabel"
     },
     {
+      "lg": "AccessibilityHint",
+      "wire": "accessibility-hint",
+      "swift": "accessibilityHint"
+    },
+    {
       "lg": "AccessibilityIdentifier",
       "wire": "accessibility-identifier",
       "swift": "accessibilityIdentifier"
