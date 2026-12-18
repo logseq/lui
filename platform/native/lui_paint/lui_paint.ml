@@ -2404,11 +2404,7 @@ let radio_ops ctx store id st rs r alpha =
 
 (* The trailing switch track and thumb use typed colors and insets;
    an unstyled control keeps the platform's default dimensions. *)
-let switch_ops ctx store id rs r alpha =
-  let s = ctx.scale in
-  let tw = Float.min (Option.value ~default:36. (pnum store id "width") *. s) r.w
-  and th = Float.min (Option.value ~default:20. (pnum store id "height") *. s) r.h in
-  let tr = rect (r.x +. r.w -. tw) (r.y +. ((r.h -. th) /. 2.)) tw th in
+let switch_face ctx store id =
   let checked = pbool store id "checked" in
   let track_c =
     match pcolor ctx.hooks store id "background" with
@@ -2418,6 +2414,17 @@ let switch_ops ctx store id rs r alpha =
       | Some c -> c
       | None -> col_switch_track ctx
   in
+  (if checked then 1. else 0.), track_c
+
+let switch_ops ?switch_face_override ctx store id rs r alpha =
+  let s = ctx.scale in
+  let tw = Float.min (Option.value ~default:36. (pnum store id "width") *. s) r.w
+  and th = Float.min (Option.value ~default:20. (pnum store id "height") *. s) r.h in
+  let tr = rect (r.x +. r.w -. tw) (r.y +. ((r.h -. th) /. 2.)) tw th in
+  let position, track_c =
+    match switch_face_override with
+    | Some face -> face
+    | None -> switch_face ctx store id in
   let border = pnum store id "border-width" in
   let inset side axis =
     let padding = List.find_map (pnum store id) [side;axis;"padding"] in
@@ -2429,7 +2436,7 @@ let switch_ops ctx store id rs r alpha =
   and bottom = inset "padding-bottom" "padding-vertical" in
   let d = Float.max 0. (Float.min (th -. top -. bottom) (tw -. left -. right)) in
   let tx =
-    if checked then tr.x +. tr.w -. right -. d else tr.x +. left
+    tr.x +. left +. position *. (tr.w -. left -. right -. d)
   in
   let thumb_r = rect tx (tr.y +. top +. ((tr.h -. top -. bottom -. d) /. 2.)) d d in
   let thumb_c = Option.value ~default:(color 255 255 255 255)
@@ -3615,7 +3622,7 @@ let emit scene ops = scene.ops <- List.rev_append ops scene.ops
 let emit1 scene op = scene.ops <- op :: scene.ops
 
 (* Ops for a single node's own chrome. *)
-let paint_own ctx store id st kind r rs alpha =
+let paint_own ?switch_face_override ctx store id st kind r rs alpha =
   let fg = default_text_fg ctx store id kind st rs in
   let flow = ctx.hooks.text_flow_ops ctx id r fg in
   let own =
@@ -3634,7 +3641,7 @@ let paint_own ctx store id st kind r rs alpha =
     | "progress" -> progress_ops ctx store id rs r alpha
     | "checkbox" -> checkbox_ops ctx store id st rs r alpha
     | "radio" -> radio_ops ctx store id st rs r alpha
-    | "switch" -> switch_ops ctx store id rs r alpha
+    | "switch" -> switch_ops ?switch_face_override ctx store id rs r alpha
     | "slider" -> slider_ops ctx store id rs r alpha
     | "spinner" -> spinner_ops ctx store id rs r alpha
     | "icon" -> icon_ops ctx store id rs r alpha
@@ -3762,7 +3769,7 @@ let paint_ghost_enter ctx store alpha id contents =
    popups) and cull themselves. The only true subtree cull is the
    walk's dead-clip path — a clip that misses the viewport cannot
    contain output. *)
-let paint_enter ctx store scene alpha f =
+let paint_enter ?switch_face_override ctx store scene alpha f =
   let id = f.f_id and kind = f.f_kind in
   let contents = f.f_contents in
   let st = effective_state ctx.hooks store id in
@@ -3789,7 +3796,7 @@ let paint_enter ctx store scene alpha f =
          || rect_overlaps f.f_clipped ctx.viewport)
     in
     if node_drawn then begin
-      let own, down = paint_own ctx store id st kind f.f_rect rs alpha in
+      let own, down = paint_own ?switch_face_override ctx store id st kind f.f_rect rs alpha in
       (* The modal backdrop is outside the card's overflow box even though
          the native scene emits it from the dialog node. *)
       emit scene (modal_scrim_ops ctx store id kind);
