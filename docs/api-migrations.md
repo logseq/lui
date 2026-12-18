@@ -1,5 +1,14 @@
 # LUI API migration guide
 
+### Linux clipboard target availability
+
+`Lui_shell_linux.clipboard_read_format` now honors its documented contract:
+it returns `None` unless the clipboard owner advertises the requested target.
+Previously a non-compliant X11 owner could answer an unadvertised target with
+plain-text bytes, causing callers to misclassify plain text as HTML or another
+rich format. Applications should already treat `None` as “format unavailable”;
+no migration is needed.
+
 ### Point popovers with explicit owners
 
 Wire validation now accepts the documented `Lui_elements.At_target` popover
