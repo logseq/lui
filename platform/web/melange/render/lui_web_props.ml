@@ -449,6 +449,11 @@ let apply_placeholder renderer node kind dom_node placeholder =
     W.HtmlInputElement.setPlaceholder (Util.text_control_node dom_node)
       placeholder
 
+let accessibility_target kind dom_node =
+  if kind = BottomTabs then Util.bottom_tabs_bar_node dom_node
+  else if Store.direct_toggle kind || kind = NumberStepper then Util.child_element dom_node 0
+  else dom_node
+
 let apply_accessibility_label kind dom_node label =
   if kind = BottomTabs then
     W.Element.setAttribute "aria-label" label
@@ -457,10 +462,10 @@ let apply_accessibility_label kind dom_node label =
     W.Element.setAttribute "aria-label" (label ^ " divider")
       (Util.child_element dom_node 1)
   else
-    W.Element.setAttribute "aria-label" label
-      (if Store.direct_toggle kind || kind = NumberStepper then
-         Util.child_element dom_node 0
-       else dom_node)
+    W.Element.setAttribute "aria-label" label (accessibility_target kind dom_node)
+
+let apply_accessibility_hint kind dom_node hint =
+  W.Element.setAttribute "aria-description" hint (accessibility_target kind dom_node)
 
 external set_input_indeterminate : W.HtmlInputElement.t_htmlInputElement -> bool -> unit = "indeterminate" [@@mel.set]
 
@@ -998,6 +1003,8 @@ let rec apply_property renderer queue_split node kind dom_node property
       apply_placeholder renderer node kind dom_node placeholder
   | AccessibilityLabel, StringValue label ->
       apply_accessibility_label kind dom_node label
+  | AccessibilityHint, StringValue hint ->
+      apply_accessibility_hint kind dom_node hint
   | AccessibilityIdentifier, StringValue identifier ->
       W.Element.setAttribute "id" identifier dom_node
   | StyleClass, StringValue _class_name ->
@@ -1498,10 +1505,9 @@ let remove_property renderer queue_split node kind dom_node property =
              W.HtmlInputElement.setPlaceholder
                (Util.text_control_node dom_node) ""
        | AccessibilityLabel ->
-           W.Element.removeAttribute "aria-label"
-             (if Store.direct_toggle kind || kind = NumberStepper then
-                Util.child_element dom_node 0
-              else dom_node)
+           W.Element.removeAttribute "aria-label" (accessibility_target kind dom_node)
+       | AccessibilityHint ->
+           W.Element.removeAttribute "aria-description" (accessibility_target kind dom_node)
        | MinValue ->
            reset_range_attribute kind dom_node "min" "0";
            reapply_progress_value renderer node kind dom_node

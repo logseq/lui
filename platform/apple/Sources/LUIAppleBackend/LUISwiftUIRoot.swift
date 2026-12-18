@@ -819,7 +819,9 @@ private struct LUINodeView: View {
                 view = AnyView(view.modifier(LUISurfaceModifier(model: model, backend: backend)))
             }
             if model.kind != .button && model.kind != .toggleButton
-                && (model.accessibilityLabel(in: backend) != nil || model.accessibilityIdentifier(in: backend) != nil) {
+                && (model.accessibilityLabel(in: backend) != nil
+                    || model.accessibilityHint(in: backend) != nil
+                    || model.accessibilityIdentifier(in: backend) != nil) {
                 view = AnyView(view.modifier(LUIAccessibilityModifier(model: model, backend: backend)))
             }
             if model.supportsAppear {
@@ -6219,7 +6221,7 @@ private struct LUIButtonView: View {
         sizedButton
             .accessibilityLabel(Text(verbatim: model.accessibilityLabel(in: backend)
                 ?? (model.text.isEmpty ? model.buttonIconName : model.text)))
-            .accessibilityHint(Text(verbatim: model.accessibilityHint(in: backend) ?? ""))
+            .modifier(LUIOptionalAccessibilityHintModifier(hint: model.accessibilityHint(in: backend)))
             .accessibilityIdentifier(model.accessibilityIdentifier(in: backend)
                 ?? model.accessibilityLabel(in: backend) ?? "")
             .disabled(!model.isEnabled)
@@ -11485,6 +11487,19 @@ private struct LUIResizableView: View {
             minimumWidth: model.surfaceMinWidth,
             maximumWidth: model.surfaceMaxWidth
         )
+    }
+}
+
+struct LUIOptionalAccessibilityHintModifier: ViewModifier {
+    let hint: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let hint {
+            content.accessibilityHint(Text(verbatim: hint))
+        } else {
+            content
+        }
     }
 }
 
