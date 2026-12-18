@@ -196,14 +196,15 @@ enum LUIDrawerInteractionPolicy {
 
 
 private struct LUIDrawerMotionPreferenceKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
+    static let defaultValue: [Int: CGFloat] = [:]
 
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
+    static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+        value.merge(nextValue()) { _, new in new }
     }
 }
 
 private struct LUIDrawerMotionProbe: View, Animatable {
+    let id: Int
     var fraction: CGFloat
 
     nonisolated var animatableData: CGFloat {
@@ -216,7 +217,7 @@ private struct LUIDrawerMotionProbe: View, Animatable {
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .preference(key: LUIDrawerMotionPreferenceKey.self, value: fraction)
+            .preference(key: LUIDrawerMotionPreferenceKey.self, value: [id: fraction])
     }
 }
 
@@ -406,7 +407,7 @@ struct LUIDrawerView: View {
         // so drawer transitions do not invalidate a long content tree.
         ZStack(alignment: .leading) {
             if stationaryOverlay {
-                LUIDrawerMotionProbe(fraction: progress)
+                LUIDrawerMotionProbe(id: model.id, fraction: progress)
             }
                 // Retain the panel after its first reveal so closing preserves its state.
                 if (hasRevealedPanel || visibleWidth > 0),
@@ -527,8 +528,10 @@ struct LUIDrawerView: View {
                         .modifier(LUIDrawerInteractionShieldModifier())
                 }
             }
-            .onPreferenceChange(LUIDrawerMotionPreferenceKey.self) { fraction in
-                animatedFraction = max(0, fraction)
+            .onPreferenceChange(LUIDrawerMotionPreferenceKey.self) { fractions in
+                if let fraction = fractions[model.id] {
+                    animatedFraction = max(0, fraction)
+                }
             }
             #if os(iOS)
             .background(LUIDrawerNativeInteraction(
