@@ -573,6 +573,7 @@ private struct LUIDialogActions: View {
                 }
             }
             .disabled(!action.isEnabled)
+            .modifier(LUIOptionalAccessibilityHintModifier(hint: action.accessibilityHint(in: backend)))
             .accessibilityIdentifier(
                 action.property(.accessibilityIdentifier)?.stringValue ?? ""
             )
@@ -3955,6 +3956,9 @@ private final class LUIAppKitToolbarCoordinator: NSObject, NSToolbarDelegate {
             button.isEnabled = model.isEnabled
             button.toolTip = label
             button.setAccessibilityLabel(label)
+            if let hint = model.accessibilityHint(in: backend) {
+                button.setAccessibilityHelp(hint)
+            }
             if let identifier = model.accessibilityIdentifier(in: backend) {
                 button.setAccessibilityIdentifier(identifier)
             }
@@ -6754,6 +6758,7 @@ private struct LUISegmentedTabsView: View {
     private func segmentLabel(_ segment: LUINodeModel) -> some View {
         if segment.buttonIconName.isEmpty {
             Text(verbatim: segment.text)
+                .modifier(LUIOptionalAccessibilityHintModifier(hint: segment.accessibilityHint(in: backend)))
         } else {
             Label {
                 Text(verbatim: segment.text)
@@ -6763,6 +6768,7 @@ private struct LUISegmentedTabsView: View {
                     bundle: backend.appIconBundle
                 )
             }
+            .modifier(LUIOptionalAccessibilityHintModifier(hint: segment.accessibilityHint(in: backend)))
         }
     }
 }
