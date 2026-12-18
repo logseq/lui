@@ -10,6 +10,23 @@ required for `icon_button`; an empty signal value falls back to that static labe
 so an icon-only control cannot lose its accessible name. No wire or host migration
 is required.
 
+### Drawer dismissal accessibility
+
+`Lui_elements.drawer` now accepts optional `~accessibility_label` and
+`~accessibility_label_signal` in addition to its visible/title `~label`. Apple
+overlay drawers use that label, plus the drawer's existing
+`accessibility-identifier`, for their built-in dismissal affordance; when they
+are absent the host keeps the previous "Close sidebar" label and
+`button.sidebar.dismiss` identifier. The existing `accessibility-label` wire
+property is therefore now written by the public drawer constructor. This is
+additive: existing drawers need no migration.
+
+Stationary Apple drawers also match their reference interaction accessibility
+more closely: covered main content is hidden from accessibility, the panel and
+footer become accessible only once the opening transition is effectively
+complete, Escape invokes dismissal, and open/close haptics use selection
+feedback. These host behavior corrections require no source or wire migration.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list

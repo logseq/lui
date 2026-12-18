@@ -394,6 +394,10 @@ struct LUIDrawerView: View {
         let progress = width > 0.0 ? visibleWidth / width : 0.0
         let visibleProgress = min(1.0, progress)
         let stationaryTravel = min(width, geometry.size.width * 0.38)
+        let coversMain = stationaryOverlay && (presented || visibleProgress > 0.001)
+        let sidebarReady = !stationaryOverlay || (presented && visibleProgress > 0.95)
+        let dismissLabel = model.accessibilityLabel(in: backend)
+        let dismissIdentifier = model.accessibilityIdentifier(in: backend)
         let isDragging = abs(dragOffset) > 0.0
         let contentControlsEnabled =
             LUIDrawerInteractionPolicy.contentControlsAreEnabled(
@@ -411,7 +415,7 @@ struct LUIDrawerView: View {
                 // Retain the panel after its first reveal so closing preserves its state.
                 if (hasRevealedPanel || visibleWidth > 0),
                    let panelID = model.children.dropFirst().first {
-                    retainedPanel(panelID: panelID, isVisible: visibleWidth > 0 || isAnimating)
+                    retainedPanel(panelID: panelID, isVisible: visibleWidth > 0 || isAnimating, sidebarReady: sidebarReady)
                         .onAppear { hasRevealedPanel = true }
                         .padding(.top, max(geometry.safeAreaInsets.top, windowSafeAreaTop))
                         .frame(width: width)
@@ -428,13 +432,16 @@ struct LUIDrawerView: View {
                             ? (reduceMotion ? 0 : (progress - 1.0) * stationaryTravel)
                             : -(hasVerticalBarScene ? width : 20) * (1.0 - progress))
                         .zIndex(stationaryOverlay ? 2 : (hasVerticalBarScene ? 1 : 0))
-                        .allowsHitTesting(presented && contentControlsEnabled)
+                        .allowsHitTesting(sidebarReady && presented && contentControlsEnabled)
                         .accessibilityHidden(
-                            LUIDrawerInteractionPolicy.panelIsAccessibilityHidden(
+                            !sidebarReady || LUIDrawerInteractionPolicy.panelIsAccessibilityHidden(
                                 isPresented: presented,
                                 isEnabled: model.isEnabled
                             )
                         )
+                        .accessibilityAction(.escape) {
+                            updatePresentation(false)
+                        }
                 }
 
                 if let mainID = model.children.first {
@@ -470,7 +477,8 @@ struct LUIDrawerView: View {
                                     .allowsHitTesting(false)
                             }
                         }
-                        .allowsHitTesting(contentControlsEnabled)
+                        .allowsHitTesting(stationaryOverlay ? !coversMain : contentControlsEnabled)
+                        .accessibilityHidden(coversMain)
                         .overlay {
                             if presented {
                                 Button {
@@ -479,9 +487,12 @@ struct LUIDrawerView: View {
                                     Color.black.opacity(0.001)
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("Close sidebar")
-                                .accessibilityIdentifier("button.sidebar.dismiss")
-                                .allowsHitTesting(contentControlsEnabled)
+                                .accessibilityLabel(dismissLabel ?? "Close sidebar")
+                                .accessibilityIdentifier(dismissIdentifier ?? "button.sidebar.dismiss")
+                                .accessibilityAction(.escape) {
+                                    updatePresentation(false)
+                                }
+                                .allowsHitTesting(sidebarReady && contentControlsEnabled)
                             }
                         }
                         .clipShape(RoundedRectangle(
@@ -505,7 +516,8 @@ struct LUIDrawerView: View {
                 }
 
                 footerOverlay(geometry: geometry, opacity: visibleProgress,
-                              interactive: presented && contentControlsEnabled)
+                              interactive: sidebarReady && presented && contentControlsEnabled)
+                    .accessibilityHidden(stationaryOverlay && !sidebarReady)
 
                 if LUIDrawerInteractionPolicy.showsInteractionShield(
                     isDragging: isDragging,
@@ -537,7 +549,7 @@ struct LUIDrawerView: View {
                     dragOrigin = nil
                 }
             ))
-            .sensoryFeedback(.impact(weight: .light), trigger: presented)
+            .sensoryFeedback(.selection, trigger: presented)
             #else
             .simultaneousGesture(
                 drawerGesture(width: width),
@@ -547,11 +559,11 @@ struct LUIDrawerView: View {
     }
 
     @ViewBuilder
-    private func retainedPanel(panelID: Int, isVisible: Bool) -> some View {
+    private func retainedPanel(panelID: Int, isVisible: Bool, sidebarReady: Bool) -> some View {
         #if os(iOS)
         LUIDrawerPanelHost(
             isVisible: isVisible,
-            isAccessibilityHidden: LUIDrawerInteractionPolicy.panelIsAccessibilityHidden(
+            isAccessibilityHidden: !sidebarReady || LUIDrawerInteractionPolicy.panelIsAccessibilityHidden(
                 isPresented: presented,
                 isEnabled: model.isEnabled
             ),

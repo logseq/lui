@@ -1744,7 +1744,10 @@ val drawer :
   ?selected_signal:bool Signal.signal ->
   ?disabled:bool ->
   ?disabled_signal:bool Signal.signal ->
-  ?label:string -> ?on_toggle:(bool -> unit) ->
+  ?label:string ->
+  ?accessibility_label:string ->
+  ?accessibility_label_signal:string Signal.signal ->
+  ?on_toggle:(bool -> unit) ->
   ?transition:string -> ?footer:t -> t -> t -> t
 val status_bar :
   ?key:string ->
