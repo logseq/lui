@@ -174,6 +174,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -940,13 +941,19 @@ private fun LuiNodeContent(
         LuiNodeKind.spacer -> Spacer(modifier.size(1.dp))
 
         LuiNodeKind.spinner -> CircularProgressIndicator(
-            modifier = modifier.size(
-                when (node.propString("size")) {
-                    "sm" -> 16.dp
-                    "lg" -> 24.dp
-                    else -> 20.dp
-                },
-            ),
+            modifier = modifier
+                .then(
+                    node.propString("accessibility-label")?.let { label ->
+                        Modifier.semantics { contentDescription = label }
+                    } ?: Modifier,
+                )
+                .size(
+                    when (node.propString("size")) {
+                        "sm" -> 16.dp
+                        "lg" -> 24.dp
+                        else -> 20.dp
+                    },
+                ),
             strokeWidth = 2.dp,
             color = luiThemeColor(node.propString("foreground"), foreground = true)
                 ?: MaterialTheme.colorScheme.primary,

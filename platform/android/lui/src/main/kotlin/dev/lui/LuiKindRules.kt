@@ -753,6 +753,7 @@ internal object LuiKindRules {
                         kind == LuiNodeKind.radio ||
                         kind == LuiNodeKind.slider ||
                         kind == LuiNodeKind.numberStepper ||
+                        kind == LuiNodeKind.spinner ||
                         kind == LuiNodeKind.avatar ||
                         kind == LuiNodeKind.image ||
                         kind == LuiNodeKind.mediaSurface ||

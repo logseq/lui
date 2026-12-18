@@ -1117,6 +1117,7 @@ let common_property_supported kind property =
     || kind = Radio
     || kind = Slider
     || kind = NumberStepper
+    || kind = Spinner
     || horizontal_container kind
     || kind = Avatar
     || kind = Image

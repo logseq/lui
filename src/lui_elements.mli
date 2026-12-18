@@ -1856,6 +1856,8 @@ val spinner :
   ?on_appear:(unit -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> ?size:control_size ->
+  ?label:string ->
+  ?label_signal:string Signal.signal ->
   ?transition:string -> nothing list -> t
 val icon :
   ?key:string ->

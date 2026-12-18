@@ -1,5 +1,17 @@
 # LUI API migration guide
 
+### Spinner accessibility labels
+
+`Lui_elements.spinner` accepts optional `~label` and `~label_signal` values.
+They map to the existing `accessibility-label` wire property, which is now
+admitted for spinner nodes. Apple and Android expose the label as the native
+progress indicator's accessible name; Web already forwards admitted
+accessibility labels through its generic attribute pipeline.
+
+This is additive: existing spinners need no migration. Use a label when the
+spinner represents a distinct operation whose visible state does not already
+provide an accessible name.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list
