@@ -139,7 +139,14 @@ type surface_motion = {
   mutable declaration : string option;
 }
 
+type switch_motion = {
+  travel : surface_track;
+  from_color : color;
+  target_color : color;
+}
+
 type retained = {
+  switches : (int, switch_motion) Hashtbl.t;
   frags : (int, frag) Hashtbl.t;
   surfaces : (int, surface_motion) Hashtbl.t;
   mutable surface_order : int list;
@@ -177,7 +184,7 @@ type retained = {
 }
 
 let create () =
-  { surfaces = Hashtbl.create 4; surface_order = []; now = None;
+  { switches = Hashtbl.create 4; surfaces = Hashtbl.create 4; surface_order = []; now = None;
     reduced_motion = false; motion_dirty = false;
     frags = Hashtbl.create 256; fparent = Hashtbl.create 256;
     pend_kids = Hashtbl.create 16; pend_segs = Hashtbl.create 64;
@@ -331,6 +338,43 @@ let track_active now track =
 let surface_alpha now motion =
   Float.max 0. (Float.min 1. (track_value now motion.opacity))
 
+(* A switch keeps its semantic value in the store. Only its two paint
+   values follow the presentation clock, including on reversal. *)
+let switch_sample now motion =
+  let travel = motion.travel in
+  if not (track_active now travel) then travel.target_value, motion.target_color
+  else
+    let position = Float.max 0. (Float.min 1. (track_value now travel)) in
+    let t = (position -. travel.from_value) /. (travel.target_value -. travel.from_value) in
+    let mix a b = Float.round (float a +. t *. float (b - a)) |> int_of_float in
+    let a = motion.from_color and b = motion.target_color in
+    position, color (mix a.r b.r) (mix a.g b.g) (mix a.b b.b) (mix a.a b.a)
+
+let switch_face rt ctx store id =
+  let target, ink = Lui_paint.switch_face ctx store id in
+  match rt.now with
+  | None -> target, ink
+  | Some now ->
+      let start position from_color =
+        let _, timing = surface_timings (Lui_store.string_prop store id "transition") "switch" in
+        let travel = surface_track ~now ~from_value:position ~target_value:target timing in
+        let motion = { travel; from_color; target_color = ink } in
+        Hashtbl.replace rt.switches id motion;
+        switch_sample now motion
+      in
+      match Hashtbl.find_opt rt.switches id with
+      | Some motion when not rt.reduced_motion && motion.travel.target_value <> target ->
+          let position, current = switch_sample now motion in
+          start position current
+      | Some motion when not rt.reduced_motion && track_active now motion.travel ->
+          let position, current = switch_sample now motion in
+          (* An explicit background-color transition already supplies
+             intermediate colors. Keep the thumb on its original clock. *)
+          position, (if motion.target_color = ink then current else ink)
+      | Some motion when motion.travel.from_value = target && motion.travel.target_value = target
+                         && motion.target_color = ink -> target, ink
+      | _ -> start target ink
+
 let animating rt =
   match rt.now with
   | None -> false
@@ -339,6 +383,8 @@ let animating rt =
         (fun _ motion active ->
           active || track_active now motion.opacity || track_active now motion.zoom)
         rt.surfaces false
+      || Hashtbl.fold (fun _ motion active -> active || track_active now motion.travel)
+           rt.switches false
 
 let tick rt ~now =
   let was_animating = animating rt in
@@ -349,6 +395,7 @@ let tick rt ~now =
 let set_reduced_motion rt enabled =
   if rt.reduced_motion <> enabled then begin
     rt.reduced_motion <- enabled;
+    if enabled && Hashtbl.length rt.switches > 0 then rt.motion_dirty <- true;
     if enabled && Hashtbl.length rt.surfaces > 0 then begin
       Hashtbl.clear rt.surfaces;
       rt.surface_order <- [];
@@ -357,6 +404,7 @@ let set_reduced_motion rt enabled =
   end
 
 let invalidate (rt : retained) =
+  Hashtbl.reset rt.switches;
   Hashtbl.reset rt.frags;
   Hashtbl.reset rt.fparent;
   Hashtbl.reset rt.pend_kids;
@@ -519,6 +567,7 @@ let mark_inherited rt store id name =
 let prune_retired rt store =
   let prune table = Hashtbl.filter_map_inplace (fun id item ->
     if Lui_store.mem store id then Some item else None) table in
+  prune rt.switches;
   prune rt.frags;
   prune rt.pend_kids;
   prune rt.pend_segs;
@@ -570,6 +619,7 @@ let advance rt store =
         | CreateNode (id, _) | CreateExtension (id, _, _) ->
           (* A reused id can retire descendants without an explicit drop. *)
           retired := true;
+          Hashtbl.remove rt.switches id;
           Hashtbl.remove rt.surfaces id;
           mark_repaint rt id
         | DropNode id | DetachSubtree id ->
@@ -911,7 +961,9 @@ let repaint_frag rt ctx store scene (f : frag) id kind ~parent_r
           && not popup;
         f.simple_contents <- fr.Lui_paint.f_contents;
         f.simple_clips <- fr.Lui_paint.f_clips;
-        let br = Lui_paint.paint_enter ctx store scene alpha_in fr in
+        let switch_face_override =
+          if kind = "switch" then Some (switch_face rt ctx store id) else None in
+        let br = Lui_paint.paint_enter ?switch_face_override ctx store scene alpha_in fr in
         f.pre <- List.rev scene.ops;
         scene.ops <- [];
         if br.Lui_paint.b_emit then
@@ -1431,6 +1483,12 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
          mark_composed_ancestor rt store id
        end) h
    | None -> ());
+  if rt.motion_dirty then
+    Hashtbl.iter (fun id motion ->
+      if motion.travel.from_value <> motion.travel.target_value then begin
+        mark_repaint rt id;
+        mark_composed_ancestor rt store id
+      end) rt.switches;
   if rt.dirty || rt.motion_dirty then begin
     let refresh_surfaces = rt.dirty in
     rt.motion_dirty <- false;
