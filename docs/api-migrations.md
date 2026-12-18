@@ -1,5 +1,25 @@
 # LUI API migration guide
 
+### macOS inset-grouped list geometry
+
+On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list
+surface instead of using the platform's full-width inset rows: sections are inset
+16 points, rows form one continuous card with continuous outer corners, default row
+content uses 16-point horizontal and 6.5-point vertical insets, and row separators
+are inset from the text edge. Section headers are rendered as regular scrolling rows
+rather than macOS pinned section chrome, matching the macCatalyst behavior. Explicit
+row padding and explicit row background colors still take precedence. This is a
+visual default correction; no source or wire migration is required.
+
+### macOS navigation-form sheet chrome
+
+On macOS, fixed-size ``navigation-form navigation-inline-title`` sheets now use an
+inline header inside the sheet instead of relying on macOS toolbar placements.
+Cancellation and confirmation actions remain native rounded capsule buttons at the
+leading and trailing edges, while the navigation title stays centered. Their events,
+schema, and wire contract are unchanged; this is a visual and hit-target correction.
+No source or wire migration is required.
+
 ### Native switch motion
 
 The retained native renderer now moves a switch thumb and blends its track
