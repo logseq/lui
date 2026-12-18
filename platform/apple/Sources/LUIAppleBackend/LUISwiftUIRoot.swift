@@ -3223,6 +3223,18 @@ private struct LUIModalSurfaceContent: View {
             model.derived.styleClass
         ) {
             NavigationStack {
+                #if os(macOS)
+                VStack(spacing: 0) {
+                    LUINavigationFormHeader(
+                        title: model.text,
+                        toolbarID: navigationToolbarID,
+                        backend: backend
+                    )
+                    navigationContent
+                        .background(modalBackground)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                #else
                 navigationContent
                 .background(modalBackground)
                 .navigationTitle(model.text)
@@ -3235,6 +3247,7 @@ private struct LUIModalSurfaceContent: View {
                         backend: backend
                     )
                 }
+                #endif
             }
             .background(modalBackground.ignoresSafeArea())
             .frame(width: surfaceWidth, height: surfaceHeight)
@@ -3495,6 +3508,94 @@ enum LUINavigationFormSectionPolicy {
         text?.isEmpty == true ? nil : headerID
     }
 }
+
+#if os(macOS)
+private struct LUINavigationFormHeader: View {
+    let title: String
+    let toolbarID: Int?
+    let backend: LUIAppleBackend
+
+    var body: some View {
+        ZStack {
+            HStack {
+                if let actionID = actionID(for: .cancellation) {
+                    capsuleAction(actionID)
+                }
+                Spacer()
+                if let actionID = actionID(for: .confirmation) {
+                    capsuleAction(actionID)
+                }
+            }
+            .padding(.horizontal, 11.78)
+            Text(verbatim: title)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .frame(height: 48.28)
+        .offset(y: 1)
+    }
+
+    @ViewBuilder
+    private func capsuleAction(_ actionID: Int) -> some View {
+        if let model = backend.model(id: actionID) {
+            let _ = model.revision
+            Button {
+                guard model.isEnabled else { return }
+                try? backend.performPress(node: model.id)
+            } label: {
+                decoratedActionLabel(model)
+            }
+            .buttonStyle(.plain)
+            .disabled(!model.isEnabled)
+            .opacity(model.isEnabled ? 1 : 0.5)
+            .accessibilityIdentifier(
+                model.property(.accessibilityIdentifier)?.stringValue ?? ""
+            )
+            .accessibilityLabel(Text(verbatim:
+                model.property(.accessibilityLabel)?.stringValue ?? model.text
+            ))
+        }
+    }
+
+    @ViewBuilder
+    private func decoratedActionLabel(_ model: LUINodeModel) -> some View {
+        let label = actionLabel(model)
+            .padding(.horizontal, 9.33)
+            .padding(.vertical, 5.86)
+        if #available(macOS 26.0, *) {
+            label
+                .modifier(LUIToolbarMenuCapsule(enabled: true))
+                .contentShape(Capsule())
+        } else {
+            label
+                .background(.regularMaterial, in: Capsule())
+                .contentShape(Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private func actionLabel(_ model: LUINodeModel) -> some View {
+        if LUINavigationFormSheetPolicy.usesNavigationBackIcon(
+            model.derived.styleClass
+        ) {
+            Image(systemName: "chevron.backward")
+                .accessibilityHidden(true)
+        } else {
+            Text(verbatim: model.text)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func actionID(for placement: LUINavigationFormActionPlacement) -> Int? {
+        guard let toolbarID, let toolbar = backend.model(id: toolbarID) else { return nil }
+        return toolbar.children.first { childID in
+            LUINavigationFormSheetPolicy.actionPlacement(
+                toolbar.childData.layout[childID]?.styleClass
+            ) == placement
+        }
+    }
+}
+#endif
 
 private struct LUINavigationFormToolbar: ToolbarContent {
     let toolbarID: Int?
@@ -7437,6 +7538,18 @@ struct LUIListSection: Equatable, Identifiable {
 
 enum LUIListSurfacePolicy {
     static let scrollContentBackground: Visibility = .visible
+    static let macGroupedHorizontalInset: CGFloat = 16
+    static let macGroupedContentInset: CGFloat = 16
+    static let macGroupedVerticalInset: CGFloat = 6.5
+    static let macGroupedIconSeparatorInset: CGFloat = 48
+    static let macGroupedCornerRadius: CGFloat = 20
+    static let macGroupedSeparatorOpacity: CGFloat = 0.87
+    static let macGroupedRowHorizontalInsetCorrection: CGFloat = -28
+    static let macGroupedHeaderLeadingInset: CGFloat = 13
+    static let macGroupedFirstHeaderHeight: CGFloat = 19.15
+    static let macGroupedFirstHeaderCenterOffset: CGFloat = -4.1
+    static let macGroupedSectionHeaderHeight: CGFloat = 44.86
+    static let macGroupedSectionHeaderCenterOffset: CGFloat = 5.8
 
     static func usesTransparentBackground(listStyle: String?) -> Bool {
         listStyle == "plain"
@@ -7444,6 +7557,58 @@ enum LUIListSurfacePolicy {
 
     static func scrollContentBackgroundVisibility(listStyle: String?, background: Color?) -> Visibility {
         usesTransparentBackground(listStyle: listStyle) || background != nil ? .hidden : scrollContentBackground
+    }
+}
+
+enum LUIMacGroupedRowPosition {
+    case single
+    case top
+    case middle
+    case bottom
+
+    var showsSeparator: Bool {
+        self == .top || self == .middle
+    }
+
+    var topRadius: CGFloat {
+        self == .single || self == .top ? LUIListSurfacePolicy.macGroupedCornerRadius : 0
+    }
+
+    var bottomRadius: CGFloat {
+        self == .single || self == .bottom ? LUIListSurfacePolicy.macGroupedCornerRadius : 0
+    }
+}
+
+private struct LUIMacGroupedRowBackground: View {
+    let fill: Color
+    let position: LUIMacGroupedRowPosition
+    let separatorLeadingInset: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            UnevenRoundedRectangle(
+                topLeadingRadius: position.topRadius,
+                bottomLeadingRadius: position.bottomRadius,
+                bottomTrailingRadius: position.bottomRadius,
+                topTrailingRadius: position.topRadius,
+                style: .continuous
+            )
+            .fill(fill)
+            if position.showsSeparator {
+                separator
+                    .frame(height: 1)
+                    .padding(.leading, separatorLeadingInset)
+                    .padding(.trailing, LUIListSurfacePolicy.macGroupedContentInset)
+            }
+        }
+    }
+
+    private var separator: Color {
+        #if os(macOS)
+        Color(nsColor: .separatorColor).opacity(LUIListSurfacePolicy.macGroupedSeparatorOpacity)
+        #else
+        Color(uiColor: .separator)
+        #endif
     }
 }
 
@@ -7915,7 +8080,18 @@ private struct LUIListView: View {
             List {
                 ForEach(sections) { section in
                     let sectionModel = section.nodeID.flatMap { backend.model(id: $0) }
-                    if let headerID = section.headerID,
+                    if macGroupedRows {
+                        if let headerID = section.headerID {
+                            groupedHeaderRow(
+                                headerID,
+                                isFirst: section.id == sections.first?.id
+                            )
+                        }
+                        rows(section.childIDs)
+                        if let footerID = section.footerID {
+                            groupedFooterRow(footerID)
+                        }
+                    } else if let headerID = section.headerID,
                        let footerID = section.footerID {
                         Section {
                             rows(section.childIDs)
@@ -7925,7 +8101,7 @@ private struct LUIListView: View {
                             sectionSlot(footerID, isHeader: false)
                         }
                         .modifier(LUIListSectionSeparatorModifier(
-                            visibility: sectionModel?.separatorVisibility
+                            visibility: macGroupedRows ? "hidden" : sectionModel?.separatorVisibility
                         ))
                     } else if let headerID = section.headerID {
                         Section {
@@ -7934,7 +8110,7 @@ private struct LUIListView: View {
                             sectionSlot(headerID, isHeader: true)
                         }
                         .modifier(LUIListSectionSeparatorModifier(
-                            visibility: sectionModel?.separatorVisibility
+                            visibility: macGroupedRows ? "hidden" : sectionModel?.separatorVisibility
                         ))
                     } else if let footerID = section.footerID {
                         Section {
@@ -7943,7 +8119,7 @@ private struct LUIListView: View {
                             sectionSlot(footerID, isHeader: false)
                         }
                         .modifier(LUIListSectionSeparatorModifier(
-                            visibility: sectionModel?.separatorVisibility
+                            visibility: macGroupedRows ? "hidden" : sectionModel?.separatorVisibility
                         ))
                     } else if section.nodeID != nil {
                         // An explicit headerless section still needs a real
@@ -7952,12 +8128,12 @@ private struct LUIListView: View {
                             rows(section.childIDs)
                         }
                         .modifier(LUIListSectionSeparatorModifier(
-                            visibility: sectionModel?.separatorVisibility
+                            visibility: macGroupedRows ? "hidden" : sectionModel?.separatorVisibility
                         ))
                     } else {
                         rows(section.childIDs)
                             .modifier(LUIListSectionSeparatorModifier(
-                                visibility: sectionModel?.separatorVisibility
+                                visibility: macGroupedRows ? "hidden" : sectionModel?.separatorVisibility
                             ))
                     }
                 }
@@ -7999,6 +8175,14 @@ private struct LUIListView: View {
         switch model.listStyle {
         case "plain":
             content.listStyle(.plain)
+        case "inset-grouped":
+            content
+                .listStyle(.inset)
+                .listRowSeparator(.hidden)
+                .listRowSeparatorTint(.clear)
+                .listSectionSeparator(.hidden)
+                .listSectionSeparatorTint(.clear)
+                .padding(.horizontal, LUIListSurfacePolicy.macGroupedHorizontalInset)
         default:
             content.listStyle(.inset)
         }
@@ -8037,11 +8221,50 @@ private struct LUIListView: View {
         return backend.model(id: fieldID)
     }
 
+    private func groupedHeaderRow(_ id: Int, isFirst: Bool) -> some View {
+        sectionSlot(id, isHeader: true)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.leading, LUIListSurfacePolicy.macGroupedHeaderLeadingInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: isFirst
+                ? LUIListSurfacePolicy.macGroupedFirstHeaderHeight
+                : LUIListSurfacePolicy.macGroupedSectionHeaderHeight
+            )
+            .offset(y: isFirst
+                ? LUIListSurfacePolicy.macGroupedFirstHeaderCenterOffset
+                : LUIListSurfacePolicy.macGroupedSectionHeaderCenterOffset
+            )
+            .listRowInsets(EdgeInsets(
+                top: 0,
+                leading: LUIListSurfacePolicy.macGroupedContentInset
+                    + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection,
+                bottom: 0,
+                trailing: LUIListSurfacePolicy.macGroupedContentInset
+                    + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection
+            ))
+            .listRowBackground(Color.clear)
+            .modifier(LUIListRowSeparatorModifier(visibility: "hidden"))
+    }
+
+    private func groupedFooterRow(_ id: Int) -> some View {
+        sectionSlot(id, isHeader: false)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowInsets(EdgeInsets(
+                top: 4,
+                leading: LUIListSurfacePolicy.macGroupedContentInset
+                    + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection,
+                bottom: 4,
+                trailing: LUIListSurfacePolicy.macGroupedContentInset
+                    + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection
+            ))
+            .listRowBackground(Color.clear)
+            .modifier(LUIListRowSeparatorModifier(visibility: "hidden"))
+    }
+
     @ViewBuilder
     private func rows(_ childIDs: [Int]) -> some View {
-        ForEach(childIDs.filter {
-            $0 != searchableField?.id
-        }, id: \.self) { childID in
+        let visibleIDs = childIDs.filter { $0 != searchableField?.id }
+        ForEach(visibleIDs, id: \.self) { childID in
             Group {
                 if model.childData.layout[childID]?.kind == .listItem,
                    let child = backend.model(id: childID) {
@@ -8052,13 +8275,34 @@ private struct LUIListView: View {
             }
             .id(childID)
             .modifier(LUIRowVisibilityModifier(rowID: childID))
-            .modifier(LUIListRowSeparatorModifier(
-                visibility: backend.model(id: childID)?.separatorVisibility
-            ))
             .environment(\.luiIsNativeFormRow, true)
-            .listRowInsets(explicitRowInsets(childID))
-            .listRowBackground(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : semanticColors["surface"])
+            .listRowInsets(rowInsets(childID))
+            .listRowBackground(rowBackground(childID, visibleIDs: visibleIDs))
+            .modifier(LUIListRowSeparatorModifier(
+                visibility: macGroupedRows ? "hidden" : backend.model(id: childID)?.separatorVisibility
+            ))
         }
+    }
+
+    private var macGroupedRows: Bool {
+        #if os(macOS)
+        return model.listStyle == "inset-grouped"
+        #else
+        return false
+        #endif
+    }
+
+    private func rowInsets(_ id: Int) -> EdgeInsets? {
+        if let explicit = explicitRowInsets(id) { return explicit }
+        guard macGroupedRows else { return nil }
+        return EdgeInsets(
+            top: LUIListSurfacePolicy.macGroupedVerticalInset,
+            leading: LUIListSurfacePolicy.macGroupedContentInset
+                + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection,
+            bottom: LUIListSurfacePolicy.macGroupedVerticalInset,
+            trailing: LUIListSurfacePolicy.macGroupedContentInset
+                + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection
+        )
     }
 
     private func explicitRowInsets(_ id: Int) -> EdgeInsets? {
@@ -8073,6 +8317,59 @@ private struct LUIListView: View {
                           leading: CGFloat(row.property(.paddingLeft)?.intValue ?? horizontal),
                           bottom: CGFloat(row.property(.paddingBottom)?.intValue ?? vertical),
                           trailing: CGFloat(row.property(.paddingRight)?.intValue ?? horizontal))
+    }
+
+    @ViewBuilder
+    private func rowBackground(_ id: Int, visibleIDs: [Int]) -> some View {
+        if macGroupedRows {
+            LUIMacGroupedRowBackground(
+                fill: rowFillColor(id),
+                position: groupedRowPosition(id, visibleIDs: visibleIDs),
+                separatorLeadingInset: groupedSeparatorLeadingInset(id)
+            )
+        } else if LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) {
+            Color.clear
+        } else {
+            semanticColors["surface"]
+        }
+    }
+
+    private func rowFillColor(_ id: Int) -> Color {
+        if let row = backend.model(id: id),
+           let explicit = LUIThemeColorResolver.color(
+               row.property(.background)?.stringValue,
+               semanticColors: semanticColors
+           ) {
+            return explicit
+        }
+        return semanticColors["surface"] ?? Color.clear
+    }
+
+    private func groupedRowPosition(_ id: Int, visibleIDs: [Int]) -> LUIMacGroupedRowPosition {
+        guard visibleIDs.count > 1 else { return .single }
+        if id == visibleIDs.first { return .top }
+        if id == visibleIDs.last { return .bottom }
+        return .middle
+    }
+
+    private func groupedSeparatorLeadingInset(_ id: Int) -> CGFloat {
+        guard let row = backend.model(id: id), rowHasLeadingIcon(row) else {
+            return LUIListSurfacePolicy.macGroupedContentInset
+        }
+        return LUIListSurfacePolicy.macGroupedIconSeparatorInset
+    }
+
+    private func rowHasLeadingIcon(_ row: LUINodeModel, depth: Int = 0) -> Bool {
+        if !row.buttonIconName.isEmpty { return true }
+        guard depth < 4, let firstID = row.visibleChildren.first,
+              let first = backend.model(id: firstID) else { return false }
+        if first.kind == .icon { return true }
+        switch first.kind {
+        case .row, .column, .box:
+            return rowHasLeadingIcon(first, depth: depth + 1)
+        default:
+            return false
+        }
     }
 
     private var sections: [LUIListSection] {
@@ -8271,7 +8568,10 @@ private struct LUIListRowSeparatorModifier: ViewModifier {
     func body(content: Content) -> some View {
         switch visibility {
         case "hidden":
-            content.listRowSeparator(.hidden)
+            content
+                .listRowSeparator(.hidden, edges: .top)
+                .listRowSeparator(.hidden, edges: .bottom)
+                .listRowSeparatorTint(.clear)
         case "visible":
             content.listRowSeparator(.visible)
         default:
@@ -8287,7 +8587,10 @@ private struct LUIListSectionSeparatorModifier: ViewModifier {
     func body(content: Content) -> some View {
         switch visibility {
         case "hidden":
-            content.listSectionSeparator(.hidden)
+            content
+                .listSectionSeparator(.hidden, edges: .top)
+                .listSectionSeparator(.hidden, edges: .bottom)
+                .listSectionSeparatorTint(.clear)
         case "visible":
             content.listSectionSeparator(.visible)
         default:
