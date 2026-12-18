@@ -1142,6 +1142,14 @@ val list :
   ?scroll_start_threshold:float ->
   ?scroll_end_threshold:float ->
   ?scroll_end_pin:bool ->
+  ?refresh_completion:int ->
+  ?refresh_completion_signal:int Signal.signal ->
+  ?on_refresh:(unit -> unit) ->
+   (* Native scrollable hosts attach pull-to-refresh when [on_refresh] and a
+      nonnegative completion token are present. Pulling emits the list's
+      change event; the refresh control remains visible until the token value
+      changes. Increment the token only after the refresh work finishes,
+      whether it succeeded or failed. *)
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
   ?on_scroll_phase:(string -> unit) ->

@@ -7711,6 +7711,20 @@ struct LUIScrollEdgeTrackingModifier: ViewModifier {
     }
 }
 
+private struct LUIPullToRefreshModifier: ViewModifier {
+    let enabled: Bool
+    let perform: @Sendable () async -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.refreshable(action: perform)
+        } else {
+            content
+        }
+    }
+}
+
 private struct LUIListView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -7843,6 +7857,9 @@ private struct LUIListView: View {
         .luiEndPinnedScrollPosition(controller: endScrollController)
         .scrollContentBackground(.hidden)
         .background(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : listBackground)
+        .modifier(LUIPullToRefreshModifier(enabled: supportsPullToRefresh) {
+            await performPullToRefresh()
+        })
     }
 
     private var fallbackList: some View {
@@ -7858,6 +7875,22 @@ private struct LUIListView: View {
                     outcome: "cancelled"
                 )
             }
+        }
+    }
+
+    private var supportsPullToRefresh: Bool {
+        model.property(.refreshCompletion) != nil && model.supportsChange
+    }
+
+    @MainActor
+    private func performPullToRefresh() async {
+        let nodeID = model.id
+        let initialCompletion = model.property(.refreshCompletion)
+        backend.performRefresh(node: nodeID)
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            guard let current = backend.model(id: nodeID) else { return }
+            if current.property(.refreshCompletion) != initialCompletion { return }
         }
     }
 
@@ -7931,6 +7964,9 @@ private struct LUIListView: View {
             }
 
         )
+        .modifier(LUIPullToRefreshModifier(enabled: supportsPullToRefresh) {
+            await performPullToRefresh()
+        })
         .scrollContentBackground(
             LUIListSurfacePolicy.scrollContentBackgroundVisibility(
                 listStyle: model.listStyle,

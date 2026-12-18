@@ -463,6 +463,7 @@ enum class LuiProperty(val wireName: String) {
     scrollStartThreshold("scroll-start-threshold"),
     scrollEndThreshold("scroll-end-threshold"),
     scrollEndPin("scroll-end-pin"),
+    refreshCompletion("refresh-completion"),
     ;
 
     companion object {

@@ -1,5 +1,21 @@
 # LUI API migration guide
 
+### Refreshable lists
+
+`Lui_elements.list` accepts optional `~on_refresh:(unit -> unit)` together
+with `~refresh_completion` or `~refresh_completion_signal`. On Apple platforms
+this attaches SwiftUI's native pull-to-refresh control to scrollable lists.
+Pulling emits the list's existing `Change` event, and the control remains
+visible until the nonnegative integer completion token changes. Increment the
+token only after refresh work finishes, whether it succeeded or failed.
+
+This is additive: existing lists need no migration. The new wire property is
+`refresh-completion`; `change-enabled` is now admitted on ordinary `list`
+nodes for this interaction. Web, Android, and virtual-list hosts currently do
+not implement the gesture and do not emit the event, so applications must
+treat pull-to-refresh as a progressive enhancement rather than the only way
+to reload content.
+
 ### Scroll phase edge ordering
 
 On Apple platforms, a scroll-phase transition now emits the geometric

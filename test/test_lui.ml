@@ -5731,8 +5731,23 @@ let test_protocol_virtual_metadata_and_internal_event_contract () =
       (event_supported kind (VirtualWindow (0, 1, 0, 2, []))))
     [Column; ListContainer; Text; TextField]
 
+let test_protocol_refreshable_list_contract () =
+  Alcotest.(check bool) "change routes on refreshable lists" true
+    (event_supported ListContainer (Change 0));
+  Alcotest.(check bool) "change remains off virtual lists" false
+    (event_supported VirtualList (Change 0));
+  Alcotest.(check bool) "completion token admitted on lists" true
+    (property_supported ListContainer RefreshCompletion);
+  Alcotest.(check bool) "completion token rejected off virtual lists" false
+    (property_supported VirtualList RefreshCompletion);
+  Alcotest.(check bool) "nonnegative completion token accepted" true
+    (property_value_supported RefreshCompletion (IntValue 0));
+  Alcotest.(check bool) "negative completion token rejected" false
+    (property_value_supported RefreshCompletion (IntValue (-1)))
+
 let tests = tests @ [
   "virtual source scalar and internal routing contract", test_protocol_virtual_metadata_and_internal_event_contract;
+  "refreshable list protocol contract", test_protocol_refreshable_list_contract;
 ]
 
 let test_final_sparse_metadata_matches_committed_children () =

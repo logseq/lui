@@ -335,6 +335,7 @@ type property =
   | ScrollStartThreshold
   | ScrollEndThreshold
   | ScrollEndPin
+  | RefreshCompletion
 
 module Property_map : Map.S with type key = property
 

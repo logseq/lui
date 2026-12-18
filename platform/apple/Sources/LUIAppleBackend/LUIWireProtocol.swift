@@ -203,7 +203,7 @@ enum LUIWireValue: Decodable, Equatable {
              .paddingTop, .paddingRight, .paddingBottom, .paddingLeft,
              .borderWidth, .cornerRadius,
              .minWidth, .maxWidth, .minHeight, .maxHeight,
-             .containerRelativeFrameInset, .scrollToken:
+             .containerRelativeFrameInset, .scrollToken, .refreshCompletion:
             guard let value = intValue else { return false }
             return value >= 0
         case .width, .height:
