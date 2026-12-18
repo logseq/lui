@@ -1300,7 +1300,7 @@ and apply_secondary_property renderer queue_split node kind dom_node
   | StyleValue, StringValue style ->
       W.Element.setAttribute "data-list-style" style dom_node
   | (ScrollTarget | ScrollAnchor | ScrollToken | ScrollAnimated | TrackVisibleRange
-     | ScrollStartThreshold | ScrollEndThreshold | ScrollEndPin
+     | ScrollStartThreshold | ScrollEndThreshold | ScrollEndPin | RefreshCompletion
      | VirtualTotalCount | VirtualGeneration | VirtualIndices | VirtualScrollIndex), _ -> ()
   | SeparatorValue, StringValue separator ->
       W.Element.setAttribute "data-separator" separator dom_node
@@ -1426,7 +1426,7 @@ let remove_property renderer queue_split node kind dom_node property =
              W.Element.setAttribute "aria-selected" "false" dom_node
            else W.Element.removeAttribute "aria-pressed" dom_node
        | NavigateEnabled | SubmitOnBlur | ScrollTarget | ScrollAnchor | ScrollToken | ScrollAnimated | TrackVisibleRange
-       | ScrollStartThreshold | ScrollEndThreshold | ScrollEndPin -> ()
+       | ScrollStartThreshold | ScrollEndThreshold | ScrollEndPin | RefreshCompletion -> ()
        | ToggleDetailEnabled ->
            W.Element.removeAttribute "data-toggle-detail-enabled" dom_node
        | FocusWithinEnabled -> ()
