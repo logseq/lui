@@ -175,6 +175,7 @@ let prop_coverage =
     ("step", Host); (* input snapping, not a paint concern *)
     ("detents", Host);
     ("sizing", Host);
+    ("interactive-dismiss-disabled", Host);
     ("path", Painted_by_image); (* file-preview source *)
     ("url", Host);
     ("max-pixel-size", Painted_by_image); (* decode hint *)
