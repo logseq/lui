@@ -1,5 +1,18 @@
 # LUI API migration guide
 
+### Native switch motion
+
+The retained native renderer now moves a switch thumb and blends its track
+over 150 ms when a mounted switch changes checked state. Input events and
+the stored boolean remain immediate. Initial mount and reduced motion
+show the final state immediately. Reversing a switch continues from its
+current position.
+
+Existing switches need no changes. To customize the timing, set
+`~transition:"transform 180ms ease-out"` on `Lui_elements.switch_`.
+Use `~transition:"transform 0ms"` for the previous instant behavior.
+An explicit background-color transition controls track color independently.
+
 ### Refreshable lists
 
 `Lui_elements.list` accepts optional `~on_refresh:(unit -> unit)` together
