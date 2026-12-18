@@ -1811,7 +1811,7 @@ let split ?key ?gap ?grow ?padding ?padding_horizontal ?padding_vertical ?margin
   ignore (second context (Some node));
   node
 
-let drawer ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?selected ?selected_signal ?disabled ?disabled_signal ?label ?on_toggle ?transition ?footer (first : t) (second : t) : t =
+let drawer ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?selected ?selected_signal ?disabled ?disabled_signal ?label ?accessibility_label ?accessibility_label_signal ?on_toggle ?transition ?footer (first : t) (second : t) : t =
  fun context parent ->
   let node = Lui_ui.drawer context in
   apply_universal ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -1820,6 +1820,8 @@ let drawer ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_h
   Option.iter (Lui_ui.disabled context node) disabled;
   Option.iter (Lui_ui.disabled_signal context node) disabled_signal;
   Option.iter (Lui_ui.string_property context node TextValue) label;
+  Option.iter (Lui_ui.string_property context node AccessibilityLabel) accessibility_label;
+  Option.iter (Lui_ui.string_property_signal context node AccessibilityLabel) accessibility_label_signal;
   (match on_toggle with
    | Some handler ->
      enable context node ToggleEnabled;
