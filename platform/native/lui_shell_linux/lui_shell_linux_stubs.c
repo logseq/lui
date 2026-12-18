@@ -263,6 +263,7 @@ static const void *(*p_gtk_selection_data_get_data)(void *) = 0;
 static int (*p_gtk_selection_data_get_length)(void *) = 0;
 static void (*p_gtk_selection_data_free)(void *) = 0;
 static void *(*p_gtk_clipboard_wait_for_contents)(void *, void *) = 0;
+static int (*p_gtk_clipboard_wait_is_target_available)(void *, void *) = 0;
 static void *(*p_gtk_target_list_new)(const GtkTargetEntry *, unsigned int) = 0;
 static void (*p_gtk_target_list_add_text_targets)(void *, unsigned int) = 0;
 static GtkTargetEntry *(*p_gtk_target_table_new_from_list)(void *, int *) = 0;
@@ -797,6 +798,8 @@ static int probe_gtk(void)
             (void **) &p_gtk_selection_data_free);
   ok &= sym(h, "gtk_clipboard_wait_for_contents",
             (void **) &p_gtk_clipboard_wait_for_contents);
+  ok &= sym(h, "gtk_clipboard_wait_is_target_available",
+            (void **) &p_gtk_clipboard_wait_is_target_available);
   ok &= sym(h, "gtk_target_list_new", (void **) &p_gtk_target_list_new);
   ok &= sym(h, "gtk_target_list_add_text_targets",
             (void **) &p_gtk_target_list_add_text_targets);
@@ -1380,7 +1383,7 @@ CAMLprim value lui_shx_clip_read_format(value vname)
   if (board != 0 && name_len > 0 && name_len < 256
       && memchr(String_val(vname), '\0', name_len) == 0) {
     void *atom = p_gdk_atom_intern(String_val(vname), 0);
-    if (atom != 0)
+    if (atom != 0 && p_gtk_clipboard_wait_is_target_available(board, atom))
       selection = p_gtk_clipboard_wait_for_contents(board, atom);
   }
   if (selection != 0) {
