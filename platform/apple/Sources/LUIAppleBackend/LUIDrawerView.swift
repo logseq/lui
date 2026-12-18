@@ -195,21 +195,16 @@ enum LUIDrawerInteractionPolicy {
 }
 
 
-private final class LUIDrawerMotionState {
-    var fraction: CGFloat
+private struct LUIDrawerMotionPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
 
-    init(fraction: CGFloat) {
-        self.fraction = fraction
-    }
-
-    func update(_ fraction: CGFloat) {
-        self.fraction = max(0, fraction)
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }
 
 private struct LUIDrawerMotionProbe: View, Animatable {
     var fraction: CGFloat
-    let state: LUIDrawerMotionState
 
     nonisolated var animatableData: CGFloat {
         get { fraction }
@@ -217,11 +212,11 @@ private struct LUIDrawerMotionProbe: View, Animatable {
     }
 
     var body: some View {
-        let _ = state.update(fraction)
         Color.clear
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .preference(key: LUIDrawerMotionPreferenceKey.self, value: fraction)
     }
 }
 
@@ -236,7 +231,7 @@ struct LUIDrawerView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var presented: Bool
     @State private var hasRevealedPanel = false
-    @State private var motionState: LUIDrawerMotionState
+    @State private var animatedFraction: CGFloat
     @State private var dragOffset: CGFloat = 0
     @State private var dragOrigin: CGFloat?
     @State private var isGestureActive = false
@@ -254,7 +249,7 @@ struct LUIDrawerView: View {
         self.model = model
         self.backend = backend
         _presented = State(initialValue: model.isSelected)
-        _motionState = State(initialValue: LUIDrawerMotionState(fraction: model.isSelected ? 1 : 0))
+        _animatedFraction = State(initialValue: model.isSelected ? 1 : 0)
     }
 
     /// On regular-width windows (iPad, the iPhone Duo inner display) the panel
@@ -394,8 +389,9 @@ struct LUIDrawerView: View {
         let progress = width > 0.0 ? visibleWidth / width : 0.0
         let visibleProgress = min(1.0, progress)
         let stationaryTravel = min(width, geometry.size.width * 0.38)
-        let coversMain = stationaryOverlay && (presented || visibleProgress > 0.001)
-        let sidebarReady = !stationaryOverlay || (presented && visibleProgress > 0.95)
+        let interactionFraction = stationaryOverlay ? animatedFraction : visibleProgress
+        let coversMain = stationaryOverlay && (presented || interactionFraction > 0.001)
+        let sidebarReady = !stationaryOverlay || (presented && interactionFraction > 0.95)
         let dismissLabel = model.accessibilityLabel(in: backend)
         let dismissIdentifier = model.accessibilityIdentifier(in: backend)
         let isDragging = abs(dragOffset) > 0.0
@@ -410,7 +406,7 @@ struct LUIDrawerView: View {
         // so drawer transitions do not invalidate a long content tree.
         ZStack(alignment: .leading) {
             if stationaryOverlay {
-                LUIDrawerMotionProbe(fraction: progress, state: motionState)
+                LUIDrawerMotionProbe(fraction: progress)
             }
                 // Retain the panel after its first reveal so closing preserves its state.
                 if (hasRevealedPanel || visibleWidth > 0),
@@ -531,6 +527,9 @@ struct LUIDrawerView: View {
                         .modifier(LUIDrawerInteractionShieldModifier())
                 }
             }
+            .onPreferenceChange(LUIDrawerMotionPreferenceKey.self) { fraction in
+                animatedFraction = max(0, fraction)
+            }
             #if os(iOS)
             .background(LUIDrawerNativeInteraction(
                 isEnabled: presented || model.isEnabled,
@@ -594,7 +593,7 @@ struct LUIDrawerView: View {
     }
 
     private func captureStationaryDragOrigin() {
-        let shown = motionState.fraction
+        let shown = animatedFraction
         let stretch = min(0.95, max(0, shown - 1))
         dragOrigin = shown <= 1 ? shown : 1 + 3 * stretch / (1 - stretch)
     }
