@@ -2003,6 +2003,11 @@ let kbd ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?background ?f
 
   node
 
+let nonempty_label_or fallback value =
+  match fallback, value with
+  | Some fallback, "" -> fallback
+  | _, value -> value
+
 let button_impl ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?variant ?size ?icon ?icon_signal ?icon_placement ?label ?label_signal ?text_alignment ?selected ?selected_signal ?autofocus ?disabled ?disabled_signal ?on_navigate ?on_press ?on_long_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?tooltip ?tooltip_signal ?shortcut_hint ?shortcut_hint_signal ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.button context in
@@ -2015,7 +2020,11 @@ let button_impl ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal
   Option.iter (fun signal_ -> Lui_ui.string_property_signal context node InlineIconName (owned_map context icon_value signal_)) icon_signal;
   Option.iter (Lui_ui.string_property context node IconPlacementValue) (Option.map icon_placement_value icon_placement);
   Option.iter (Lui_ui.string_property context node AccessibilityLabel) label;
-  Option.iter (Lui_ui.string_property_signal context node AccessibilityLabel) label_signal;
+  Option.iter
+    (fun signal_ ->
+      Lui_ui.string_property_signal context node AccessibilityLabel
+        (owned_map context (nonempty_label_or label) signal_))
+    label_signal;
   Option.iter (Lui_ui.string_property context node TextAlignment) (Option.map text_alignment_value text_alignment);
   Option.iter (Lui_ui.bool_property context node Selected) selected;
   Option.iter (Lui_ui.bool_property_signal context node Selected) selected_signal;
@@ -2061,7 +2070,11 @@ let toggle_button ?style ?key ?grow ?padding ?padding_horizontal ?padding_vertic
   Option.iter (fun signal_ -> Lui_ui.string_property_signal context node InlineIconName (owned_map context icon_value signal_)) icon_signal;
   Option.iter (Lui_ui.string_property context node IconPlacementValue) (Option.map icon_placement_value icon_placement);
   Option.iter (Lui_ui.string_property context node AccessibilityLabel) label;
-  Option.iter (Lui_ui.string_property_signal context node AccessibilityLabel) label_signal;
+  Option.iter
+    (fun signal_ ->
+      Lui_ui.string_property_signal context node AccessibilityLabel
+        (owned_map context (nonempty_label_or label) signal_))
+    label_signal;
   Option.iter (Lui_ui.string_property context node TextAlignment) (Option.map text_alignment_value text_alignment);
   let selected = match selected with Some _ -> selected | None -> checked in
   Option.iter (Lui_ui.bool_property context node Selected) selected;

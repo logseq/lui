@@ -1388,6 +1388,26 @@ let test_button_identity () =
     [[TextValue, StringValue ""];
      [InlineIconName, StringValue "plus"; AccessibilityLabel, StringValue ""]]
 
+let test_button_label_signal_falls_back_when_empty () =
+  let session =
+    drive_mount ~initial:"" ~reducer:(fun _model label -> label)
+      ~view:(fun _context model_source _send ->
+        Lui_elements.column
+          [ Lui_elements.icon_button ~icon:`plus ~label:"Add"
+              ~label_signal:model_source [] ])
+      ()
+  in
+  Fun.protect ~finally:(fun () -> drive_dispose session) (fun () ->
+    let button = drive_node session (Drive.Model.Kind "button") in
+    Alcotest.(check bool) "empty signal keeps fallback" true
+      (drive_prop session button "accessibility-label"
+       = Some (Lui_protocol.StringValue "Add"));
+    ignore (Lui_app.send (drive_app session) "Add item");
+    drive_flush session;
+    Alcotest.(check bool) "non-empty signal updates label" true
+      (drive_prop session button "accessibility-label"
+       = Some (Lui_protocol.StringValue "Add item")))
+
 let test_json_view_button_identity () =
   let open Lui_json_view in
   List.iter (fun fields ->
@@ -6899,6 +6919,8 @@ let () =
         [
           Alcotest.test_case "composer content sizing" `Quick test_composer_content_sizing;
           Alcotest.test_case "button mandatory identity" `Quick test_button_identity;
+          Alcotest.test_case "empty label signal keeps fallback" `Quick
+            test_button_label_signal_falls_back_when_empty;
           Alcotest.test_case "JSON button mandatory identity" `Quick test_json_view_button_identity;
           Alcotest.test_case "composer attachment preview and removal" `Quick test_composer_attachment_preview_and_remove;
           Alcotest.test_case "composer feedback above actions" `Quick test_composer_feedback_above_actions;
