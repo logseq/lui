@@ -432,6 +432,7 @@ internal object LuiKindRules {
                 value.numberValue?.let { it.isFinite() && it > 0 } == true &&
                     (kind == LuiNodeKind.numberStepper || kind == LuiNodeKind.slider)
             "detents" -> value is LuiWireValue.Str && kind == LuiNodeKind.sheet
+            "interactive-dismiss-disabled" -> value is LuiWireValue.Bool && kind == LuiNodeKind.sheet
             "sizing" ->
                 value.stringValue in setOf("form", "fitted", "page") &&
                     kind == LuiNodeKind.sheet
@@ -1017,7 +1018,7 @@ internal object LuiKindRules {
             "selected", "toggle-enabled", "enabled", "press-enabled",
             "connector", "multiple", "appear-enabled", "directory",
             "pointer-enabled", "read-only", "pointer-capture", "indeterminate",
-            "toggle-detail-enabled", "focus-within-enabled" -> value is LuiWireValue.Bool
+            "toggle-detail-enabled", "focus-within-enabled", "interactive-dismiss-disabled" -> value is LuiWireValue.Bool
             "height", "width", "min-width", "max-width", "min-height",
             "max-height", "active", "gap", "border-width", "corner-radius",
             "selection-anchor", "selection-head",

@@ -3555,7 +3555,8 @@ let test_sheet_presentation_props () =
       ~view:(fun _context _model_source _send ->
          Lui_elements.column
            [ Lui_elements.sheet ~title:"Settings"
-               ~detents:"medium,large" ~sizing:`form [] ])
+               ~detents:"medium,large" ~sizing:`form
+               ~interactive_dismiss_disabled:true [] ])
       ()
   in
   let sheet = drive_node s (Drive.Model.Kind "sheet") in
@@ -3564,6 +3565,21 @@ let test_sheet_presentation_props () =
      = Some (Lui_protocol.StringValue "medium,large"));
   Alcotest.(check bool) "sizing emitted" true
     (drive_prop s sheet "sizing" = Some (Lui_protocol.StringValue "form"));
+  Alcotest.(check bool) "interactive dismissal disabled emitted" true
+    (drive_prop s sheet "interactive-dismiss-disabled"
+     = Some (Lui_protocol.BoolValue true));
+  Alcotest.(check bool) "interactive dismissal flag only on sheet" true
+    (Lui_protocol.property_supported Lui_protocol.Sheet
+       Lui_protocol.InteractiveDismissDisabled);
+  Alcotest.(check bool) "interactive dismissal flag off dialog" false
+    (Lui_protocol.property_supported Lui_protocol.Dialog
+       Lui_protocol.InteractiveDismissDisabled);
+  Alcotest.(check bool) "interactive dismissal flag accepts bool" true
+    (Lui_protocol.property_value_supported
+       Lui_protocol.InteractiveDismissDisabled (Lui_protocol.BoolValue true));
+  Alcotest.(check bool) "interactive dismissal flag rejects text" false
+    (Lui_protocol.property_value_supported
+       Lui_protocol.InteractiveDismissDisabled (Lui_protocol.StringValue "true"));
   Alcotest.(check bool) "detents only on sheet" true
     (Lui_protocol.property_supported Lui_protocol.Sheet Lui_protocol.Detents);
   Alcotest.(check bool) "detents off dialog" false

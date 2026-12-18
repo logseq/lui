@@ -218,6 +218,7 @@ type property =
   | StepValue
   | Detents
   | Sizing
+  | InteractiveDismissDisabled
   | PathValue
   | UrlValue
   | MaxPixelSize

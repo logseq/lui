@@ -2594,7 +2594,7 @@ let dialog ?key ?gap ?padding ?padding_horizontal ?padding_vertical ?margin ?mar
   mount_children context node children;
   node
 
-let sheet ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ~title ?title_signal ?detents ?detents_signal ?sizing ?sizing_signal ?on_dismiss ?transition (children : t list) : t =
+let sheet ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ~title ?title_signal ?detents ?detents_signal ?sizing ?sizing_signal ?interactive_dismiss_disabled ?interactive_dismiss_disabled_signal ?on_dismiss ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.sheet context in
   apply_universal ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -2604,6 +2604,8 @@ let sheet ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_ho
   Option.iter (Lui_ui.string_property_signal context node Detents) detents_signal;
   Option.iter (fun value -> Lui_ui.string_property context node Sizing (sheet_sizing_value value)) sizing;
   Option.iter (fun signal -> Lui_ui.string_property_signal context node Sizing (owned_map context sheet_sizing_value signal)) sizing_signal;
+  Option.iter (Lui_ui.bool_property context node InteractiveDismissDisabled) interactive_dismiss_disabled;
+  Option.iter (Lui_ui.bool_property_signal context node InteractiveDismissDisabled) interactive_dismiss_disabled_signal;
   (match on_dismiss with
    | Some handler -> register_dismiss context node handler
    | None -> ());

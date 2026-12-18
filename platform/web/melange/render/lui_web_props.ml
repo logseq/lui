@@ -1072,6 +1072,7 @@ and apply_secondary_property renderer queue_split node kind dom_node
       W.Element.setAttribute "step" (Js.Float.toString value)
         (text_control_element dom_node);
       reapply_progress_value renderer node kind dom_node
+  | InteractiveDismissDisabled, BoolValue _ -> ()
   | Detents, StringValue value ->
       W.Element.setAttribute "data-detents" value dom_node;
       if kind = Sheet then apply_sheet_detents dom_node value
@@ -1510,6 +1511,7 @@ let remove_property renderer queue_split node kind dom_node property =
        | StepValue ->
            reset_range_attribute kind dom_node "step" "any";
            reapply_progress_value renderer node kind dom_node
+       | InteractiveDismissDisabled -> ()
        | Detents ->
            W.Element.removeAttribute "data-detents" dom_node;
            if kind = Sheet then set_style dom_node "max-height" ""

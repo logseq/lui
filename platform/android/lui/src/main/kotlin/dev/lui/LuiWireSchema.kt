@@ -346,6 +346,7 @@ enum class LuiProperty(val wireName: String) {
     stepValue("step"),
     detents("detents"),
     sizing("sizing"),
+    interactiveDismissDisabled("interactive-dismiss-disabled"),
     path("path"),
     url("url"),
     maxPixelSize("max-pixel-size"),
