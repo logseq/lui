@@ -25,8 +25,10 @@ struct LUIModalPresentation: Identifiable, Equatable {
 final class LUIModalPresentationStore {
     private(set) var item: LUIModalPresentation?
     var nestedSheets: [Int: LUIModalPresentation] = [:]
+    var nestedDialogs: [Int: LUIModalPresentation] = [:]
     private var interactiveDismissalID: Int?
     private var dialogActionID: Int?
+    private var pendingNestedDialogDismissalIDs: Set<Int> = []
     // A node interactively dismissed in SwiftUI stays mounted on the wire
     // until the reducer consumes the dismiss event; teardown patches can
     // re-assert it (already stripped of children) in the meantime, which
@@ -102,8 +104,10 @@ final class LUIModalPresentationStore {
         dialogActionID = id
     }
 
-    func dismissDialogFromPresentation() -> Int? {
-        guard let presentedID = item?.id else { return nil }
+    func dismissDialogFromPresentation(expectedID: Int? = nil) -> Int? {
+        guard let presentation = item,
+              expectedID == nil || presentation.id == expectedID else { return nil }
+        let presentedID = presentation.id
         pendingDismissalID = presentedID
         item = nil
         if dialogActionID == presentedID {
@@ -111,6 +115,26 @@ final class LUIModalPresentationStore {
             return nil
         }
         return presentedID
+    }
+
+    func dismissNestedDialog(parentSheetID: Int, expectedID: Int? = nil) -> Int? {
+        guard let presentation = nestedDialogs[parentSheetID],
+              expectedID == nil || presentation.id == expectedID else { return nil }
+        nestedDialogs.removeValue(forKey: parentSheetID)
+        pendingNestedDialogDismissalIDs.insert(presentation.id)
+        if dialogActionID == presentation.id {
+            dialogActionID = nil
+            return nil
+        }
+        return presentation.id
+    }
+
+    func suppressesNestedDialog(_ id: Int) -> Bool {
+        pendingNestedDialogDismissalIDs.contains(id)
+    }
+
+    func reconcilePendingNestedDialogs(encountered: Set<Int>) {
+        pendingNestedDialogDismissalIDs.formIntersection(encountered)
     }
 
     func consumeInteractiveDismissal() -> Int? {
@@ -289,6 +313,7 @@ public struct LUIModalHostModifier: ViewModifier {
 private struct LUIDialogPresentationModifier: ViewModifier {
     let anchorID: Int
     let backend: LUIAppleBackend
+    var parentSheetID: Int?
     @Environment(\.luiSemanticColors) private var semanticColors
     @Environment(\.luiStyleVariables) private var styleVariables
     @Environment(\.colorScheme) private var colorScheme
@@ -297,7 +322,7 @@ private struct LUIDialogPresentationModifier: ViewModifier {
         content
             .alert(dialogTitle, isPresented: dialogBinding(for: .alert)) {
                 if let presentation = dialogPresentation {
-                    LUIDialogActions(presentation: presentation, backend: backend)
+                    LUIDialogActions(presentation: presentation, backend: backend, parentSheetID: parentSheetID)
                 }
             } message: {
                 if let presentation = dialogPresentation {
@@ -313,7 +338,7 @@ private struct LUIDialogPresentationModifier: ViewModifier {
                 titleVisibility: .visible
             ) {
                 if let presentation = dialogPresentation {
-                    LUIDialogActions(presentation: presentation, backend: backend)
+                    LUIDialogActions(presentation: presentation, backend: backend, parentSheetID: parentSheetID)
                 }
             } message: {
                 if let presentation = dialogPresentation {
@@ -325,7 +350,7 @@ private struct LUIDialogPresentationModifier: ViewModifier {
             }
             .sheet(isPresented: customSurfaceBinding) {
                 if let presentation = dialogPresentation {
-                    LUIDialogCustomSurface(presentation: presentation, backend: backend)
+                    LUIDialogCustomSurface(presentation: presentation, backend: backend, parentSheetID: parentSheetID)
                         .luiSheetScope(semanticColors: semanticColors, colorScheme: colorScheme,
                                        styleVariables: styleVariables)
                 }
@@ -333,10 +358,23 @@ private struct LUIDialogPresentationModifier: ViewModifier {
     }
 
     private var dialogPresentation: LUIModalPresentation? {
+        if let parentSheetID {
+            return backend.modalPresentation.nestedDialogs[parentSheetID]
+        }
         guard let item = backend.modalPresentation.item,
               item.anchorID == anchorID,
               item.model.kind == .dialog else { return nil }
         return item
+    }
+
+    private func dismissDialogFromPresentation(expectedID: Int?) -> Int? {
+        if let parentSheetID {
+            return backend.modalPresentation.dismissNestedDialog(
+                parentSheetID: parentSheetID,
+                expectedID: expectedID
+            )
+        }
+        return backend.modalPresentation.dismissDialogFromPresentation(expectedID: expectedID)
     }
 
     private var usesCustomSurface: Bool {
@@ -348,11 +386,12 @@ private struct LUIDialogPresentationModifier: ViewModifier {
     }
 
     private var customSurfaceBinding: Binding<Bool> {
-        Binding(
+        let presentedID = dialogPresentation?.id
+        return Binding(
             get: { usesCustomSurface },
             set: { isPresented in
                 guard !isPresented,
-                      let nodeID = backend.modalPresentation.dismissDialogFromPresentation()
+                      let nodeID = dismissDialogFromPresentation(expectedID: presentedID)
                 else { return }
                 try? backend.performDismiss(node: nodeID)
             }
@@ -364,7 +403,8 @@ private struct LUIDialogPresentationModifier: ViewModifier {
     }
 
     private func dialogBinding(for style: LUIDialogPresentationStyle) -> Binding<Bool> {
-        Binding(
+        let presentedID = dialogPresentation?.id
+        return Binding(
             get: {
                 guard let presentation = dialogPresentation,
                       !backend.modalPresentation.isSynchronizingActiveClear,
@@ -375,7 +415,7 @@ private struct LUIDialogPresentationModifier: ViewModifier {
             },
             set: { isPresented in
                 guard !isPresented,
-                      let nodeID = backend.modalPresentation.dismissDialogFromPresentation()
+                      let nodeID = dismissDialogFromPresentation(expectedID: presentedID)
                 else { return }
                 try? backend.performDismiss(node: nodeID)
             }
@@ -490,7 +530,19 @@ enum LUIDialogContentPolicy {
 private struct LUIDialogActions: View {
     let presentation: LUIModalPresentation
     let backend: LUIAppleBackend
+    var parentSheetID: Int?
     var dismissesOnPress = false
+
+    private func dismissDialog() {
+        if let parentSheetID {
+            _ = backend.modalPresentation.dismissNestedDialog(
+                parentSheetID: parentSheetID,
+                expectedID: presentation.id
+            )
+        } else {
+            _ = backend.modalPresentation.dismissDialogFromPresentation(expectedID: presentation.id)
+        }
+    }
 
     var body: some View {
         ForEach(
@@ -517,7 +569,7 @@ private struct LUIDialogActions: View {
                 backend.modalPresentation.beginDialogAction(presentation.id)
                 try? backend.performPress(node: actionID)
                 if dismissesOnPress {
-                    _ = backend.modalPresentation.dismissDialogFromPresentation()
+                    dismissDialog()
                 }
             }
             .disabled(!action.isEnabled)
@@ -536,6 +588,7 @@ private struct LUIDialogActions: View {
 private struct LUIDialogCustomSurface: View {
     let presentation: LUIModalPresentation
     let backend: LUIAppleBackend
+    var parentSheetID: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -558,6 +611,7 @@ private struct LUIDialogCustomSurface: View {
                 LUIDialogActions(
                     presentation: presentation,
                     backend: backend,
+                    parentSheetID: parentSheetID,
                     dismissesOnPress: true
                 )
             }
@@ -753,11 +807,19 @@ private struct LUINodeView: View {
         let _ = LUIDirectRevisionObservationPolicy.requiresRevision(model.kind)
             ? model.revision : 0
         var view = content
+        let usesSurfaceModifier = model.kind != .root && model.kind != .drawer
+            && !model.kind.isModalSurface && model.kind != .filePreview
+            && !LUIUnmodifiedNodePolicy.bypassesSurface(kind: model.kind)
+            && model.kind != .resizable
+        if model.supportsPointer && !usesSurfaceModifier {
+            view = AnyView(view.modifier(LUIHoverEventsModifier(model: model, backend: backend)))
+        }
         if model.kind != .root && model.kind != .drawer && !model.kind.isModalSurface && model.kind != .filePreview {
             if !LUIUnmodifiedNodePolicy.bypassesSurface(kind: model.kind) && model.kind != .resizable {
                 view = AnyView(view.modifier(LUISurfaceModifier(model: model, backend: backend)))
             }
-            if model.accessibilityLabel(in: backend) != nil || model.accessibilityIdentifier(in: backend) != nil {
+            if model.kind != .button && model.kind != .toggleButton
+                && (model.accessibilityLabel(in: backend) != nil || model.accessibilityIdentifier(in: backend) != nil) {
                 view = AnyView(view.modifier(LUIAccessibilityModifier(model: model, backend: backend)))
             }
             if model.supportsAppear {
@@ -768,7 +830,9 @@ private struct LUINodeView: View {
         if model.isTreeItem {
             view = AnyView(view.modifier(LUITreeItemModifier(model: model, backend: backend, context: treeContext)))
         }
-        if model.kind != .button && model.kind != .toggleButton && model.childData.contextMenuID != nil {
+        if model.childData.contextMenuID != nil,
+           (model.kind != .button && model.kind != .toggleButton
+            || model.derived.styleClassTokens.contains("context-menu-only")) {
             view = AnyView(view.modifier(LUIContextMenuModifier(model: model, backend: backend)))
         }
         if model.derived.styleClassTokens.contains("retained-pane") {
@@ -930,7 +994,7 @@ private struct LUINodeView: View {
         case .menuTrigger:
             return AnyView(LUIMenuTriggerView(model: model, backend: backend))
         case .listItem:
-            return AnyView(LUIListItemView(model: model, backend: backend))
+            return AnyView(LUIListItemView(model: model, backend: backend, hasNodeSurface: true))
         case .listSection, .listSectionHeader, .listSectionFooter:
             return AnyView(
                 VStack(
@@ -1310,9 +1374,18 @@ private struct LUIBinaryToggleView: View {
         }
     }
 
-    private var toggle: some View {
-        Toggle(model.text, isOn: toggleBinding)
+    @ViewBuilder private var toggle: some View {
+        let control = Toggle(model.text, isOn: toggleBinding)
             .disabled(!model.isEnabled)
+        #if os(macOS)
+        if model.kind == .switchControl {
+            control.toggleStyle(.switch)
+        } else {
+            control
+        }
+        #else
+        control
+        #endif
     }
 
     private var toggleBinding: Binding<Bool> {
@@ -1422,11 +1495,13 @@ private struct LUIContextMenuModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        // Buttons consume their context-menu children as a primary native Menu.
-        // Do not attach a second, long-press menu to the same control.
-        if model.kind == .button || model.kind == .toggleButton {
+        // Buttons normally consume their context-menu children as a primary
+        // native Menu. `context-menu-only` keeps the primary action intact and
+        // attaches the menu only to the platform context-menu gesture.
+        if (model.kind == .button || model.kind == .toggleButton)
+            && !model.derived.styleClassTokens.contains("context-menu-only") {
             content
-        } else if let menuID = model.childData.contextMenuID,
+        } else if model.isEnabled, let menuID = model.childData.contextMenuID,
            let menu = backend.model(id: menuID) {
             #if os(macOS)
             // `.contextMenu` never sees right-clicks that land on Button/Menu
@@ -1662,6 +1737,38 @@ private struct LUIInFusedCapsuleKey: EnvironmentKey {
 /// the environment; only accessed on the main actor.
 private final class LUIListRowTracker: @unchecked Sendable {
     var onChange: ((Int, Bool) -> Void)?
+    private var viewportFrame: CGRect?
+    private var rowFrames: [Int: CGRect] = [:]
+    private var visibleRows: Set<Int> = []
+
+    func updateViewport(_ frame: CGRect) {
+        viewportFrame = frame
+        for rowID in rowFrames.keys { reevaluate(rowID) }
+    }
+
+    func updateRow(_ rowID: Int, frame: CGRect) {
+        rowFrames[rowID] = frame
+        reevaluate(rowID)
+    }
+
+    func removeRow(_ rowID: Int) {
+        rowFrames[rowID] = nil
+        guard visibleRows.remove(rowID) != nil else { return }
+        onChange?(rowID, false)
+    }
+
+    private func reevaluate(_ rowID: Int) {
+        guard let frame = rowFrames[rowID], let viewportFrame else { return }
+        let visible = frame.intersects(viewportFrame)
+        let wasVisible = visibleRows.contains(rowID)
+        guard visible != wasVisible else { return }
+        if visible {
+            visibleRows.insert(rowID)
+        } else {
+            visibleRows.remove(rowID)
+        }
+        onChange?(rowID, visible)
+    }
 }
 
 private struct LUIListRowTrackerKey: EnvironmentKey {
@@ -2031,6 +2138,7 @@ private struct LUITableRowView: View {
             }
         }
         .background(model.isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+        .modifier(LUIHoverEventsModifier(model: model, backend: backend))
         .overlay(alignment: .bottom) {
             if !isLast {
                 Divider()
@@ -2208,14 +2316,62 @@ private struct LUIEdgeInsetView: View {
                     ) {
                         pinnedRegion
                     }
+            } else if edgeName == "bottom" {
+                #if os(iOS)
+                if #available(iOS 26.0, *) {
+                    content
+                        .safeAreaBar(edge: .bottom, spacing: spacing) {
+                            pinnedRegion
+                        }
+                        .scrollEdgeEffectStyle(.soft, for: .bottom)
+                } else {
+                    content
+                        .safeAreaInset(edge: .bottom, spacing: spacing) {
+                            pinnedRegion
+                        }
+                }
+                #else
+                if #available(macOS 26.0, *) {
+                    content
+                        .safeAreaBar(edge: .bottom, spacing: spacing) {
+                            pinnedRegion
+                        }
+                        .scrollEdgeEffectStyle(.soft, for: .bottom)
+                } else {
+                    content
+                        .safeAreaInset(edge: .bottom, spacing: spacing) {
+                            pinnedRegion
+                        }
+                }
+                #endif
             } else {
-                content
-                    .safeAreaInset(
-                        edge: edgeName == "bottom" ? VerticalEdge.bottom : .top,
-                        spacing: spacing
-                    ) {
-                        pinnedRegion
-                    }
+                #if os(iOS)
+                if #available(iOS 26.0, *) {
+                    content
+                        .safeAreaBar(edge: .top, spacing: spacing) {
+                            pinnedRegion
+                        }
+                        .scrollEdgeEffectStyle(.soft, for: .top)
+                } else {
+                    content
+                        .safeAreaInset(edge: .top, spacing: spacing) {
+                            pinnedRegion
+                        }
+                }
+                #else
+                if #available(macOS 26.0, *) {
+                    content
+                        .safeAreaBar(edge: .top, spacing: spacing) {
+                            pinnedRegion
+                        }
+                        .scrollEdgeEffectStyle(.soft, for: .top)
+                } else {
+                    content
+                        .safeAreaInset(edge: .top, spacing: spacing) {
+                            pinnedRegion
+                        }
+                }
+                #endif
             }
         }
         .animation(.default, value: isVisible)
@@ -2910,9 +3066,15 @@ private struct LUIModalPresentationStyle: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let withDetents = content.presentationDetents(
-            LUIModalPresentationPolicy.detents(for: model)
-        )
+        let withDetents = content
+            .presentationDetents(
+                LUIModalPresentationPolicy.detents(for: model)
+            )
+            .presentationDragIndicator(
+                LUIModalPresentationPolicy.showsDragIndicator(styleClass: model.derived.styleClass)
+                    ? .visible
+                    : .automatic
+            )
         if #available(iOS 18.0, macOS 15.0, *) {
             // `sizing` is a best-effort prop: absent or unrecognized values
             // keep the platform default.
@@ -2941,8 +3103,8 @@ enum LUISheetSizing: Equatable {
 
 @MainActor
 enum LUIModalPresentationPolicy {
-    static func showsDragIndicator(kind: LUINodeKind) -> Bool {
-        false
+    static func showsDragIndicator(styleClass: String?) -> Bool {
+        styleClass?.split(separator: " ").contains("drag-indicator") == true
     }
 
     /// `detents` is a comma-separated list of `medium`, `large`, or a
@@ -2991,6 +3153,11 @@ private struct LUIModalSurfaceContent: View {
             .preferredColorScheme(effectiveColorScheme)
             .modifier(LUIModalPresentationStyle(model: model))
             .presentationBackground(modalBackground)
+            .modifier(LUIDialogPresentationModifier(
+                anchorID: model.id,
+                backend: backend,
+                parentSheetID: model.id
+            ))
             .sheet(item: Binding(
             get: { backend.modalPresentation.nestedSheets[model.id] },
             set: { value in
@@ -3070,6 +3237,7 @@ private struct LUIModalSurfaceContent: View {
                 }
             }
             .background(modalBackground.ignoresSafeArea())
+            .frame(width: surfaceWidth, height: surfaceHeight)
         } else {
             VStack(alignment: .leading, spacing: 16) {
                 Text(verbatim: model.text)
@@ -3377,6 +3545,392 @@ private extension LUINodeKind {
     }
 }
 
+#if os(macOS)
+private enum LUIAppKitToolbarEntry: Equatable {
+    case standard(NSToolbarItem.Identifier)
+    case flexibleSpace
+    case child(Int)
+}
+
+private func luiAppKitTintedImage(_ image: NSImage, color: NSColor) -> NSImage {
+    guard let copy = image.copy() as? NSImage else { return image }
+    copy.lockFocus()
+    color.set()
+    NSRect(origin: .zero, size: copy.size).fill(using: .sourceAtop)
+    copy.unlockFocus()
+    copy.isTemplate = false
+    return copy
+}
+
+private final class LUIAppKitCircularToolbarButton: NSButton {
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: 28, height: 28)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let diameter = min(bounds.width, bounds.height)
+        let circle = NSRect(
+            x: bounds.midX - diameter / 2,
+            y: bounds.midY - diameter / 2,
+            width: diameter,
+            height: diameter
+        )
+        NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.18 : 0.12).setFill()
+        NSBezierPath(ovalIn: circle).fill()
+
+        guard let source = image else { return }
+        let image = luiAppKitTintedImage(source, color: .labelColor)
+        let longestSide = max(image.size.width, image.size.height)
+        let scale = longestSide > 0 ? min(1, 15 / longestSide) : 1
+        let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+        let rect = NSRect(
+            x: bounds.midX - size.width / 2,
+            y: bounds.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        )
+        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+    }
+}
+
+@MainActor
+private final class LUIAppKitToolbarButtonTarget: NSObject {
+    weak var backend: LUIAppleBackend?
+    let nodeID: Int
+
+    init(backend: LUIAppleBackend, nodeID: Int) {
+        self.backend = backend
+        self.nodeID = nodeID
+    }
+
+    @objc func performAction() {
+        guard let backend, let model = backend.model(id: nodeID), model.isEnabled else { return }
+        if model.kind == .toggleButton {
+            try? backend.performToggle(node: nodeID, checked: !model.isSelected)
+        } else if model.kind == .toggle {
+            try? backend.performToggle(node: nodeID, checked: !model.isChecked)
+        } else {
+            try? backend.performPress(node: nodeID)
+        }
+    }
+}
+
+@MainActor
+private final class LUIAppKitToolbarAnchorView: NSView {
+    weak var backend: LUIAppleBackend?
+    var model: LUINodeModel?
+    var placement = ""
+    var stamp = 0
+
+    override var intrinsicContentSize: NSSize { .zero }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            LUIAppKitToolbarCoordinator.register(self, in: window)
+        } else {
+            LUIAppKitToolbarCoordinator.unregister(self)
+        }
+    }
+
+    func configure(model: LUINodeModel, backend: LUIAppleBackend, placement: String, stamp: Int) {
+        self.model = model
+        self.backend = backend
+        self.placement = placement
+        self.stamp = stamp
+        if window != nil {
+            LUIAppKitToolbarCoordinator.sync(self)
+        }
+    }
+}
+
+@MainActor
+private final class LUIAppKitToolbarCoordinator: NSObject, NSToolbarDelegate {
+    private struct Contribution {
+        weak var view: LUIAppKitToolbarAnchorView?
+        let order: Int
+    }
+
+    private static var coordinators: [ObjectIdentifier: LUIAppKitToolbarCoordinator] = [:]
+    private static var nextOrder = 0
+
+    private weak var window: NSWindow?
+    private var contributions: [Int: Contribution] = [:]
+    private var targets: [Int: LUIAppKitToolbarButtonTarget] = [:]
+    private var structuralSignature = ""
+
+    private init(window: NSWindow) {
+        self.window = window
+    }
+
+    static func register(_ view: LUIAppKitToolbarAnchorView, in window: NSWindow) {
+        guard let nodeID = view.model?.id else { return }
+        let key = ObjectIdentifier(window)
+        let coordinator = coordinators[key] ?? {
+            let created = LUIAppKitToolbarCoordinator(window: window)
+            coordinators[key] = created
+            return created
+        }()
+        if coordinator.contributions[nodeID] == nil {
+            nextOrder += 1
+            coordinator.contributions[nodeID] = Contribution(view: view, order: nextOrder)
+        } else {
+            coordinator.contributions[nodeID] = Contribution(
+                view: view,
+                order: coordinator.contributions[nodeID]?.order ?? nextOrder
+            )
+        }
+        coordinator.sync()
+    }
+
+    static func unregister(_ view: LUIAppKitToolbarAnchorView) {
+        guard let nodeID = view.model?.id else { return }
+        var emptyKeys: [ObjectIdentifier] = []
+        for (key, coordinator) in coordinators {
+            guard coordinator.contributions[nodeID]?.view === view else { continue }
+            coordinator.contributions.removeValue(forKey: nodeID)
+            if coordinator.contributions.isEmpty {
+                coordinator.window?.toolbar = nil
+                emptyKeys.append(key)
+            } else {
+                coordinator.sync()
+            }
+        }
+        for key in emptyKeys {
+            coordinators.removeValue(forKey: key)
+        }
+    }
+
+    static func sync(_ view: LUIAppKitToolbarAnchorView) {
+        guard let window = view.window else { return }
+        coordinators[ObjectIdentifier(window)]?.sync()
+    }
+
+    private func sync() {
+        contributions = contributions.filter { $0.value.view != nil }
+        guard let window, !contributions.isEmpty else { return }
+        let entries = toolbarEntries()
+        let signature = entries.map { entry -> String in
+            switch entry {
+            case let .standard(identifier): return "standard:\(identifier.rawValue)"
+            case .flexibleSpace: return "flexible"
+            case let .child(id): return "child:\(id)"
+            }
+        }.joined(separator: "|")
+        if signature != structuralSignature || window.toolbar == nil {
+            structuralSignature = signature
+            installToolbar(in: window)
+        } else if let toolbar = window.toolbar {
+            refreshItems(in: toolbar)
+        }
+    }
+
+    private func placementRank(_ placement: String) -> Int {
+        switch placement {
+        case "navigation": return 0
+        case "automatic": return 1
+        case "principal": return 2
+        case "secondary-action": return 3
+        case "status": return 4
+        case "primary-action": return 20
+        case "confirmation-action": return 21
+        case "cancellation-action": return 22
+        case "destructive-action": return 23
+        default: return 10
+        }
+    }
+
+    private func toolbarEntries() -> [LUIAppKitToolbarEntry] {
+        let ordered = contributions.values.compactMap { contribution -> LUIAppKitToolbarAnchorView? in
+            contribution.view
+        }.sorted { lhs, rhs in
+            let lhsOrder = contributions[lhs.model?.id ?? -1]?.order ?? 0
+            let rhsOrder = contributions[rhs.model?.id ?? -1]?.order ?? 0
+            let lhsRank = placementRank(lhs.placement)
+            let rhsRank = placementRank(rhs.placement)
+            return lhsRank == rhsRank ? lhsOrder < rhsOrder : lhsRank < rhsRank
+        }
+        var leading: [LUIAppKitToolbarEntry] = []
+        var middle: [LUIAppKitToolbarEntry] = []
+        var trailing: [LUIAppKitToolbarEntry] = []
+        var usesNavigation = false
+        for anchor in ordered {
+            guard let model = anchor.model else { continue }
+            let childEntries: [LUIAppKitToolbarEntry] = model.children.map { childID in
+                if anchor.backend?.model(id: childID)?.kind == .spacer {
+                    return .flexibleSpace
+                }
+                return .child(childID)
+            }
+            switch anchor.placement {
+            case "navigation":
+                usesNavigation = true
+                leading.append(contentsOf: childEntries)
+            case "automatic", "principal", "secondary-action", "status":
+                leading.append(contentsOf: childEntries)
+            case "primary-action", "confirmation-action", "cancellation-action", "destructive-action":
+                trailing.append(contentsOf: childEntries)
+            default:
+                middle.append(contentsOf: childEntries)
+            }
+        }
+        var entries: [LUIAppKitToolbarEntry] = []
+        if usesNavigation {
+            entries.append(.standard(.sidebarTrackingSeparator))
+        }
+        entries.append(contentsOf: leading)
+        entries.append(contentsOf: middle)
+        if !trailing.isEmpty {
+            entries.append(.flexibleSpace)
+            entries.append(contentsOf: trailing)
+        }
+        return entries
+    }
+
+    private func installToolbar(in window: NSWindow) {
+        let toolbar = NSToolbar(identifier: NSToolbar.Identifier("lui.window.toolbar"))
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarEntries().compactMap { entry in
+            switch entry {
+            case let .standard(identifier): return identifier
+            case .flexibleSpace: return .flexibleSpace
+            case let .child(id): return NSToolbarItem.Identifier("lui.toolbar.child.\(id)")
+            }
+        }
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        if itemIdentifier == .flexibleSpace || itemIdentifier == .sidebarTrackingSeparator {
+            return nil
+        }
+        guard let childID = Self.childID(from: itemIdentifier),
+              let backend = backend(for: childID) else { return nil }
+        let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+        configure(item, childID: childID, backend: backend)
+        return item
+    }
+
+    private func refreshItems(in toolbar: NSToolbar) {
+        for item in toolbar.items {
+            guard let childID = Self.childID(from: item.itemIdentifier),
+                  let backend = backend(for: childID) else { continue }
+            configure(item, childID: childID, backend: backend)
+        }
+    }
+
+    private static func childID(from identifier: NSToolbarItem.Identifier) -> Int? {
+        let prefix = "lui.toolbar.child."
+        guard identifier.rawValue.hasPrefix(prefix) else { return nil }
+        return Int(identifier.rawValue.dropFirst(prefix.count))
+    }
+
+    private func backend(for childID: Int) -> LUIAppleBackend? {
+        for contribution in contributions.values {
+            guard let view = contribution.view,
+                  let backend = view.backend,
+                  let model = view.model,
+                  model.children.contains(childID) else { continue }
+            return backend
+        }
+        return nil
+    }
+
+    private func configure(_ item: NSToolbarItem, childID: Int, backend: LUIAppleBackend) {
+        guard let model = backend.model(id: childID) else { return }
+        let label = model.accessibilityLabel(in: backend)
+            ?? (!model.text.isEmpty ? model.text : model.buttonIconName)
+        item.label = label
+        item.paletteLabel = label
+        item.toolTip = label
+        item.isEnabled = model.isEnabled
+        item.image = nil
+        item.view = nil
+        item.title = ""
+
+        let target = targets[childID] ?? {
+            let created = LUIAppKitToolbarButtonTarget(backend: backend, nodeID: childID)
+            targets[childID] = created
+            return created
+        }()
+        item.target = target
+        item.action = #selector(LUIAppKitToolbarButtonTarget.performAction)
+
+        if (model.kind == .button || model.kind == .toggleButton),
+           case let .systemName(name) = backend.iconSource(for: model.buttonIconName),
+           !model.buttonIconName.isEmpty,
+           let symbol = NSImage(systemSymbolName: name, accessibilityDescription: label) {
+            let button = LUIAppKitCircularToolbarButton()
+            button.isBordered = false
+            button.title = ""
+            button.image = symbol.withSymbolConfiguration(
+                NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+            )
+            button.target = target
+            button.action = #selector(LUIAppKitToolbarButtonTarget.performAction)
+            button.isEnabled = model.isEnabled
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+            if let identifier = model.accessibilityIdentifier(in: backend) {
+                button.setAccessibilityIdentifier(identifier)
+            }
+            item.view = button
+        } else {
+            // Menus, text-only buttons, fields and binary controls keep their
+            // native LUI representation. Substituting a toolbar title or a
+            // press target here would discard the control's own behavior.
+            let hosted = NSHostingView(
+                rootView: LUIAnyNodeView(nodeID: childID, backend: backend)
+                    .equatable()
+                    .environment(\.luiInHoistedToolbar, true)
+            )
+            item.view = hosted
+            if let width = model.surfaceWidth {
+                hosted.widthAnchor.constraint(equalToConstant: CGFloat(width)).isActive = true
+            }
+            if let height = model.surfaceHeight {
+                hosted.heightAnchor.constraint(equalToConstant: CGFloat(height)).isActive = true
+            }
+        }
+    }
+}
+
+private struct LUIAppKitToolbarAnchor: NSViewRepresentable {
+    let model: LUINodeModel
+    let backend: LUIAppleBackend
+    let placement: String
+    let stamp: Int
+
+    func makeNSView(context: Context) -> LUIAppKitToolbarAnchorView {
+        let view = LUIAppKitToolbarAnchorView()
+        view.configure(model: model, backend: backend, placement: placement, stamp: stamp)
+        return view
+    }
+
+    func updateNSView(_ view: LUIAppKitToolbarAnchorView, context: Context) {
+        view.configure(model: model, backend: backend, placement: placement, stamp: stamp)
+    }
+
+    static func dismantleNSView(_ view: LUIAppKitToolbarAnchorView, coordinator: ()) {
+        LUIAppKitToolbarCoordinator.unregister(view)
+    }
+}
+#endif
+
 private struct LUIToolbarView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -3400,16 +3954,28 @@ private struct LUIToolbarView: View {
             // macOS has no bottom bar — fall back to the inline toolbar.
             inlineContent
             #endif
-        } else if let resolved = Self.toolbarPlacement(placement!) {
-            // Hoist children into the platform chrome at the resolved
-            // placement (navigation bar on iOS, window toolbar on macOS).
-            if #available(iOS 26.0, macOS 26.0, *) {
+        } else if Self.toolbarPlacement(placement!) != nil {
+            #if os(macOS)
+            // NSHostingView-backed AppKit windows do not resolve SwiftUI
+            // `.toolbar` modifiers into window chrome. Install the items in
+            // the containing window's NSToolbar instead.
+            LUIAppKitToolbarAnchor(
+                model: model,
+                backend: backend,
+                placement: placement!,
+                stamp: model.subtreeStamp
+            )
+            .frame(width: 0, height: 0)
+            #else
+            // Hoist children into the platform navigation chrome.
+            if #available(iOS 26.0, *) {
                 LUIToolbarGroupAnchor(
-                    model: model, backend: backend, placement: resolved,
+                    model: model, backend: backend, placement: Self.toolbarPlacement(placement!)!,
                     singleItem: placement == "navigation")
             } else {
                 inlineContent
             }
+            #endif
         } else {
             inlineContent
         }
@@ -4487,6 +5053,7 @@ private struct LUIComboboxView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
     @State private var draftState: LUITextDraftState
+    @State private var focusMount = UUID()
     @FocusState private var focused: Bool
 
     init(model: LUINodeModel, backend: LUIAppleBackend) {
@@ -4557,10 +5124,26 @@ private struct LUIComboboxView: View {
                 try? backend.performPress(node: model.id)
             }
         }
+        .onAppear {
+            if model.requestsAutofocus { focused = true }
+        }
+        .task(id: backend.focusRequestToken(for: model) ?? focusMount) {
+            await Task.yield()
+            guard !Task.isCancelled, let token = backend.focusRequestToken(for: model),
+                  backend.consumeFocusRequest(token, for: model) else { return }
+            focused = true
+        }
+        .onDisappear {
+            backend.controlFocusChanged(model: model, mount: focusMount, focused: false)
+        }
         .onChange(of: model.text) { _, next in
             draftState.reconcile(source: next, focused: focused)
         }
+        .onChange(of: model.requestsAutofocus) { _, _ in
+            focused = true
+        }
         .onChange(of: focused) { _, next in
+            backend.controlFocusChanged(model: model, mount: focusMount, focused: next)
             // Only reconcile on blur when the app actually binds `text`:
             // an unbound field's wire value stays empty forever, so
             // resetting to it would erase the user's draft on every blur.
@@ -4835,10 +5418,17 @@ private struct LUIMenuTriggerView: View {
                 }
                 if !model.text.isEmpty {
                     Text(verbatim: model.text)
-                        .modifier(LUIMenuItemForegroundModifier(
-                            model: model,
-                            usesExplicitForeground: false
-                        ))
+                        .font(
+                            LUIButtonVisualPolicy.usesCaptionLabel(
+                                styleClass: model.derived.styleClass
+                            ) ? .caption : .body
+                        )
+                        .fontWeight(
+                            LUIButtonVisualPolicy.usesSemiboldLabel(
+                                styleClass: model.derived.styleClass
+                            ) ? .semibold : nil
+                        )
+                        .modifier(LUIMenuItemForegroundModifier(model: model))
                 }
             }
             .padding(.horizontal, capsuleCell && !iconOnly ? 12 : 0)
@@ -4901,33 +5491,11 @@ private struct LUIMenuItemForegroundModifier: ViewModifier {
             : LUIThemeColorPolicy.menuItemTextForegroundName(
                 destructive: destructive
             )
-        if let semantic = semanticColors[name.lowercased()] {
-            return semantic
-        }
-        if let hex = hexColor(name) {
-            return hex
-        }
-        return switch name.lowercased() {
-        case "red", "error-foreground": .red
-        case "accent": .accentColor
-        case "blue": .blue
-        case "green", "success-foreground": .green
-        case "warning-foreground": .orange
-        case "secondary", "muted-foreground": .secondary
-        default: .primary
-        }
-    }
-
-    private func hexColor(_ name: String) -> Color? {
-        let value = name.hasPrefix("#") ? String(name.dropFirst()) : name
-        guard value.count == 6, let rgb = UInt64(value, radix: 16) else {
-            return nil
-        }
-        return Color(
-            red: Double((rgb >> 16) & 0xff) / 255.0,
-            green: Double((rgb >> 8) & 0xff) / 255.0,
-            blue: Double(rgb & 0xff) / 255.0
-        )
+        return LUIThemeColorResolver.color(
+            name,
+            semanticColors: semanticColors,
+            foreground: true
+        ) ?? .primary
     }
 }
 
@@ -4937,6 +5505,9 @@ private struct LUIListItemView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
     var isNativeListRow = false
+    /// Whether this exact row was instantiated through the node view, which
+    /// applies the shared surface modifier outside `LUIListItemView`.
+    var hasNodeSurface = false
     /// Rows nested inside a parent toggle affordance (e.g. a DisclosureGroup
     /// label) leave taps to the parent so they don't fire twice.
     var suppressesPrimaryAction = false
@@ -4996,6 +5567,7 @@ private struct LUIListItemView: View {
             model.isSelected ? selectionBackground : Color.clear,
             in: RoundedRectangle(cornerRadius: cornerRadius)
         )
+        .modifier(LUIHoverEventsModifier(model: model, backend: backend, isActive: isNativeListRow))
         .modifier(
             LUIListItemSupplementaryGesturesModifier(
                 model: model,
@@ -5155,7 +5727,21 @@ private struct LUIListItemView: View {
         return isNavigationRow ? 10 : 6
         #endif
     }
+    private var explicitBackground: Color? {
+        LUIThemeColorResolver.color(
+            model.property(.background)?.stringValue,
+            semanticColors: semanticColors
+        )
+    }
+
     private var selectionBackground: Color {
+        if let explicitBackground {
+            // Rows instantiated through the node view already paint the
+            // explicit background in the shared surface modifier. Directly
+            // instantiated rows (native list rows and disclosure children)
+            // need the inner fill because they bypass that modifier.
+            return hasNodeSurface ? .clear : explicitBackground
+        }
         if isNavigationRow && colorScheme == .light {
             return Color.primary.opacity(0.06)
         }
@@ -5448,10 +6034,17 @@ private struct LUIRowVisibilityModifier: ViewModifier {
     let rowID: Int
     @Environment(\.luiListRowTracker) private var tracker
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .onAppear { tracker?.onChange?(rowID, true) }
-            .onDisappear { tracker?.onChange?(rowID, false) }
+        if let tracker {
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    tracker.updateRow(rowID, frame: frame)
+                }
+                .onDisappear { tracker.removeRow(rowID) }
+        } else {
+            content
+        }
     }
 }
 
@@ -5556,9 +6149,11 @@ private struct LUIButtonView: View {
 
     var body: some View {
         sizedButton
-            .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: model.accessibilityLabel(in: backend)
                 ?? (model.text.isEmpty ? model.buttonIconName : model.text)))
+            .accessibilityHint(Text(verbatim: model.accessibilityHint(in: backend) ?? ""))
+            .accessibilityIdentifier(model.accessibilityIdentifier(in: backend)
+                ?? model.accessibilityLabel(in: backend) ?? "")
             .disabled(!model.isEnabled)
             #if os(macOS)
             .focusable()
@@ -5767,7 +6362,7 @@ private struct LUIButtonView: View {
 
     @ViewBuilder
     private var button: some View {
-        if let contextMenu {
+        if let contextMenu, !model.derived.styleClassTokens.contains("context-menu-only") {
             Menu {
                 LUINativeMenuActions(model: contextMenu, backend: backend)
             } label: {
@@ -5791,6 +6386,7 @@ private struct LUIButtonView: View {
 
     private var buttonLabel: some View {
         label
+            .accessibilityHidden(true)
             .font(
                 LUIButtonVisualPolicy.usesCaptionLabel(
                     styleClass: model.derived.styleClass
@@ -6841,6 +7437,14 @@ struct LUIListSection: Equatable, Identifiable {
 
 enum LUIListSurfacePolicy {
     static let scrollContentBackground: Visibility = .visible
+
+    static func usesTransparentBackground(listStyle: String?) -> Bool {
+        listStyle == "plain"
+    }
+
+    static func scrollContentBackgroundVisibility(listStyle: String?, background: Color?) -> Visibility {
+        usesTransparentBackground(listStyle: listStyle) || background != nil ? .hidden : scrollContentBackground
+    }
 }
 
 public struct LUIListSurfacePreferenceKey: PreferenceKey {
@@ -6940,6 +7544,86 @@ enum LUIListSectionPolicy {
     }
 }
 
+enum LUIScrollEdgeMetrics {
+    static func edges(
+        visibleMinY: CGFloat,
+        visibleMaxY: CGFloat,
+        contentHeight: CGFloat,
+        containerHeight: CGFloat,
+        startThreshold: CGFloat,
+        endThreshold: CGFloat
+    ) -> (atStart: Bool, atEnd: Bool, isMeasurable: Bool) {
+        // visibleRect is in content coordinates. Inferring edges from
+        // contentOffset/contentInsets double-counts automatic bottom insets on
+        // macOS ScrollView, whose resting end offset remains content-container.
+        return (
+            atStart: visibleMinY <= startThreshold,
+            atEnd: contentHeight - visibleMaxY <= endThreshold,
+            isMeasurable: contentHeight > 1 && containerHeight > 1
+        )
+    }
+}
+
+struct LUIScrollEdgeState: Equatable {
+    let atStart: Bool
+    let atEnd: Bool
+    let isMeasurable: Bool
+
+    @available(iOS 18.0, macOS 15.0, *)
+    init(geometry: ScrollGeometry, startThreshold: CGFloat, endThreshold: CGFloat) {
+        let edges = LUIScrollEdgeMetrics.edges(
+            visibleMinY: geometry.visibleRect.minY,
+            visibleMaxY: geometry.visibleRect.maxY,
+            contentHeight: geometry.contentSize.height,
+            containerHeight: geometry.containerSize.height,
+            startThreshold: startThreshold,
+            endThreshold: endThreshold
+        )
+        atStart = edges.atStart
+        atEnd = edges.atEnd
+        isMeasurable = edges.isMeasurable
+    }
+}
+
+struct LUIScrollEdgeTrackingModifier: ViewModifier {
+    let enabled: Bool
+    let requiresEndBeforeStart: Bool
+    let startThreshold: CGFloat
+    let endThreshold: CGFloat
+    let emit: (LUIScrollEdgeState) -> Void
+
+    @State private var hasReachedEnd = false
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            if #available(iOS 18.0, macOS 15.0, *) {
+                content
+                    .onScrollGeometryChange(for: LUIScrollEdgeState.self) { geometry in
+                        LUIScrollEdgeState(
+                            geometry: geometry,
+                            startThreshold: startThreshold,
+                            endThreshold: endThreshold
+                        )
+                    } action: { _, edges in
+                        guard edges.isMeasurable else { return }
+                        if requiresEndBeforeStart {
+                            if edges.atEnd {
+                                hasReachedEnd = true
+                            }
+                            guard hasReachedEnd else { return }
+                        }
+                        emit(edges)
+                    }
+            } else {
+                content
+            }
+        } else {
+            content
+        }
+    }
+}
+
 private struct LUIListView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -6962,15 +7646,48 @@ private struct LUIListView: View {
                 fallbackList
             } else {
                 ScrollViewReader { proxy in
-                    nativeList
-                        .onChange(of: model.scrollToken, initial: true) { _, _ in
-                            handleScrollRequest(proxy: proxy)
+                    Group {
+                        if model.usesEndPinnedScrollSurface {
+                            scrollableFallbackList
+                                .modifier(LUIScrollEdgeTrackingModifier(
+                                    enabled: model.tracksVisibleRange,
+                                    requiresEndBeforeStart: true,
+                                    startThreshold: model.scrollStartThreshold,
+                                    endThreshold: model.scrollEndThreshold
+                                ) { edges in
+                                    backend.performScrollEdges(
+                                        node: model.id,
+                                        atStart: edges.atStart,
+                                        atEnd: edges.atEnd
+                                    )
+                                })
+                        } else {
+                            nativeList
+                                .modifier(LUIScrollEdgeTrackingModifier(
+                                    enabled: model.tracksVisibleRange,
+                                    requiresEndBeforeStart: false,
+                                    startThreshold: model.scrollStartThreshold,
+                                    endThreshold: model.scrollEndThreshold
+                                ) { edges in
+                                    backend.performScrollEdges(
+                                        node: model.id,
+                                        atStart: edges.atStart,
+                                        atEnd: edges.atEnd
+                                    )
+                                })
                         }
-                        .onDisappear(perform: cancelPendingScroll)
+                    }
+                    .onChange(of: model.scrollToken, initial: true) { _, _ in
+                        handleScrollRequest(proxy: proxy)
+                    }
+                    .onDisappear(perform: cancelPendingScroll)
                 }
             }
         }
         .environment(\.luiListRowTracker, listRowTracker)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            rowTracker.updateViewport(frame)
+        }
         .onChange(of: flatRowOrder) { _, _ in
             // Row insert/remove/reorder shifts flat positions without any
             // appear/disappear — re-emit so the range stays accurate.
@@ -6988,7 +7705,7 @@ private struct LUIListView: View {
         return rowTracker
     }
 
-    private var fallbackList: some View {
+    private var fallbackRows: some View {
         LazyVStack(
             alignment: .leading,
             spacing: CGFloat(model.property(.gap)?.intValue ?? 0)
@@ -7002,7 +7719,24 @@ private struct LUIListView: View {
                     fallbackSectionSlot(footerID, isHeader: false)
                 }
             }
+            if model.usesEndPinnedScrollSurface {
+                Color.clear
+                    .frame(height: 0)
+                    .id("lui-list-bottom-sentinel")
+            }
         }
+    }
+
+    private var scrollableFallbackList: some View {
+        ScrollView {
+            fallbackRows
+        }
+        .scrollContentBackground(.hidden)
+        .background(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : listBackground)
+    }
+
+    private var fallbackList: some View {
+        fallbackRows
         .onChange(of: model.scrollToken, initial: true) { _, _ in
             // No scroll surface of its own to scroll on; only tokens not
             // already handled report back.
@@ -7088,10 +7822,12 @@ private struct LUIListView: View {
 
         )
         .scrollContentBackground(
-            listBackground == nil
-                ? LUIListSurfacePolicy.scrollContentBackground : .hidden
+            LUIListSurfacePolicy.scrollContentBackgroundVisibility(
+                listStyle: model.listStyle,
+                background: listBackground
+            )
         )
-        .background(listBackground)
+        .background(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : listBackground)
         .foregroundStyle(.primary)
         .preference(
             key: LUIListSurfacePreferenceKey.self,
@@ -7175,7 +7911,7 @@ private struct LUIListView: View {
             ))
             .environment(\.luiIsNativeFormRow, true)
             .listRowInsets(explicitRowInsets(childID))
-            .listRowBackground(semanticColors["surface"])
+            .listRowBackground(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : semanticColors["surface"])
         }
     }
 
@@ -7298,16 +8034,31 @@ private struct LUIListView: View {
             return
         }
         let anchor = scrollAnchorPoint
-        pendingScrollToken = token
-        scrollTask = Task { @MainActor in
-            if model.scrollAnimated {
-                withAnimation { proxy.scrollTo(rowID, anchor: anchor) }
+        let scrollsToEnd = anchor == .bottom && rowID == flatRowOrder.last
+        func performScroll() {
+            if scrollsToEnd {
+                proxy.scrollTo("lui-list-bottom-sentinel", anchor: .bottom)
             } else {
                 proxy.scrollTo(rowID, anchor: anchor)
             }
-            // Let the scroll animation/layout pass settle before reporting.
+        }
+        pendingScrollToken = token
+        scrollTask = Task { @MainActor in
+            if model.scrollAnimated {
+                withAnimation { performScroll() }
+            } else {
+                performScroll()
+            }
+            // Let the scroll animation/layout pass settle, then correct the
+            // anchor once more: rich rows can finish measuring after the first
+            // scroll and leave their trailing edge outside the viewport.
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
+            if model.scrollAnimated {
+                withAnimation { performScroll() }
+            } else {
+                performScroll()
+            }
             pendingScrollToken = nil
             backend.performScrollCompleted(
                 node: model.id,
@@ -7351,8 +8102,8 @@ private struct LUIListView: View {
             positions.append(index)
         }
         let range = positions.isEmpty
-            ? (0, 0)
-            : (positions.min() ?? 0, (positions.max() ?? 0) + 1)
+            ? (0, -1)
+            : (positions.min() ?? 0, positions.max() ?? 0)
         if let previous = lastEmittedRange, previous == range { return }
         lastEmittedRange = range
         backend.performVisibleRange(
@@ -7426,6 +8177,9 @@ private struct LUIVirtualListView: View {
     @State private var rowFrames = LUIVirtualRowFrames()
     @State private var pinnedFrame: SlotFrame?
     @State private var pinnedSize: PinnedSize?
+    @State private var handledTypedScrollToken: Int?
+    @State private var pendingTypedScrollToken: Int?
+    @State private var typedScrollTask: Task<Void, Never>?
 
     private struct ContentSpace: Hashable { let nodeID: Int }
     private struct SlotFrame: Equatable { let id: SlotID; let frame: CGRect }
@@ -7492,6 +8246,18 @@ private struct LUIVirtualListView: View {
                 }
                 .environment(\.luiUnobscuredScrollHeight, unobscuredHeight)
             }
+            .modifier(LUIScrollEdgeTrackingModifier(
+                enabled: model.tracksVisibleRange,
+                requiresEndBeforeStart: model.usesEndPinnedScrollSurface,
+                startThreshold: model.scrollStartThreshold,
+                endThreshold: model.scrollEndThreshold
+            ) { edges in
+                backend.performScrollEdges(
+                    node: model.id,
+                    atStart: edges.atStart,
+                    atEnd: edges.atEnd
+                )
+            })
             .onAppear {
                 if !rows.usesMeasuredStack, let request {
                     revealTarget(request, id: rows.scrollID(at: request.position), using: proxy)
@@ -7502,6 +8268,10 @@ private struct LUIVirtualListView: View {
                     revealTarget(request, id: rows.scrollID(at: request.position), using: proxy)
                 }
             }
+            .onChange(of: model.scrollToken, initial: true) { _, _ in
+                handleTypedScrollRequest(rows: rows, proxy: proxy)
+            }
+            .onDisappear(perform: cancelPendingTypedScroll)
             // This measurement already excludes the safe area and keyboard.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
             .coordinateSpace(name: titleCoordinateSpace)
@@ -7569,6 +8339,11 @@ private struct LUIVirtualListView: View {
         LazyVStack(alignment: .leading, spacing: gap) {
             ForEach(LUIVirtualRowIndices(count: rows.endIndex, editor: rows.editor), id: \.id) { slot in
                 stackRow(slot, rows: rows, contentSpace: contentSpace).id(slot.id)
+            }
+            if model.usesEndPinnedScrollSurface {
+                Color.clear
+                    .frame(height: 0)
+                    .id("lui-virtual-bottom-sentinel")
             }
         }
     }
@@ -7652,6 +8427,86 @@ private struct LUIVirtualListView: View {
         guard appliedScrollKey != request.key else { return }
         proxy.scrollTo(id, anchor: .top)
         appliedScrollKey = request.key
+    }
+
+    private var typedScrollAnchorPoint: UnitPoint? {
+        switch model.scrollAnchor {
+        case "top": .top
+        case "center": .center
+        case "bottom": .bottom
+        default: nil
+        }
+    }
+
+    private func typedScrollPosition(forKey key: String, in rows: SectionRows) -> Int? {
+        for segment in rows.segments {
+            guard let window = segment.window else {
+                if backend.model(id: segment.source)?.rowKey == key { return segment.base }
+                continue
+            }
+            for (childOffset, childID) in segment.children.enumerated() {
+                guard backend.model(id: childID)?.rowKey == key else { continue }
+                let offset: Int
+                if childOffset < window.length {
+                    offset = window.start + childOffset
+                } else if let pinned = window.pinnedIndex {
+                    offset = pinned
+                } else {
+                    continue
+                }
+                return segment.base + offset
+            }
+        }
+        return nil
+    }
+
+    private func handleTypedScrollRequest(rows: SectionRows, proxy: ScrollViewProxy) {
+        guard let token = model.scrollToken, handledTypedScrollToken != token else { return }
+        handledTypedScrollToken = token
+        if let pending = pendingTypedScrollToken {
+            backend.performScrollCompleted(node: model.id, token: pending, outcome: "superseded")
+            pendingTypedScrollToken = nil
+            typedScrollTask?.cancel()
+        }
+        guard let target = model.scrollTarget, !target.isEmpty,
+              let position = typedScrollPosition(forKey: target, in: rows) else {
+            backend.performScrollCompleted(node: model.id, token: token, outcome: "missing-target")
+            return
+        }
+        let anchor = typedScrollAnchorPoint
+        let scrollsToEnd = anchor == .bottom && position == rows.endIndex - 1
+        func performScroll() {
+            if scrollsToEnd {
+                proxy.scrollTo("lui-virtual-bottom-sentinel", anchor: .bottom)
+            } else {
+                proxy.scrollTo(rows.scrollID(at: position), anchor: anchor)
+            }
+        }
+        pendingTypedScrollToken = token
+        typedScrollTask = Task { @MainActor in
+            if model.scrollAnimated {
+                withAnimation { performScroll() }
+            } else {
+                performScroll()
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            if model.scrollAnimated {
+                withAnimation { performScroll() }
+            } else {
+                performScroll()
+            }
+            pendingTypedScrollToken = nil
+            backend.performScrollCompleted(node: model.id, token: token, outcome: "succeeded")
+        }
+    }
+
+    private func cancelPendingTypedScroll() {
+        typedScrollTask?.cancel()
+        if let pending = pendingTypedScrollToken {
+            pendingTypedScrollToken = nil
+            backend.performScrollCompleted(node: model.id, token: pending, outcome: "cancelled")
+        }
     }
 
     private var tracksSectionTitles: Bool {
@@ -8270,8 +9125,8 @@ struct LUITextDraftState: Equatable {
     }
 
     mutating func edit(_ next: String) {
+        if next != text { userEdited = true }
         text = next
-        userEdited = true
     }
 
     mutating func reconcile(source: String, focused: Bool) {
@@ -8290,11 +9145,97 @@ struct LUITextDraftState: Equatable {
     }
 }
 
+enum LUITextControlVisualPolicy {
+    static func usesComposerPlaceholder(kind: LUINodeKind, styleClass: String?) -> Bool {
+        kind == .textarea && styleClass == "composer-input"
+    }
+
+    static func caretColor(semanticColors: [String: Color]) -> Color {
+        semanticColors["ring"] ?? semanticColors["primary"] ?? .accentColor
+    }
+
+    static func composerPlaceholderColor(semanticColors: [String: Color]) -> Color {
+        semanticColors["muted-foreground"] ?? .secondary
+    }
+}
+
+@available(iOS 18.0, macOS 15.0, *)
+private struct LUISelectionTrackingTextField: View {
+    private struct ControlKey: Hashable {
+        let anchor: Int
+        let head: Int
+        let text: String
+    }
+
+    let placeholder: String
+    let text: Binding<String>
+    let axis: Axis
+    let selectionAnchor: Int?
+    let selectionHead: Int?
+    let onSelection: (TextSelection) -> Void
+    @State private var selection: TextSelection?
+    @State private var appliedControlKey: ControlKey?
+
+    private var controlKey: ControlKey {
+        ControlKey(
+            anchor: selectionAnchor ?? -1,
+            head: selectionHead ?? -1,
+            text: text.wrappedValue
+        )
+    }
+
+    var body: some View {
+        TextField(placeholder, text: text, selection: $selection, axis: axis)
+            .task(id: controlKey) {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                applyControlledSelection()
+            }
+            .onChange(of: selection) { _, next in
+                if let next { onSelection(next) }
+            }
+    }
+
+    private func applyControlledSelection() {
+        guard let selectionAnchor, let selectionHead else {
+            appliedControlKey = nil
+            return
+        }
+        guard appliedControlKey != controlKey else { return }
+        guard let anchor = Self.index(atUTF8Offset: selectionAnchor, in: text.wrappedValue),
+              let head = Self.index(atUTF8Offset: selectionHead, in: text.wrappedValue) else {
+            return
+        }
+        if anchor == head {
+            selection = TextSelection(insertionPoint: anchor)
+        } else {
+            let lower = min(anchor, head)
+            let upper = max(anchor, head)
+            selection = TextSelection(range: lower..<upper)
+        }
+        appliedControlKey = controlKey
+    }
+
+    private static func index(atUTF8Offset offset: Int, in text: String) -> String.Index? {
+        guard offset >= 0, offset <= text.utf8.count else { return nil }
+        var consumed = 0
+        var index = text.startIndex
+        while consumed < offset, index < text.endIndex {
+            let next = text.index(after: index)
+            consumed += text[index..<next].utf8.count
+            guard consumed <= offset else { return nil }
+            index = next
+        }
+        return consumed == offset ? index : nil
+    }
+}
+
 private struct LUITextControlView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
     let grouped: Bool
     @Environment(\.luiIsNativeFormRow) private var isNativeFormRow
+    @Environment(\.luiSemanticColors) private var semanticColors
     @State private var draftState: LUITextDraftState
     @State private var focusMount = UUID()
     @FocusState private var focused: Bool
@@ -8307,8 +9248,19 @@ private struct LUITextControlView: View {
     }
 
     var body: some View {
+        // Keep the wire text in the view's observation dependency set; the
+        // visual binding itself is draft-backed, so without this read SwiftUI
+        // can leave a focused control unaware of authoritative model updates.
+        let wireText = model.text
+        let draftBaseline = draftState.text
+        let composerInput = LUITextControlVisualPolicy.usesComposerPlaceholder(
+            kind: model.kind,
+            styleClass: model.derived.styleClass
+        )
         Group {
             if grouped || isNativeFormRow {
+                field.textFieldStyle(.plain)
+            } else if composerInput {
                 field.textFieldStyle(.plain)
             } else if model.kind == .searchField || model.kind == .textarea {
                 field
@@ -8322,9 +9274,19 @@ private struct LUITextControlView: View {
         }
             .modifier(LUIReadOnlyTextControl(readOnly: model.property(.readOnly)?.boolValue == true))
             .disabled(!model.isEnabled)
+            .tint(LUITextControlVisualPolicy.caretColor(semanticColors: semanticColors))
             .focused($focused)
             .onSubmit { try? backend.performSubmit(node: model.id) }
-            .onAppear { if model.requestsAutofocus { focused = true } }
+            .onAppear {
+                // A replacement can mount in the same batch that cleared or
+                // replaced the model text. Reconcile once after mount as well
+                // as on later changes so that batch cannot leave the native
+                // draft permanently behind the wire value.
+                if model.property(.text) != nil {
+                    draftState.reconcile(source: model.text, focused: false)
+                }
+                if model.requestsAutofocus { focused = true }
+            }
             .task(id: backend.focusRequestToken(for: model) ?? focusMount) {
                 // A replacement can mount synchronously during apply, just
                 // before the host queues its focus request for the new node.
@@ -8342,8 +9304,19 @@ private struct LUITextControlView: View {
             .onChange(of: model.requestsAutofocus) { _, _ in
                 focused = true
             }
-            .onChange(of: model.text) { _, next in
+            .onChange(of: wireText) { _, next in
                 draftState.reconcile(source: next, focused: focused)
+            }
+            .task(id: wireText.isEmpty) {
+                // `onChange` can be swallowed when the same batch remounts a
+                // control and updates its wire value. Reconcile once more after
+                // the batch so authoritative clears cannot leave a stale draft.
+                // If the user typed again before this fallback ran, their newer
+                // draft wins over the pre-edit baseline captured by this task.
+                await Task.yield()
+                guard !Task.isCancelled, draftState.text == draftBaseline,
+                      model.property(.text) != nil else { return }
+                draftState.reconcile(source: wireText, focused: focused)
             }
             .onChange(of: focused) { _, next in
                 backend.controlFocusChanged(model: model, mount: focusMount, focused: next)
@@ -8363,13 +9336,53 @@ private struct LUITextControlView: View {
                 text: binding
             )
         } else if model.kind == .textarea {
-            TextField(
-                model.property(.placeholder)?.stringValue ?? "",
-                text: binding,
-                axis: .vertical
-            )
-            .lineLimit(1...(model.derived.styleClass == "composer-input" ? 6 : Int.max))
-            .submitLabel(model.property(.submitOnEnter)?.boolValue == true ? .send : .return)
+            let composer = LUITextControlVisualPolicy.usesComposerPlaceholder(kind: model.kind, styleClass: model.derived.styleClass)
+            let placeholder = composer ? "" : model.property(.placeholder)?.stringValue ?? ""
+            let controlsSelection = model.property(.selectionAnchor)?.intValue != nil
+                && model.property(.selectionHead)?.intValue != nil
+            if #available(iOS 18.0, macOS 15.0, *), model.supportsSelection || controlsSelection {
+                LUISelectionTrackingTextField(
+                    placeholder: placeholder,
+                    text: binding,
+                    axis: .vertical,
+                    selectionAnchor: model.property(.selectionAnchor)?.intValue,
+                    selectionHead: model.property(.selectionHead)?.intValue
+                ) { selection in
+                    if let offsets = Self.selectionByteOffsets(selection, in: draftState.text) {
+                        try? backend.performSelectionChange(
+                            node: model.id,
+                            anchor: offsets.anchor,
+                            head: offsets.head
+                        )
+                    }
+                }
+                .lineLimit(1...(composer ? 6 : Int.max))
+                .submitLabel(model.property(.submitOnEnter)?.boolValue == true ? .send : .return)
+                .overlay(alignment: .topLeading) {
+                    if composer && draftState.text.isEmpty {
+                        Text(model.property(.placeholder)?.stringValue ?? "")
+                            .foregroundStyle(LUITextControlVisualPolicy.composerPlaceholderColor(semanticColors: semanticColors))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            } else {
+                TextField(
+                    placeholder,
+                    text: binding,
+                    axis: .vertical
+                )
+                .lineLimit(1...(composer ? 6 : Int.max))
+                .submitLabel(model.property(.submitOnEnter)?.boolValue == true ? .send : .return)
+                .overlay(alignment: .topLeading) {
+                    if composer && draftState.text.isEmpty {
+                        Text(model.property(.placeholder)?.stringValue ?? "")
+                            .foregroundStyle(LUITextControlVisualPolicy.composerPlaceholderColor(semanticColors: semanticColors))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
         } else if model.kind == .searchField {
             #if os(iOS)
             iosSearchFieldRow
@@ -8429,6 +9442,28 @@ private struct LUITextControlView: View {
         }
     }
     #endif
+
+    @available(iOS 18.0, macOS 15.0, *)
+    private static func selectionByteOffsets(
+        _ selection: TextSelection,
+        in text: String
+    ) -> (anchor: Int, head: Int)? {
+        let range: Range<String.Index>
+        switch selection.indices {
+        case .selection(let selected):
+            range = selected
+        case .multiSelection(let ranges):
+            guard let first = ranges.ranges.first,
+                  let last = ranges.ranges.last else { return nil }
+            range = first.lowerBound..<last.upperBound
+        @unknown default:
+            return nil
+        }
+        return (
+            text[..<range.lowerBound].utf8.count,
+            text[..<range.upperBound].utf8.count
+        )
+    }
 
     private var binding: Binding<String> {
         Binding(
@@ -8762,11 +9797,16 @@ enum LUIClipRenderingPolicy {
 private struct LUIOptionalClipModifier: ViewModifier {
     let cornerRadius: CGFloat
     let clipsContent: Bool
+    var usesCapsule = false
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if clipsContent {
-            content.clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            if usesCapsule {
+                content.clipShape(Capsule())
+            } else {
+                content.clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            }
         } else {
             content
         }
@@ -8810,7 +9850,8 @@ private struct LUIBackgroundStyleModifier: ViewModifier {
                 content
                     .modifier(LUIOptionalClipModifier(
                         cornerRadius: clipRadius,
-                        clipsContent: clipsContent
+                        clipsContent: clipsContent,
+                        usesCapsule: isPill
                     ))
                     // A background decorates its descendants; it must not own
                     // a glass gesture over their presented native menus.
@@ -8826,7 +9867,8 @@ private struct LUIBackgroundStyleModifier: ViewModifier {
                     content
                         .modifier(LUIOptionalClipModifier(
                             cornerRadius: clipRadius,
-                            clipsContent: clipsContent
+                            clipsContent: clipsContent,
+                            usesCapsule: isPill
                         ))
                         .background(color, in: shape)
                 }
@@ -8900,6 +9942,32 @@ private struct LUIPlainContainerSurfaceModifier: ViewModifier {
     }
 }
 
+private struct LUIHoverEventsModifier: ViewModifier {
+    let model: LUINodeModel
+    let backend: LUIAppleBackend
+    var isActive = true
+
+    @ViewBuilder func body(content: Content) -> some View {
+        #if os(macOS)
+        if isActive && model.supportsPointer {
+            content.background {
+                LUIHoverTracking { inside in
+                    if inside {
+                        try? backend.performPointerEnter(node: model.id)
+                    } else {
+                        try? backend.performPointerLeave(node: model.id)
+                    }
+                }
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
 private struct LUIHoverOpacityModifier: ViewModifier {
     let model: LUINodeModel
     @Environment(\.isEnabled) private var isEnabled
@@ -8962,6 +10030,7 @@ private struct LUISurfaceModifier: ViewModifier {
         if LUIPlainContainerSurfacePolicy.applies(kind: model.kind, properties: model.properties, styleClass: model.derived.styleClass) {
             content
                 .modifier(LUIPlainContainerSurfaceModifier(model: model))
+                .modifier(LUIHoverEventsModifier(model: model, backend: backend))
                 .modifier(LUIHoverOpacityModifier(model: model))
                 .modifier(LUIContainerPressModifier(model: model, backend: backend))
         } else {
@@ -8997,9 +10066,13 @@ private struct LUISurfaceModifier: ViewModifier {
             model.property(.cornerRadius)?.intValue ?? (isSurface ? 12 : (isTabs ? 8 : 0))
         )
         let borderWidth = CGFloat(model.property(.borderWidth)?.intValue ?? (isSurface ? 1 : 0))
+        let isPill = LUIGlassShapePolicy.isPill(
+            cornerRadius: radius,
+            height: model.surfaceHeight.map(CGFloat.init)
+        )
         let shape: AnyShape = model.kind == .avatar
             ? AnyShape(Circle())
-            : AnyShape(RoundedRectangle(cornerRadius: radius))
+            : isPill ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: radius))
         let backgroundName = model.property(.background)?.stringValue
         let background = color(backgroundName) ??
             defaultBackground(isSurface: isSurface, isTabs: isTabs)
@@ -9108,9 +10181,11 @@ private struct LUISurfaceModifier: ViewModifier {
                 hasExplicitBackground: backgroundName != nil
             ))
             .modifier(LUIHoverOpacityModifier(model: model))
+            .modifier(LUIHoverEventsModifier(model: model, backend: backend))
             .modifier(LUIOptionalClipModifier(
                 cornerRadius: radius,
-                clipsContent: clipsContent && !clipsInsideGlass
+                clipsContent: clipsContent && !clipsInsideGlass,
+                usesCapsule: isPill
             ))
             .modifier(LUIContainerPressModifier(model: model, backend: backend))
             // Margin is space outside the visual box: outer padding applied

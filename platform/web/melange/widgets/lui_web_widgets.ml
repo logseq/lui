@@ -282,7 +282,7 @@ let update_media_surface renderer node dom_node =
 let update_media_surface_bang = update_media_surface
 
 let refresh_image_id renderer image_id =
-  Hashtbl.iter
+  Node_table.iter
     (fun node current ->
        if
          (Store.standard_kind_is current Avatar
@@ -329,7 +329,7 @@ let unregister_image renderer image_id =
 let unregister_image_bang = unregister_image
 
 let refresh_media_surface_id renderer surface_id =
-  Hashtbl.iter
+  Node_table.iter
     (fun node current ->
        if
          Store.standard_kind_is current MediaSurface

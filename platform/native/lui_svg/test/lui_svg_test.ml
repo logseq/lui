@@ -52,6 +52,40 @@ let test_area () =
   (* half-plane fill: 32 px *)
   check ~w:8 ~h:8 {|<rect x="0" y="0" width="8" height="4" fill="black"/>|} 32.
 
+(* Cross the dense sorting threshold, retire the first set of edges
+   and activate another set with the same count but different order. *)
+let test_scanline_transitions () =
+  let bars y x =
+    List.init 18 (fun i -> Printf.sprintf "M%d %s h1v1h-1Z" (x i) y)
+    |> String.concat " " in
+  let path =
+    "M0 0h1v4h-1Z " ^ bars ".0625" (fun i -> i * 2)
+    ^ " " ^ bars "2.0625" (fun i -> 35 - i * 2) in
+  List.iter (fun rule ->
+    let src = Printf.sprintf {|<path fill-rule="%s" d="%s"/>|} rule path in
+    let doc = parse_exn (svg ~vb:"0 0 36 4" src) in
+    let pix = Lui_svg.rasterize doc ~w:36 ~h:4 in
+    for y = 0 to 3 do
+      for x = 0 to 35 do
+        let bar = (y = 0 && x mod 2 = 0) || (y = 2 && x mod 2 = 1) in
+        let filled = if rule = "evenodd" then (x = 0) <> bar else x = 0 || bar in
+        Alcotest.(check int) (Printf.sprintf "%s (%d,%d)" rule x y)
+          (if filled then 255 else 0) (pix_a pix ~w:36 x y)
+      done
+    done) ["evenodd"; "nonzero"]
+
+let test_mask_bounds () =
+  let source x =
+    svg (Printf.sprintf
+      {|<defs><mask id="m" maskUnits="userSpaceOnUse" x="%s" y="0" width="1" height="8">
+          <rect width="8" height="8" fill="white"/></mask></defs>
+        <rect width="8" height="8" mask="url(#m)"/>|} x) in
+  let raster x = Lui_svg.rasterize (parse_exn (source x)) ~w:8 ~h:8 in
+  Alcotest.(check int) "one visible column" (8 * 255)
+    (total_alpha (raster "3") ~w:8 ~h:8);
+  Alcotest.(check int) "far outside viewport" 0
+    (total_alpha (raster (string_of_int min_int)) ~w:8 ~h:8)
+
 (* A rectangle edge on a pixel boundary: full coverage next to it, no
    spill to the outside column. *)
 let test_edge_pixels () =
@@ -214,6 +248,7 @@ let test_api () =
   let d = parse_exn (svg {|<rect width="8" height="8" fill="#010203"/>|}) in
   let pix = Lui_svg.rasterize d ~w:8 ~h:8 in
   let img = Lui_svg.to_scene_image ~w:8 ~h:8 pix in
+  Alcotest.(check int) "caller keeps BGRA" 3 (Bytes.get_uint8 pix 0);
   let ip = img.Lui_scene.ipix in
   Alcotest.(check int) "rgba r" 1 (Char.code (Bytes.get ip 0));
   Alcotest.(check int) "rgba g" 2 (Char.code (Bytes.get ip 1));
@@ -229,6 +264,67 @@ let test_api () =
   let pix = Lui_svg.rasterize d ~w:4 ~h:4 in
   Alcotest.(check int) "empty" 0 (total_alpha pix ~w:4 ~h:4);
   Alcotest.(check int) "zero size" 0 (Bytes.length (Lui_svg.rasterize d ~w:0 ~h:4))
+
+let test_percentage_root_viewport () =
+  let d = parse_exn
+    {|<svg width="100%" height="100%"><circle cx="50%" cy="50%" r="1.5" fill="#000"/></svg>|}
+  in
+  (match Lui_svg.intrinsic_size d with
+   | None -> ()
+   | Some _ -> Alcotest.fail "percentage intrinsic size");
+  let pix = Lui_svg.rasterize d ~w:8 ~h:4 in
+  Alcotest.(check bool) "percentage viewport center" true (pix_a pix ~w:8 3 1 > 0);
+  let clipped = parse_exn
+    {|<svg width="50%" height="50%"><rect width="8" height="4" fill="#000"/></svg>|}
+  in
+  let pix = Lui_svg.rasterize clipped ~w:8 ~h:4 in
+  Alcotest.(check int) "percentage viewport clips" 0 (pix_a pix ~w:8 4 1);
+  let fractional = parse_exn
+    {|<svg width="56.25%" height="100%"><rect width="8" height="4" fill="#000"/></svg>|}
+  in
+  let pix = Lui_svg.rasterize fractional ~w:8 ~h:4 in
+  let boundary = pix_a pix ~w:8 4 1 in
+  Alcotest.(check bool) "fractional viewport boundary" true (boundary > 0 && boundary < 255);
+  Alcotest.(check int) "fractional viewport outside" 0 (pix_a pix ~w:8 5 1);
+  let interior width =
+    parse_exn
+      (Printf.sprintf
+         {|<svg width="%s" height="100%%"><rect x="4" width="0.25" height="4" fill="#000"/></svg>|}
+         width)
+  in
+  let reference = Lui_svg.rasterize (interior "5") ~w:8 ~h:4 in
+  let clipped_interior = Lui_svg.rasterize (interior "56.25%") ~w:8 ~h:4 in
+  Alcotest.(check int) "fractional clip preserves interior" (pix_a reference ~w:8 4 1)
+    (pix_a clipped_interior ~w:8 4 1);
+  let vertical_interior height =
+    parse_exn
+      (Printf.sprintf
+         {|<svg width="100%%" height="%s"><rect width="8" y="2" height="0.25" fill="#000"/></svg>|}
+         height)
+  in
+  let reference = Lui_svg.rasterize (vertical_interior "3") ~w:8 ~h:4 in
+  let clipped_interior = Lui_svg.rasterize (vertical_interior "62.5%") ~w:8 ~h:4 in
+  Alcotest.(check int) "vertical fractional clip preserves interior" (pix_a reference ~w:8 1 2)
+    (pix_a clipped_interior ~w:8 1 2);
+  let strip_interior height =
+    parse_exn
+      (Printf.sprintf
+         {|<svg width="100%%" height="%s"><rect width="8" y="2" height="0.15" fill="#000"/></svg>|}
+         height)
+  in
+  let reference = Lui_svg.rasterize (strip_interior "3") ~w:8 ~h:4 in
+  let clipped_interior = Lui_svg.rasterize (strip_interior "55%") ~w:8 ~h:4 in
+  Alcotest.(check int) "fractional clip preserves scanline-strip interior" (pix_a reference ~w:8 1 2)
+    (pix_a clipped_interior ~w:8 1 2);
+  let unmasked_edge = parse_exn
+    {|<svg width="56.25%" height="100%"><rect width="8" height="4" fill="#000"/></svg>|}
+  in
+  let masked_edge = parse_exn
+    {|<svg width="56.25%" height="100%"><defs><mask id="m"><rect width="8" height="4" fill="#fff"/></mask></defs><rect width="8" height="4" fill="#000" mask="url(#m)"/></svg>|}
+  in
+  Alcotest.(check int) "fractional clip does not double through masks"
+    (pix_a (Lui_svg.rasterize unmasked_edge ~w:8 ~h:4) ~w:8 4 1)
+    (pix_a (Lui_svg.rasterize masked_edge ~w:8 ~h:4) ~w:8 4 1)
 
 (* ---------- fixtures ---------- *)
 
@@ -434,6 +530,8 @@ let test_fuzz () =
 let () =
   Alcotest.run "lui_svg" [
     ("coverage", [
+        Alcotest.test_case "scanline transitions" `Quick test_scanline_transitions;
+        Alcotest.test_case "mask bounds" `Quick test_mask_bounds;
         Alcotest.test_case "area" `Quick test_area;
         Alcotest.test_case "edge pixels" `Quick test_edge_pixels;
         Alcotest.test_case "aa edge" `Quick test_aa_edge;
@@ -452,6 +550,7 @@ let () =
       ]);
     ("api", [
         Alcotest.test_case "api" `Quick test_api;
+        Alcotest.test_case "percentage root viewport" `Quick test_percentage_root_viewport;
       ]);
     ("fixtures", [
         Alcotest.test_case "hash" `Quick test_fixtures;

@@ -319,6 +319,8 @@ type property =
   | VirtualRetentions
   | VirtualRetentionReleases
   | SelectionEnabled
+  | SelectionAnchor
+  | SelectionHead
   | EditEnabled
   | IconOpacity
   | HoverIconOpacity
@@ -330,6 +332,9 @@ type property =
   | SpringResponse
   | SpringDamping
   | PointerDownEnabled
+  | ScrollStartThreshold
+  | ScrollEndThreshold
+  | ScrollEndPin
   | FrameEnabled
 
 module Property_map : Map.S with type key = property

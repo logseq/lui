@@ -8,6 +8,7 @@ public enum LUIEvent: Equatable, Sendable {
     case press(node: Int)
     case longPress(node: Int)
     case textChanged(node: Int, text: String)
+    case selectionChanged(node: Int, anchor: Int, head: Int)
     case submit(node: Int)
     case toggleChanged(node: Int, checked: Bool)
     case change(node: Int)
@@ -18,6 +19,7 @@ public enum LUIEvent: Equatable, Sendable {
     case frameChanged(node: Int, x: Double, y: Double, width: Double, height: Double)
     case scrollCompleted(node: Int, token: Int, outcome: String)
     case visibleRange(node: Int, first: Int, last: Int)
+    case scrollEdges(node: Int, atStart: Bool, atEnd: Bool)
     case virtualWindow(node: Int, generation: Int, first: Int, last: Int, pins: [Int])
     case virtualRetention(owner: Int, ticket: Int, receipt: String)
     case picked(node: Int, payload: String)
@@ -29,6 +31,7 @@ public enum LUIEvent: Equatable, Sendable {
     case pointerUp(node: Int, x: Double, y: Double, modifiers: Int, button: Int, targetClass: String)
     case pointerEnter(node: Int)
     case pointerLeave(node: Int)
+    case focusWithinChanged(node: Int, within: Bool)
     case contextMenuPress(node: Int, x: Double, y: Double, modifiers: Int, button: Int, targetClass: String)
     case `extension`(
         node: Int,
@@ -175,7 +178,7 @@ enum LUIWireValue: Decodable, Equatable {
              .selectionEnabled, .editEnabled,
              .doublePressEnabled, .appearEnabled, .pointerEnabled, .connector,
              .expanded, .enabled, .inert, .navigateEnabled, .navigationKeyEnabled,
-             .scrollAnimated, .trackVisibleRange:
+             .scrollAnimated, .trackVisibleRange, .scrollEndPin:
             return boolValue != nil
         case .resizeHandleWidth:
             guard let value = intValue else { return false }
@@ -186,12 +189,16 @@ enum LUIWireValue: Decodable, Equatable {
         case .firstPaneWidth:
             guard let value = doubleValue else { return false }
             return value.isFinite && value >= 0
+        case .scrollStartThreshold, .scrollEndThreshold:
+            guard let value = doubleValue ?? intValue.map(Double.init) else { return false }
+            return value.isFinite && value >= 0
         case .progressValue:
             return doubleValue != nil
         case .paintOps:
             guard let operations = paintOperations else { return false }
             return operations.allSatisfy(\.isValid)
         case .gap, .overscan, .resizeDuration, .positionDuration, .image, .surface, .active, .columns,
+             .selectionAnchor, .selectionHead,
              .paddingHorizontal, .paddingVertical,
              .paddingTop, .paddingRight, .paddingBottom, .paddingLeft,
              .borderWidth, .cornerRadius,
@@ -1378,8 +1385,8 @@ struct LUIRetainedTree {
                     }
                 }
             }
-            if node.kind == .drawer, node.children.count != 2 {
-                throw invalid("drawer requires exactly two children")
+            if node.kind == .drawer, !(2...3).contains(node.children.count) {
+                throw invalid("drawer requires two content children plus at most one footer")
             }
             if node.kind == .radio, !hasAncestor(node.parent, kind: .radioGroup) {
                 throw invalid("radio must be contained by a radio-group")
@@ -1746,7 +1753,8 @@ extension LUIWireValue {
         case .itemExtent, .grow, .shrink, .anchorOffset, .anchorAlignmentOffset,
             .sourceX, .sourceY, .sourceWidth, .sourceHeight, .progressValue,
             .minValue, .maxValue, .stepValue, .firstPaneWidth,
-            .resizeOrigin, .resizeHandleOffset, .opacity, .labelOpacity,
+            .resizeOrigin, .resizeHandleOffset, .scrollStartThreshold,
+            .scrollEndThreshold, .opacity, .labelOpacity,
             .letterSpacing, .inset, .insetTop, .insetRight, .insetBottom, .insetLeft,
             .hoverOpacity, .pressedOpacity, .disabledOpacity,
             .widthViewport, .heightViewport, .minWidthViewport, .maxWidthViewport,

@@ -265,6 +265,20 @@ LUI_EXPORT int32_t lui_ocaml_text_changed(int64_t node, const char *text) {
   return lui_ocaml_text_changed_utf8(node, text, (int32_t)strlen(text));
 }
 
+LUI_EXPORT int32_t lui_ocaml_selection_changed(int64_t node, int64_t anchor,
+                                               int64_t head) {
+  int32_t accepted;
+  if (node <= 0 || node > Max_long || anchor < 0 || anchor > Max_long ||
+      head < 0 || head > Max_long) {
+    return 0;
+  }
+  caml_leave_blocking_section();
+  accepted = lui_dispatch_node_int_pair("lui_ocaml_selection_changed", node,
+                                        anchor, head, deliver);
+  caml_enter_blocking_section();
+  return accepted;
+}
+
 LUI_EXPORT int32_t lui_ocaml_picked_utf8(int64_t node, const char *payload,
                                          int32_t byte_length) {
   int32_t accepted;

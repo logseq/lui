@@ -1148,11 +1148,15 @@ val list :
   ?style:list_style ->
   ?scroll_target:string ->
   ?scroll_anchor:scroll_anchor ->
+  ?scroll_anchor_signal:scroll_anchor Signal.signal ->
   ?scroll_token:int ->
   ?scroll_target_signal:string Signal.signal ->
   ?scroll_token_signal:int Signal.signal ->
   ?scroll_animated:bool ->
   ?track_visible_range:bool ->
+  ?scroll_start_threshold:float ->
+  ?scroll_end_threshold:float ->
+  ?scroll_end_pin:bool ->
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and
@@ -1217,11 +1221,15 @@ val virtual_list :
   ?on_pointer_leave:(unit -> unit) ->
   ?scroll_target:string ->
   ?scroll_anchor:scroll_anchor ->
+  ?scroll_anchor_signal:scroll_anchor Signal.signal ->
   ?scroll_token:int ->
   ?scroll_target_signal:string Signal.signal ->
   ?scroll_token_signal:int Signal.signal ->
   ?scroll_animated:bool ->
   ?track_visible_range:bool ->
+  ?scroll_start_threshold:float ->
+  ?scroll_end_threshold:float ->
+  ?scroll_end_pin:bool ->
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and
@@ -1757,7 +1765,7 @@ val drawer :
   ?disabled:bool ->
   ?disabled_signal:bool Signal.signal ->
   ?label:string -> ?on_toggle:(bool -> unit) ->
-  ?transition:string -> t -> t -> t
+  ?transition:string -> ?footer:t -> t -> t -> t
 val status_bar :
   ?key:string ->
   ?grow:float ->
@@ -3121,6 +3129,10 @@ val textarea :
   ?read_only_signal:bool Signal.signal ->
   ?disabled:bool ->
   ?disabled_signal:bool Signal.signal ->
+  ?selection_anchor:int ->
+  ?selection_anchor_signal:int Signal.signal ->
+  ?selection_head:int ->
+  ?selection_head_signal:int Signal.signal ->
   ?on_input:(string -> unit) ->
   ?on_selection_change:(selection -> unit) ->
   ?on_edit:(edit -> unit) ->
@@ -5741,11 +5753,15 @@ val tree_virtual_list :
   ?on_pointer_leave:(unit -> unit) ->
   ?scroll_target:string ->
   ?scroll_anchor:scroll_anchor ->
+  ?scroll_anchor_signal:scroll_anchor Signal.signal ->
   ?scroll_token:int ->
   ?scroll_target_signal:string Signal.signal ->
   ?scroll_token_signal:int Signal.signal ->
   ?scroll_animated:bool ->
   ?track_visible_range:bool ->
+  ?scroll_start_threshold:float ->
+  ?scroll_end_threshold:float ->
+  ?scroll_end_pin:bool ->
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and

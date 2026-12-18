@@ -2382,7 +2382,6 @@
     },
     {
       "lg": "FocusWithinEnabled",
-      "webOnly": true,
       "wire": "focus-within-enabled",
       "swift": "focusWithinEnabled"
     },
@@ -2426,6 +2425,16 @@
       "lg": "SelectionEnabled",
       "wire": "selection-enabled",
       "swift": "selectionEnabled"
+    },
+    {
+      "lg": "SelectionAnchor",
+      "wire": "selection-anchor",
+      "swift": "selectionAnchor"
+    },
+    {
+      "lg": "SelectionHead",
+      "wire": "selection-head",
+      "swift": "selectionHead"
     },
     {
       "lg": "EditEnabled",
@@ -2481,6 +2490,21 @@
       "lg": "PointerDownEnabled",
       "wire": "pointer-down-enabled",
       "swift": "pointerDownEnabled"
+    },
+    {
+      "lg": "ScrollStartThreshold",
+      "wire": "scroll-start-threshold",
+      "swift": "scrollStartThreshold"
+    },
+    {
+      "lg": "ScrollEndThreshold",
+      "wire": "scroll-end-threshold",
+      "swift": "scrollEndThreshold"
+    },
+    {
+      "lg": "ScrollEndPin",
+      "wire": "scroll-end-pin",
+      "swift": "scrollEndPin"
 
     },
     {

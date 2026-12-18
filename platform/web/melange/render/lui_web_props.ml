@@ -25,26 +25,30 @@ let set_theme_mode dom_node mode =
 (* Typed edges have the same specificity on every host: side, axis, all.
    CSS shorthand assignment order must not change that contract. *)
 let refresh_spacing renderer node dom_node ~margin =
-  let prefix, all, horizontal, vertical, top, right, bottom, left =
-    if margin then
-      "margin", MarginValue, MarginHorizontal, MarginVertical,
-      MarginTop, MarginRight, MarginBottom, MarginLeft
-    else
-      "padding", PaddingValue, PaddingHorizontal, PaddingVertical,
-      PaddingTop, PaddingRight, PaddingBottom, PaddingLeft
+  let properties = match Store.node renderer.web_store node with
+    | Some current -> current.retained_properties
+    | None -> Property_map.empty in
+  let edge property inherited =
+    match Property_map.find_opt property properties with
+    | Some (IntValue number) -> string_of_int number ^ "px"
+    | _ -> inherited
   in
-  let value property =
-    match Store.property renderer.web_store node property with
-    | Some (IntValue number) -> Some (string_of_int number ^ "px")
-    | _ -> None
-  in
-  List.iter (fun (side, property, axis) ->
-    let resolved = List.find_map value [property;axis;all] in
-    set_style dom_node (prefix ^ "-" ^ side) (Option.value resolved ~default:""))
-    ["top",top,vertical;"right",right,horizontal;
-     "bottom",bottom,vertical;"left",left,horizontal];
-  if not margin then
-    set_style dom_node "--lui-content-padding" (Option.value (value all) ~default:"")
+  if margin then begin
+    let all = edge MarginValue "" in
+    let x = edge MarginHorizontal all and y = edge MarginVertical all in
+    set_style dom_node "margin-top" (edge MarginTop y);
+    set_style dom_node "margin-right" (edge MarginRight x);
+    set_style dom_node "margin-bottom" (edge MarginBottom y);
+    set_style dom_node "margin-left" (edge MarginLeft x)
+  end else begin
+    let all = edge PaddingValue "" in
+    let x = edge PaddingHorizontal all and y = edge PaddingVertical all in
+    set_style dom_node "padding-top" (edge PaddingTop y);
+    set_style dom_node "padding-right" (edge PaddingRight x);
+    set_style dom_node "padding-bottom" (edge PaddingBottom y);
+    set_style dom_node "padding-left" (edge PaddingLeft x);
+    set_style dom_node "--lui-content-padding" all
+  end
 
 let transition_surface kind dom_node =
   match kind with
@@ -1299,6 +1303,7 @@ and apply_secondary_property renderer queue_split node kind dom_node
   | StyleValue, StringValue style ->
       W.Element.setAttribute "data-list-style" style dom_node
   | (ScrollTarget | ScrollAnchor | ScrollToken | ScrollAnimated | TrackVisibleRange
+     | ScrollStartThreshold | ScrollEndThreshold | ScrollEndPin
      | VirtualTotalCount | VirtualGeneration | VirtualIndices | VirtualScrollIndex), _ -> ()
   | SeparatorValue, StringValue separator ->
       W.Element.setAttribute "data-separator" separator dom_node
@@ -1424,7 +1429,8 @@ let remove_property renderer queue_split node kind dom_node property =
            if Store.treeitem renderer node then
              W.Element.setAttribute "aria-selected" "false" dom_node
            else W.Element.removeAttribute "aria-pressed" dom_node
-       | NavigateEnabled | SubmitOnBlur | ScrollTarget | ScrollAnchor | ScrollToken | ScrollAnimated | TrackVisibleRange -> ()
+       | NavigateEnabled | SubmitOnBlur | ScrollTarget | ScrollAnchor | ScrollToken | ScrollAnimated | TrackVisibleRange
+       | ScrollStartThreshold | ScrollEndThreshold | ScrollEndPin -> ()
        | ToggleDetailEnabled ->
            W.Element.removeAttribute "data-toggle-detail-enabled" dom_node
        | FocusWithinEnabled -> ()

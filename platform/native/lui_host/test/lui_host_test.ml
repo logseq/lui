@@ -553,6 +553,63 @@ let test_popup_declared_easing () =
   check bool "an early endpoint value does not finish the timeline" true
     (Lui_host.wants_repaint h)
 
+let test_switch_motion () =
+  let hooks =
+    { Lui_paint.default_hooks with
+      layout = (fun _ -> Lui_paint.placement_of_rect (Lui_scene.rect 0. 0. 32. 18.));
+      color_of = Lui_paint.color_of_hex }
+  in
+  let h = Lui_host.create ~hooks ~renderer:noop_renderer ~width:32 ~height:18 ~scale:1. () in
+  let apply ops = check bool "apply switch" true (Lui_host.apply_batch h (batch ops)) in
+  let set checked =
+    [SetProp (1, Checked, BoolValue checked);
+     SetProp (1, BackgroundValue, StringValue (if checked then "#ffffff" else "#000000"))] in
+  let mount checked =
+    CreateNode (1, SwitchControl) :: SetProp (1, PaddingValue, IntValue 3)
+    :: SetProp (1, Transition, StringValue "transform 200ms linear") :: set checked in
+  let sample now position =
+    motion_frame h now;
+    let fills = List.filter_map (function Lui_scene.Fill f -> Some f | _ -> None)
+        (Lui_host.scene h).ops in
+    match List.rev fills with
+    | thumb :: track :: _ ->
+        check (float 0.01) "thumb" (3. +. 14. *. position) thumb.frect.x;
+        check (float 1.) "track" (255. *. position) (float_of_int track.fcolor.r)
+    | _ -> fail "Expected switch layers"
+  in
+  apply (mount false);
+  sample 0. 0.;
+  check bool "no entrance motion" false (Lui_host.wants_repaint h);
+  apply (set true);
+  sample 0. 0.;
+  check bool "semantic value changes immediately" true
+    (Lui_store.bool_prop (Lui_host.store h) 1 "checked");
+  sample 0.1 0.5;
+  apply (set false);
+  sample 0.1 0.5;
+  sample 0.15 0.25;
+  sample 0.21 0.;
+  check bool "settled" false (Lui_host.wants_repaint h);
+  apply (set true);
+  sample 0.21 0.;
+  Lui_host.set_reduced_motion h true;
+  sample 0.22 1.;
+  apply (set false);
+  sample 0.23 0.;
+  Lui_host.set_reduced_motion h false;
+  apply (set true);
+  sample 0.24 0.;
+  apply (DropNode 1 :: mount true);
+  sample 0.25 1.;
+  check bool "reused id starts settled" false (Lui_host.wants_repaint h);
+  apply (SetProp (1, Transition, StringValue "transform 0ms") :: set false);
+  sample 0.26 0.;
+  check bool "zero duration" false (Lui_host.wants_repaint h);
+  apply (RemoveProp (1, Transition) :: set true);
+  sample 0.27 0.;
+  sample 0.43 1.;
+  check bool "default motion settles" false (Lui_host.wants_repaint h)
+
 let test_popup_transition_channels () =
   List.iter
     (fun declaration ->
@@ -665,6 +722,7 @@ let () =
                     test_case "popup reused id" `Quick test_popup_reused_id;
                     test_case "declared popup tracks" `Quick test_popup_declared_tracks;
                     test_case "declared popup easing" `Quick test_popup_declared_easing;
+                    test_case "switch motion" `Quick test_switch_motion;
                     test_case "declared popup channels" `Quick test_popup_transition_channels;
                     test_case "declared popup reversal" `Quick test_popup_transition_reversal;
                     test_case "declared popup refresh" `Quick test_popup_transition_refresh;

@@ -321,6 +321,8 @@ type property =
   | VirtualRetentions
   | VirtualRetentionReleases
   | SelectionEnabled
+  | SelectionAnchor
+  | SelectionHead
   | EditEnabled
   | IconOpacity
   | HoverIconOpacity
@@ -332,6 +334,9 @@ type property =
   | SpringResponse
   | SpringDamping
   | PointerDownEnabled
+  | ScrollStartThreshold
+  | ScrollEndThreshold
+  | ScrollEndPin
   | FrameEnabled
 
 module Property_map =
@@ -856,13 +861,22 @@ let alignment_supported value =
    it lands via setAttribute on web and rides the attrs record on
    native hosts. It is a web DOM contract: native hosts parse-ignore
    the rest. *)
-let data_attr_name_ok name =
-  let has_prefix prefix =
-    String.length name > String.length prefix
-    && String.sub name 0 (String.length prefix) = prefix
+let data_attr_name_range_ok text start stop =
+  let rec matches text start value i =
+    i = String.length value
+    || (text.[start + i] = value.[i] && matches text start value (i + 1))
   in
-  name = "role" || name = "tabindex" || name = "draggable" || name = "style"
-  || has_prefix "data-" || has_prefix "aria-"
+  let exact text start length value =
+    length = String.length value && matches text start value 0 in
+  let prefix text start length value =
+    length > String.length value && matches text start value 0 in
+  let length = stop - start in
+  exact text start length "role" || exact text start length "tabindex"
+  || exact text start length "draggable" || exact text start length "style"
+  || prefix text start length "data-" || prefix text start length "aria-"
+
+let data_attr_name_ok name =
+  data_attr_name_range_ok name 0 (String.length name)
 
 (* String.contains compiles to try/index/with — every miss allocates
    and unwinds an exception, and data-attrs validation runs it 4x per
@@ -899,12 +913,20 @@ let data_attrs_decode payload =
          | _ -> invalid_arg "data-attrs: malformed payload")
       (String.split_on_char '\x1e' payload)
 
+(* Validation runs before both reconciliation and DOM application. Check
+   the wire format without materializing the attribute pairs each time. *)
 let data_attrs_value_ok payload =
-  try
-    List.for_all
-      (fun (name, _value) -> data_attr_name_ok name)
-      (data_attrs_decode payload)
-  with Invalid_argument _ -> false
+  let rec scan payload start in_value i =
+    if i = String.length payload then in_value
+    else
+      match payload.[i] with
+      | '\x1e' -> in_value && scan payload (i + 1) false (i + 1)
+      | '\x1f' ->
+          not in_value && data_attr_name_range_ok payload start i
+          && scan payload start true (i + 1)
+      | _ -> scan payload start in_value (i + 1)
+  in
+  payload = "" || scan payload 0 false 0
 
 (* [as] overrides the element tag a kind emits on web. The vocabulary is
    checked per kind — a phrasing kind may only emit phrasing-adjacent
@@ -1001,7 +1023,10 @@ let common_property_supported kind property =
   | PaintOps -> kind = Paint
   | VirtualViewportEpoch | VirtualRetentions | VirtualRetentionReleases -> kind = Scroll
   | VirtualOwnerNode | VirtualOwnerEpoch | VirtualRowKeys -> kind = VirtualList
-  | ReadOnly -> List.mem kind [TextField; SecureField; Input; SearchField; Textarea; Combobox]
+  | ReadOnly ->
+    (match kind with
+    | TextField | SecureField | Input | SearchField | Textarea | Combobox -> true
+    | _ -> false)
   | VirtualOverscan | VirtualItemExtent | VirtualTotalCount | VirtualGeneration
   | VirtualIndices | VirtualScrollIndex -> kind = VirtualList
   | MainAlignment | CrossAlignment ->
@@ -1167,6 +1192,7 @@ let common_property_supported kind property =
   | LongPressEnabled -> kind = Button || kind = ToggleButton || kind = ListItem
   | ChangeEnabled -> event_supported kind (Change 0) || event_supported kind (TextChanged (0, "")) || event_supported kind (ValueChanged (0, 0.)) || tree_row_kind kind
   | SelectionEnabled -> event_supported kind (SelectionChanged (0, 0, 0))
+  | SelectionAnchor | SelectionHead -> kind = Textarea
   | EditEnabled -> event_supported kind (TextEdit (0, 0, 0, ""))
   | ToggleEnabled -> event_supported kind (ToggleChanged (0, false)) || tree_row_kind kind
   | PressEnabled ->
@@ -1194,7 +1220,7 @@ let common_property_supported kind property =
   | SubmitEnabled -> event_supported kind (Submit 0)
   | DoublePressEnabled -> kind = ListItem
   | AppearEnabled | FrameEnabled -> kind <> Root
-  | FocusWithinEnabled -> List.mem kind [Row; Column; Box]
+  | FocusWithinEnabled -> (match kind with Row | Column | Box -> true | _ -> false)
   | PointerEnabled -> kind <> Root
   | ImageIdValue | SourceX | SourceY | SourceWidth | SourceHeight ->
     kind = Avatar || kind = Image
@@ -1226,7 +1252,10 @@ let common_property_supported kind property =
   | ScrollAnchor
   | ScrollToken
   | ScrollAnimated
-  | TrackVisibleRange -> kind = ListContainer || kind = VirtualList
+  | TrackVisibleRange
+  | ScrollStartThreshold
+  | ScrollEndThreshold
+  | ScrollEndPin -> kind = ListContainer || kind = VirtualList
   | EdgeValue -> kind = SwipeAction || kind = EdgeInset
   | ResizeDuration | ResizeEasing | ResizeOrigin -> kind = Split
   | FirstPaneWidth | ResizeHandleWidth | ResizeHandleOffset -> kind = Split
@@ -1337,7 +1366,8 @@ let common_property_supported kind property =
     || kind = EdgeInset
     || horizontal_container kind
   | Visible -> kind = EdgeInset
-  | LineClamp -> List.mem kind [Text;Heading;Paragraph;Label]
+  | LineClamp ->
+    (match kind with Text | Heading | Paragraph | Label -> true | _ -> false)
   | WhiteSpace | TextOverflow ->
     (* Kinds that render their own inline text; containers clip via
        [overflow] instead. *)
@@ -1373,18 +1403,23 @@ let common_property_supported kind property =
   | MinHeightViewport | MaxHeightViewport -> kind <> Tooltip
 
 let property_supported kind property =
-  if List.mem property [VirtualViewportEpoch; VirtualRetentions; VirtualRetentionReleases] then kind = Scroll
-  else if List.mem property [VirtualOwnerNode; VirtualOwnerEpoch; VirtualRowKeys] then kind = VirtualList
-  else if property = ReadOnly then List.mem kind [TextField; SecureField; Input; SearchField; Textarea; Combobox]
-  else if List.mem property [VirtualOverscan; VirtualItemExtent; VirtualTotalCount;
-    VirtualGeneration; VirtualIndices; VirtualScrollIndex] then kind = VirtualList
-  else if property = AccessibilityIdentifier then true
+  match property with
+  | VirtualViewportEpoch | VirtualRetentions | VirtualRetentionReleases -> kind = Scroll
+  | VirtualOwnerNode | VirtualOwnerEpoch | VirtualRowKeys -> kind = VirtualList
+  | ReadOnly ->
+    (match kind with
+    | TextField | SecureField | Input | SearchField | Textarea | Combobox -> true
+    | _ -> false)
+  | VirtualOverscan | VirtualItemExtent | VirtualTotalCount
+  | VirtualGeneration | VirtualIndices | VirtualScrollIndex -> kind = VirtualList
+  | AccessibilityIdentifier -> true
   (* Position hint honored on [overlay] children and on [overlay] itself;
      admitted before the restrictive arms so e.g. an aligned [menu_trigger]
      child still carries it. Inert elsewhere, like [container-relative-frame]. *)
-  else if List.mem property [AlignmentValue; PopupX; PopupY; Layer; ClampToOverlay;
-    PositionDuration; PositionEasing; SpringResponse; SpringDamping; PointerDownEnabled] then kind <> Root
-  else
+  | AlignmentValue | PopupX | PopupY | Layer | ClampToOverlay
+  | PositionDuration | PositionEasing | SpringResponse | SpringDamping
+  | PointerDownEnabled -> kind <> Root
+  | _ ->
     (* The restrictive arms below mirror schema/components.json
        kindProperties; test/property_matrix asserts the two stay in sync. *)
     match kind with
@@ -1483,22 +1518,21 @@ let property_supported kind property =
       || property = SelectedHoverShadow || property = DisabledOpacity
       || property = Transition
     | SwipeAction ->
-      List.mem
-        property
-        [ TextValue
-        ; InlineIconName
-        ; VariantValue
-        ; EdgeValue
-        ; Enabled
-        ; BackgroundValue
-        ; PressEnabled
-        ; PointerEnabled
-        ]
+      (match property with
+      | TextValue
+      | InlineIconName
+      | VariantValue
+      | EdgeValue
+      | Enabled
+      | BackgroundValue
+      | PressEnabled
+      | PointerEnabled -> true
+      | _ -> false)
     | Dialog ->
-      List.mem property
-        [ AccessibilityLabel; DescriptionValue; BackgroundValue; ForegroundValue
-        ; BorderColorValue; BorderWidth; CornerRadius; Gap ]
-      || common_property_supported kind property
+      (match property with
+      | AccessibilityLabel | DescriptionValue | BackgroundValue | ForegroundValue
+      | BorderColorValue | BorderWidth | CornerRadius | Gap -> true
+      | _ -> common_property_supported kind property)
     | FilePreview ->
       property = PathValue || property = PointerEnabled
     | _ -> common_property_supported kind property
@@ -1591,7 +1625,7 @@ let transition_segments value =
   in
   List.map css_tokens (split_segments 0 0 [] 0)
 
-let transition_supported value =
+let transition_supported_uncached value =
   let segment_supported tokens =
     match tokens with
     | property :: rest when rest <> [] ->
@@ -1620,6 +1654,22 @@ let transition_supported value =
   in
   String.trim value <> ""
   && List.for_all segment_supported (transition_segments value)
+
+(* Transition shorthands repeat across many rows. Melange allocates an
+   Error even on a successful float conversion. Bound both slot count and
+   key length, and compare the full key before reusing a verdict. *)
+let transition_supported =
+  let slots = Array.init 16 (fun _ -> Atomic.make None) in
+  fun value ->
+    if String.length value > 256 then transition_supported_uncached value
+    else
+      let slot = slots.(Hashtbl.hash value land (Array.length slots - 1)) in
+      match Atomic.get slot with
+      | Some (key, verdict) when String.equal key value -> verdict
+      | _ ->
+          let verdict = transition_supported_uncached value in
+          Atomic.set slot (Some (value, verdict));
+          verdict
 
 (* [text-decoration] accepts "none" alone, or a space-separated
    combination of underline/overline/line-through. *)
@@ -1668,18 +1718,26 @@ let virtual_indices_of_string value =
 let virtual_indices_to_string indices =
   "[" ^ String.concat "," (List.map string_of_int indices) ^ "]"
 
+(* Numeric equality conflates +0 and -0; compare the reciprocal sign too
+   because normalization canonicalizes zero through [max]. *)
+let same_normalized_float normalized number =
+  normalized = number
+  && (normalized <> 0. || 1. /. normalized = 1. /. number)
+
 let normalize_property_value property value =
   match property, value with
   | (WidthValue | HeightValue | MinWidth | MaxWidth | MinHeight | MaxHeight
     | Gap | PaddingValue | PaddingHorizontal | PaddingVertical | PaddingTop
     | PaddingRight | PaddingBottom | PaddingLeft | BorderWidth | CornerRadius
     | TooltipDelay | DurationValue | ResizeDuration), IntValue number ->
-      IntValue (max 0 number)
+      let normalized = max 0 number in
+      if normalized = number then value else IntValue normalized
   | TreeLevel, IntValue number ->
-      IntValue (max 1 number)
+      let normalized = max 1 number in
+      if normalized = number then value else IntValue normalized
   | (Opacity | LabelOpacity | HoverOpacity | PressedOpacity | DisabledOpacity
     | IconOpacity | HoverIconOpacity | PressedIconOpacity), FloatValue number ->
-      let number = if is_finite number then number else begin
+      let unclamped = if is_finite number then number else begin
         let name = match property with
           | Opacity -> "opacity" | LabelOpacity -> "label-opacity"
           | HoverOpacity -> "hover-opacity" | PressedOpacity -> "pressed-opacity"
@@ -1689,9 +1747,10 @@ let normalize_property_value property value =
         Printf.eprintf "LUI numeric normalization: property=%s reason=non-finite fallback=1\n%!" name;
         1.
       end in
-      FloatValue (max 0. (min 1. number))
+      let normalized = max 0. (min 1. unclamped) in
+      if same_normalized_float normalized number then value else FloatValue normalized
   | (CollisionPadding | FirstPaneWidth | AvailableHeight | GrowValue | ShrinkValue), FloatValue number ->
-      let number = if is_finite number then number else begin
+      let unclamped = if is_finite number then number else begin
         let name = match property with
           | CollisionPadding -> "collision-padding"
           | FirstPaneWidth -> "first-pane-width"
@@ -1701,7 +1760,8 @@ let normalize_property_value property value =
         Printf.eprintf "LUI numeric normalization: property=%s reason=non-finite fallback=0\n%!" name;
         0.
       end in
-      FloatValue (max 0. number)
+      let normalized = max 0. unclamped in
+      if same_normalized_float normalized number then value else FloatValue normalized
   | _ -> value
 
 let size_properties = [WidthValue; HeightValue; MinWidth; MaxWidth; MinHeight; MaxHeight]
@@ -1712,15 +1772,29 @@ let normalize_size_properties properties =
       | Some (IntValue value) -> max 0 value | _ -> 0 in
     let upper = match Property_map.find_opt maximum properties with
       | Some (IntValue value) -> max lower value | _ -> max_int in
-    let normalize property = function
-      | IntValue _ when property = maximum -> IntValue upper
-      | IntValue value when property = fixed -> IntValue (max lower (min upper value))
-      | value -> normalize_property_value property value in
-    List.fold_left (fun properties property ->
+    let normalize property input =
+      if property = maximum then
+        match input with
+        | IntValue current -> if current = upper then input else IntValue upper
+        | _ -> normalize_property_value property input
+      else if property = fixed then
+        match input with
+        | IntValue current ->
+          let normalized = max lower (min upper current) in
+          if normalized = current then input else IntValue normalized
+        | _ -> normalize_property_value property input
+      else normalize_property_value property input in
+    let update property properties =
       match Property_map.find_opt property properties with
       | None -> properties
-      | Some value -> Property_map.add property (normalize property value) properties)
-      properties [minimum; maximum; fixed] in
+      | Some value ->
+        let normalized = normalize property value in
+        (* Wire values are immutable, so keeping the input object preserves
+           the resulting map while avoiding a spine copy for already valid
+           dimensions. *)
+        if normalized == value then properties
+        else Property_map.add property normalized properties in
+    properties |> update minimum |> update maximum |> update fixed in
   axis (axis properties WidthValue MinWidth MaxWidth) HeightValue MinHeight MaxHeight
 
 let property_value_supported property value =
@@ -1791,6 +1865,7 @@ let property_value_supported property value =
   | LongPressEnabled, BoolValue _ -> true
   | ChangeEnabled, BoolValue _ -> true
   | SelectionEnabled, BoolValue _ -> true
+  | (SelectionAnchor | SelectionHead), IntValue value -> value >= 0
   | EditEnabled, BoolValue _ -> true
   | ToggleEnabled, BoolValue _ -> true
   | PressEnabled, BoolValue _ -> true
@@ -1853,6 +1928,9 @@ let property_value_supported property value =
   | ScrollToken, IntValue value -> value >= 0
   | ScrollAnimated, BoolValue _ -> true
   | TrackVisibleRange, BoolValue _ -> true
+  | ScrollStartThreshold, FloatValue value
+  | ScrollEndThreshold, FloatValue value -> is_finite value && value >= 0.0
+  | ScrollEndPin, BoolValue _ -> true
   | EdgeValue, StringValue value ->
     value = "top" || value = "bottom" || value = "leading"
     || value = "trailing"

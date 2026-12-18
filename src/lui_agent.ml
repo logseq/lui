@@ -352,6 +352,7 @@ let extension_event target node identifier name values =
     reject
       (Printf.sprintf "#%d is %s, not %s" node
          schema.Lui_extension.extension_identifier identifier);
+  let values = Lui_extension.normalize_event_payload schema name values in
   if not (Lui_extension.event_payload_supported schema name values) then
     reject (Printf.sprintf "%s does not accept event %s with these fields" identifier name);
   (node, ExtensionEvent (node, identifier, name, values))

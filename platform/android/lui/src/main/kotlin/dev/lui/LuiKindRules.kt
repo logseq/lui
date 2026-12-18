@@ -320,7 +320,7 @@ internal object LuiKindRules {
         when (property) {
             "x", "y" -> return value.numberValue?.isFinite() == true
             "layer" -> return value.intValue != null
-            "clamp-to-overlay", "pointer-down-enabled" -> return value.boolValue != null
+            "clamp-to-overlay", "pointer-down-enabled", "frame-enabled" -> return value.boolValue != null
             "position-duration" -> return value.intValue?.let { it >= 0 } == true
             "position-easing" -> return value.stringValue in setOf("linear", "standard", "emphasized", "spring")
             "spring-response", "spring-damping" -> return value.numberValue?.let { it.isFinite() && it > 0 } == true
@@ -358,6 +358,8 @@ internal object LuiKindRules {
         }
         return when (property) {
             "read-only" -> value is LuiWireValue.Bool && isTextControl(kind)
+            "selection-anchor", "selection-head" ->
+                kind == LuiNodeKind.textarea && schemaValueSupported(property, value)
             "pointer-capture" ->
                 value is LuiWireValue.Bool && (kind == LuiNodeKind.row || kind == LuiNodeKind.box)
             "indeterminate", "toggle-detail-enabled" ->
@@ -793,8 +795,11 @@ internal object LuiKindRules {
                     (kind == LuiNodeKind.list || kind == LuiNodeKind.virtualList)
             "scroll-token" ->
                 (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 && it <= Long.MAX_VALUE / 2 } == true && (kind == LuiNodeKind.list || kind == LuiNodeKind.virtualList)
-            "scroll-animated", "track-visible-range" ->
+            "scroll-animated", "track-visible-range", "scroll-end-pin" ->
                 value is LuiWireValue.Bool && (kind == LuiNodeKind.list || kind == LuiNodeKind.virtualList)
+            "scroll-start-threshold", "scroll-end-threshold" ->
+                value.numberValue?.let { it.isFinite() && it >= 0 } == true &&
+                    (kind == LuiNodeKind.list || kind == LuiNodeKind.virtualList)
             "font-size", "line-height", "font-family" ->
                 value is LuiWireValue.Str &&
                     value.stringValue?.isNotBlank() == true &&
@@ -983,7 +988,9 @@ internal object LuiKindRules {
             "scroll-target" -> value is LuiWireValue.Str
             "scroll-anchor" -> value.stringValue in setOf("top", "center", "bottom")
             "scroll-token" -> (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 && it <= Long.MAX_VALUE / 2 } == true
-            "scroll-animated", "track-visible-range" -> value is LuiWireValue.Bool
+            "scroll-animated", "track-visible-range", "scroll-end-pin" -> value is LuiWireValue.Bool
+            "scroll-start-threshold", "scroll-end-threshold" ->
+                value.numberValue?.let { it.isFinite() && it >= 0 } == true
             "overscan" -> value.intValue?.let { it >= 0 } == true
             "item-extent" -> value.numberValue?.let { it.isFinite() && it > 0 } == true
             "text", "title", "description", "meta", "indicator", "key",
@@ -1007,9 +1014,10 @@ internal object LuiKindRules {
             "selected", "toggle-enabled", "enabled", "press-enabled",
             "connector", "multiple", "appear-enabled", "directory",
             "pointer-enabled", "read-only", "pointer-capture", "indeterminate",
-            "toggle-detail-enabled" -> value is LuiWireValue.Bool
+            "toggle-detail-enabled", "focus-within-enabled" -> value is LuiWireValue.Bool
             "height", "width", "min-width", "max-width", "min-height",
             "max-height", "active", "gap", "border-width", "corner-radius",
+            "selection-anchor", "selection-head",
             "padding-horizontal", "padding-vertical",
             "padding-top", "padding-right", "padding-bottom", "padding-left", "duration" ->
                 value.intValue?.let { it >= 0 } == true

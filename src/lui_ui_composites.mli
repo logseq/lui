@@ -34,6 +34,7 @@ val composer :
   ?attachments_visible_signal:bool Signal.signal ->
   ?attachments_height:int ->
   ?feedback:Lui_elements.t ->
+  ?preface:Lui_elements.t ->
   ?actions:Lui_elements.t list ->
   placeholder:string ->
   ?label:string ->

@@ -12,6 +12,236 @@ Applications wanting alt-click gestures can now test `modifiers land 16`.
 The Apple, Android and web backends emit their platform alt state through
 the same bit when they populate modifier details.
 
+### Native switch motion
+
+The retained native renderer now moves a switch thumb and blends its track
+over 150 ms when a mounted switch changes checked state. Input events and
+the stored boolean remain immediate. Initial mount and reduced motion
+show the final state immediately. Reversing a switch continues from its
+current position.
+
+Existing switches need no changes. To customize the timing, set
+`~transition:"transform 180ms ease-out"` on `Lui_elements.switch_`.
+Use `~transition:"transform 0ms"` for the previous instant behavior.
+An explicit background-color transition controls track color independently.
+
+### Configurable scroll edge thresholds
+
+`Lui_elements.list` and `Lui_elements.virtual_list` accept optional
+`~scroll_start_threshold` and `~scroll_end_threshold` floating-point logical
+pixel arguments. When `~track_visible_range:true` is enabled, Apple geometric
+edge tracking uses these distances to decide the `ScrollEdges` event:
+`at_start` is true while the visible content start is within the start
+threshold, and `at_end` is true while the visible content end is within the
+end threshold. The distances are measured in the scroll content coordinate
+space, so automatic platform insets are not subtracted a second time.
+Omitting both properties preserves the previous one-point
+edge behavior. Supplying a start threshold also makes transcript history
+paging use that geometric start edge instead of the legacy first-visible-row
+approximation; omitting it preserves that fallback for backends without edge
+tracking. Other backends parse-accept the properties while their edge tracking
+implementations catch up.
+
+`Lui_ai.Transcript.transcript` forwards the same optional arguments. This
+lets a transcript use a larger top threshold for history paging without
+changing bottom-follow distance semantics:
+
+```ocaml
+Lui_ai.Transcript.transcript
+  ~viewport:Lui_ai.Transcript.Anchored_list
+  ~scroll_start_threshold:200.0
+  ~scroll_end_threshold:16.0
+  ~messages:items
+  ~on_reach_top:load_older
+  ()
+```
+
+Applications that omit the new arguments need no migration; exact-edge
+reporting and row visible-range events are unchanged.
+
+### End-pinned transcript scrolling
+
+`Lui_elements.list` and `Lui_elements.virtual_list` accept optional
+`~scroll_end_pin:bool`. End pinning is the persistent tail-follow surface
+contract, distinct from `~scroll_anchor`, which describes where one scroll
+request places its target. On Apple, an end-pinned list keeps the scrolling
+`LazyVStack` chat surface even while a history restoration request temporarily
+uses a top target anchor. Existing lists that only use
+`scroll-anchor="bottom"` keep the previous compatibility behavior, but new
+tail-follow surfaces should prefer the explicit pin:
+
+```ocaml
+list
+  ~track_visible_range:true
+  ~scroll_end_pin:true
+  ~scroll_target_signal:target
+  ~scroll_anchor_signal:anchor
+  ~scroll_token_signal:token
+  rows
+```
+
+`Lui_ai.Transcript` now sets this contract for anchored transcripts. A newly
+newly appended user item also re-pins the transcript and follows the tail, even when an assistant placeholder is appended behind it,
+matching the local-send behavior of chat applications; assistant/appended
+stream rows still do not move an unpinned viewport. Applications need no
+source migration.
+
+Apple visible-range reporting for tracked lists now uses geometric row/frame
+intersection with the viewport rather than treating realized lazily buffered
+rows as visible. `VisibleRange` therefore more accurately names the rows a
+user can see, especially while `LazyVStack` keeps offscreen rows realized.
+Applications need no migration.
+
+### Controlled Apple textarea selections
+
+`Lui_elements.textarea` accepts optional `~selection_anchor` and
+`~selection_head` integer arguments, with matching reactive signals. The
+values use the same UTF-8 byte offsets reported by `on_selection_change`.
+Both properties must be present to control the native selection; equal values
+place the caret, while different values select that document-order range.
+SwiftUI does not expose selection direction, so the visual range cannot
+preserve which end was the user's active end. Offsets that do not fall on a
+native text boundary are ignored rather than clamped into a different
+position.
+
+On Apple platforms this control is implemented for `textarea` on macOS 15 and
+iOS 18 or later. Use it when replacing text around a caret or mention so the
+host does not keep the pre-replacement insertion point:
+
+```ocaml
+textarea
+  ~text_signal:draft
+  ~selection_anchor_signal:caret
+  ~selection_head_signal:caret
+  ~on_selection_change:(fun selection -> dispatch (Caret selection))
+  []
+```
+
+Applications that do not pass the new properties need no migration; selection
+reporting and ordinary user editing are unchanged.
+
+### Apple button accessibility ownership
+
+Apple `button` and `toggle-button` nodes now apply `accessibility-label`,
+`accessibility-hint`, and `accessibility-identifier` directly to the native
+control instead of to an outer accessibility container. Navigation-form sheet
+actions extracted into the native toolbar follow the same ownership rule.
+Visual label children are hidden as separate accessibility elements, so
+assistive technologies and UI automation see one pressable button with the
+declared identifier and label. Applications need no migration; identifiers
+that previously resolved to a non-pressable container now resolve to the
+button control itself.
+
+### Whole-number extension float event values
+
+Extension event fields declared with `FloatScalar` now accept wire integer
+values that represent whole numbers. Native JSON decoders commonly decode a
+whole numeric value such as `1` as an integer even when the schema declares a
+float; the runtime normalizes those values to `FloatValue` before validating
+or dispatching the event. For example, a wire payload `{"ratio":1}` for a
+required `FloatScalar` field is delivered as `FloatValue 1.0`; fractional and
+non-numeric payload validation is unchanged, so applications and extensions
+need no migration.
+
+### Apple menu trigger label styling
+
+Apple `menu`/`menu-trigger` labels now honor the existing `caption` and
+`semibold` style-class tokens and the trigger's explicit `foreground` color,
+matching the typography and color behavior already used by buttons. Native
+menu chrome, including the macOS pull-down button background and chevron,
+remains platform-controlled. Applications need no migration; triggers that
+already carried those style tokens now render with the documented label
+styling instead of ignoring them.
+
+### Apple switch control appearance
+
+`switch-control` nodes now use SwiftUI's native capsule switch style on macOS
+instead of the platform default checkbox style. This aligns the control with
+the documented switch semantics; `checkbox` nodes continue to render as
+checkboxes. Applications need no migration unless they depended on the
+previous incorrect macOS checkbox presentation.
+
+### Apple button context-menu-only opt-in
+
+Apple buttons normally consume a `context-menu` child as their primary native
+`Menu`. Adding the existing `context-menu-only` style class now keeps the
+button's primary `press` action intact and attaches the menu only to the
+platform context-menu gesture (right-click or Control-click on macOS, and the
+standard context-menu interaction on iOS). Use this for rows whose primary
+click selects an item but whose secondary click exposes additional actions:
+
+```ocaml
+button ~style_class:"context-menu-only" ~on_press:select
+  [ context_menu [ context_menu_item ~text:"Use skill" ~on_press:use_skill () ]
+  ; row [ text ~value:title [] ]
+  ]
+```
+
+Buttons without the style class keep the previous primary-menu behavior and
+need no migration.
+
+### Apple navigation sheet sizing
+
+Apple navigation-style sheets now honor the existing `width` and `height`
+properties consistently with plain sheets. Applications that already pass
+explicit dimensions no longer receive an intrinsic-height collapsed sheet on
+macOS; omitting the properties preserves the previous platform-sized behavior.
+
+### Native text caret and composer placeholder colors
+
+Apple text controls now use the theme `ring` color (falling back to `primary`
+and then the system accent color) for the insertion caret. Textareas with the
+`composer-input` style class render an empty-value placeholder through the
+theme `muted-foreground` token instead of the platform placeholder color. The
+placeholder remains accessibility-hidden because the control label already
+exposes it. Applications need no migration; themes that do not define these
+tokens keep the previous system-colored fallback behavior.
+
+### Reactive AI composer focus and preface slots
+
+`Lui_ai.Composer.composer` accepts optional `~autofocus_signal` and
+`~preface`; the full `Lui_ai.view` composition accepts optional
+`~composer_autofocus_signal` and `~composer_preface`. The focus signal uses
+the textarea's existing edge-triggered autofocus property, so applications
+can request composer focus after an interaction such as choosing “reply”
+without remounting the composer. The preface renders inside the capsule above the input for
+reply or other prompt context:
+
+```ocaml
+Lui_ai.view
+  ~composer_autofocus_signal:(Signal.value reply_focus_request)
+  ~messages ~draft ~attachments ~generating
+  ~on_input ~on_send ()
+```
+
+The shared send control now uses the theme `primary` /
+`primary-foreground` tokens instead of hard-coded black and white, and its
+circular visual target is 34pt rather than 36pt. Applications that depended on
+the previous monochrome treatment can supply a theme override for those tokens.
+Existing applications need no migration for the optional slots; omitting them
+preserves the previous composer layout and static autofocus behavior.
+
+### Menu control keyboard ownership
+
+When focus is inside custom menu content that is not a `menu-item` or
+`menu-trigger`, the native window host no longer treats arrow, activation,
+or typeahead keys as menu-wide navigation. Those keys now reach the focused
+control through the same keyboard ownership path used outside menus. Focused
+menu items and submenu triggers keep the existing menu navigation behavior.
+Return and Space activate the focused custom list row rather than a stale
+list highlight. Applications need no migration; custom menu content that relied on arrows
+moving the menu highlight instead of adjusting the focused control should
+move focus back to a menu item first.
+
+### Linux clipboard target availability
+
+`Lui_shell_linux.clipboard_read_format` now honors its documented contract:
+it returns `None` unless the clipboard owner advertises the requested target.
+Previously a non-compliant X11 owner could answer an unadvertised target with
+plain-text bytes, causing callers to misclassify plain text as HTML or another
+rich format. Applications should already treat `None` as “format unavailable”;
+no migration is needed.
+
 ### Point popovers with explicit owners
 
 Wire validation now accepts the documented `Lui_elements.At_target` popover
@@ -36,18 +266,6 @@ slider ~label:"Width" ~value:160. ~min:100. ~max:1024. ~step:1.
 Native keyboard and pointer input, native painting, web, Apple and Android
 renderers, and JSON view construction all honor these properties. Existing
 normalized sliders need no migration.
-
-### Menu control keyboard ownership
-
-When focus is inside custom menu content that is not a `menu-item` or
-`menu-trigger`, the native window host no longer treats arrow, activation,
-or typeahead keys as menu-wide navigation. Those keys now reach the focused
-control through the same keyboard ownership path used outside menus. Focused
-menu items and submenu triggers keep the existing menu navigation behavior.
-Return and Space activate the focused custom list row rather than a stale
-list highlight. Applications need no migration; custom menu content that relied on arrows
-moving the menu highlight instead of adjusting the focused control should
-move focus back to a menu item first.
 
 ### Mutable glyph positions
 
@@ -232,7 +450,6 @@ property values as valid wire values rather than assuming every value is a
 scalar.
 
 
-||||||| 80ea36e9
 ### Floating surfaces in overlays (ADR 0009)
 
 Keep the base and panel in the same child slots; move or raise the panel
@@ -1233,6 +1450,12 @@ The experimental native host now exposes `Lui_window.Ui.set_text_selection ui st
 
 `textarea` now accepts `~on_selection_change`, receiving `{ anchor; head }` as byte offsets into the UTF-8 text whenever the native editing caret or selection changes, and `~on_edit`, receiving `{ from_; to_; insert }` byte offsets plus the inserted UTF-8 text for each precise host splice. Registering these callbacks sets the new `selection-enabled` and `edit-enabled` wire properties; text inputs that only use `on_input` do not receive the extra events. The experimental native host emits selection events for keyboard, pointer, paste/IME and model-correction movement, and edit events for host insertions, deletions, replacements, paste and IME commits. Undo/redo also emits a minimal precise replacement when `edit-enabled` is set, followed by the compatibility `TextChanged`. `SelectionChanged` and `TextEdit` are admitted for the other editable text-input kinds as well, although the public constructor callbacks are currently exposed only on `textarea`; they are appended after the existing protocol events, so all existing event constructor ordinals are unchanged. Applications that do not need selection tracking or precise edits require no migration; for example, use `textarea ~on_selection_change:(fun selection -> save_selection selection.anchor selection.head) ~on_edit:(fun edit -> apply_edit edit.from_ edit.to_ edit.insert) []`. Applications that consume `on_edit` should normally not also apply `on_input` for the same edit, because the compatibility `TextChanged` event is still emitted.
 
+### Apple textareas report native selection changes
+
+The Apple SwiftUI backend now emits `LUIEvent.selectionChanged` for `textarea` controls whose `selection-enabled` wire property is set. Offsets are UTF-8 byte offsets into the current text. SwiftUI exposes selection endpoints without selection direction, so the Apple backend reports them in document order (`anchor <= head`); insertion carets still have equal endpoints. The platform implementation uses SwiftUI selection bindings and therefore emits events on macOS 15/iOS 18 and later; older Apple OS versions keep the existing text behavior but do not emit selection events. Other editable kinds already admit the protocol event, but no public constructor callback is added for them.
+
+Native embedders can forward the event with the new `lui_ocaml_selection_changed(node, anchor, head)` C ABI export. The legacy Apple event callback uses event kind `23` with a JSON payload containing `anchor` and `head`. `LUIEvent` has a new `selectionChanged` case, so downstream Swift code with exhaustive switches over backend events must handle that case; applications that do not enable selection tracking require no other migration.
+
 ### Native textarea Return inserts multiline text
 
 In the experimental native host, Return inside a `textarea` now inserts a newline unless `submit-on-enter` is set or a Ctrl/Meta modifier requests submission. Shift+Return still inserts a newline when submission is enabled. Read-only textareas remain unchanged. This corrects editing behavior without any wire or constructor migration. Applications that want the old single-line submit behavior can opt in explicitly, for example `textarea ~submit_on_enter:true ~on_submit:save []`. Direct consumers of the experimental Win32 `next_event` interface no longer receive a carriage-return character event after Return key-down; handle Return through the existing key-down event instead.
@@ -1635,6 +1858,18 @@ controls and Web keeps existing toolbar/list/dialog semantics. Public composite
 signatures expose no raw classes or platform-specific dimensions. Internal
 recipe classes are implementation details. No changes to wire schema/version
 or event payloads are required.
+
+
+## Unreleased: Apple plain-list row backgrounds
+
+Apple `list ~style:\`plain\` rows and list surfaces now keep the transparent
+background used by SwiftUI plain lists and the Web backend instead of being
+filled with the theme `surface`/`background` colors. The native scroll
+background is hidden for plain lists even when no theme background is present.
+Chat/transcript surfaces can therefore supply one continuous backdrop behind
+the whole list. Grouped and inset list styles keep
+the theme surface row treatment. Applications that depended on filled plain
+rows should set an explicit background on the row content.
 
 ## Unreleased: Child capabilities and anchorless segments (ADR 0007 Phase 3c)
 
@@ -5826,3 +6061,244 @@ whose layout moves should slide (tab strips, reorderable lists).
 ```ocaml
 row ~transition:"background-color 150ms ease-out, layout 150ms ease-out" []
 ```
+
+## SVG percentage root dimensions
+
+`Lui_svg.intrinsic_size` now returns `None` for percentage root dimensions:
+a percentage has no absolute px intrinsic size. `Lui_svg.rasterize` resolves
+percentage root dimensions against the requested output viewport instead of
+the previous 1 px fallback, so standalone SVG source such as
+`<svg width="100%" height="100%">` keeps percentage-positioned artwork in the
+correct coordinate space. When no `viewBox` is present, the resolved root
+viewport also clips the artwork; content outside explicit or percentage root
+bounds no longer spills into the rest of the requested output bitmap.
+Applications that inspect SVGs through `intrinsic_size` should use `view_box`
+or their normal default dimensions when it returns `None`; no source migration
+is otherwise required.
+
+## Apple pointer hover delivery
+
+Pointer-enabled Apple nodes now install macOS hover tracking even when they do
+not define `hover-opacity`. Moving the pointer across the node calls the same
+`performPointerEnter` / `performPointerLeave` backend operations exposed for
+tests, so `on_pointer_enter` and `on_pointer_leave` callbacks receive events on
+macOS apps. No source migration is required: applications that already register
+pointer callbacks now receive the expected events, and applications without
+pointer callbacks do not install additional tracking views.
+
+## AI composer bottom safe-area inset
+
+`Lui_ai.view` now pins its composer through a bottom `edge-inset` instead of
+placing the transcript and composer as ordinary siblings in the outer column.
+The transcript remains the first edge-inset child and the composer the pinned
+second child, so mobile backends can reserve the composer's real height in the
+scrollable content while allowing the composer to own bottom safe-area chrome.
+No source migration is required for callers that use `Lui_ai.view`; snapshots
+or host code that assume the transcript and composer are direct outer-column
+siblings must follow the new `edge-inset` wrapper.
+
+On Android, `edge-inset` now reserves the pinned region's measured extent in
+the primary child instead of overlaying it. On iOS 26 and later, vertical edge
+insets use `safeAreaBar` with a soft scroll edge effect instead of a plain
+`safeAreaInset`; older iOS versions and macOS retain `safeAreaInset`. The web
+backend allows the edge-inset container itself to shrink within bounded flex
+parents so the first child remains the bounded scroll region. Bottom-pinned
+toolbars and composers no longer cover the end of scrollable content.
+Applications that relied on the previous overlay effect on Android should use
+`overlay` explicitly.
+
+## Apple drawer full-screen safe-area ownership
+
+On iOS, a full-screen `drawer` now reads the host window's top safe-area inset
+when `ignoresSafeArea` makes the drawer's own `GeometryReader` insets zero, and
+applies that inset before giving the main and panel content infinite height.
+Top chrome inside LUI drawer content is no longer clipped by the Dynamic Island
+or status bar. The bottom inset remains owned by drawer content (for example a
+bottom `edge-inset` composer), so applications that already reserve their own
+bottom chrome do not need a source migration.
+
+`drawer` now accepts an optional `~footer` element. On iOS drawer layouts
+the footer is overlaid across the bottom of the drawer outside the sidebar
+panel, fades with the panel, respects the host window's bottom safe-area inset,
+and is interactive only while the drawer is presented. Existing drawers without
+`~footer` are unchanged; applications that need drawer-level chrome (for
+example a creation button or inline creation form) can supply it there instead
+of mixing it into the scrollable sidebar list.
+
+`drawer` recognizes the opt-in `drawer-stationary` style class on Apple
+compact layouts. The class keeps the main content stationary, blurs it under
+the sliding panel, dims it with a leading-to-trailing surface gradient, blurs
+the panel during opening, and removes the default pushed/rounded-content
+chrome for applications whose native design uses an overlay drawer. In this
+mode the main content is not padded for the top safe area and does not gain
+the overlay drawer's default ultra-thin material; full-screen native
+navigation or app chrome owns that region instead. Horizontal drags use the
+stationary panel's shorter travel distance with bounded overshoot and a
+0.29-second interpolating spring. Optional drawer footers are trailing chrome
+across the full drawer width. Drawers without the class keep the existing
+presentation.
+
+## Apple focus-within events
+
+`row`, `column` and `box` `~on_focus_within` handlers are now delivered by
+the Apple backend when focus enters or leaves a descendant native text
+control, including an editable combobox. `focus-within-enabled` is no longer
+Web-only. Handlers receive
+distinct container transitions: moving between descendants does not produce
+an exit/re-entry pair, and removing the focused control produces the final
+exit. Applications that previously approximated composer or form focus with
+pointer events should move that state to `~on_focus_within`; Web behavior is
+unchanged.
+
+## Apple sheet drag indicators
+
+Apple sheets recognize the opt-in `drag-indicator` style class and present the
+platform drag indicator for those sheets. Sheets without the class keep the
+previous automatic indicator behavior, so no source migration is required;
+applications whose design calls for a visible grabber can add the class to the
+sheet's `style_class` tokens.
+
+## Apple list-item selection backgrounds
+
+On Apple platforms, a selected `list_item` with an explicit `background` now
+uses that background instead of the default accent-colored selection fill.
+Unselected rows are unchanged, and rows without an explicit background keep the
+platform-style accent selection. Applications that need custom selected-row
+chrome can drive `background` from the same selected signal used for
+`selected`; no other source migration is required.
+
+## Apple composer text fields
+
+`textarea` nodes with the existing `composer-input` style class now use a plain
+Apple text field on every Apple platform. This removes the default rounded
+macOS field chrome that conflicted with the composer-owned glass surface;
+applications should continue drawing composer backgrounds on the enclosing
+node. Other text areas keep the platform default style.
+
+macOS 26 edge-inset nodes now use the same `safeAreaBar` and soft scroll-edge
+treatment as iOS 26 when pinned to the top or bottom. Earlier macOS versions
+continue to use plain safe-area insets.
+
+## Apple pill surfaces
+
+On Apple platforms, a surface whose `corner_radius` is at least half of its
+explicit height now uses capsule geometry for solid backgrounds, borders and
+clipping as well as Liquid Glass. In particular, equal-width and equal-height
+icon controls with half-height radii render as true circles instead of
+continuous rounded rectangles. Applications already using pill radii get the
+corrected geometry without a source migration.
+
+## Apple AppKit window toolbars
+
+On macOS, hoisted `toolbar` nodes with explicit placements are now installed
+in the containing AppKit `NSWindow` toolbar when the backend is embedded
+through `NSHostingView`. Leading placements are grouped before trailing
+actions, and interactive toolbar children dispatch through the same backend
+press/toggle paths as in-tree controls. Applications that previously embedded
+`toolbar` only for SwiftUI-hosted windows now receive window chrome in plain
+AppKit hosts without source changes; apps that added a host-specific
+`NSToolbar` fallback should remove that duplicate integration.
+
+## Apple dialogs nested in sheets
+
+On Apple platforms, a `dialog` mounted inside a presented `sheet` now remains
+nested in that sheet instead of replacing the parent sheet in the single modal
+presentation slot. The parent sheet stays visible while the dialog is presented,
+and dismissing the dialog returns to the sheet. Dialogs mounted outside sheets
+keep the existing root-level presentation behavior; applications do not need a
+source migration, but any workaround that moved confirmation dialogs outside a
+sheet solely to keep the sheet visible can be removed.
+
+## Apple scroll edge events
+
+Apple `list` surfaces with `track-visible-range` now emit the existing
+`ScrollEdges` event alongside `VisibleRange` on iOS 18 and macOS 15 or later.
+`at_start` and `at_end` describe geometric scroll edges, so a tall partially
+visible row does not count as reaching an edge before the content origin or
+end is reached. Transcripts can use the rising `at_start` edge to load older
+history. Hosts
+embedding `LUIAppleBackend` directly and switching exhaustively over
+`LUIEvent` must handle the new `.scrollEdges` case. Applications using the
+OCaml runtime bridge already have the `lui_ocaml_scroll_edges` receiver and
+only need to forward the event.
+
+## Initial Apple scroll edge suppression for bottom-anchored lists
+
+Apple bottom-anchored `list` surfaces do not forward measurable top-edge
+geometry until the list has reached its bottom edge once. This prevents the
+transient zero-offset/startup layout sequence from triggering transcript
+history loading before the bottom anchor is restored; subsequent user- or
+scroll-request-driven edge updates are forwarded normally. Geometry measured
+before the scroll content and container have nonzero sizes is ignored.
+Applications do not need a source migration.
+
+## Apple bottom-anchored list scrolling
+
+Apple `list` surfaces with `scroll-anchor="bottom"` now use a scrolling
+`LazyVStack` chat surface with a permanent zero-height trailing anchor instead
+of relying on SwiftUI `List` row instantiation for bottom scrolls. Bottom
+scroll requests converge even when the target row has just been appended and
+is not yet instantiated. Non-bottom Apple lists continue to use native `List`.
+Applications need no source migration, but bottom-anchored lists no longer
+inherit native `List` row container behavior; row content should already own
+its chat bubble layout, as transcript rows do.
+
+Apple geometric scroll edges are now measured from `ScrollGeometry.visibleRect`
+in content coordinates rather than derived from `contentOffset` and
+`contentInsets`. Automatic platform insets previously made the bottom edge
+unreachable on macOS `ScrollView` surfaces and could leave transcript pin state
+stale. Event names and payload semantics are unchanged; applications need no
+source migration.
+
+## Transcript history scroll anchors
+
+`list` and `virtual_list` now accept optional typed
+`?scroll_anchor_signal` values alongside the existing static
+`?scroll_anchor`. The wire property is unchanged; applications that do not
+use the new signal keep the previous behavior.
+
+AI transcripts now preserve the reading position across history prepending:
+after `on_reach_top` fires, if older rows are inserted before the visible
+rows while the viewport remains near the top, the transcript issues a
+top-anchored scroll back to the row that was first visible when loading
+started. Applications that previously accepted the visual jump caused by
+prepending do not need a source migration; custom transcript implementations
+can use `scroll_anchor_signal` for the same behavior.
+
+`on_reach_top` now also fires when the first transcript row becomes visible
+after the user has left the bottom-follow state, rather than waiting for the
+exact geometric top edge. This starts history paging shortly before the edge
+on platforms that report visible row ranges. Initial visible-range reports are
+still suppressed while the transcript is bottom-pinned, so opening a bottom-
+anchored transcript does not recursively load history. Applications that
+implement `on_reach_top` should keep the callback idempotent; they do not need
+a source migration.
+
+Ordinary Apple `list` surfaces now report `VisibleRange` with the documented
+inclusive `first`/`last` indices and `(0, -1)` for an empty viewport, matching
+Apple `virtual_list`, Android and web. This corrects the previous ordinary-list
+off-by-one/empty encoding; applications that added a host-specific workaround
+for ordinary Apple lists should remove it. No OCaml source migration is needed.
+
+## Stationary Apple drawer motion and nested navigation
+
+Apple overlay drawers with the existing `drawer-stationary` style class now
+follow the stationary interaction contract more closely: compact panels can use
+up to 80% of the container width, panel opacity is tied directly to the visible
+fraction, over-opening rubber-bands the panel instead of clamping it at its
+final width, and Reduce Motion/Reduce Transparency use the platform-accessible
+motion and overlay forms. While a stationary drawer is open, horizontal pans in
+either direction may control it, matching the rubber-band close/overshoot
+interaction. Horizontal pans that begin in a horizontally scrollable view are
+rejected both while opening and while the stationary drawer is open, preserving
+the scroller's own interaction. A pan that interrupts an in-progress stationary
+transition now continues from the currently visible fraction instead of
+jumping back to the transition's target state.
+
+Stationary drawer pans are also rejected when the touch begins inside a nested
+`UINavigationController` stack with more than one view controller, so a pushed
+native detail screen keeps ownership of edge/drag interactions. Non-stationary
+drawers keep their existing width, opacity, direction and navigation behavior.
+Applications using `drawer-stationary` do not need a source migration, but any
+application-specific workaround that suppressed drawer gestures for pushed
+navigation destinations can be removed.

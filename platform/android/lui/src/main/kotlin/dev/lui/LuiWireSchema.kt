@@ -307,6 +307,8 @@ enum class LuiProperty(val wireName: String) {
     virtualRetentions("virtual-retentions"),
     virtualRetentionReleases("virtual-retention-releases"),
     selectionEnabled("selection-enabled"),
+    selectionAnchor("selection-anchor"),
+    selectionHead("selection-head"),
     editEnabled("edit-enabled"),
     iconOpacity("icon-opacity"),
     hoverIconOpacity("hover-icon-opacity"),
@@ -318,6 +320,9 @@ enum class LuiProperty(val wireName: String) {
     springResponse("spring-response"),
     springDamping("spring-damping"),
     pointerDownEnabled("pointer-down-enabled"),
+    scrollStartThreshold("scroll-start-threshold"),
+    scrollEndThreshold("scroll-end-threshold"),
+    scrollEndPin("scroll-end-pin"),
     frameEnabled("frame-enabled"),
     ;
 
@@ -335,7 +340,7 @@ enum class LuiProperty(val wireName: String) {
  * kind follows the common-property rules in the backend.
  */
 object LuiSchemaMatrix {
-    val webOnly: Set<String> = setOf("focus-within-enabled", "shrink")
+    val webOnly: Set<String> = setOf("shrink")
     val mainCrossKinds: Set<LuiNodeKind> = setOf(LuiNodeKind.box, LuiNodeKind.breadcrumb, LuiNodeKind.button, LuiNodeKind.buttonGroup, LuiNodeKind.card, LuiNodeKind.checkbox, LuiNodeKind.column, LuiNodeKind.grid, LuiNodeKind.link, LuiNodeKind.list, LuiNodeKind.listItem, LuiNodeKind.menuItem, LuiNodeKind.pagination, LuiNodeKind.panel, LuiNodeKind.popover, LuiNodeKind.radio, LuiNodeKind.row, LuiNodeKind.tabs, LuiNodeKind.toggleGroup, LuiNodeKind.virtualList)
     val modalSurfaceKinds: Set<LuiNodeKind> = setOf(LuiNodeKind.dialog, LuiNodeKind.drawer, LuiNodeKind.sheet)
     val restrictive: Map<LuiNodeKind, Set<LuiProperty>> = mapOf(

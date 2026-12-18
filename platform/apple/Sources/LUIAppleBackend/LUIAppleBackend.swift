@@ -422,6 +422,7 @@ final class LUINodeModel: Identifiable {
     var supportsToggle: Bool { properties[.toggleEnabled]?.boolValue ?? false }
     var supportsPress: Bool { properties[.pressEnabled]?.boolValue ?? false }
     var supportsSubmit: Bool { properties[.submitEnabled]?.boolValue ?? false }
+    var supportsSelection: Bool { properties[.selectionEnabled]?.boolValue ?? false }
     var supportsDoublePress: Bool {
         properties[.doublePressEnabled]?.boolValue ?? false
     }
@@ -437,6 +438,20 @@ final class LUINodeModel: Identifiable {
     var scrollAnimated: Bool { properties[.scrollAnimated]?.boolValue ?? true }
     var tracksVisibleRange: Bool {
         properties[.trackVisibleRange]?.boolValue ?? false
+    }
+    var scrollStartThreshold: Double {
+        properties[.scrollStartThreshold]?.doubleValue
+            ?? properties[.scrollStartThreshold]?.intValue.map(Double.init)
+            ?? 1
+    }
+    var scrollEndThreshold: Double {
+        properties[.scrollEndThreshold]?.doubleValue
+            ?? properties[.scrollEndThreshold]?.intValue.map(Double.init)
+            ?? 1
+    }
+    var scrollEndPin: Bool { properties[.scrollEndPin]?.boolValue ?? false }
+    var usesEndPinnedScrollSurface: Bool {
+        scrollEndPin || scrollAnchor == "bottom"
     }
     var containerRelativeFrame: String? {
         properties[.containerRelativeFrame]?.stringValue
@@ -1258,7 +1273,7 @@ public final class LUIAppleBackend {
         let tB = CFAbsoluteTimeGetCurrent()
         withDeferredEventDelivery {
             anchoredMenus.retire(droppedNodeIDs: effects.dropped)
-            for id in effects.dropped { hostFocus.drop(nodeID: id) }
+            for id in effects.dropped { focusNodeDropped(nodeID: id) }
             pendingCommitTouched.formUnion(effects.touched)
             pendingCommitDropped.formUnion(effects.dropped)
             pendingCommitStructural = pendingCommitStructural || effects.structural
@@ -1369,6 +1384,10 @@ public final class LUIAppleBackend {
                 if !modalPresentation.nestedSheets.isEmpty {
                     modalPresentation.nestedSheets = [:]
                 }
+                if !modalPresentation.nestedDialogs.isEmpty {
+                    modalPresentation.nestedDialogs = [:]
+                }
+                modalPresentation.reconcilePendingNestedDialogs(encountered: [])
                 modalPresentation.synchronize(with: nil)
                 filePreviewPresentation.synchronize(with: nil)
             }
@@ -1511,6 +1530,15 @@ public final class LUIAppleBackend {
         emit(.textChanged(node: node, text: text))
     }
 
+    func performSelectionChange(node: Int, anchor: Int, head: Int) throws {
+        guard let model = models[node],
+              Self.isTextEntry(model.kind), model.isEnabled, model.supportsSelection,
+              anchor >= 0, head >= 0 else {
+            throw invalid("node \(node) is not enabled for selection events")
+        }
+        emit(.selectionChanged(node: node, anchor: anchor, head: head))
+    }
+
     func performSubmit(node: Int) throws {
         guard let model = models[node],
               Self.isTextEntry(model.kind) ||
@@ -1544,6 +1572,10 @@ public final class LUIAppleBackend {
         emit(.visibleRange(node: node, first: first, last: last))
     }
 
+    func performScrollEdges(node: Int, atStart: Bool, atEnd: Bool) {
+        emit(.scrollEdges(node: node, atStart: atStart, atEnd: atEnd))
+    }
+
     func performVirtualWindow(model: LUINodeModel, generation: Int, first: Int, last: Int, pins: [Int]) {
         guard models[model.id] === model, model.property(.virtualGeneration)?.intValue == generation,
               let count = model.property(.virtualTotalCount)?.intValue,
@@ -1555,6 +1587,7 @@ public final class LUIAppleBackend {
 
     var virtualPresentationIDs: [Int] {
         var ids = modalPresentation.nestedSheets.values.map(\.id)
+        ids.append(contentsOf: modalPresentation.nestedDialogs.values.map(\.id))
         if let item = modalPresentation.item { ids.append(item.id) }
         if let item = filePreviewPresentation.item { ids.append(item.id) }
         return ids.sorted()
@@ -2103,6 +2136,33 @@ public final class LUIAppleBackend {
         emit(.virtualRetention(owner: owner, ticket: ticket, receipt: receipt))
     }
 
+    func focusWithinAncestorIDs(for model: LUINodeModel) -> [Int] {
+        var result: [Int] = []
+        var ancestorID = model.parent
+        while let id = ancestorID {
+            if let ancestor = self.model(id: id) {
+                if ancestor.property(.focusWithinEnabled)?.boolValue == true {
+                    result.append(id)
+                }
+                ancestorID = ancestor.parent
+            } else if let extensionNode = extensionModel(id: id) {
+                // Standard children mounted below an extension are not part of
+                // the extension node model itself. Cross that boundary while
+                // walking ancestors so container focus-within handlers still
+                // see focused controls hosted by composite extensions.
+                ancestorID = extensionNode.parent
+            } else {
+                ancestorID = nil
+            }
+        }
+        return result
+    }
+
+    func emitFocusWithinEvent(node: Int, within: Bool) {
+        emit(.focusWithinChanged(node: node, within: within))
+    }
+
+
     private func emit(_ event: LUIEvent, isCurrent: (() -> Bool)? = nil) {
         if eventDeferralDepth > 0 {
             deferredEvents.append((event, isCurrent))
@@ -2241,6 +2301,8 @@ public final class LUIAppleBackend {
     private func syncModalPresentation() {
         var presentation: LUIModalPresentation?
         var nestedSheets: [Int: LUIModalPresentation] = [:]
+        var nestedDialogs: [Int: LUIModalPresentation] = [:]
+        var encounteredNestedDialogIDs = Set<Int>()
         var filePreview: LUIFilePreviewPresentation?
         var visited = Set<Int>()
 
@@ -2267,6 +2329,11 @@ public final class LUIAppleBackend {
                     )
                     if model.kind == .sheet, let parentSheetID {
                         nestedSheets[parentSheetID] = item
+                    } else if model.kind == .dialog, let parentSheetID {
+                        encounteredNestedDialogIDs.insert(item.id)
+                        if !modalPresentation.suppressesNestedDialog(item.id) {
+                            nestedDialogs[parentSheetID] = item
+                        }
                     } else {
                         presentation = item
                     }
@@ -2295,6 +2362,10 @@ public final class LUIAppleBackend {
         if modalPresentation.nestedSheets != nestedSheets {
             modalPresentation.nestedSheets = nestedSheets
         }
+        if modalPresentation.nestedDialogs != nestedDialogs {
+            modalPresentation.nestedDialogs = nestedDialogs
+        }
+        modalPresentation.reconcilePendingNestedDialogs(encountered: encounteredNestedDialogIDs)
         modalPresentation.synchronize(with: presentation)
         filePreviewPresentation.synchronize(with: filePreview)
     }

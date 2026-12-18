@@ -56,7 +56,8 @@ val parse : string -> (doc, string) result
 val view_box : doc -> (float * float * float * float) option
 
 (* The root [width] / [height] attributes in px (unit suffixes
-   resolved at 96 dpi), when both are present and well-formed. *)
+   resolved at 96 dpi), when both are present, well-formed, and absolute.
+   Percentage dimensions have no absolute intrinsic size and return [None]. *)
 val intrinsic_size : doc -> (float * float) option
 
 (* Flatten [doc] into a fresh premultiplied BGRA pixel buffer of

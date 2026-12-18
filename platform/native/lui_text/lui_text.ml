@@ -401,50 +401,68 @@ let edge_right_i (u : cunit) = if u.crtl then u.cs else u.ce
    for none); when it exceeds [stop] the gap is the line's newline and
    gets a half-em pseudo-unit so selections can light it up. *)
 let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
-  let cbs =
-    let acc = ref [ l.start; l.stop ] in
-    Array.iter
-      (fun (r : run) ->
-         Array.iter
-           (fun (g : glyph) ->
-              if mem_break breaks g.cluster then acc := g.cluster :: !acc)
-           r.glyphs)
-      l.runs;
-    Array.of_list (List.sort_uniq Int.compare !acc)
+  (* Most runs already visit clusters in byte order. Only sort when
+     visual order differs, as it can for RTL and mixed-direction lines. *)
+  let capacity =
+    Array.fold_left (fun n (r : run) -> n + Array.length r.glyphs) 2 l.runs in
+  let bounds = Array.make capacity l.start in
+  let count = ref 1 and ordered = ref true in
+  let add byte =
+    let previous = bounds.(!count - 1) in
+    if byte <> previous then begin
+      if byte < previous then ordered := false;
+      bounds.(!count) <- byte;
+      incr count
+    end
   in
-  let units = ref [] in
-  for k = Array.length cbs - 2 downto 0 do
-    let cs = cbs.(k) and ce = cbs.(k + 1) in
-    let x0 = ref Float.max_float and x1 = ref (-.Float.max_float) in
-    let dir = ref rtl and ng = ref 0 in
-    Array.iter
-      (fun (r : run) ->
-         Array.iter
-           (fun (g : glyph) ->
-              if g.cluster >= cs && g.cluster < ce then begin
-                if !ng = 0 then dir := r.rtl;
-                incr ng;
-                let a = min g.x (g.x +. g.advance) in
-                let b = max g.x (g.x +. g.advance) in
-                if a < !x0 then x0 := a;
-                if b > !x1 then x1 := b
-              end)
-           r.glyphs)
-      l.runs;
-    (* A bound with no glyph is a degenerate cluster start; give the
-       unit a zero-width interval at the previous edge rather than
-       dropping its bytes from caret coverage. *)
-    let x0, x1 =
-      if !ng > 0 then (!x0, !x1)
-      else (match !units with
-        | u :: _ -> (u.cx1, u.cx1)
-        | [] -> (0., 0.))
-    in
-    units :=
-      { cs; ce; cx0 = x0; cx1 = x1; crtl = !dir; cnl = false }
-      :: !units
+  Array.iter (fun (r : run) ->
+    Array.iter (fun (g : glyph) ->
+      if mem_break breaks g.cluster then add g.cluster) r.glyphs) l.runs;
+  add l.stop;
+  if not !ordered then begin
+    (* The unused tail contains only the line start. *)
+    Array.sort Int.compare bounds;
+    count := 1;
+    for i = 1 to capacity - 1 do add bounds.(i) done
+  end;
+  let n = !count - 1 in
+  let empty = { cs = 0; ce = 0; cx0 = 0.; cx1 = 0.; crtl = rtl; cnl = false } in
+  let base_arr = Array.make n empty in
+  (* A glyph cluster may start inside a grapheme. Find the containing
+     interval and retain the direction of its first glyph in visual order. *)
+  let rec locate byte lo hi =
+    if hi - lo = 1 then lo
+    else
+      let mid = (lo + hi) / 2 in
+      if byte < bounds.(mid) then locate byte lo mid
+      else locate byte mid hi
+  in
+  for i = 0 to Array.length l.runs - 1 do
+    let r = l.runs.(i) in
+    for j = 0 to Array.length r.glyphs - 1 do
+      let g = r.glyphs.(j) in
+      if g.cluster >= bounds.(0) && g.cluster < bounds.(n) then begin
+        let k = locate g.cluster 0 n in
+        let u = base_arr.(k) in
+        let stop = g.x +. g.advance in
+        let left = Float.min g.x stop and right = Float.max g.x stop in
+        base_arr.(k) <-
+          if u == empty then
+            { cs = bounds.(k); ce = bounds.(k + 1); cx0 = left; cx1 = right;
+              crtl = r.rtl; cnl = false }
+          else
+            { u with cx0 = Float.min u.cx0 left; cx1 = Float.max u.cx1 right }
+      end
+    done
   done;
-  let base_arr = Array.of_list !units in
+  (* Preserve caret coverage for bytes with no glyph at the next edge. *)
+  for k = n - 1 downto 0 do
+    if base_arr.(k) == empty then begin
+      let x = if k + 1 = n then 0. else base_arr.(k + 1).cx1 in
+      base_arr.(k) <- { empty with cs = bounds.(k); ce = bounds.(k + 1);
+                                   cx0 = x; cx1 = x }
+    end
+  done;
   if next_start > l.stop then begin
     (* The [\n] sits past the last unit's trailing edge: right of it
        in an ltr line, left in an rtl one. *)
