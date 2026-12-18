@@ -1089,6 +1089,10 @@ public final class LUIAppleBackend {
         return extensionModels[id]
     }
 
+    func extensionIsInteractive(_ model: LUIExtensionNodeModel) -> Bool {
+        extensionRegistry.registration(model.identifier)?.isInteractive ?? true
+    }
+
     func extensionView(nodeID: Int) -> AnyView {
         if ProcessInfo.processInfo.environment["LOGSEQ_PERF"] != nil,
            nodeID < 700 {

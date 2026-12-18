@@ -5617,6 +5617,7 @@ private struct LUIListItemView: View {
                 case .button:
                     Button(action: performPrimaryAction) {
                         rowContent
+                            .accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.plain)
                 case .composite:
@@ -5872,15 +5873,21 @@ private struct LUIListItemView: View {
     }
 
     private func containsInteractiveControl(_ nodeID: Int) -> Bool {
-        guard let child = backend.model(id: nodeID) else { return true }
-        switch child.kind {
-        case .button, .toggleButton, .toggle, .radio, .slider, .textField,
-             .secureField, .input, .searchField, .textarea, .checkbox,
-             .switchControl, .select, .combobox, .menuItem, .listItem:
-            return true
-        default:
-            return child.children.contains(where: containsInteractiveControl)
+        if let child = backend.model(id: nodeID) {
+            switch child.kind {
+            case .button, .toggleButton, .toggle, .radio, .slider, .textField,
+                 .secureField, .input, .searchField, .textarea, .checkbox,
+                 .switchControl, .select, .combobox, .menuItem, .listItem:
+                return true
+            default:
+                return child.children.contains(where: containsInteractiveControl)
+            }
         }
+        if let extensionNode = backend.extensionModel(id: nodeID) {
+            return backend.extensionIsInteractive(extensionNode)
+                || extensionNode.children.contains(where: containsInteractiveControl)
+        }
+        return true
     }
 
     private var contextMenu: LUINodeModel? {

@@ -97,6 +97,10 @@ public struct LUIAppleExtension {
     public let childIdentifiers: [String]
     public let properties: [LUIExtensionProperty]
     public let events: [LUIExtensionEvent]
+    /// Whether the extension's rendered content can receive user interaction.
+    /// Noninteractive extensions default to true to preserve conservative
+    /// row-hit-testing behavior for existing registrations.
+    public let isInteractive: Bool
     let isTweak: Bool
     let viewFactory: ViewFactory
 
@@ -107,6 +111,7 @@ public struct LUIAppleExtension {
         childIdentifiers: [String] = [],
         properties: [LUIExtensionProperty] = [],
         events: [LUIExtensionEvent] = [],
+        isInteractive: Bool = true,
         viewFactory: @escaping ViewFactory
     ) {
         self.identifier = identifier
@@ -115,6 +120,7 @@ public struct LUIAppleExtension {
         self.childIdentifiers = childIdentifiers
         self.properties = properties
         self.events = events
+        self.isInteractive = isInteractive
         isTweak = false
         self.viewFactory = viewFactory
     }
@@ -132,6 +138,7 @@ public struct LUIAppleExtension {
         childIdentifiers = []
         self.properties = properties
         events = []
+        isInteractive = true
         self.isTweak = isTweak
         self.viewFactory = viewFactory
     }
