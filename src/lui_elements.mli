@@ -3976,6 +3976,7 @@ val link :
   ?label:string ->
   ?disabled:bool -> ?disabled_signal:bool Signal.signal ->
   ?on_press:(unit -> unit) ->
+  ?on_press_detail:(pointer_detail -> unit) ->
   ?transition:string -> t list -> t
 
 (** Local file image. Fit preserves the whole image by default; fill crops to
