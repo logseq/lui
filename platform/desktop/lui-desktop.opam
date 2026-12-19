@@ -5,8 +5,8 @@ maintainer: ["Tienson Qin <tiensonqin@gmail.com>"]
 authors: ["LUI contributors"]
 license: "MIT"
 depends: [
+  "dune" {>= "3.17"}
   "ocaml" {= "5.5.2"}
-  "dune" {>= "3.17" & = "3.24.2"}
   "ocamlfind" {>= "1.9.8"}
   "yojson" {= "3.0.0"}
   "uri" {= "4.4.0"}

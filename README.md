@@ -135,7 +135,7 @@ fields, pickers, lists, overlays, navigation) mirroring the original gallery.
 
 ## Build and test
 
-Tool versions are declared in `dune-project`; edit it and regenerate `lui.opam` with `dune build @opam`, keeping `lui.opam.locked` in sync. CI uses opam 2.6.1.
+Package dependencies are declared in `dune-project` (Dune minimum comes from its `lang`; CI and locks pin Dune 3.24.2). Edit it and regenerate `lui.opam` with `dune build @opam`, keeping `lui.opam.locked` in sync. CI uses opam 2.6.1.
 
 ```sh
 # the (private) ocaml-signal pin lives in lui.opam.locked (pin-depends);
