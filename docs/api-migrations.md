@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+### macOS navigation-form back-action metrics
+
+On macOS, navigation-form actions marked with the existing
+`navigation-back-action` style class now use the circular 33.88-point capsule,
+native leading placement, and a heavier chevron matching macCatalyst navigation
+back controls. Textual capsule actions are unchanged. This is a rendering
+correction; the wire contract and source API are unchanged.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list
