@@ -121,6 +121,14 @@ fallback should set an explicit stable identifier instead:
 button ~label:"Refresh" ~accessibility_identifier:"button.refresh" ...
 ```
 
+### Apple navigation entry titles
+
+`Lui.Navigation.navigation_stack` accepts optional `~root_title` and
+`~destination_title` callbacks. On Apple hosts these values become native
+navigation titles for the corresponding entries. Both are optional and the
+wire schema gains an optional `title` property on `navigation-page`; existing
+navigation stacks need no migration.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list

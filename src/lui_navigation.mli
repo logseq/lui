@@ -32,13 +32,17 @@ val registry : unit -> Lui_extension.extension_registry
 
 val navigation_stack :
   ?key:string ->
+  ?root_title:string ->
+  ?destination_title:('route entry -> string option) ->
   path_signal:'route Path.t Signal.signal ->
   on_path_change:('route Path.t -> unit) ->
   destination:('route entry -> Lui_elements.t) ->
   root:Lui_elements.t ->
   unit ->
   Lui_elements.t
-(** Mount once; subscribe root and destination content locally. Push/pop
+(** Mount once; subscribe root and destination content locally. On Apple
+    hosts, [root_title] and [destination_title] optionally provide native
+    navigation titles for their entries. Push/pop
     preserve root and covered entry nodes, render scopes and local state. Apple
     retains outgoing entries until the current revision settles. A committed
     native back action proposes a shorter path through [on_path_change]; the

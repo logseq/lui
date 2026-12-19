@@ -40,7 +40,8 @@ let stack_schema =
 
 let page_schema =
   Lui_extension.component "navigation-page" profiles true []
-    [ Lui_extension.property "entry-id" Lui_extension.StringScalar true None ]
+    [ Lui_extension.property "entry-id" Lui_extension.StringScalar true None;
+      Lui_extension.property "title" Lui_extension.StringScalar false None ]
     []
 
 let register_into registry =
@@ -64,7 +65,7 @@ let take_length length path =
 
 type retained_page = { node : int; context : Lui_ui.ui_context }
 
-let navigation_stack ?key ~path_signal ~on_path_change ~destination ~root () :
+let navigation_stack ?key ?root_title ?destination_title ~path_signal ~on_path_change ~destination ~root () :
     Lui_elements.t =
  Lui_elements.custom (fun outer parent ->
   let apple = Lui_ui.host outer = SwiftUIHost in
@@ -96,15 +97,19 @@ let navigation_stack ?key ~path_signal ~on_path_change ~destination ~root () :
   let revision = ref 0 in
   let disposed = ref false in
   let fallback_visible = ref None in
-  let mount_page id content =
+  let mount_page id ?title content =
     let page_context = Lui_ui.child_context context id in
     let page =
       if apple then Lui_ui.extension page_context "navigation-page"
       else Lui_ui.box page_context
     in
     Lui_ui.key page_context page id;
-    if apple then
+    if apple then begin
       Lui_ui.extension_property page_context page "entry-id" (StringValue id);
+      Option.iter
+        (fun title -> Lui_ui.extension_property page_context page "title" (StringValue title))
+        title
+    end;
     (* A real wrapper gives even empty roots/destinations a stable child slot. *)
     ignore (Lui_elements.mount page_context ~parent:page (Lui_elements.box ~grow:1. [ content ]));
     if apple then Lui_ui.append context node page;
@@ -112,7 +117,7 @@ let navigation_stack ?key ~path_signal ~on_path_change ~destination ~root () :
     Signal.mount page_context.Lui_ui.ui_scope;
     value
   in
-  let root_page = mount_page "root" root in
+  let root_page = mount_page "root" ?title:root_title root in
   let release page =
     Signal.dispose_scope page.context.Lui_ui.ui_scope;
     let owns_nodes = !(segment.Lui_runtime.dynamic_segment_active) in
@@ -162,7 +167,9 @@ let navigation_stack ?key ~path_signal ~on_path_change ~destination ~root () :
         (fun entry ->
           if not (Hashtbl.mem retained entry.id) then
             Hashtbl.add retained entry.id
-              (mount_page entry.id (destination entry)))
+              (mount_page entry.id
+                 ?title:(match destination_title with Some title_of -> title_of entry | None -> None)
+                 (destination entry)))
         (Path.entries path);
       if apple then begin
         Lui_ui.extension_property context node "path"

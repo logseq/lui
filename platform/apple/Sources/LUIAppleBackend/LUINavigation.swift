@@ -8,7 +8,7 @@ import UIKit
 @MainActor
 public enum LUINavigation {
     static let stackFingerprint = "lui-extension-v1|16:navigation-stack|profiles:ios/swiftui,macos/swiftui|standard-children:0|children:15:navigation-page|properties:4:path:string:required:none,8:revision:int:required:none|events:12:path-changed[6:length:int:required,8:revision:int:required],7:settled[6:length:int:required,8:revision:int:required]"
-    static let pageFingerprint = "lui-extension-v1|15:navigation-page|profiles:ios/swiftui,macos/swiftui|standard-children:1|children:|properties:8:entry-id:string:required:none|events:"
+    static let pageFingerprint = "lui-extension-v1|15:navigation-page|profiles:ios/swiftui,macos/swiftui|standard-children:1|children:|properties:5:title:string:optional:none,8:entry-id:string:required:none|events:"
 
     public static func register(in registry: LUIAppleExtensionRegistry) throws {
         let fields = [
@@ -31,9 +31,25 @@ public enum LUINavigation {
         try registry.register(LUIAppleExtension(
             identifier: "navigation-page", fingerprint: pageFingerprint,
             acceptsStandardChildren: true,
-            properties: [LUIExtensionProperty(name: "entry-id", kind: .string, isRequired: true)],
-            viewFactory: { $0.content }
+            properties: [
+                LUIExtensionProperty(name: "entry-id", kind: .string, isRequired: true),
+                LUIExtensionProperty(name: "title", kind: .string, isRequired: false),
+            ],
+            viewFactory: { AnyView(LUINavigationPageView(context: $0)) }
         ))
+    }
+}
+
+
+private struct LUINavigationPageView: View {
+    let context: LUIAppleExtensionViewContext
+
+    @ViewBuilder var body: some View {
+        if let title = context.property("title")?.wireValue.stringValue {
+            context.content.navigationTitle(title)
+        } else {
+            context.content
+        }
     }
 }
 
