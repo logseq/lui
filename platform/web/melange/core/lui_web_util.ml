@@ -33,6 +33,18 @@ external transition_property : W.CssStyleDeclaration.t -> string
   = "transitionProperty" [@@mel.get]
 external transition_duration : W.CssStyleDeclaration.t -> string
   = "transitionDuration" [@@mel.get]
+external number : string -> float = "parseFloat" [@@mel]
+
+let computed_style_pixels document element name =
+  match W.HtmlDocument.defaultView document with
+  | None -> 0.
+  | Some window ->
+      let value =
+        number
+          (W.CssStyleDeclaration.getPropertyValue name
+             (W.Window.getComputedStyle element window))
+      in
+      if Float.is_finite value then value else 0.
 
 let transition_event_from target event =
   W.Element.isSameNode
