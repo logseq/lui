@@ -8294,13 +8294,20 @@ private struct LUIListView: View {
             }
             if model.usesEndPinnedScrollSurface {
                 Color.clear
-                    .frame(height: 1)
+                    .frame(height: 1 + scrollContentPadding.bottom)
                     .id("lui-list-bottom-sentinel")
             }
         }
+        .padding(endPinnedContentPadding)
         #if os(iOS)
         .scrollTargetLayout()
         #endif
+    }
+
+    private var endPinnedContentPadding: EdgeInsets {
+        guard model.usesEndPinnedScrollSurface else { return EdgeInsets() }
+        let padding = scrollContentPadding
+        return EdgeInsets(top: padding.top, leading: padding.leading, bottom: 0, trailing: padding.trailing)
     }
 
     private var scrollContentPadding: EdgeInsets {
@@ -8317,7 +8324,6 @@ private struct LUIListView: View {
     private var scrollableFallbackList: some View {
         ScrollView {
             fallbackRows
-                .padding(scrollContentPadding)
         }
         .luiEndPinnedScrollPosition(controller: endScrollController)
         .scrollContentBackground(.hidden)
