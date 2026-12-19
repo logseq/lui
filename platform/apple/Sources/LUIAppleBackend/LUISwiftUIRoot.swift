@@ -5518,6 +5518,7 @@ private struct LUIMenuTriggerView: View {
         let id: Int
         let text: String
         let selected: Bool
+        let checked: Bool
     }
 
     private func nativePickerItems(in menu: LUINodeModel) -> [NativePickerItem]? {
@@ -5528,7 +5529,12 @@ private struct LUIMenuTriggerView: View {
                   item.isEnabled,
                   !item.text.isEmpty
             else { return nil }
-            items.append(NativePickerItem(id: childID, text: item.text, selected: item.isSelected))
+            items.append(NativePickerItem(
+                id: childID,
+                text: item.text,
+                selected: item.isSelected,
+                checked: item.isChecked
+            ))
         }
         return items.isEmpty ? nil : items
     }
@@ -5655,7 +5661,7 @@ private final class LUIBorderlessPopupControl: NSPopUpButton {
             let menuItem = NSMenuItem(title: item.text, action: nil, keyEquivalent: "")
             menu?.addItem(menuItem)
             menuItem.representedObject = NSNumber(value: item.id)
-            menuItem.state = item.selected ? .on : .off
+            menuItem.state = item.selected || item.checked ? .on : .off
             if item.selected {
                 select(menuItem)
             }
