@@ -81,9 +81,10 @@ source API are unchanged; no migration is required.
 On macOS, explicit headerless ``list_section`` groups in an inset-grouped list
 now reserve the same 27-point inter-group separation as macCatalyst grouped
 lists instead of drawing adjacent cards with no gap. A headerless first group
-also reserves the platform's top separation, so pushing from a root
-list does not pull its first card upward. This is a visual default correction;
-no source or wire migration is required.
+also reserves the platform's 19-point top separation through the scroll safe
+area rather than a spacer row, because macOS clamps spacer rows to its minimum
+row height and would push the first card several points too far down. This is
+a visual default correction; no source or wire migration is required.
 
 ### macOS inset-grouped list geometry
 

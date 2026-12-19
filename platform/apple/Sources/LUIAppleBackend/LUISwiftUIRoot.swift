@@ -7518,6 +7518,24 @@ struct LUIListSection: Equatable, Identifiable {
     var id: Int { nodeID ?? headerID ?? childIDs.first ?? footerID ?? Int.min }
 }
 
+#if os(macOS)
+private struct LUIMacGroupedFirstHeaderlessTopInset: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear
+                    .frame(height: LUIListSurfacePolicy.macGroupedFirstHeaderlessTopInset)
+                    .accessibilityHidden(true)
+            }
+        } else {
+            content
+        }
+    }
+}
+#endif
+
 enum LUIListSurfacePolicy {
     static let scrollContentBackground: Visibility = .visible
     static let macGroupedHorizontalInset: CGFloat = 16
@@ -7533,7 +7551,7 @@ enum LUIListSurfacePolicy {
     static let macGroupedSectionHeaderHeight: CGFloat = 44.86
     static let macGroupedSectionHeaderCenterOffset: CGFloat = 5.8
     static let macGroupedHeaderlessSectionSpacing: CGFloat = 27
-    static let macGroupedFirstHeaderlessSectionSpacing: CGFloat = 20
+    static let macGroupedFirstHeaderlessTopInset: CGFloat = 19
 
     static func usesTransparentBackground(listStyle: String?) -> Bool {
         listStyle == "plain"
@@ -8065,10 +8083,8 @@ private struct LUIListView: View {
                 ForEach(sections) { section in
                     let sectionModel = section.nodeID.flatMap { backend.model(id: $0) }
                     if macGroupedRows {
-                        if section.headerID == nil {
-                            groupedHeaderlessSectionSpacer(
-                                isFirst: section.id == sections.first?.id
-                            )
+                        if section.headerID == nil && section.id != sections.first?.id {
+                            groupedHeaderlessSectionSpacer()
                         }
                         if let headerID = section.headerID {
                             groupedHeaderRow(
@@ -8129,6 +8145,11 @@ private struct LUIListView: View {
             }
 
         )
+        #if os(macOS)
+        .modifier(LUIMacGroupedFirstHeaderlessTopInset(
+            enabled: macGroupedRows && sections.first?.headerID == nil
+        ))
+        #endif
         .modifier(LUIPullToRefreshModifier(enabled: supportsPullToRefresh) {
             await performPullToRefresh()
         })
@@ -8235,13 +8256,10 @@ private struct LUIListView: View {
             .modifier(LUIListRowSeparatorModifier(visibility: "hidden"))
     }
 
-    private func groupedHeaderlessSectionSpacer(isFirst: Bool) -> some View {
+    private func groupedHeaderlessSectionSpacer() -> some View {
         Color.clear
             .frame(maxWidth: .infinity)
-            .frame(height: isFirst
-                ? LUIListSurfacePolicy.macGroupedFirstHeaderlessSectionSpacing
-                : LUIListSurfacePolicy.macGroupedHeaderlessSectionSpacing
-            )
+            .frame(height: LUIListSurfacePolicy.macGroupedHeaderlessSectionSpacing)
             .accessibilityHidden(true)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
