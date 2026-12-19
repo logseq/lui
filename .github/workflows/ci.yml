@@ -98,10 +98,10 @@ jobs:
         run: opam install . --deps-only --with-test -y --confirm-level=unsafe-yes
       - name: Verify pinned OCaml toolchain
         run: |
-          test "$(opam --version)" = "2.6.1"
-          test "$(opam exec -- ocamlc -version)" = "5.5.2"
-          test "$(opam exec -- dune --version)" = "3.24.2"
-          case "$(opam exec -- melc --version)" in
+          test "$(opam --color=never --version)" = "2.6.1"
+          test "$(opam exec --color=never -- ocamlc -version)" = "5.5.2"
+          test "$(opam exec --color=never -- dune --version)" = "3.24.2"
+          case "$(opam exec --color=never -- melc --version)" in
             "Melange 7.0.1-55"*) ;;
             *) echo "expected Melange 7.0.1-55" >&2; exit 1 ;;
           esac
@@ -293,10 +293,10 @@ jobs:
         run: opam install -y dune.3.24.2 ppxlib ocaml-signal melange.7.0.1-55
       - name: Verify pinned portable fixture toolchain
         run: |
-          test "$(opam --version)" = "2.6.1"
-          test "$(opam exec -- ocamlc -version)" = "5.5.2"
-          test "$(opam exec -- dune --version)" = "3.24.2"
-          case "$(opam exec -- melc --version)" in
+          test "$(opam --color=never --version)" = "2.6.1"
+          test "$(opam exec --color=never -- ocamlc -version)" = "5.5.2"
+          test "$(opam exec --color=never -- dune --version)" = "3.24.2"
+          case "$(opam exec --color=never -- melc --version)" in
             "Melange 7.0.1-55"*) ;;
             *) echo "expected Melange 7.0.1-55" >&2; exit 1 ;;
           esac

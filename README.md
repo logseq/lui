@@ -149,10 +149,10 @@ LUI does not use `js_of_ocaml` in its build, so it is not installed or pinned fo
 Do not upgrade any of these tools independently. Any version change needs explicit coordinated approval and must update `.github/actions/setup-lui-ocaml/action.yml`, CI cache keys and checks, `tooling/mobile/` bootstrap defaults, documentation, and platform build recipes together, then rerun the dependency install, `dune build`, and test suites. Check the active tools after installing dependencies:
 
 ```sh
-test "$(opam --version)" = "2.6.1"
-test "$(opam exec -- ocamlc -version)" = "5.5.2"
-test "$(opam exec -- dune --version)" = "3.24.2"
-opam exec -- melc --version   # must report Melange 7.0.1-55
+test "$(opam --color=never --version)" = "2.6.1"
+test "$(opam exec --color=never -- ocamlc -version)" = "5.5.2"
+test "$(opam exec --color=never -- dune --version)" = "3.24.2"
+opam exec --color=never -- melc --version   # must report Melange 7.0.1-55
 ```
 
 ```sh

@@ -122,8 +122,8 @@ caret geometry for IMM32 requests. This protocol excludes secure fields;
 ordinary composition and commit messages still follow the existing path.
 
 ```sh
-OPAMSWITCH=5.5.2 opam exec -- ocamlc -version
-OPAMSWITCH=5.5.2 opam exec -- dune --version
+OPAMSWITCH=5.5.2 opam exec --color=never -- ocamlc -version
+OPAMSWITCH=5.5.2 opam exec --color=never -- dune --version
 OPAMSWITCH=5.5.2 opam exec -- dune build platform/native/
 OPAMSWITCH=5.5.2 opam exec -- dune runtest platform/native/ -j 1 --force
 ```

@@ -87,7 +87,7 @@ runs:
           echo "$sha256  $opam_bin" | shasum -a 256 -c
         fi
         chmod +x "$opam_bin"
-        test "$("$PWD/$opam_bin" --version)" = "2.6.1"
+        test "$("$PWD/$opam_bin" --color=never --version)" = "2.6.1"
         echo "$GITHUB_WORKSPACE/_opam/.ci/bin" >> "$GITHUB_PATH"
 
     - name: Install locked dependencies
@@ -115,8 +115,8 @@ runs:
       if: steps.environment.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        test "$(opam --version)" = "2.6.1"
-        test "$(opam exec -- ocamlc -version)" = "5.5.2"
+        test "$(opam --color=never --version)" = "2.6.1"
+        test "$(opam exec --color=never -- ocamlc -version)" = "5.5.2"
     - name: Save OCaml environment
       # Stable key (no weekly epoch) so the ~20 min Windows switch stays
       # resident; only base-branch pushes save, PR-scoped copies are never
@@ -133,16 +133,16 @@ runs:
         key: ${{ steps.environment.outputs.cache-primary-key }}
     - name: Export active switch for subprocesses outside the workspace
       shell: bash
-      run: echo "OPAMSWITCH=$(opam switch show)" >> "$GITHUB_ENV"
+      run: echo "OPAMSWITCH=$(opam --color=never switch show)" >> "$GITHUB_ENV"
     - name: Verify pinned OCaml toolchain
       shell: bash
       run: |
-        test "$(opam --version)" = "2.6.1"
-        test "$(opam exec -- ocamlc -version)" = "5.5.2"
+        test "$(opam --color=never --version)" = "2.6.1"
+        test "$(opam exec --color=never -- ocamlc -version)" = "5.5.2"
         if [ "${{ inputs.scope }}" = "dependencies" ]; then
-          test "$(opam exec -- dune --version)" = "3.24.2"
-          case "$(opam exec -- melc --version)" in
+          test "$(opam exec --color=never -- dune --version)" = "3.24.2"
+          case "$(opam exec --color=never -- melc --version)" in
             "Melange 7.0.1-55"*) ;;
-            *) echo "expected Melange 7.0.1-55, found: $(opam exec -- melc --version)" >&2; exit 1 ;;
+            *) echo "expected Melange 7.0.1-55, found: $(opam exec --color=never -- melc --version)" >&2; exit 1 ;;
           esac
         fi
