@@ -13,7 +13,8 @@ private final class LUIPlainTextNativeField: NSTextField {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard isEnabled, isEditable, let superview else { return super.hitTest(point) }
-        return bounds.contains(convert(point, from: superview)) ? self : nil
+        let local = convert(point, from: superview)
+        return visibleRect.contains(local) ? self : nil
     }
 }
 
@@ -44,7 +45,7 @@ struct LUIPlainTextField: NSViewRepresentable {
                 guard let field, field.isEnabled, field.isEditable,
                       event.window === field.window else { return event }
                 let local = field.convert(event.locationInWindow, from: nil)
-                guard field.bounds.contains(local) else { return event }
+                guard field.visibleRect.contains(local) else { return event }
                 // Native list rows can route clicks to row hit handling
                 // before the field or its editor sees them. Forward mouse
                 // tracking back to the native control so caret placement,
