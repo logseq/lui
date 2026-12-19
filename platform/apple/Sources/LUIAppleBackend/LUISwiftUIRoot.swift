@@ -9862,10 +9862,6 @@ private struct LUITextControlView: View {
                 LUIPlainTextField(
                     placeholder: model.property(.placeholder)?.stringValue ?? "",
                     text: binding,
-                    focus: Binding(
-                        get: { focused },
-                        set: { focused = $0 }
-                    ),
                     isEnabled: model.isEnabled,
                     isReadOnly: model.property(.readOnly)?.boolValue == true,
                     onSubmit: { try? backend.performSubmit(node: model.id) }
