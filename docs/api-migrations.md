@@ -130,8 +130,11 @@ entries. Inside a macOS
 navigation-form sheet, the sheet header owns the active destination title and
 the extension switches pages directly without a second inner navigation bar;
 outside that presentation macOS keeps the existing navigation-stack chrome.
-Both are optional and the wire schema gains an optional `title` property on
-`navigation-page`; existing navigation stacks need no migration.
+The macOS automatic back action also uses the semantic accent color and keeps
+the semantic `surface` color behind its circular liquid-glass capsule, matching
+the themed native navigation control. Both title callbacks are optional and the
+wire schema gains an optional `title` property on `navigation-page`; existing
+navigation stacks need no migration.
 
 ### macOS inset-grouped list geometry
 

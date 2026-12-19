@@ -3525,6 +3525,7 @@ private struct LUINavigationFormHeader: View {
     let model: LUINodeModel
     let toolbarID: Int?
     let backend: LUIAppleBackend
+    @Environment(\.luiSemanticColors) private var semanticColors
 
     var body: some View {
         let _ = model.revision
@@ -3553,6 +3554,10 @@ private struct LUINavigationFormHeader: View {
         .offset(y: 1)
     }
 
+
+    private var navigationAccent: Color {
+        semanticColors["accent"] ?? semanticColors["primary"] ?? .accentColor
+    }
 
     private struct ActiveNavigation {
         let stackID: Int
@@ -3609,10 +3614,12 @@ private struct LUINavigationFormHeader: View {
             backend.performNavigationBack(nodeID: stackID)
         } label: {
             let label = Image(systemName: "chevron.backward")
+                .foregroundStyle(navigationAccent)
                 .padding(.horizontal, 9.33)
                 .padding(.vertical, 5.86)
             if #available(macOS 26.0, *) {
                 label
+                    .background(semanticColors["surface"] ?? Color.clear, in: Capsule())
                     .modifier(LUIToolbarMenuCapsule(enabled: true))
                     .contentShape(Capsule())
             } else {
@@ -3622,6 +3629,8 @@ private struct LUINavigationFormHeader: View {
             }
         }
         .buttonStyle(.plain)
+        .foregroundStyle(navigationAccent)
+        .tint(navigationAccent)
         .accessibilityLabel("Back")
         .accessibilityIdentifier("BackButton")
     }
