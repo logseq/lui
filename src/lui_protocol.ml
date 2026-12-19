@@ -151,6 +151,7 @@ type property =
   | PlaceholderValue
   | AccessibilityLabel
   | AccessibilityHint
+  | AccessibilityValue
   | AccessibilityIdentifier
   | StyleClass
   | HeadingLevel
@@ -1135,6 +1136,7 @@ let common_property_supported kind property =
     || kind = Link
     || kind = FileImage
     || tree_row_kind kind
+  | AccessibilityValue -> kind = ListItem
   | AccessibilityIdentifier -> true
   | PlaceholderValue ->
     kind = TextField
@@ -1848,6 +1850,7 @@ let property_value_supported property value =
   | PlaceholderValue, StringValue _ -> true
   | AccessibilityLabel, StringValue _ -> true
   | AccessibilityHint, StringValue _ -> true
+  | AccessibilityValue, StringValue _ -> true
   | AccessibilityIdentifier, StringValue _ -> true
   | StyleClass, StringValue _ -> true
   | HeadingLevel, IntValue value -> value >= 1 && value <= 6

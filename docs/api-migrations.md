@@ -148,6 +148,28 @@ menus containing disabled, nested, empty, or non-item children use the
 platform borderless-button menu chrome. Native menu actions are unchanged;
 applications need no migration unless they opt into the new token.
 
+### List row accessibility values
+
+`Lui_elements.list_item` now exposes `~label` for the existing accessibility-label
+contract and adds `~accessibility_value` (wire property `accessibility-value`).
+Both are strings and may be static or reactive. The value is valid only on `list-item` rows.
+
+Apple applies the label, value and explicit identifier to the row's primary
+action when the row is a single pressable row, so assistive technologies see one
+action element instead of an outer group plus a nested button. Rows containing
+interactive children retain their composite accessibility structure. Android maps
+the value to `stateDescription`; the Web backend exposes it as `aria-description`;
+the native semantic model exposes it as the row's text value.
+
+Applications that depended on descendants of a single-action row being separately
+discoverable should make those rows composite by using real interactive children,
+or move the required accessibility metadata onto the row itself.
+
+```ocaml
+list_item ~label:"Reduo account" ~accessibility_value:"artifacttest"
+  ~on_press:open_account [ account_row_content ]
+```
+
 ### Explicit Apple accessibility identifiers
 
 On Apple platforms, `accessibility-identifier` is now the only source of the

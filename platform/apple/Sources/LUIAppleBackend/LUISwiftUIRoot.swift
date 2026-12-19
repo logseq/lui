@@ -823,6 +823,8 @@ private struct LUINodeView: View {
                 && (model.accessibilityLabel(in: backend) != nil
                     || model.accessibilityHint(in: backend) != nil
                     || model.accessibilityIdentifier(in: backend) != nil) {
+            if model.kind != .button && model.kind != .toggleButton && model.kind != .listItem
+                && (model.accessibilityLabel(in: backend) != nil || model.accessibilityIdentifier(in: backend) != nil) {
                 view = AnyView(view.modifier(LUIAccessibilityModifier(model: model, backend: backend)))
             }
             if model.supportsAppear {
@@ -5855,8 +5857,15 @@ private struct LUIListItemView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .accessibilityElement(children: .combine)
+                            .accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(model.isSelected ? .isSelected : [])
+                    .modifier(LUIAccessibilityModifier(
+                        model: model,
+                        backend: backend,
+                        preservesContainedChildren: false
+                    ))
                 case .composite:
                     rowContent
                         .contentShape(Rectangle())
@@ -5892,7 +5901,10 @@ private struct LUIListItemView: View {
             try? backend.performSubmit(node: model.id)
             return .handled
         }
-        .accessibilityAddTraits(model.isSelected ? .isSelected : [])
+        .modifier(LUIListRowSelectionTraitsModifier(
+            isSelected: model.isSelected,
+            usesPrimaryAction: usesPrimaryButton
+        ))
         .disabled(!model.isEnabled)
         .modifier(LUIListItemSwipeActionsModifier(
             model: model,
@@ -5904,11 +5916,20 @@ private struct LUIListItemView: View {
         // so they never see LUIContextMenuModifier from the node path — attach
         // it here too so `context-menu` children work on every render path.
         .modifier(LUIContextMenuModifier(model: model, backend: backend))
-        .modifier(LUINativeListRowAccessibilityModifier(
+        .modifier(LUIListRowAccessibilityModifier(
             model: model,
             backend: backend,
-            isNativeListRow: isNativeListRow
+            usesPrimaryAction: usesPrimaryButton
         ))
+    }
+
+    private var usesPrimaryButton: Bool {
+        nestedRowIDs.isEmpty
+            && !suppressesPrimaryAction
+            && (model.supportsPress || model.isTreeItem)
+            && LUIListItemInteractionPolicy.style(
+                hasInteractiveChildren: hasInteractiveChildren
+            ) == .button
     }
 
     private var rowContent: some View {
@@ -6180,17 +6201,31 @@ private struct LUIListItemView: View {
     }
 }
 
-private struct LUINativeListRowAccessibilityModifier: ViewModifier {
-    let model: LUINodeModel
-    let backend: LUIAppleBackend
-    let isNativeListRow: Bool
+private struct LUIListRowSelectionTraitsModifier: ViewModifier {
+    let isSelected: Bool
+    let usesPrimaryAction: Bool
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if isNativeListRow {
-            content.modifier(LUIAccessibilityModifier(model: model, backend: backend))
-        } else {
+        if usesPrimaryAction {
             content
+        } else {
+            content.accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+    }
+}
+
+private struct LUIListRowAccessibilityModifier: ViewModifier {
+    let model: LUINodeModel
+    let backend: LUIAppleBackend
+    let usesPrimaryAction: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if usesPrimaryAction {
+            content
+        } else {
+            content.modifier(LUIAccessibilityModifier(model: model, backend: backend))
         }
     }
 }
@@ -11891,36 +11926,54 @@ private struct LUIOptionalAccessibilityIdentifierModifier: ViewModifier {
     }
 }
 
+private struct LUIOptionalAccessibilityValueModifier: ViewModifier {
+    let value: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let value {
+            content.accessibilityValue(Text(value))
+        } else {
+            content
+        }
+    }
+}
+
 private struct LUIAccessibilityModifier: ViewModifier {
     let model: LUINodeModel
     let backend: LUIAppleBackend
+    var preservesContainedChildren = true
 
     @ViewBuilder
     func body(content: Content) -> some View {
         let label = model.accessibilityLabel(in: backend)
+        let value = model.accessibilityValue(in: backend)
         let hint = model.accessibilityHint(in: backend)
         let identifier = model.accessibilityIdentifier(in: backend)
         let containmentIdentifier = identifier ?? label
         let accessibleContent = content.modifier(
             LUIAccessibilityContainmentModifier(
-                containsChildren: LUIAccessibilityPolicy.shouldContainChildren(
+                containsChildren: preservesContainedChildren && LUIAccessibilityPolicy.shouldContainChildren(
                     hasChildren: !model.children.isEmpty,
                     identifier: containmentIdentifier
                 )
             )
         )
         .modifier(LUIAppearanceTraceModifier(identifier: containmentIdentifier))
+        let valuedContent = accessibleContent.modifier(
+            LUIOptionalAccessibilityValueModifier(value: value)
+        )
         if let label, let hint, let identifier {
-            accessibleContent
+            valuedContent
                 .accessibilityLabel(Text(label))
                 .accessibilityHint(Text(hint))
                 .accessibilityIdentifier(identifier)
         } else if let label, let identifier {
-            accessibleContent
+            valuedContent
                 .accessibilityLabel(Text(label))
                 .accessibilityIdentifier(identifier)
         } else if let label, let hint {
-            accessibleContent
+            valuedContent
                 .accessibilityLabel(Text(label))
                 .accessibilityHint(Text(hint))
         } else if let label {
@@ -11929,12 +11982,13 @@ private struct LUIAccessibilityModifier: ViewModifier {
             accessibleContent
                 .accessibilityHint(Text(hint))
                 .accessibilityIdentifier(identifier)
+            valuedContent.accessibilityLabel(Text(label))
         } else if let identifier {
-            accessibleContent.accessibilityIdentifier(identifier)
+            valuedContent.accessibilityIdentifier(identifier)
         } else if let hint {
-            accessibleContent.accessibilityHint(Text(hint))
+            valuedContent.accessibilityHint(Text(hint))
         } else {
-            accessibleContent
+            valuedContent
         }
     }
 }

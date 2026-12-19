@@ -2305,6 +2305,25 @@ let test_menu_trigger_rules () =
     (node_properties_supported MenuTrigger
        (props [ (TextValue, StringValue "More") ]))
 
+let test_list_item_accessibility_value () =
+  let open Lui_protocol in
+  Alcotest.(check bool) "list rows admit accessibility values" true
+    (property_supported ListItem AccessibilityValue);
+  let session =
+    drive_mount ~initial:() ~reducer:(fun model () -> model)
+      ~view:(fun _ _ _ ->
+        Lui_elements.list
+          [ Lui_elements.list_item ~label:"Reduo account" ~accessibility_value:"artifacttest"
+              [ Lui_elements.text ~value:"Reduo account" [] ] ])
+      ()
+  in
+  Fun.protect ~finally:(fun () -> drive_dispose session) (fun () ->
+    let row = drive_node session (Drive.Model.Kind "list-item") in
+    Alcotest.(check bool) "label emits" true
+      (drive_prop session row "accessibility-label" = Some (StringValue "Reduo account"));
+    Alcotest.(check bool) "value emits" true
+      (drive_prop session row "accessibility-value" = Some (StringValue "artifacttest")))
+
 let test_list_suite_rules () =
   let open Lui_protocol in
   (* explicit sections *)
@@ -6961,6 +6980,8 @@ let () =
             test_menu_trigger_rules;
           Alcotest.test_case "list suite rules" `Quick
             test_list_suite_rules;
+          Alcotest.test_case "list item accessibility value" `Quick
+            test_list_item_accessibility_value;
           Alcotest.test_case "file-picker rules" `Quick test_file_picker;
           Alcotest.test_case "vocab batch 2" `Quick test_vocab_batch2;
           Alcotest.test_case "media file rules" `Quick test_media_file_rules;

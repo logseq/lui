@@ -740,6 +740,8 @@ internal object LuiKindRules {
             "accessibility-hint" ->
                 value is LuiWireValue.Str &&
                     (isButtonKind(kind) || kind == LuiNodeKind.listItem)
+            "accessibility-value" ->
+                value is LuiWireValue.Str && kind == LuiNodeKind.listItem
             "accessibility-label" ->
                 value is LuiWireValue.Str &&
                     (isButtonKind(kind) ||

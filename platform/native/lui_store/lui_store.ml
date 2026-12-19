@@ -114,7 +114,7 @@ let has_prefix s prefix =
 
 (* Semantics-only props: the a11y tree cares, paint and layout do not. *)
 let semantics_prop_names =
-  [ "accessibility-label"; "accessibility-identifier"; "expanded";
+  [ "accessibility-label"; "accessibility-value"; "accessibility-identifier"; "expanded";
     "level"; "sort" ]
 
 let semantics_props =

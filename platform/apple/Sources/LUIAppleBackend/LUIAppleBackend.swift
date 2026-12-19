@@ -684,6 +684,10 @@ final class LUINodeModel: Identifiable {
         properties[.accessibilityLabel]?.stringValue
     }
 
+    func accessibilityValue(in backend: LUIAppleBackend) -> String? {
+        properties[.accessibilityValue]?.stringValue
+    }
+
     func accessibilityIdentifier(in backend: LUIAppleBackend) -> String? {
         properties[.accessibilityIdentifier]?.stringValue
     }

@@ -250,6 +250,7 @@ enum LUIWireValue: Decodable, Equatable {
              .indicatorBorderColor, .checkedIndicatorBorderColor,
              .text, .background, .placeholder, .accessibilityLabel,
              .accessibilityHint, .accessibilityIdentifier, .styleClass, .dataAttrs, .asTag,
+             .accessibilityValue, .accessibilityIdentifier, .styleClass, .dataAttrs, .asTag,
              .key, .scrollTarget:
             return stringValue != nil
         case .containerRelativeFrame:

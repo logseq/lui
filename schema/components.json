@@ -2367,6 +2367,11 @@
       "swift": "accessibilityHint"
     },
     {
+      "lg": "AccessibilityValue",
+      "wire": "accessibility-value",
+      "swift": "accessibilityValue"
+    },
+    {
       "lg": "AccessibilityIdentifier",
       "wire": "accessibility-identifier",
       "swift": "accessibilityIdentifier"

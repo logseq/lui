@@ -3706,6 +3706,10 @@ val list_item :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?accessibility_hint:string ->
+  ?label:string ->
+  ?label_signal:string Signal.signal ->
+  ?accessibility_value:string ->
+  ?accessibility_value_signal:string Signal.signal ->
   ?role:role ->
   ?tree_level:int ->
   ?expanded:bool ->
@@ -5290,6 +5294,10 @@ val list_section_item :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?accessibility_hint:string ->
+  ?label:string ->
+  ?label_signal:string Signal.signal ->
+  ?accessibility_value:string ->
+  ?accessibility_value_signal:string Signal.signal ->
   ?role:role ->
   ?tree_level:int ->
   ?expanded:bool ->
@@ -5606,6 +5614,10 @@ val tree_list_item :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?accessibility_hint:string ->
+  ?label:string ->
+  ?label_signal:string Signal.signal ->
+  ?accessibility_value:string ->
+  ?accessibility_value_signal:string Signal.signal ->
   ?role:role ->
   ?tree_level:int ->
   ?expanded:bool ->

@@ -149,6 +149,7 @@ type property =
   | PlaceholderValue
   | AccessibilityLabel
   | AccessibilityHint
+  | AccessibilityValue
   | AccessibilityIdentifier
   | StyleClass
   | HeadingLevel

@@ -71,6 +71,7 @@ let prop_coverage =
     ("placeholder", Painted_by_text);
     ("accessibility-label", Host);
     ("accessibility-hint", Host);
+    ("accessibility-value", Host);
     ("accessibility-identifier", Host);
     ("style-class", Painted_by_text);
     ("heading-level", Painted_by_text);
