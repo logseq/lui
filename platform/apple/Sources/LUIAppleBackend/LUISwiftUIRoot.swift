@@ -8288,6 +8288,7 @@ private struct LUIListView: View {
             Group {
                 if let child = backend.model(id: childID), child.kind == .listItem {
                     LUIListItemView(model: child, backend: backend, isNativeListRow: true)
+                        .modifier(LUIFrameReportModifier(nodeID: childID, backend: backend))
                 } else {
                     LUIAnyNodeView(nodeID: childID, backend: backend).equatable()
                 }
