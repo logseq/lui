@@ -7518,6 +7518,7 @@ enum LUIListSurfacePolicy {
     static let macGroupedSectionHeaderHeight: CGFloat = 44.86
     static let macGroupedSectionHeaderCenterOffset: CGFloat = 5.8
     static let macGroupedHeaderlessSectionSpacing: CGFloat = 27
+    static let macGroupedFirstHeaderlessSectionSpacing: CGFloat = 20
 
     static func usesTransparentBackground(listStyle: String?) -> Bool {
         listStyle == "plain"
@@ -8049,8 +8050,10 @@ private struct LUIListView: View {
                 ForEach(sections) { section in
                     let sectionModel = section.nodeID.flatMap { backend.model(id: $0) }
                     if macGroupedRows {
-                        if section.id != sections.first?.id && section.headerID == nil {
-                            groupedHeaderlessSectionSpacer()
+                        if section.headerID == nil {
+                            groupedHeaderlessSectionSpacer(
+                                isFirst: section.id == sections.first?.id
+                            )
                         }
                         if let headerID = section.headerID {
                             groupedHeaderRow(
@@ -8217,10 +8220,13 @@ private struct LUIListView: View {
             .modifier(LUIListRowSeparatorModifier(visibility: "hidden"))
     }
 
-    private func groupedHeaderlessSectionSpacer() -> some View {
+    private func groupedHeaderlessSectionSpacer(isFirst: Bool) -> some View {
         Color.clear
             .frame(maxWidth: .infinity)
-            .frame(height: LUIListSurfacePolicy.macGroupedHeaderlessSectionSpacing)
+            .frame(height: isFirst
+                ? LUIListSurfacePolicy.macGroupedFirstHeaderlessSectionSpacing
+                : LUIListSurfacePolicy.macGroupedHeaderlessSectionSpacing
+            )
             .accessibilityHidden(true)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
