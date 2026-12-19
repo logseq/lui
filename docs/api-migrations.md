@@ -106,6 +106,21 @@ visual surface instead of turning into an untinted disk. Textual capsule
 actions are unchanged. This is a rendering correction; the wire contract and
 source API are unchanged.
 
+### Explicit Apple accessibility identifiers
+
+On Apple platforms, `accessibility-identifier` is now the only source of the
+native accessibility identifier. `accessibility-label` remains the assistive
+technology label, but it is no longer copied into the identifier of buttons or
+other accessible containers. Native accessibility structure and labels are
+unchanged.
+
+Applications that locate controls through the former label-as-identifier
+fallback should set an explicit stable identifier instead:
+
+```ocaml
+button ~label:"Refresh" ~accessibility_identifier:"button.refresh" ...
+```
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list

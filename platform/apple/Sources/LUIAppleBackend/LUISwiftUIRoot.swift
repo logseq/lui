@@ -6240,8 +6240,9 @@ private struct LUIButtonView: View {
             .accessibilityLabel(Text(verbatim: model.accessibilityLabel(in: backend)
                 ?? (model.text.isEmpty ? model.buttonIconName : model.text)))
             .modifier(LUIOptionalAccessibilityHintModifier(hint: model.accessibilityHint(in: backend)))
-            .accessibilityIdentifier(model.accessibilityIdentifier(in: backend)
-                ?? model.accessibilityLabel(in: backend) ?? "")
+            .modifier(LUIOptionalAccessibilityIdentifierModifier(
+                identifier: model.accessibilityIdentifier(in: backend)
+            ))
             .disabled(!model.isEnabled)
             #if os(macOS)
             .focusable()
@@ -11647,6 +11648,19 @@ struct LUIOptionalAccessibilityHintModifier: ViewModifier {
     }
 }
 
+private struct LUIOptionalAccessibilityIdentifierModifier: ViewModifier {
+    let identifier: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let identifier {
+            content.accessibilityIdentifier(identifier)
+        } else {
+            content
+        }
+    }
+}
+
 private struct LUIAccessibilityModifier: ViewModifier {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -11655,16 +11669,17 @@ private struct LUIAccessibilityModifier: ViewModifier {
     func body(content: Content) -> some View {
         let label = model.accessibilityLabel(in: backend)
         let hint = model.accessibilityHint(in: backend)
-        let identifier = model.accessibilityIdentifier(in: backend) ?? label
+        let identifier = model.accessibilityIdentifier(in: backend)
+        let containmentIdentifier = identifier ?? label
         let accessibleContent = content.modifier(
             LUIAccessibilityContainmentModifier(
                 containsChildren: LUIAccessibilityPolicy.shouldContainChildren(
                     hasChildren: !model.children.isEmpty,
-                    identifier: identifier
+                    identifier: containmentIdentifier
                 )
             )
         )
-        .modifier(LUIAppearanceTraceModifier(identifier: identifier))
+        .modifier(LUIAppearanceTraceModifier(identifier: containmentIdentifier))
         if let label, let hint, let identifier {
             accessibleContent
                 .accessibilityLabel(Text(label))
