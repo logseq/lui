@@ -819,12 +819,10 @@ private struct LUINodeView: View {
             if !LUIUnmodifiedNodePolicy.bypassesSurface(kind: model.kind) && model.kind != .resizable {
                 view = AnyView(view.modifier(LUISurfaceModifier(model: model, backend: backend)))
             }
-            if model.kind != .button && model.kind != .toggleButton
+            if model.kind != .button && model.kind != .toggleButton && model.kind != .listItem
                 && (model.accessibilityLabel(in: backend) != nil
                     || model.accessibilityHint(in: backend) != nil
                     || model.accessibilityIdentifier(in: backend) != nil) {
-            if model.kind != .button && model.kind != .toggleButton && model.kind != .listItem
-                && (model.accessibilityLabel(in: backend) != nil || model.accessibilityIdentifier(in: backend) != nil) {
                 view = AnyView(view.modifier(LUIAccessibilityModifier(model: model, backend: backend)))
             }
             if model.supportsAppear {
@@ -11931,10 +11929,10 @@ private struct LUIOptionalAccessibilityValueModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if let value {
-            content.accessibilityValue(Text(value))
+        if #available(macOS 15.0, iOS 18.0, *) {
+            content.accessibilityValue(Text(value ?? ""), isEnabled: value != nil)
         } else {
-            content
+            content.accessibilityValue(Text(value ?? ""))
         }
     }
 }
@@ -11977,11 +11975,6 @@ private struct LUIAccessibilityModifier: ViewModifier {
                 .accessibilityLabel(Text(label))
                 .accessibilityHint(Text(hint))
         } else if let label {
-            accessibleContent.accessibilityLabel(Text(label))
-        } else if let hint, let identifier {
-            accessibleContent
-                .accessibilityHint(Text(hint))
-                .accessibilityIdentifier(identifier)
             valuedContent.accessibilityLabel(Text(label))
         } else if let identifier {
             valuedContent.accessibilityIdentifier(identifier)
