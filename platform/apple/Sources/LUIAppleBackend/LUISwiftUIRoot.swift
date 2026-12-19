@@ -7507,16 +7507,16 @@ enum LUIListSurfacePolicy {
     static let scrollContentBackground: Visibility = .visible
     static let macGroupedHorizontalInset: CGFloat = 16
     static let macGroupedContentInset: CGFloat = 16
-    static let macGroupedVerticalInset: CGFloat = 6.5
+    static let macGroupedVerticalInset: CGFloat = 12
     static let macGroupedIconSeparatorInset: CGFloat = 48
     static let macGroupedCornerRadius: CGFloat = 20
     static let macGroupedSeparatorOpacity: CGFloat = 0.87
-    static let macGroupedRowHorizontalInsetCorrection: CGFloat = -28
-    static let macGroupedHeaderLeadingInset: CGFloat = 13
+    static let macGroupedRowHorizontalInsetCorrection: CGFloat = -16
+    static let macGroupedHeaderLeadingInset: CGFloat = 0
     static let macGroupedFirstHeaderHeight: CGFloat = 19.15
     static let macGroupedFirstHeaderCenterOffset: CGFloat = -4.1
-    static let macGroupedSectionHeaderHeight: CGFloat = 44.86
-    static let macGroupedSectionHeaderCenterOffset: CGFloat = 5.8
+    static let macGroupedSectionHeaderHeight: CGFloat = 31.57
+    static let macGroupedSectionHeaderCenterOffset: CGFloat = 0
 
     static func usesTransparentBackground(listStyle: String?) -> Bool {
         listStyle == "plain"
@@ -8233,9 +8233,9 @@ private struct LUIListView: View {
         let visibleIDs = childIDs.filter { $0 != searchableField?.id }
         ForEach(visibleIDs, id: \.self) { childID in
             Group {
-                if model.childData.layout[childID]?.kind == .listItem,
-                   let child = backend.model(id: childID) {
+                if let child = backend.model(id: childID), child.kind == .listItem {
                     LUIListItemView(model: child, backend: backend, isNativeListRow: true)
+                        .modifier(LUIFrameReportModifier(nodeID: childID, backend: backend))
                 } else {
                     LUIAnyNodeView(nodeID: childID, backend: backend).equatable()
                 }

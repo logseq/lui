@@ -1,15 +1,27 @@
 # LUI API migration guide
 
+### Native list-row switch width
+
+Direct `switch` children of Apple native list rows now stretch across the
+row's allocated width, matching a SwiftUI `Toggle` used as row content: the
+label remains leading and the native switch control moves to the trailing
+edge. macOS grouped section headers also use the macCatalyst 31.57 pt row
+height without an extra leading or vertical offset. These are rendering
+corrections; the wire contract and source API are unchanged.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list
 surface instead of using the platform's full-width inset rows: sections are inset
 16 points, rows form one continuous card with continuous outer corners, default row
-content uses 16-point horizontal and 6.5-point vertical insets, and row separators
-are inset from the text edge. Section headers are rendered as regular scrolling rows
-rather than macOS pinned section chrome, matching the macCatalyst behavior. Explicit
-row padding and explicit row background colors still take precedence. This is a
-visual default correction; no source or wire migration is required.
+content uses 16-point horizontal and 12-point vertical insets, and row separators
+are inset from the text edge. Native list rows use the ``list_item`` renderer even
+when the child has no entry in the parent's layout metadata, so explicit item sizing
+and press behavior are not routed through the generic container surface. Section
+headers are rendered as regular scrolling rows rather than macOS pinned section
+chrome, matching the macCatalyst behavior. Explicit row padding and explicit row
+background colors still take precedence. This is a visual default correction; no
+source or wire migration is required.
 
 ### macOS navigation-form sheet chrome
 

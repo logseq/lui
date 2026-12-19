@@ -22,7 +22,7 @@ enum LUIListItemLayoutPolicy {
     }
 
     static func stretchesChild(kind: LUINodeKind?, grow: Double?) -> Bool {
-        kind == .row || (grow ?? 0.0) > 0.0
+        kind == .row || kind == .switchControl || (grow ?? 0.0) > 0.0
     }
 
     static func showsTrailingSpacer(childGrows: Bool) -> Bool {
