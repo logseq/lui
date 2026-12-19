@@ -167,6 +167,7 @@ struct LUINavigationFormActionView: View {
     private func capsuledActionLabel<Content: View>(_ content: Content) -> some View {
         if #available(macOS 26.0, *) {
             content
+                .background(capsuleBackdrop, in: Capsule())
                 .modifier(LUIToolbarMenuCapsule(enabled: true))
                 .contentShape(Capsule())
         } else {
@@ -174,6 +175,13 @@ struct LUINavigationFormActionView: View {
                 .background(.regularMaterial, in: Capsule())
                 .contentShape(Capsule())
         }
+    }
+
+    private var capsuleBackdrop: Color {
+        guard LUINavigationFormSheetPolicy.usesNavigationBackIcon(model.derived.styleClass) else {
+            return .clear
+        }
+        return semanticColors["surface"] ?? .clear
     }
     #endif
 
