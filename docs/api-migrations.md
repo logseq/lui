@@ -1,5 +1,14 @@
 # LUI API migration guide
 
+### Plain text input hit width
+
+Plain Apple text inputs now expand horizontally to the width allocated by the
+LUI layout instead of hit-testing only their intrinsic text width. On macOS,
+plain inputs inside native form rows use a borderless AppKit field so clicks
+across the exposed input frame focus the control and place the caret at the
+same end-of-text position as native form-row editing. The wire contract and
+source API are unchanged; no migration is required.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list
