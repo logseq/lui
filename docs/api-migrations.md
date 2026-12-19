@@ -1,5 +1,33 @@
 # LUI API migration guide
 
+### Accessibility hints for buttons and list rows
+
+`button`, `icon_button`, `toggle_button`, `list_item`, and their toolbar,
+list-section, tree, and JSON-view forms accept an optional static
+`accessibility_hint`. The hint is carried by the new `accessibility-hint` wire
+property. Apple exposes it through the native control's accessibility hint,
+including navigation-form toolbar actions, and Web renders it as
+`aria-description`. Android retains the hint but currently has no exact
+Compose accessibility-hint channel.
+
+On Apple, a pressable list row without nested interactive controls now combines
+its child accessibility content into one row-level accessibility element. This
+keeps the row label, hint, identifier, and activation together instead of
+exposing each text or icon child as an independent control. Rows containing
+nested interactive controls retain those controls as separate accessibility
+elements.
+
+Extension components are interactive by default, preserving the existing
+conservative hit-testing behavior. A purely presentational extension can opt
+out with `Lui_extension.component_with_interactive ~interactive:false` and
+`isInteractive: false` in its Apple registration; it is then treated as
+ordinary row content for this calculation. The default does not change
+extension fingerprints. Noninteractive fingerprints carry an explicit marker,
+so update the runtime schema and host registration together.
+
+This is additive: existing controls need no migration. Use hints only for
+action results that are not already clear from the control's accessible name.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list

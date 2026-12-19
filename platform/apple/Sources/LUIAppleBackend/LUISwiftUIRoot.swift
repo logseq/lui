@@ -573,6 +573,7 @@ private struct LUIDialogActions: View {
                 }
             }
             .disabled(!action.isEnabled)
+            .modifier(LUIOptionalAccessibilityHintModifier(hint: action.accessibilityHint(in: backend)))
             .accessibilityIdentifier(
                 action.property(.accessibilityIdentifier)?.stringValue ?? ""
             )
@@ -819,7 +820,9 @@ private struct LUINodeView: View {
                 view = AnyView(view.modifier(LUISurfaceModifier(model: model, backend: backend)))
             }
             if model.kind != .button && model.kind != .toggleButton
-                && (model.accessibilityLabel(in: backend) != nil || model.accessibilityIdentifier(in: backend) != nil) {
+                && (model.accessibilityLabel(in: backend) != nil
+                    || model.accessibilityHint(in: backend) != nil
+                    || model.accessibilityIdentifier(in: backend) != nil) {
                 view = AnyView(view.modifier(LUIAccessibilityModifier(model: model, backend: backend)))
             }
             if model.supportsAppear {
@@ -3953,6 +3956,9 @@ private final class LUIAppKitToolbarCoordinator: NSObject, NSToolbarDelegate {
             button.isEnabled = model.isEnabled
             button.toolTip = label
             button.setAccessibilityLabel(label)
+            if let hint = model.accessibilityHint(in: backend) {
+                button.setAccessibilityHelp(hint)
+            }
             if let identifier = model.accessibilityIdentifier(in: backend) {
                 button.setAccessibilityIdentifier(identifier)
             }
@@ -5611,6 +5617,7 @@ private struct LUIListItemView: View {
                 case .button:
                     Button(action: performPrimaryAction) {
                         rowContent
+                            .accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.plain)
                 case .composite:
@@ -5866,15 +5873,21 @@ private struct LUIListItemView: View {
     }
 
     private func containsInteractiveControl(_ nodeID: Int) -> Bool {
-        guard let child = backend.model(id: nodeID) else { return true }
-        switch child.kind {
-        case .button, .toggleButton, .toggle, .radio, .slider, .textField,
-             .secureField, .input, .searchField, .textarea, .checkbox,
-             .switchControl, .select, .combobox, .menuItem, .listItem:
-            return true
-        default:
-            return child.children.contains(where: containsInteractiveControl)
+        if let child = backend.model(id: nodeID) {
+            switch child.kind {
+            case .button, .toggleButton, .toggle, .radio, .slider, .textField,
+                 .secureField, .input, .searchField, .textarea, .checkbox,
+                 .switchControl, .select, .combobox, .menuItem, .listItem:
+                return true
+            default:
+                return child.children.contains(where: containsInteractiveControl)
+            }
         }
+        if let extensionNode = backend.extensionModel(id: nodeID) {
+            return backend.extensionIsInteractive(extensionNode)
+                || extensionNode.children.contains(where: containsInteractiveControl)
+        }
+        return true
     }
 
     private var contextMenu: LUINodeModel? {
@@ -6219,7 +6232,7 @@ private struct LUIButtonView: View {
         sizedButton
             .accessibilityLabel(Text(verbatim: model.accessibilityLabel(in: backend)
                 ?? (model.text.isEmpty ? model.buttonIconName : model.text)))
-            .accessibilityHint(Text(verbatim: model.accessibilityHint(in: backend) ?? ""))
+            .modifier(LUIOptionalAccessibilityHintModifier(hint: model.accessibilityHint(in: backend)))
             .accessibilityIdentifier(model.accessibilityIdentifier(in: backend)
                 ?? model.accessibilityLabel(in: backend) ?? "")
             .disabled(!model.isEnabled)
@@ -6752,6 +6765,7 @@ private struct LUISegmentedTabsView: View {
     private func segmentLabel(_ segment: LUINodeModel) -> some View {
         if segment.buttonIconName.isEmpty {
             Text(verbatim: segment.text)
+                .modifier(LUIOptionalAccessibilityHintModifier(hint: segment.accessibilityHint(in: backend)))
         } else {
             Label {
                 Text(verbatim: segment.text)
@@ -6761,6 +6775,7 @@ private struct LUISegmentedTabsView: View {
                     bundle: backend.appIconBundle
                 )
             }
+            .modifier(LUIOptionalAccessibilityHintModifier(hint: segment.accessibilityHint(in: backend)))
         }
     }
 }
@@ -11488,6 +11503,19 @@ private struct LUIResizableView: View {
     }
 }
 
+struct LUIOptionalAccessibilityHintModifier: ViewModifier {
+    let hint: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let hint {
+            content.accessibilityHint(Text(verbatim: hint))
+        } else {
+            content
+        }
+    }
+}
+
 private struct LUIAccessibilityModifier: ViewModifier {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -11521,6 +11549,10 @@ private struct LUIAccessibilityModifier: ViewModifier {
                 .accessibilityHint(Text(hint))
         } else if let label {
             accessibleContent.accessibilityLabel(Text(label))
+        } else if let hint, let identifier {
+            accessibleContent
+                .accessibilityHint(Text(hint))
+                .accessibilityIdentifier(identifier)
         } else if let identifier {
             accessibleContent.accessibilityIdentifier(identifier)
         } else if let hint {

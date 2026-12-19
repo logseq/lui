@@ -688,7 +688,9 @@ final class LUINodeModel: Identifiable {
         properties[.accessibilityIdentifier]?.stringValue
     }
 
-    func accessibilityHint(in backend: LUIAppleBackend) -> String? { nil }
+    func accessibilityHint(in backend: LUIAppleBackend) -> String? {
+        properties[.accessibilityHint]?.stringValue
+    }
 }
 
 /// Observable flags backing `LUIAppleBackend`'s frame reporting: the
@@ -1085,6 +1087,10 @@ public final class LUIAppleBackend {
     func extensionModel(id: Int) -> LUIExtensionNodeModel? {
         _ = lookupObservation[id]
         return extensionModels[id]
+    }
+
+    func extensionIsInteractive(_ model: LUIExtensionNodeModel) -> Bool {
+        extensionRegistry.registration(model.identifier)?.isInteractive ?? true
     }
 
     func extensionView(nodeID: Int) -> AnyView {

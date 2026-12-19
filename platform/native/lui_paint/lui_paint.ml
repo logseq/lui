@@ -70,6 +70,7 @@ let prop_coverage =
     ("container-relative-frame-inset", Layout);
     ("placeholder", Painted_by_text);
     ("accessibility-label", Host);
+    ("accessibility-hint", Host);
     ("accessibility-identifier", Host);
     ("style-class", Painted_by_text);
     ("heading-level", Painted_by_text);

@@ -148,6 +148,7 @@ type property =
   | ContainerRelativeFrameInset
   | PlaceholderValue
   | AccessibilityLabel
+  | AccessibilityHint
   | AccessibilityIdentifier
   | StyleClass
   | HeadingLevel

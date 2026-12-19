@@ -31,6 +31,7 @@ type extension_component_schema = {
   extension_identifier : string;
   extension_profiles : platform_profile list;
   extension_standard_children : bool;
+  extension_interactive : bool;
   extension_child_identifiers : string list;
   extension_properties : extension_property_schema list;
   extension_events : extension_event_schema list;
@@ -108,8 +109,8 @@ let event name fields =
   then invalid_arg "duplicate extension event field";
   { extension_event_name = name; extension_event_fields = fields }
 
-let component identifier profiles standard_children child_identifiers
-    properties events =
+let component_with_interactive ~interactive identifier profiles standard_children
+    child_identifiers properties events =
   if not (valid_name identifier) then
     invalid_arg "invalid extension identifier";
   List.iter
@@ -128,10 +129,16 @@ let component identifier profiles standard_children child_identifiers
     extension_identifier = identifier;
     extension_profiles = profiles;
     extension_standard_children = standard_children;
+    extension_interactive = interactive;
     extension_child_identifiers = child_identifiers;
     extension_properties = properties;
     extension_events = events;
   }
+
+let component identifier profiles standard_children child_identifiers properties
+    events =
+  component_with_interactive ~interactive:true identifier profiles standard_children
+    child_identifiers properties events
 
 let tweak identifier profiles properties =
   component identifier profiles true [] properties []
@@ -218,6 +225,7 @@ let fingerprint schema =
   ^ String.concat "," (List.map token children)
   ^ "|properties:"
   ^ String.concat "," properties ^ "|events:" ^ String.concat "," events
+  ^ if schema.extension_interactive then "" else "|interactive:0"
 
 let tweak_fingerprint schema =
   let profiles =
