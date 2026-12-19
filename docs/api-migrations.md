@@ -106,10 +106,12 @@ when the child has no entry in the parent's layout metadata, so explicit item si
 and press behavior are not routed through the generic container surface. Primary-action
 rows also fill their allocated row bounds before installing their hit shape, so taps in
 the row's vertical padding activate the row instead of only its text-height content.
-Section headers are rendered as regular scrolling rows rather than macOS pinned section
-chrome, matching the macCatalyst behavior. Explicit row padding and explicit row
-background colors still take precedence. This is a visual and hit-target correction; no
-source or wire migration is required.
+Primary-action rows additionally route the horizontal row chrome through a transient
+native selection, so taps in the leading and trailing system insets activate the row
+without exposing persistent selection state. Section headers are rendered as regular
+scrolling rows rather than macOS pinned section chrome, matching the macCatalyst
+behavior. Explicit row padding and explicit row background colors still take precedence.
+This is a visual and hit-target correction; no source or wire migration is required.
 
 ### macOS navigation-form sheet chrome
 

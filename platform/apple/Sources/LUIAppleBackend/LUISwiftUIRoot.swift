@@ -7894,6 +7894,20 @@ private struct LUIPullToRefreshModifier: ViewModifier {
     }
 }
 
+private struct LUIListRowActivationTagModifier: ViewModifier {
+    let rowID: Int
+    let enabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.tag(rowID)
+        } else {
+            content
+        }
+    }
+}
+
 private struct LUIListView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -7908,6 +7922,7 @@ private struct LUIListView: View {
     @State private var lastEmittedRange: (Int, Int)?
     @State private var rangeDebounce: Task<Void, Never>?
     @State private var endScrollController = LUIEndPinnedScrollController()
+    @State private var primaryActivatedRowID: Int?
 
     var body: some View {
         Group {
@@ -8047,6 +8062,52 @@ private struct LUIListView: View {
         }
     }
 
+    // SwiftUI owns the hit area in native row chrome. Route that area through
+    // a transient selection without exposing persistent LUI selection state.
+    private var primaryRowActivation: Binding<Int?> {
+        Binding(
+            get: { primaryActivatedRowID },
+            set: { rowID in
+                guard let rowID else {
+                    primaryActivatedRowID = nil
+                    return
+                }
+                primaryActivatedRowID = rowID
+                #if os(macOS)
+                if NSApp.currentEvent?.type == .leftMouseUp {
+                    performPrimaryRowActivation(rowID)
+                }
+                #endif
+                DispatchQueue.main.async {
+                    if primaryActivatedRowID == rowID {
+                        primaryActivatedRowID = nil
+                    }
+                }
+            }
+        )
+    }
+
+    private var usesPrimaryRowActivation: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    private func primaryRowActivationEnabled(_ row: LUINodeModel) -> Bool {
+        usesPrimaryRowActivation && row.isEnabled && (row.supportsPress || row.isTreeItem)
+    }
+
+    private func performPrimaryRowActivation(_ rowID: Int) {
+        guard let row = backend.model(id: rowID), primaryRowActivationEnabled(row) else { return }
+        if row.isTreeItem {
+            try? backend.performTreeTap(node: rowID)
+        } else {
+            try? backend.performPress(node: rowID)
+        }
+    }
+
     private var supportsPullToRefresh: Bool {
         model.property(.refreshCompletion) != nil && model.supportsChange
     }
@@ -8081,7 +8142,7 @@ private struct LUIListView: View {
 
     private var nativeList: some View {
         styledList(
-            List {
+            List(selection: primaryRowActivation) {
                 ForEach(sections) { section in
                     let sectionModel = section.nodeID.flatMap { backend.model(id: $0) }
                     if macGroupedRows {
@@ -8298,6 +8359,10 @@ private struct LUIListView: View {
             .id(childID)
             .modifier(LUIRowVisibilityModifier(rowID: childID))
             .environment(\.luiIsNativeFormRow, true)
+            .modifier(LUIListRowActivationTagModifier(
+                rowID: childID,
+                enabled: backend.model(id: childID).map(primaryRowActivationEnabled) ?? false
+            ))
             .listRowInsets(rowInsets(childID))
             .listRowBackground(rowBackground(childID, visibleIDs: visibleIDs))
             .modifier(LUIListRowSeparatorModifier(
