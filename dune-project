@@ -15,9 +15,9 @@
  (description
   "Declarative UI, incremental patch batching, and Apple and Web backends powered by ocaml-signal. Element constructors follow the convention unit -> ?props -> children:t list -> unit -> t so optional props erase under a trailing unit argument.")
  (depends
-  (ocaml (>= 5.1))
-  (dune (>= 3.17))
-  (melange (>= 6.0))
+  (ocaml (= 5.5.2))
+  (dune (= 3.24.2))
+  (melange (= 7.0.1-55))
   melange-webapi
   ocaml-signal
   yojson
