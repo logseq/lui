@@ -634,6 +634,7 @@ let event_supported kind event =
     | MenuItem
     | ListItem
     | Text
+    | Link
     | TableCell
     | TimelineItem
     | FileImage
