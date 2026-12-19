@@ -202,6 +202,14 @@ Lui_ai.Transcript.transcript
 The values are layout-only integers, apply to both `list` and `virtual-list`
 viewports, and do not change item keys, grouping, scrolling, or wire events.
 
+On Apple, end-pinned `list` surfaces now consume their padding inside the
+scrollable content instead of insetting the scroll viewport, matching SwiftUI
+`ScrollView`/`LazyVStack` content-padding semantics. The initial layout is
+unchanged; the difference is visible only while scrolling: rows can now travel
+through the padding region instead of being clipped at the inset viewport edge.
+Non-end-pinned and grouped `list` surfaces keep the viewport behavior because
+SwiftUI `List` cannot consume padding inside its scroll content.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list

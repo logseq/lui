@@ -8303,9 +8303,21 @@ private struct LUIListView: View {
         #endif
     }
 
+    private var scrollContentPadding: EdgeInsets {
+        let padding = model.property(.padding)?.intValue ?? 0
+        let horizontal = model.property(.paddingHorizontal)?.intValue ?? padding
+        let vertical = model.property(.paddingVertical)?.intValue ?? padding
+        return EdgeInsets(
+            top: CGFloat(model.property(.paddingTop)?.intValue ?? vertical),
+            leading: CGFloat(model.property(.paddingLeft)?.intValue ?? horizontal),
+            bottom: CGFloat(model.property(.paddingBottom)?.intValue ?? vertical),
+            trailing: CGFloat(model.property(.paddingRight)?.intValue ?? horizontal))
+    }
+
     private var scrollableFallbackList: some View {
         ScrollView {
             fallbackRows
+                .padding(scrollContentPadding)
         }
         .luiEndPinnedScrollPosition(controller: endScrollController)
         .scrollContentBackground(.hidden)
@@ -10895,7 +10907,9 @@ private struct LUISurfaceModifier: ViewModifier {
             ? 0
             : model.property(.paddingHorizontal)?.intValue ?? padding
         let vertical = model.property(.paddingVertical)?.intValue ?? padding
-        let insets = model.kind == .scroll ? EdgeInsets() : EdgeInsets(
+        let consumesOwnPadding = model.kind == .scroll ||
+            (model.kind == .list && model.usesEndPinnedScrollSurface)
+        let insets = consumesOwnPadding ? EdgeInsets() : EdgeInsets(
             top: CGFloat(model.property(.paddingTop)?.intValue ?? vertical),
             leading: CGFloat(model.property(.paddingLeft)?.intValue ?? horizontal),
             bottom: CGFloat(model.property(.paddingBottom)?.intValue ?? vertical),
