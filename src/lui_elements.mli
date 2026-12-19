@@ -2196,6 +2196,7 @@ val button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?label_signal:string Signal.signal ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -2263,6 +2264,7 @@ val icon_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   label:string ->
+  ?label_signal:string Signal.signal ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -2326,6 +2328,7 @@ val toggle_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?label_signal:string Signal.signal ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?checked:bool ->
@@ -4072,6 +4075,7 @@ val toolbar_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?label_signal:string Signal.signal ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -4139,6 +4143,7 @@ val toolbar_icon_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   label:string ->
+  ?label_signal:string Signal.signal ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -4202,6 +4207,7 @@ val toolbar_toggle_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?label_signal:string Signal.signal ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?checked:bool ->

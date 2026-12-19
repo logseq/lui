@@ -1,5 +1,15 @@
 # LUI API migration guide
 
+### Reactive button accessibility labels
+
+`Lui_elements.button`, `icon_button`, and `toggle_button` now accept optional
+`~label_signal` arguments. The signal updates the existing `accessibility-label`
+wire property after mount, matching localized or state-dependent assistive labels.
+The static `~label` argument remains the initial/fallback value and is still
+required for `icon_button`; an empty signal value falls back to that static label
+so an icon-only control cannot lose its accessible name. No wire or host migration
+is required.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list
