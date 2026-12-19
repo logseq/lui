@@ -5481,7 +5481,8 @@ private struct LUIMenuTriggerView: View {
 
     @ViewBuilder
     private var borderlessControl: some View {
-        if let menu, let items = nativePickerItems(in: menu) {
+        if let menu, let items = nativePickerItems(in: menu),
+           items.contains(where: { $0.selected }) {
             #if os(macOS)
             LUIBorderlessPopupButton(
                 items: items,
