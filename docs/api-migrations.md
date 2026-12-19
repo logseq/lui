@@ -5,8 +5,11 @@
 On macOS, navigation-form actions marked with the existing
 `navigation-back-action` style class now use the circular 33.88-point capsule,
 native leading placement, and a heavier chevron matching macCatalyst navigation
-back controls. Textual capsule actions are unchanged. This is a rendering
-correction; the wire contract and source API are unchanged.
+back controls. The circular capsule also preserves the semantic `surface`
+color behind the liquid glass so the control remains anchored to the sheet's
+visual surface instead of turning into an untinted disk. Textual capsule
+actions are unchanged. This is a rendering correction; the wire contract and
+source API are unchanged.
 
 ### macOS inset-grouped list geometry
 
