@@ -9547,6 +9547,8 @@ private struct LUINavigationFormRowSurfaceModifier: ViewModifier {
 
 struct LUITextDraftState: Equatable {
     private(set) var text: String
+    /// Increments when an authoritative wire value replaces the visible draft.
+    private(set) var authoritativeRevision = 0
     private var userEdited = false
 
     init(source: String) {
@@ -9570,6 +9572,7 @@ struct LUITextDraftState: Equatable {
         if !focused || source.isEmpty || !userEdited {
             text = source
             userEdited = false
+            authoritativeRevision += 1
         }
     }
 }
@@ -9847,6 +9850,7 @@ private struct LUITextControlView: View {
                 LUIPlainTextField(
                     placeholder: model.property(.placeholder)?.stringValue ?? "",
                     text: binding,
+                    authoritativeRevision: draftState.authoritativeRevision,
                     isEnabled: model.isEnabled,
                     isReadOnly: model.property(.readOnly)?.boolValue == true,
                     onSubmit: { try? backend.performSubmit(node: model.id) }

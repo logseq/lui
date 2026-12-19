@@ -20,6 +20,7 @@ private final class LUIPlainTextNativeField: NSTextField {
 struct LUIPlainTextField: NSViewRepresentable {
     let placeholder: String
     @Binding var text: String
+    let authoritativeRevision: Int
     let isEnabled: Bool
     let isReadOnly: Bool
     let onSubmit: () -> Void
@@ -29,9 +30,11 @@ struct LUIPlainTextField: NSViewRepresentable {
         let onSubmit: () -> Void
         var mouseMonitor: Any?
         var isEditing = false
+        var appliedRevision: Int
 
-        init(text: Binding<String>, onSubmit: @escaping () -> Void) {
+        init(text: Binding<String>, authoritativeRevision: Int, onSubmit: @escaping () -> Void) {
             textBinding = text
+            appliedRevision = authoritativeRevision
             self.onSubmit = onSubmit
         }
 
@@ -74,7 +77,7 @@ struct LUIPlainTextField: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text, onSubmit: onSubmit)
+        Coordinator(text: $text, authoritativeRevision: authoritativeRevision, onSubmit: onSubmit)
     }
 
     func makeNSView(context: Context) -> NSTextField {
@@ -101,7 +104,12 @@ struct LUIPlainTextField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         field.placeholderString = placeholder
-        if !context.coordinator.isEditing, field.stringValue != text {
+        if context.coordinator.appliedRevision < authoritativeRevision {
+            context.coordinator.appliedRevision = authoritativeRevision
+            if field.stringValue != text {
+                field.stringValue = text
+            }
+        } else if !context.coordinator.isEditing, field.stringValue != text {
             field.stringValue = text
         }
         field.isEditable = !isReadOnly
