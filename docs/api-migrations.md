@@ -185,6 +185,23 @@ fallback should set an explicit stable identifier instead:
 button ~label:"Refresh" ~accessibility_identifier:"button.refresh" ...
 ```
 
+### Transcript layout spacing
+
+`Lui_ai.Transcript.transcript` now accepts optional `~row_gap`,
+`~row_padding_vertical`, and `~content_padding_vertical` values. Their defaults
+remain `12`, `4`, and `0`, so existing transcripts keep the current layout.
+Applications matching a platform transcript can now supply its exact row pitch
+and scroll-container padding without replacing the keyed transcript implementation:
+
+```ocaml
+Lui_ai.Transcript.transcript
+  ~row_gap:5 ~row_padding_vertical:0 ~content_padding_vertical:14
+  ~messages ()
+```
+
+The values are layout-only integers, apply to both `list` and `virtual-list`
+viewports, and do not change item keys, grouping, scrolling, or wire events.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list

@@ -23,6 +23,7 @@ type config = {
   on_load_full : (id -> unit) option;
   load_full_label : item -> string;
   content_width : int;
+  row_padding_vertical : int;
 }
 
 (* Per-mount states are created under the mount's ui_state_scope so they
@@ -250,7 +251,7 @@ let rendered_body cfg fallback item_s =
 let content_row cfg body =
   row ~main:`center ~grow:1.0 ~min_width:0
     [ column ~grow:1.0 ~max_width:cfg.content_width ~min_width:0
-        ~cross:`stretch ~padding_horizontal:8 ~padding_vertical:4 [ body ] ]
+        ~cross:`stretch ~padding_horizontal:8 ~padding_vertical:cfg.row_padding_vertical [ body ] ]
 
 let grouped_item cfg (item_s : item Signal.signal) : t =
   scoped (fun _context ->
@@ -411,11 +412,12 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
     ~on_visible_range ~on_scroll_phase ?scroll_start_threshold ?scroll_end_threshold ~request
     ~anchor_request ~scroll_animated ~container_class
     ~container_data_attrs ~container_data_attrs_signal
+    ~row_gap ~content_padding_vertical
     ?on_scroll_completed rows : t =
   match container_kind, anchored with
   | `list, true ->
-      list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ~style:`plain
-        ~min_height:0 ~min_width:0
+      list ?key ~grow:1.0 ~gap:row_gap ~cross:`stretch ~style:`plain
+        ~min_height:0 ~min_width:0 ~padding_vertical:content_padding_vertical
         ~track_visible_range:true ~on_visible_range
         ?scroll_start_threshold ?scroll_end_threshold ~scroll_end_pin:true
         ~on_scroll_phase
@@ -427,8 +429,8 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
         ?data_attrs_signal:container_data_attrs_signal
         ?on_scroll_completed [ rows ]
   | `virtual_list, true ->
-      virtual_list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ?overscan
-        ?item_extent ~min_height:0 ~min_width:0
+      virtual_list ?key ~grow:1.0 ~gap:row_gap ~cross:`stretch ?overscan
+        ?item_extent ~min_height:0 ~min_width:0 ~padding_vertical:content_padding_vertical
         ~track_visible_range:true ~on_visible_range
         ?scroll_start_threshold ?scroll_end_threshold ~scroll_end_pin:true
         ~on_scroll_phase
@@ -440,19 +442,19 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
         ?data_attrs_signal:container_data_attrs_signal
         ?on_scroll_completed [ rows ]
   | `list, false ->
-      list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ~style:`plain
-        ~min_height:0 ~min_width:0 ?style_class:container_class
+      list ?key ~grow:1.0 ~gap:row_gap ~cross:`stretch ~style:`plain
+        ~min_height:0 ~min_width:0 ~padding_vertical:content_padding_vertical ?style_class:container_class
         ?data_attrs:container_data_attrs
         ?data_attrs_signal:container_data_attrs_signal [ rows ]
   | `virtual_list, false ->
-      virtual_list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ?overscan
-        ?item_extent ~min_height:0 ~min_width:0
+      virtual_list ?key ~grow:1.0 ~gap:row_gap ~cross:`stretch ?overscan
+        ?item_extent ~min_height:0 ~min_width:0 ~padding_vertical:content_padding_vertical
         ?style_class:container_class ?data_attrs:container_data_attrs
         ?data_attrs_signal:container_data_attrs_signal [ rows ]
 
 let make_cfg ~render_item ~render_attachment ~item_class
     ~item_data_attrs ~item_actions ~on_retry ~retry_label ~on_load_full
-    ~load_full_label ~content_width : config =
+    ~load_full_label ~content_width ~row_padding_vertical : config =
   {
     render_item = Option.value render_item ~default:(fun _ -> None);
     render_attachment =
@@ -466,10 +468,12 @@ let make_cfg ~render_item ~render_attachment ~item_class
     on_load_full;
     load_full_label;
     content_width;
+    row_padding_vertical;
   }
 
 let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
-    ?(content_width = 768) ?(group_tools = true) ?render_item
+    ?(content_width = 768) ?(row_gap = 12) ?(row_padding_vertical = 4)
+    ?(content_padding_vertical = 0) ?(group_tools = true) ?render_item
     ?render_attachment ?item_class ?item_data_attrs ?container_class
     ?container_data_attrs ?item_actions ?on_retry
     ?(retry_label = "Retry same message") ?on_load_full
@@ -487,7 +491,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     let cfg =
       make_cfg ~render_item ~render_attachment ~item_class
         ~item_data_attrs ~item_actions ~on_retry ~retry_label
-        ~on_load_full ~load_full_label ~content_width
+        ~on_load_full ~load_full_label ~content_width ~row_padding_vertical
     in
     let container_kind =
       match viewport with
@@ -613,6 +617,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
         ~on_visible_range ~on_scroll_phase ?scroll_start_threshold ?scroll_end_threshold ~request
         ~anchor_request ~scroll_animated ~container_class
         ~container_data_attrs ~container_data_attrs_signal
+        ~row_gap ~content_padding_vertical
         ?on_scroll_completed rows
     in
     overlay ~grow:1.0 ~min_height:0 ~min_width:0
@@ -635,5 +640,6 @@ let item_row (item : item) : t =
         on_load_full = None;
         load_full_label = (fun _ -> "Load full item");
         content_width = 768;
+        row_padding_vertical = 4;
       }
       context item_s)
