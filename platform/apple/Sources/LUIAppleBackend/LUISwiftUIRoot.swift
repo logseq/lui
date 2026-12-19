@@ -7512,7 +7512,7 @@ enum LUIListSurfacePolicy {
     static let macGroupedCornerRadius: CGFloat = 20
     static let macGroupedSeparatorOpacity: CGFloat = 0.87
     static let macGroupedRowHorizontalInsetCorrection: CGFloat = -16
-    static let macGroupedHeaderLeadingInset: CGFloat = 13
+    static let macGroupedHeaderLeadingInset: CGFloat = 0
     static let macGroupedFirstHeaderHeight: CGFloat = 19.15
     static let macGroupedFirstHeaderCenterOffset: CGFloat = -4.1
     static let macGroupedSectionHeaderHeight: CGFloat = 44.86
