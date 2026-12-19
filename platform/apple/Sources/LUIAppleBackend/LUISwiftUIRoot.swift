@@ -5602,20 +5602,8 @@ private struct LUIListItemView: View {
                 }
             } else if suppressesPrimaryAction || (!model.supportsPress && !model.isTreeItem) {
                 // A content-only row must not install a tap recognizer above
-                // native controls such as the graphical date/time picker. A row
-                // whose only content is a binary toggle is the exception: its
-                // toggle occupies the row, so the surrounding row is part of
-                // the same control hit area.
-                if let toggle = singleBinaryControlChild {
-                    rowContent
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            guard toggle.isEnabled else { return }
-                            try? backend.performToggle(node: toggle.id, checked: !toggle.isChecked)
-                        }
-                } else {
-                    rowContent
-                }
+                // native controls such as the graphical date/time picker.
+                rowContent
             } else {
                 switch LUIListItemInteractionPolicy.style(
                     hasInteractiveChildren: hasInteractiveChildren
@@ -5841,16 +5829,6 @@ private struct LUIListItemView: View {
 
     private var visibleChildren: [Int] {
         model.visibleChildren
-    }
-
-    private var singleBinaryControlChild: LUINodeModel? {
-        guard model.text.isEmpty, model.buttonIconName.isEmpty,
-              contentChildIDs.count == 1,
-              let childID = contentChildIDs.first,
-              let child = backend.model(id: childID),
-              child.kind == .switchControl || child.kind == .toggle
-        else { return nil }
-        return child
     }
 
     /// Nested list-item children of a disclosure row.
