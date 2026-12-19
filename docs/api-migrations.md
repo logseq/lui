@@ -91,8 +91,8 @@ a visual default correction; no source or wire migration is required.
 Direct `switch` children of Apple native list rows now stretch across the
 row's allocated width, matching a SwiftUI `Toggle` used as row content: the
 label remains leading and the native switch control moves to the trailing
-edge. macOS grouped section headers also no longer receive an extra 13 pt
-leading offset beyond the grouped content inset. These are rendering
+edge. macOS grouped section headers also use the macCatalyst 31.57 pt row
+height without an extra leading or vertical offset. These are rendering
 corrections; the wire contract and source API are unchanged.
 
 ### macOS inset-grouped list geometry
