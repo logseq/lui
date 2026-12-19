@@ -5752,8 +5752,8 @@ private final class LUIBorderlessPopupControl: NSPopUpButton {
     func configure(items: [LUIMenuTriggerView.NativePickerItem]) {
         removeAllItems()
         for item in items {
-            addItem(withTitle: item.text)
-            guard let menuItem = itemArray.last else { continue }
+            let menuItem = NSMenuItem(title: item.text, action: nil, keyEquivalent: "")
+            menu?.addItem(menuItem)
             menuItem.representedObject = NSNumber(value: item.id)
             menuItem.state = item.selected ? .on : .off
             if item.selected {
