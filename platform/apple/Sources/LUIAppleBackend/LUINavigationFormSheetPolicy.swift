@@ -34,6 +34,9 @@ enum LUINavigationFormSheetPolicy {
         hasStyle("navigation-back-action", in: styleClass)
     }
 
+    static let macNavigationBackCapsuleSize: CGFloat = 33.88
+    static let macNavigationBackLeadingOffset: CGFloat = -3.08
+
     static func actionPlacement(
         _ styleClass: String?
     ) -> LUINavigationFormActionPlacement? {
@@ -145,15 +148,39 @@ struct LUINavigationFormActionView: View {
         let label = styledActionLabel
             .padding(.horizontal, 9.33)
             .padding(.vertical, 5.86)
+        if LUINavigationFormSheetPolicy.usesNavigationBackIcon(
+            model.derived.styleClass
+        ) {
+            capsuledActionLabel(
+                label.frame(
+                    width: LUINavigationFormSheetPolicy.macNavigationBackCapsuleSize,
+                    height: LUINavigationFormSheetPolicy.macNavigationBackCapsuleSize
+                )
+            )
+        } else {
+            capsuledActionLabel(label)
+        }
+    }
+
+    @ViewBuilder
+    private func capsuledActionLabel<Content: View>(_ content: Content) -> some View {
         if #available(macOS 26.0, *) {
-            label
+            content
+                .background(capsuleBackdrop, in: Capsule())
                 .modifier(LUIToolbarMenuCapsule(enabled: true))
                 .contentShape(Capsule())
         } else {
-            label
+            content
                 .background(.regularMaterial, in: Capsule())
                 .contentShape(Capsule())
         }
+    }
+
+    private var capsuleBackdrop: Color {
+        guard LUINavigationFormSheetPolicy.usesNavigationBackIcon(model.derived.styleClass) else {
+            return .clear
+        }
+        return semanticColors["surface"] ?? .clear
     }
     #endif
 
@@ -183,6 +210,7 @@ struct LUINavigationFormActionView: View {
             model.derived.styleClass
         ) {
             Image(systemName: "chevron.backward")
+                .font(.system(size: 16, weight: .bold))
                 .accessibilityHidden(true)
         } else {
             Text(verbatim: model.text)
