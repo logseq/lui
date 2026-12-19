@@ -3,10 +3,14 @@
 ### Apple navigation entry titles
 
 `Lui.Navigation.navigation_stack` accepts optional `~root_title` and
-`~destination_title` callbacks. On Apple hosts these values become native
-navigation titles for the corresponding entries. Both are optional and the
-wire schema gains an optional `title` property on `navigation-page`; existing
-navigation stacks need no migration.
+`~destination_title` callbacks, plus signal variants for reactive updates. On
+iOS these values become inline native navigation titles for the corresponding
+entries. Inside a macOS
+navigation-form sheet, the sheet header owns the active destination title and
+the extension switches pages directly without a second inner navigation bar;
+outside that presentation macOS keeps the existing navigation-stack chrome.
+Both are optional and the wire schema gains an optional `title` property on
+`navigation-page`; existing navigation stacks need no migration.
 
 ### macOS inset-grouped list geometry
 
