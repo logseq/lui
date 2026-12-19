@@ -19,7 +19,7 @@ elements.
 
 Extension components are interactive by default, preserving the existing
 conservative hit-testing behavior. A purely presentational extension can opt
-out with `~interactive:false` in `Lui_extension.component` and
+out with `Lui_extension.component_with_interactive ~interactive:false` and
 `isInteractive: false` in its Apple registration; it is then treated as
 ordinary row content for this calculation. The default does not change
 extension fingerprints. Noninteractive fingerprints carry an explicit marker,
