@@ -268,12 +268,12 @@ final class LUINodeModel: Identifiable {
         access(keyPath: \.childData)
         return storedChildData.visible
     }
-    /// `children` minus `display: none` children, which leave flow
+    /// Visible children minus `display: none` children, which leave flow
     /// layout entirely — no slot, spacing or grow participation.
     /// Children without a cached layout entry (extension, unmounted)
     /// stay in the flow.
     var flowChildren: [Int] {
-        childData.ordered.filter { !isHiddenFlowChild($0) }
+        childData.visible.filter { !isHiddenFlowChild($0) }
     }
     /// Whether child `id` carries `display: none`; children without a
     /// cached layout entry (extension, unmounted) count as visible.

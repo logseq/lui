@@ -210,6 +210,15 @@ through the padding region instead of being clipped at the inset viewport edge.
 Non-end-pinned and grouped `list` surfaces keep the viewport behavior because
 SwiftUI `List` cannot consume padding inside its scroll content.
 
+### Apple auxiliary children leave flow layout
+
+Apple flow containers now consistently exclude auxiliary children such as
+`context-menu`, `swipe-actions`, section header/footer slots, and tooltips from
+layout spacing. These children still attach their behavior to the host, but they
+no longer create a zero-sized flow slot that contributes row or column gaps.
+Applications that accidentally depended on that extra spacing should express it
+with an explicit spacer instead.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list
