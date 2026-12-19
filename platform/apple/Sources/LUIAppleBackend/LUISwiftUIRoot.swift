@@ -3553,6 +3553,11 @@ private struct LUINavigationFormHeader: View {
                 backend: backend,
                 usesCapsule: true
             )
+            .offset(
+                x: LUINavigationFormSheetPolicy.usesNavigationBackIcon(model.derived.styleClass)
+                    ? LUINavigationFormSheetPolicy.macNavigationBackLeadingOffset
+                    : 0
+            )
         }
     }
 
