@@ -65,7 +65,7 @@ let take_length length path =
 
 type retained_page = { node : int; context : Lui_ui.ui_context }
 
-let navigation_stack ?key ?root_title ?destination_title ~path_signal ~on_path_change ~destination ~root () :
+let navigation_stack ?key ?root_title ?root_title_signal ?destination_title ?destination_title_signal ~path_signal ~on_path_change ~destination ~root () :
     Lui_elements.t =
  Lui_elements.custom (fun outer parent ->
   let apple = Lui_ui.host outer = SwiftUIHost in
@@ -97,7 +97,7 @@ let navigation_stack ?key ?root_title ?destination_title ~path_signal ~on_path_c
   let revision = ref 0 in
   let disposed = ref false in
   let fallback_visible = ref None in
-  let mount_page id ?title content =
+  let mount_page id ?title ?title_signal content =
     let page_context = Lui_ui.child_context context id in
     let page =
       if apple then Lui_ui.extension page_context "navigation-page"
@@ -108,7 +108,12 @@ let navigation_stack ?key ?root_title ?destination_title ~path_signal ~on_path_c
       Lui_ui.extension_property page_context page "entry-id" (StringValue id);
       Option.iter
         (fun title -> Lui_ui.extension_property page_context page "title" (StringValue title))
-        title
+        title;
+      Option.iter
+        (fun signal ->
+          Lui_ui.extension_property_signal page_context page "title"
+            (Signal.map (fun title -> StringValue title) signal))
+        title_signal
     end;
     (* A real wrapper gives even empty roots/destinations a stable child slot. *)
     ignore (Lui_elements.mount page_context ~parent:page (Lui_elements.box ~grow:1. [ content ]));
@@ -117,7 +122,7 @@ let navigation_stack ?key ?root_title ?destination_title ~path_signal ~on_path_c
     Signal.mount page_context.Lui_ui.ui_scope;
     value
   in
-  let root_page = mount_page "root" ?title:root_title root in
+  let root_page = mount_page "root" ?title:root_title ?title_signal:root_title_signal root in
   let release page =
     Signal.dispose_scope page.context.Lui_ui.ui_scope;
     let owns_nodes = !(segment.Lui_runtime.dynamic_segment_active) in
@@ -169,6 +174,7 @@ let navigation_stack ?key ?root_title ?destination_title ~path_signal ~on_path_c
             Hashtbl.add retained entry.id
               (mount_page entry.id
                  ?title:(match destination_title with Some title_of -> title_of entry | None -> None)
+                 ?title_signal:(match destination_title_signal with Some title_of -> title_of entry | None -> None)
                  (destination entry)))
         (Path.entries path);
       if apple then begin

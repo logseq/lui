@@ -3236,11 +3236,12 @@ private struct LUIModalSurfaceContent: View {
                 #if os(macOS)
                 VStack(spacing: 0) {
                     LUINavigationFormHeader(
-                        title: model.text,
+                        model: model,
                         toolbarID: navigationToolbarID,
                         backend: backend
                     )
                     navigationContent
+                        .environment(\.luiNavigationFormOwnsTitle, true)
                         .background(modalBackground)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -3521,12 +3522,15 @@ enum LUINavigationFormSectionPolicy {
 
 #if os(macOS)
 private struct LUINavigationFormHeader: View {
-    let title: String
+    let model: LUINodeModel
     let toolbarID: Int?
     let backend: LUIAppleBackend
 
     var body: some View {
-        ZStack {
+        let _ = model.revision
+        let _ = model.subtreeStamp
+        let title = activeNavigationTitle() ?? model.text
+        return ZStack {
             HStack {
                 if let actionID = actionID(for: .cancellation) {
                     capsuleAction(actionID)
@@ -3543,6 +3547,44 @@ private struct LUINavigationFormHeader: View {
         }
         .frame(height: 48.28)
         .offset(y: 1)
+    }
+
+
+    private func activeNavigationTitle() -> String? {
+        var visited: Set<Int> = []
+        return activeNavigationTitle(in: model.id, visited: &visited, depth: 0)
+    }
+
+    private func activeNavigationTitle(in nodeID: Int, visited: inout Set<Int>, depth: Int) -> String? {
+        guard depth < 64, !visited.contains(nodeID) else { return nil }
+        visited.insert(nodeID)
+        if let extensionNode = backend.extensionModel(id: nodeID) {
+            if extensionNode.identifier == "navigation-stack",
+               let top = (extensionNode.properties["path"]?.stringValue ?? "")
+                   .split(separator: ",").last.map(String.init),
+               let pageID = extensionNode.children.first(where: { childID in
+                   guard let page = backend.extensionModel(id: childID),
+                         page.identifier == "navigation-page"
+                   else { return false }
+                   return page.properties["entry-id"]?.stringValue == top
+               }),
+               let title = backend.extensionModel(id: pageID)?.properties["title"]?.stringValue,
+               !title.isEmpty {
+                return title
+            }
+            for childID in extensionNode.children {
+                if let title = activeNavigationTitle(in: childID, visited: &visited, depth: depth + 1) {
+                    return title
+                }
+            }
+        } else if let node = backend.model(id: nodeID) {
+            for childID in node.children {
+                if let title = activeNavigationTitle(in: childID, visited: &visited, depth: depth + 1) {
+                    return title
+                }
+            }
+        }
+        return nil
     }
 
     @ViewBuilder

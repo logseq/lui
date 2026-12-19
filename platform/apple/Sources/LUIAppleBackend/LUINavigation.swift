@@ -40,13 +40,28 @@ public enum LUINavigation {
     }
 }
 
+enum LUINavigationFormTitleEnvironmentKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var luiNavigationFormOwnsTitle: Bool {
+        get { self[LUINavigationFormTitleEnvironmentKey.self] }
+        set { self[LUINavigationFormTitleEnvironmentKey.self] = newValue }
+    }
+}
 
 private struct LUINavigationPageView: View {
     let context: LUIAppleExtensionViewContext
-
     @ViewBuilder var body: some View {
         if let title = context.property("title")?.wireValue.stringValue {
-            context.content.navigationTitle(title)
+            #if os(iOS)
+            context.content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+            #else
+            context.content
+            #endif
         } else {
             context.content
         }
@@ -111,6 +126,7 @@ private struct LUINavigationSnapshot: Equatable {
 @MainActor
 private struct LUINavigationStackView: View {
     let context: LUIAppleExtensionViewContext
+    @Environment(\.luiNavigationFormOwnsTitle) private var navigationFormOwnsTitle
     @State private var state: LUINavigationState
     @State private var settledRevision: Int?
     #if canImport(UIKit)
@@ -133,10 +149,7 @@ private struct LUINavigationStackView: View {
     }
 
     var body: some View {
-        NavigationStack(path: Binding(get: { state.path }, set: { propose($0) })) {
-            page("root")
-                .navigationDestination(for: String.self) { id in page(id) }
-        }
+        navigationContainer
         .onChange(of: snapshot) { _, next in
             #if canImport(UIKit)
             state.apply(path: next.path, revision: next.revision)
@@ -147,6 +160,29 @@ private struct LUINavigationStackView: View {
                 settle(page: next.path.last ?? "root", revision: next.revision)
             }
             #endif
+        }
+    }
+
+    @ViewBuilder private var navigationContainer: some View {
+        #if os(macOS)
+        if navigationFormOwnsTitle {
+            ZStack {
+                page(state.path.last ?? "root")
+                    .transition(.opacity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            navigationStack
+        }
+        #else
+        navigationStack
+        #endif
+    }
+
+    private var navigationStack: some View {
+        NavigationStack(path: Binding(get: { state.path }, set: { propose($0) })) {
+            page("root")
+                .navigationDestination(for: String.self) { id in page(id) }
         }
     }
 
