@@ -111,8 +111,11 @@ let navigation_stack ?key ?root_title ?root_title_signal ?destination_title ?des
         title;
       Option.iter
         (fun signal ->
-          Lui_ui.extension_property_signal page_context page "title"
-            (Signal.map (fun title -> StringValue title) signal))
+          let title_signal =
+            Signal.own_signal page_context.Lui_ui.ui_scope
+              (Signal.map (fun title -> StringValue title) signal)
+          in
+          Lui_ui.extension_property_signal page_context page "title" title_signal)
         title_signal
     end;
     (* A real wrapper gives even empty roots/destinations a stable child slot. *)
