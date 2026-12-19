@@ -26,14 +26,14 @@ runs:
         # exist and is skipped with a warning.
         # v4: v1-v3 Windows entries cached ~/.opam, which is never the real
         # root — restores there leave an uninitialised opam.
-        key: lui-ocaml-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.epoch.outputs.image }}-5.5.1-${{ inputs.scope }}-${{ hashFiles('*.opam*', 'dune-project') }}
+        key: lui-ocaml-v5-${{ runner.os }}-${{ runner.arch }}-${{ steps.epoch.outputs.image }}-5.5.2-${{ inputs.scope }}-${{ hashFiles('*.opam*', 'dune-project') }}
         # The opam hash makes every dependency change a full miss (~20 min
         # of compiler build on Windows); fall back to the newest switch
         # from this image (then any image) and let the top-up step below
         # close the dependency drift.
         restore-keys: |
-          lui-ocaml-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.epoch.outputs.image }}-5.5.1-${{ inputs.scope }}-
-          lui-ocaml-v4-${{ runner.os }}-${{ runner.arch }}-
+          lui-ocaml-v5-${{ runner.os }}-${{ runner.arch }}-${{ steps.epoch.outputs.image }}-5.5.2-${{ inputs.scope }}-
+          lui-ocaml-v5-${{ runner.os }}-${{ runner.arch }}-
     - name: Activate cached opam
       if: steps.environment.outputs.cache-hit == 'true'
       shell: bash
@@ -51,10 +51,45 @@ runs:
     - uses: ocaml/setup-ocaml@v3
       if: steps.environment.outputs.cache-hit != 'true'
       with:
-        ocaml-compiler: "5.5.1"
+        ocaml-compiler: "5.5.2"
         # The complete environment cache below owns the bootstrap. Avoid a
         # second overlapping root cache and its unconditional opam update.
         cache: false
+    - name: Install pinned opam 2.6.1
+      if: steps.environment.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        # Pin the opam client independently of the runner image and setup-ocaml.
+        mkdir -p _opam/.ci/bin
+        opam_bin=_opam/.ci/bin/opam
+        case "$RUNNER_OS" in
+          Linux)
+            asset=opam-2.6.1-x86_64-linux
+            sha256=b533d393a6967150d6ef41cb3d71e147e93ecbabeb59e921aa412c0ae79ebe3d
+            ;;
+          macOS)
+            asset=opam-2.6.1-arm64-macos
+            sha256=3e7f67bda3ba0bf72f597917b17dc337ed5a1bd48224df8b747bb35ce05c569e
+            ;;
+          Windows)
+            asset=opam-2.6.1-x86_64-windows.exe
+            sha256=2548f0592abfa728432c85ef6d08bf97c295c1859ddca61876e33884336c130c
+            opam_bin=_opam/.ci/bin/opam.exe
+            ;;
+          *) echo "unsupported runner OS for pinned opam: $RUNNER_OS" >&2; exit 1 ;;
+        esac
+        curl -fsSL --retry 2 --max-time 60 \
+          "https://github.com/ocaml/opam/releases/download/2.6.1/$asset" \
+          -o "$opam_bin"
+        if command -v sha256sum >/dev/null 2>&1; then
+          echo "$sha256  $opam_bin" | sha256sum -c -
+        else
+          echo "$sha256  $opam_bin" | shasum -a 256 -c
+        fi
+        chmod +x "$opam_bin"
+        test "$("$PWD/$opam_bin" --version)" = "2.6.1"
+        echo "$GITHUB_WORKSPACE/_opam/.ci/bin" >> "$GITHUB_PATH"
+
     - name: Install locked dependencies
       # Runs even on a cache hit: a partial restore-keys match brings a
       # stale switch whose missing deps must be topped up. On an exact hit
@@ -74,12 +109,14 @@ runs:
         opam install . --deps-only --with-test -y --locked --confirm-level=unsafe-yes
         # Top up dependencies introduced after the lock overlay was written.
         opam install . --deps-only --with-test -y --confirm-level=unsafe-yes
-    - name: Preserve the opam executable
+        # Pin the actual build tools independently of package consumer floors.
+        opam install -y dune.3.24.2 melange.7.0.1-55
+    - name: Verify pinned opam executable
       if: steps.environment.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        mkdir -p _opam/.ci/bin
-        cp -L "$(command -v opam)" _opam/.ci/bin/opam
+        test "$(opam --version)" = "2.6.1"
+        test "$(opam exec -- ocamlc -version)" = "5.5.2"
     - name: Save OCaml environment
       # Stable key (no weekly epoch) so the ~20 min Windows switch stays
       # resident; only base-branch pushes save, PR-scoped copies are never
@@ -97,6 +134,15 @@ runs:
     - name: Export active switch for subprocesses outside the workspace
       shell: bash
       run: echo "OPAMSWITCH=$(opam switch show)" >> "$GITHUB_ENV"
-    - name: Check active compiler
+    - name: Verify pinned OCaml toolchain
       shell: bash
-      run: opam exec -- ocamlc -version
+      run: |
+        test "$(opam --version)" = "2.6.1"
+        test "$(opam exec -- ocamlc -version)" = "5.5.2"
+        if [ "${{ inputs.scope }}" = "dependencies" ]; then
+          test "$(opam exec -- dune --version)" = "3.24.2"
+          case "$(opam exec -- melc --version)" in
+            "Melange 7.0.1-55"*) ;;
+            *) echo "expected Melange 7.0.1-55, found: $(opam exec -- melc --version)" >&2; exit 1 ;;
+          esac
+        fi

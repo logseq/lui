@@ -933,7 +933,7 @@ module Doctor = struct
 
   let common =
     [ { c_name = "ocaml"; c_required = true;
-        c_hint = "opam switch create 5.5.0";
+        c_hint = "opam switch create 5.5.2";
         c_probe = Version_ok ("ocamlc", [ "-version" ], 5, 4, 0) };
       { c_name = "opam switch"; c_required = true;
         c_hint = "run inside `opam exec` or `eval $(opam env)`";

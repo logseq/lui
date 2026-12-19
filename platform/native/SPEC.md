@@ -32,7 +32,7 @@ path and the screenshot path.
 | `platform/native/lui_gpu` | op → instance/batch compiler + `shader.glsl` | pure OCaml, no GL calls |
 | `platform/native/lui_gl` | tgls GL3 renderer consuming lui_gpu output | shader = lui_gpu/shader.glsl verbatim |
 | `platform/native/lui_text` | text engine: shape → runs+metrics, rasterize → atlas | engine-agnostic API; CoreText backend first |
-| `platform/native/lui_flex` | vendored flexbox layout | must build on OCaml 5.5.0 |
+| `platform/native/lui_flex` | vendored flexbox layout | must build on OCaml 5.5.2 |
 | `platform/native/lui_store` | retained mirror of patch_batch | consumes `Lui_protocol.patch_op` |
 | `platform/native/lui_paint` | LUI node → scene ops | standard kinds + extension renderer registry |
 | `platform/native/lui_host` | SDL3 window + event loop + backend glue | implements `Lui_protocol.backend` |
@@ -50,7 +50,7 @@ path and the screenshot path.
 - AGENTS.md: never disable compiler warnings, never `Obj.magic`, never modify
   an existing dune file — creating NEW dune files inside your own new
   directory is required and allowed. Code comments in English.
-- Build with `OPAMSWITCH=5.5.0 opam exec -- dune build`. If a needed opam
+- Build with `OPAMSWITCH=5.5.2 opam exec -- dune build`. If a needed opam
   package is missing: `opam install -y --assume-depexts <pkg>`.
 - Keep ported math byte-faithful (float64 math is fine; GPU packs to
   float32 at the boundary). Do not redesign — port first, optimize later.

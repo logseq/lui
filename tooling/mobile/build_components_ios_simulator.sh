@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-ocaml_version=${LUI_MOBILE_OCAML_VERSION:-5.5.0}
+ocaml_version=${LUI_MOBILE_OCAML_VERSION:-5.5.2}
 deployment_target=${LUI_IOS_DEPLOYMENT_TARGET:-17.0}
 triple="arm64-apple-ios${deployment_target}-simulator"
 opam_root=$(opam var root --safe)

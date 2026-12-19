@@ -7,18 +7,18 @@ work. EDN does not evaluate functions or run business logic.
 
 ## Run
 
-Use the project's OCaml 5.5.0 switch and its `melange-edn-core` pin. The script
+Use the project's OCaml 5.5.2 switch and its `melange-edn-core` pin. The script
 builds the existing `lui.cmxa` target and compiles this example into
 `_build/data-view`; it does not edit dune files or mount a graphical window.
 
 ```sh
-OPAMSWITCH=5.5.0 sh examples/data/run.sh
-OPAMSWITCH=5.5.0 sh examples/data/run.sh --check
-OPAMSWITCH=5.5.0 sh examples/data/run.sh examples/data/scenarios.edn --mount-only
-OPAMSWITCH=5.5.0 sh examples/data/run.sh examples/data/extensions.edn --profile web
-OPAMSWITCH=5.5.0 sh examples/data/run.sh examples/data/extensions.edn --profile ios --mount-only
-OPAMSWITCH=5.5.0 sh examples/data/run.sh examples/data/extensions.edn --profile android --mount-only
-OPAMSWITCH=5.5.0 sh examples/data/run.sh examples/data/extensions.edn --profile web --benchmark 250 --mount-only
+OPAMSWITCH=5.5.2 sh examples/data/run.sh
+OPAMSWITCH=5.5.2 sh examples/data/run.sh --check
+OPAMSWITCH=5.5.2 sh examples/data/run.sh examples/data/scenarios.edn --mount-only
+OPAMSWITCH=5.5.2 sh examples/data/run.sh examples/data/extensions.edn --profile web
+OPAMSWITCH=5.5.2 sh examples/data/run.sh examples/data/extensions.edn --profile ios --mount-only
+OPAMSWITCH=5.5.2 sh examples/data/run.sh examples/data/extensions.edn --profile android --mount-only
+OPAMSWITCH=5.5.2 sh examples/data/run.sh examples/data/extensions.edn --profile web --benchmark 250 --mount-only
 ```
 
 The default todo example scripts input, addition, toggling and reordering over a

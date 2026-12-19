@@ -96,6 +96,15 @@ jobs:
       - uses: ./.github/actions/setup-lui-ocaml
       - name: Install experimental native dependencies
         run: opam install . --deps-only --with-test -y --confirm-level=unsafe-yes
+      - name: Verify pinned OCaml toolchain
+        run: |
+          test "$(opam --version)" = "2.6.1"
+          test "$(opam exec -- ocamlc -version)" = "5.5.2"
+          test "$(opam exec -- dune --version)" = "3.24.2"
+          case "$(opam exec -- melc --version)" in
+            "Melange 7.0.1-55"*) ;;
+            *) echo "expected Melange 7.0.1-55" >&2; exit 1 ;;
+          esac
       - name: Build experimental native backend
         run: opam exec -- dune build platform/native
       - name: Test experimental native backend
@@ -121,10 +130,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/dune
-          key: dune-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          key: dune-${{ runner.os }}-${{ github.job }}-5.5.2-${{ github.sha }}
           restore-keys: |
-            dune-${{ runner.os }}-${{ github.job }}-
-            dune-${{ runner.os }}-
+            dune-${{ runner.os }}-${{ github.job }}-5.5.2-
+            dune-${{ runner.os }}-5.5.2-
       - name: Enable dune cache
         run: |
           echo "DUNE_CACHE=enabled" >> "$GITHUB_ENV"
@@ -163,7 +172,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/dune
-          key: dune-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          key: dune-${{ runner.os }}-${{ github.job }}-5.5.2-${{ github.sha }}
 
   web-tests:
     runs-on: ubuntu-latest
@@ -182,10 +191,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/dune
-          key: dune-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          key: dune-${{ runner.os }}-${{ github.job }}-5.5.2-${{ github.sha }}
           restore-keys: |
-            dune-${{ runner.os }}-${{ github.job }}-
-            dune-${{ runner.os }}-
+            dune-${{ runner.os }}-${{ github.job }}-5.5.2-
+            dune-${{ runner.os }}-5.5.2-
       - name: Enable dune cache
         run: |
           echo "DUNE_CACHE=enabled" >> "$GITHUB_ENV"
@@ -251,7 +260,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/dune
-          key: dune-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          key: dune-${{ runner.os }}-${{ github.job }}-5.5.2-${{ github.sha }}
 
   apple-tests:
     # Package.swift requires swift-tools-version 6.2 (Xcode 26).
@@ -281,7 +290,16 @@ jobs:
         with:
           scope: compiler
       - name: Install portable fixture dependencies
-        run: opam install -y dune ppxlib ocaml-signal melange
+        run: opam install -y dune.3.24.2 ppxlib ocaml-signal melange.7.0.1-55
+      - name: Verify pinned portable fixture toolchain
+        run: |
+          test "$(opam --version)" = "2.6.1"
+          test "$(opam exec -- ocamlc -version)" = "5.5.2"
+          test "$(opam exec -- dune --version)" = "3.24.2"
+          case "$(opam exec -- melc --version)" in
+            "Melange 7.0.1-55"*) ;;
+            *) echo "expected Melange 7.0.1-55" >&2; exit 1 ;;
+          esac
       - name: Build portable OCaml bounded-row application
         run: bash tooling/test/build_bounded_virtual_fixture.sh "$RUNNER_TEMP/lui-bounded-native-fixture"
       - name: Actual OCaml and SwiftUI bounded-row lifecycle

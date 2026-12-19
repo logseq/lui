@@ -111,7 +111,7 @@ root directly). See the Theming section of
 Run native macOS examples with the Apple SwiftUI backend:
 
 ```sh
-OPAMSWITCH=5.5.0 bash examples/todos/macos-appkit/build-app.sh
+OPAMSWITCH=5.5.2 bash examples/todos/macos-appkit/build-app.sh
 open examples/todos/macos-appkit/.build/debug/LUITodos.app
 ```
 
@@ -135,10 +135,32 @@ fields, pickers, lists, overlays, navigation) mirroring the original gallery.
 
 ## Build and test
 
+### Pinned OCaml toolchain
+
+CI and maintained build recipes use one coordinated toolchain for LUI:
+
+- OCaml 5.5.2
+- opam CLI 2.6.1
+- Dune 3.24.2
+- Melange 7.0.1-55 (used by the Web/Melange targets; `dune-project` and `lui.opam` keep their consumer floors)
+
+LUI does not use `js_of_ocaml` in its build, so it is not installed or pinned for this repository. `dune-build-info` and `dune-configurator` are not direct LUI build requirements.
+
+Do not upgrade any of these tools independently. Any version change needs explicit coordinated approval and must update `.github/actions/setup-lui-ocaml/action.yml`, CI cache keys and checks, `tooling/mobile/` bootstrap defaults, documentation, and platform build recipes together, then rerun the dependency install, `dune build`, and test suites. Check the active tools after installing dependencies:
+
+```sh
+test "$(opam --version)" = "2.6.1"
+test "$(opam exec -- ocamlc -version)" = "5.5.2"
+test "$(opam exec -- dune --version)" = "3.24.2"
+opam exec -- melc --version   # must report Melange 7.0.1-55
+```
+
 ```sh
 # the (private) ocaml-signal pin lives in lui.opam.locked (pin-depends);
 # --locked makes opam resolve it without a manual `opam pin`
 opam install . --deps-only --with-test --locked
+# Pin the actual build tools independently of the package consumer floors.
+opam install -y dune.3.24.2 melange.7.0.1-55
 
 dune build @all  # all OCaml application, bridge and portable service targets
 make test        # schema contract tests + dune @runtest

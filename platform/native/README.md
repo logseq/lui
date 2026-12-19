@@ -122,9 +122,13 @@ caret geometry for IMM32 requests. This protocol excludes secure fields;
 ordinary composition and commit messages still follow the existing path.
 
 ```sh
-OPAMSWITCH=5.5.1 opam exec -- dune build platform/native/
-OPAMSWITCH=5.5.1 opam exec -- dune runtest platform/native/ -j 1 --force
+OPAMSWITCH=5.5.2 opam exec -- ocamlc -version
+OPAMSWITCH=5.5.2 opam exec -- dune --version
+OPAMSWITCH=5.5.2 opam exec -- dune build platform/native/
+OPAMSWITCH=5.5.2 opam exec -- dune runtest platform/native/ -j 1 --force
 ```
+
+Use the pinned OCaml 5.5.2 / opam 2.6.1 / Dune 3.24.2 / Melange 7.0.1-55 toolchain described in the root [README](../../README.md#pinned-ocaml-toolchain); do not upgrade these tools independently.
 
 Run tests with one Dune job so frame-budget measurements do not compete with
 other tests or compilation. The CLI scaffold test uses installed libraries,
@@ -141,7 +145,7 @@ raise `Failure`. Tests that need a real device/API are `enabled_if`-gated.
 ## Run the demo
 
 ```sh
-OPAMSWITCH=5.5.1 opam exec -- dune exec platform/native/lui_window/main.exe
+OPAMSWITCH=5.5.2 opam exec -- dune exec platform/native/lui_window/main.exe
 ```
 
 Interactive window with five sections (inputs / controls / lists / overlays /
