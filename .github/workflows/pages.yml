@@ -38,9 +38,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/dune
-          key: dune-${{ runner.os }}-${{ github.job }}-5.5.2-${{ github.sha }}
+          key: dune-${{ runner.os }}-5.5.2-${{ github.job }}-${{ github.sha }}
           restore-keys: |
-            dune-${{ runner.os }}-${{ github.job }}-5.5.2-
+            dune-${{ runner.os }}-5.5.2-${{ github.job }}-
             dune-${{ runner.os }}-5.5.2-
       - name: Enable dune cache
         run: |
@@ -100,5 +100,5 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/dune
-          key: dune-${{ runner.os }}-${{ github.job }}-5.5.2-${{ github.sha }}
+          key: dune-${{ runner.os }}-5.5.2-${{ github.job }}-${{ github.sha }}
 
