@@ -86,6 +86,15 @@ area rather than a spacer row, because macOS clamps spacer rows to its minimum
 row height and would push the first card several points too far down. This is
 a visual default correction; no source or wire migration is required.
 
+### Native list-row switch width
+
+Direct `switch` children of Apple native list rows now stretch across the
+row's allocated width, matching a SwiftUI `Toggle` used as row content: the
+label remains leading and the native switch control moves to the trailing
+edge. macOS grouped section headers also no longer receive an extra 13 pt
+leading offset beyond the grouped content inset. These are rendering
+corrections; the wire contract and source API are unchanged.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list
