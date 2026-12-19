@@ -139,9 +139,11 @@ navigation stacks need no migration.
 ### Borderless Apple menu triggers
 
 Apple `menu`/`menu-trigger` nodes recognize the `borderless` style-class
-token. Simple single-level menus on macOS use a borderless `NSPopUpButton`,
-matching compact form pickers whose trailing value and up/down indicator sit
-directly in the row rather than inside a filled capsule. Other platforms and
+token. Simple single-level menus with a selected item on macOS use a borderless
+`NSPopUpButton`, matching compact form pickers whose trailing value and up/down
+indicator sit directly in the row rather than inside a filled capsule. Menus
+without a selected item keep the original trigger text instead of inventing a
+selection. Other platforms and
 menus containing disabled, nested, empty, or non-item children use the
 platform borderless-button menu chrome. Native menu actions are unchanged;
 applications need no migration unless they opt into the new token.
