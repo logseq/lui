@@ -7515,8 +7515,8 @@ enum LUIListSurfacePolicy {
     static let macGroupedHeaderLeadingInset: CGFloat = 0
     static let macGroupedFirstHeaderHeight: CGFloat = 19.15
     static let macGroupedFirstHeaderCenterOffset: CGFloat = -4.1
-    static let macGroupedSectionHeaderHeight: CGFloat = 44.86
-    static let macGroupedSectionHeaderCenterOffset: CGFloat = 5.8
+    static let macGroupedSectionHeaderHeight: CGFloat = 31.57
+    static let macGroupedSectionHeaderCenterOffset: CGFloat = 0
 
     static func usesTransparentBackground(listStyle: String?) -> Bool {
         listStyle == "plain"
