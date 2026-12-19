@@ -20,22 +20,18 @@ private final class LUIPlainTextNativeField: NSTextField {
 struct LUIPlainTextField: NSViewRepresentable {
     let placeholder: String
     @Binding var text: String
-    @Binding var focus: Bool
     let isEnabled: Bool
     let isReadOnly: Bool
     let onSubmit: () -> Void
 
     @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
         let textBinding: Binding<String>
-        let focusBinding: Binding<Bool>
         let onSubmit: () -> Void
         var mouseMonitor: Any?
         var isEditing = false
-        var lastFocusValue = false
 
-        init(text: Binding<String>, focus: Binding<Bool>, onSubmit: @escaping () -> Void) {
+        init(text: Binding<String>, onSubmit: @escaping () -> Void) {
             textBinding = text
-            focusBinding = focus
             self.onSubmit = onSubmit
         }
 
@@ -66,12 +62,10 @@ struct LUIPlainTextField: NSViewRepresentable {
 
         func controlTextDidBeginEditing(_: Notification) {
             isEditing = true
-            focusBinding.wrappedValue = true
         }
 
         func controlTextDidEndEditing(_: Notification) {
             isEditing = false
-            focusBinding.wrappedValue = false
         }
 
         @objc func submit() {
@@ -80,7 +74,7 @@ struct LUIPlainTextField: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text, focus: $focus, onSubmit: onSubmit)
+        Coordinator(text: $text, onSubmit: onSubmit)
     }
 
     func makeNSView(context: Context) -> NSTextField {
@@ -112,10 +106,6 @@ struct LUIPlainTextField: NSViewRepresentable {
         }
         field.isEditable = !isReadOnly
         field.isEnabled = isEnabled
-        if context.coordinator.lastFocusValue != focus {
-            context.coordinator.lastFocusValue = focus
-            updateFocus(field)
-        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context _: Context) -> CGSize? {
@@ -132,20 +122,6 @@ struct LUIPlainTextField: NSViewRepresentable {
         guard let window = nsView.window else { return }
         if let editor = nsView.currentEditor(), window.firstResponder === editor {
             window.makeFirstResponder(nil)
-        }
-    }
-
-    private func updateFocus(_ field: NSTextField) {
-        DispatchQueue.main.async {
-            guard let window = field.window else { return }
-            let editor = field.currentEditor()
-            let hasFocus = window.firstResponder === field
-                || (editor != nil && window.firstResponder === editor)
-            if focus, !hasFocus {
-                window.makeFirstResponder(field)
-            } else if !focus, hasFocus {
-                window.makeFirstResponder(nil)
-            }
         }
     }
 }
