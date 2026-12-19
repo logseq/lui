@@ -5617,6 +5617,8 @@ private struct LUIListItemView: View {
                 case .button:
                     Button(action: performPrimaryAction) {
                         rowContent
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                             .accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.plain)

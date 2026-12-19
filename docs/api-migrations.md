@@ -103,10 +103,12 @@ surface instead of using the platform's full-width inset rows: sections are inse
 content uses 16-point horizontal and 12-point vertical insets, and row separators
 are inset from the text edge. Native list rows use the ``list_item`` renderer even
 when the child has no entry in the parent's layout metadata, so explicit item sizing
-and press behavior are not routed through the generic container surface. Section
-headers are rendered as regular scrolling rows rather than macOS pinned section
+and press behavior are not routed through the generic container surface. Primary-action
+rows also fill their allocated row bounds before installing their hit shape, so taps in
+the row's vertical padding activate the row instead of only its text-height content.
+Section headers are rendered as regular scrolling rows rather than macOS pinned section
 chrome, matching the macCatalyst behavior. Explicit row padding and explicit row
-background colors still take precedence. This is a visual default correction; no
+background colors still take precedence. This is a visual and hit-target correction; no
 source or wire migration is required.
 
 ### macOS navigation-form sheet chrome
