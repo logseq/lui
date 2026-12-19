@@ -150,6 +150,16 @@ private struct LUINavigationStackView: View {
 
     var body: some View {
         navigationContainer
+        .onAppear {
+            context.backend.registerNavigationBackHandler(nodeID: context.nodeID) {
+                guard !state.path.isEmpty else { return false }
+                propose(Array(state.path.dropLast()))
+                return true
+            }
+        }
+        .onDisappear {
+            context.backend.unregisterNavigationBackHandler(nodeID: context.nodeID)
+        }
         .onChange(of: snapshot) { _, next in
             #if canImport(UIKit)
             state.apply(path: next.path, revision: next.revision)

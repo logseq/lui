@@ -3526,9 +3526,13 @@ private struct LUINavigationFormHeader: View {
     var body: some View {
         let _ = model.revision
         let _ = model.subtreeStamp
-        let title = activeNavigationTitle() ?? model.text
+        let navigation = activeNavigation()
+        let title = navigation?.title ?? model.text
         return ZStack {
             HStack {
+                if let navigation, navigation.canGoBack {
+                    automaticBackAction(stackID: navigation.stackID)
+                }
                 if let actionID = actionID(for: .cancellation) {
                     capsuleAction(actionID)
                 }
@@ -3547,42 +3551,76 @@ private struct LUINavigationFormHeader: View {
     }
 
 
-    private func activeNavigationTitle() -> String? {
-        var visited: Set<Int> = []
-        return activeNavigationTitle(in: model.id, visited: &visited, depth: 0)
+    private struct ActiveNavigation {
+        let stackID: Int
+        let title: String?
+        let canGoBack: Bool
     }
 
-    private func activeNavigationTitle(in nodeID: Int, visited: inout Set<Int>, depth: Int) -> String? {
+    private func activeNavigation() -> ActiveNavigation? {
+        var visited: Set<Int> = []
+        return activeNavigation(in: model.id, visited: &visited, depth: 0)
+    }
+
+    private func activeNavigation(in nodeID: Int, visited: inout Set<Int>, depth: Int) -> ActiveNavigation? {
         guard depth < 64, !visited.contains(nodeID) else { return nil }
         visited.insert(nodeID)
         if let extensionNode = backend.extensionModel(id: nodeID) {
             if extensionNode.identifier == "navigation-stack" {
-                let top = (extensionNode.properties["path"]?.stringValue ?? "")
-                    .split(separator: ",").last.map(String.init) ?? "root"
-                if let pageID = extensionNode.children.first(where: { childID in
+                let entries = (extensionNode.properties["path"]?.stringValue ?? "")
+                    .split(separator: ",").map(String.init)
+                let top = entries.last ?? "root"
+                let pageID = extensionNode.children.first(where: { childID in
                     guard let page = backend.extensionModel(id: childID),
                           page.identifier == "navigation-page"
                     else { return false }
                     return page.properties["entry-id"]?.stringValue == top
-                }),
-                   let title = backend.extensionModel(id: pageID)?.properties["title"]?.stringValue,
-                   !title.isEmpty {
-                    return title
-                }
+                })
+                let title = pageID.flatMap {
+                    backend.extensionModel(id: $0)?.properties["title"]?.stringValue
+                }.flatMap { $0.isEmpty ? nil : $0 }
+                return ActiveNavigation(
+                    stackID: nodeID,
+                    title: title,
+                    canGoBack: !entries.isEmpty
+                )
             }
             for childID in extensionNode.children {
-                if let title = activeNavigationTitle(in: childID, visited: &visited, depth: depth + 1) {
-                    return title
+                if let navigation = activeNavigation(in: childID, visited: &visited, depth: depth + 1) {
+                    return navigation
                 }
             }
         } else if let node = backend.model(id: nodeID) {
             for childID in node.children {
-                if let title = activeNavigationTitle(in: childID, visited: &visited, depth: depth + 1) {
-                    return title
+                if let navigation = activeNavigation(in: childID, visited: &visited, depth: depth + 1) {
+                    return navigation
                 }
             }
         }
         return nil
+    }
+
+    @ViewBuilder
+    private func automaticBackAction(stackID: Int) -> some View {
+        Button {
+            backend.performNavigationBack(nodeID: stackID)
+        } label: {
+            let label = Image(systemName: "chevron.backward")
+                .padding(.horizontal, 9.33)
+                .padding(.vertical, 5.86)
+            if #available(macOS 26.0, *) {
+                label
+                    .modifier(LUIToolbarMenuCapsule(enabled: true))
+                    .contentShape(Capsule())
+            } else {
+                label
+                    .background(.regularMaterial, in: Capsule())
+                    .contentShape(Capsule())
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Back")
+        .accessibilityIdentifier("BackButton")
     }
 
     @ViewBuilder
