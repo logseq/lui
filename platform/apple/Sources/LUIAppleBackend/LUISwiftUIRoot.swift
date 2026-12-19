@@ -3556,18 +3556,19 @@ private struct LUINavigationFormHeader: View {
         guard depth < 64, !visited.contains(nodeID) else { return nil }
         visited.insert(nodeID)
         if let extensionNode = backend.extensionModel(id: nodeID) {
-            if extensionNode.identifier == "navigation-stack",
-               let top = (extensionNode.properties["path"]?.stringValue ?? "")
-                   .split(separator: ",").last.map(String.init),
-               let pageID = extensionNode.children.first(where: { childID in
-                   guard let page = backend.extensionModel(id: childID),
-                         page.identifier == "navigation-page"
-                   else { return false }
-                   return page.properties["entry-id"]?.stringValue == top
-               }),
-               let title = backend.extensionModel(id: pageID)?.properties["title"]?.stringValue,
-               !title.isEmpty {
-                return title
+            if extensionNode.identifier == "navigation-stack" {
+                let top = (extensionNode.properties["path"]?.stringValue ?? "")
+                    .split(separator: ",").last.map(String.init) ?? "root"
+                if let pageID = extensionNode.children.first(where: { childID in
+                    guard let page = backend.extensionModel(id: childID),
+                          page.identifier == "navigation-page"
+                    else { return false }
+                    return page.properties["entry-id"]?.stringValue == top
+                }),
+                   let title = backend.extensionModel(id: pageID)?.properties["title"]?.stringValue,
+                   !title.isEmpty {
+                    return title
+                }
             }
             for childID in extensionNode.children {
                 if let title = activeNavigationTitle(in: childID, visited: &visited, depth: depth + 1) {
