@@ -1,6 +1,7 @@
 package dev.lui
 
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -80,6 +81,7 @@ internal fun LuiVirtualList(backend: LuiBackend, node: LuiNodeLike, id: Long, mo
         ?: node.dataAttributes()["data-item-extent"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
         ?: attributes["data-item-extent"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
         ?: 32.0
+    val rowGap = node.prop("gap")?.intValue ?: 0
     val rows = window?.children.orEmpty()
     val length = attributes["data-virtual-length"]?.toIntOrNull() ?: rows.size
     val initial = remember(identity) { backend.scrollPositions[identity] ?: LuiScrollPosition() }
@@ -157,7 +159,12 @@ internal fun LuiVirtualList(backend: LuiBackend, node: LuiNodeLike, id: Long, mo
         if (visible) sectionTitles.lastOrNull { it.first <= (state.firstVisibleItemIndex - content.before.size).coerceAtLeast(0) }
             ?.second?.let(titleChanged)
     }
-    LazyColumn(modifier = modifier, state = state, userScrollEnabled = visible && LocalLuiScrollingEnabled.current) {
+    LazyColumn(
+        modifier = modifier,
+        state = state,
+        verticalArrangement = Arrangement.spacedBy(rowGap.dp),
+        userScrollEnabled = visible && LocalLuiScrollingEnabled.current,
+    ) {
         content.before.forEach { id -> item(key = "fixed:$id") { LuiNodeView(backend, id) } }
         // Preserve the active editor and its input connection when a split moves it.
         items(count, key = {
