@@ -109,8 +109,8 @@ let event name fields =
   then invalid_arg "duplicate extension event field";
   { extension_event_name = name; extension_event_fields = fields }
 
-let component ?(interactive=true) identifier profiles standard_children child_identifiers
-    properties events =
+let component_with_interactive ~interactive identifier profiles standard_children
+    child_identifiers properties events =
   if not (valid_name identifier) then
     invalid_arg "invalid extension identifier";
   List.iter
@@ -134,6 +134,11 @@ let component ?(interactive=true) identifier profiles standard_children child_id
     extension_properties = properties;
     extension_events = events;
   }
+
+let component identifier profiles standard_children child_identifiers properties
+    events =
+  component_with_interactive ~interactive:true identifier profiles standard_children
+    child_identifiers properties events
 
 let tweak identifier profiles properties =
   component identifier profiles true [] properties []
