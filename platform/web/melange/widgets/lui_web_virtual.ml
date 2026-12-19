@@ -6,10 +6,15 @@ module V = Lui_web_virtualizer
 
 external connected : W.Element.t -> bool = "isConnected" [@@mel.get]
 external pointer_id : Dom.event -> int = "pointerId" [@@mel.get]
+external number : string -> float = "parseFloat" [@@mel]
 
 external next_element : W.Element.t -> W.Element.t Js.Nullable.t
   = "nextElementSibling"
 [@@mel.get]
+
+let css_pixels style name =
+  let value = number (W.CssStyleDeclaration.getPropertyValue name style) in
+  if Float.is_finite value then value else 0.
 
 let install renderer node ~materialize ~unmount =
   if not (Hashtbl.mem renderer.web_virtual_lists node) then begin
@@ -326,9 +331,20 @@ let install renderer node ~materialize ~unmount =
                     and r = W.Element.getBoundingClientRect wrapper in
                     let viewport =
                       float_of_int (W.Element.clientHeight root) in
+                    let padding_top =
+                      match
+                        W.HtmlDocument.defaultView
+                          (W.Document.unsafeAsHtmlDocument renderer.web_document)
+                      with
+                      | None -> 0.
+                      | Some window ->
+                          css_pixels
+                            (W.Window.getComputedStyle root window)
+                            "padding-top"
+                    in
                     let top =
                       W.Element.scrollTop root +. W.DomRect.top r
-                      -. W.DomRect.top bounds
+                      -. W.DomRect.top bounds -. padding_top
                     and height = W.DomRect.height r in
                     let position =
                       match align with
