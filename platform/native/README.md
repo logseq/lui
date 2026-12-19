@@ -122,8 +122,8 @@ caret geometry for IMM32 requests. This protocol excludes secure fields;
 ordinary composition and commit messages still follow the existing path.
 
 ```sh
-OPAMSWITCH=5.5.1 opam exec -- dune build platform/native/
-OPAMSWITCH=5.5.1 opam exec -- dune runtest platform/native/ -j 1 --force
+OPAMSWITCH=5.5.2 opam exec -- dune build platform/native/
+OPAMSWITCH=5.5.2 opam exec -- dune runtest platform/native/ -j 1 --force
 ```
 
 Run tests with one Dune job so frame-budget measurements do not compete with
@@ -141,7 +141,7 @@ raise `Failure`. Tests that need a real device/API are `enabled_if`-gated.
 ## Run the demo
 
 ```sh
-OPAMSWITCH=5.5.1 opam exec -- dune exec platform/native/lui_window/main.exe
+OPAMSWITCH=5.5.2 opam exec -- dune exec platform/native/lui_window/main.exe
 ```
 
 Interactive window with five sections (inputs / controls / lists / overlays /

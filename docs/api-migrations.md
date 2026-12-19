@@ -3797,7 +3797,7 @@ Build the Apple backend through the root Swift package:
 ```sh
 swift build
 # Shared OCaml gallery library for the maintained Apple host:
-opam exec --switch=5.5.0 -- dune build examples/components/native/liblui_components.dylib
+opam exec --switch=5.5.2 -- dune build examples/components/native/liblui_components.dylib
 LUI_COMPONENTS_NATIVE_LINK_INPUTS="$PWD/_build/default/examples/components/native/liblui_components.dylib" \
   swift build --package-path examples/components/ios-swiftui --product LUIComponentsApp
 ```
@@ -4084,7 +4084,7 @@ with code `3`. `--unchecked` skips the check. `node tooling/lui_build_receipt.mj
 check --artifact PATH` runs the check alone.
 
 ```sh
-OPAMSWITCH=5.5.0 bash examples/todos/macos-appkit/build-app.sh
+OPAMSWITCH=5.5.2 bash examples/todos/macos-appkit/build-app.sh
 LUI_AGENT_LISTEN=127.0.0.1:49380 examples/todos/macos-appkit/.build/debug/LUITodos.app/Contents/MacOS/LUITodos &
 node tooling/lui_agent.mjs --tcp 127.0.0.1:49380 --artifact examples/todos/macos-appkit/.build/debug/LUITodos.app \
   'hello' 'tree'

@@ -183,7 +183,7 @@ the Dismiss binding. Clicking the panel title bar does nothing.
 - `examples/<demo>/macos-appkit/build-app.sh` runs `opam exec -- dune build` on
   the AMBIENT opam switch. If the ambient switch lacks LUI's deps (ocaml-signal
   etc.), prefix the whole script with the right switch:
-      OPAMSWITCH=5.5.0 sh examples/todos/macos-appkit/build-app.sh
+      OPAMSWITCH=5.5.2 sh examples/todos/macos-appkit/build-app.sh
   (`opam exec` honors the OPAMSWITCH env var, so it propagates into the script.)
 - PRE-EXISTING build failure: the demos' `main.swift` `switch event` over
   `backend.onEvent` is not exhaustive — newer `LUIEvent` cases

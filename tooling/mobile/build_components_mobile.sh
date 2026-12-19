@@ -10,7 +10,7 @@ case "${LUI_ANDROID_ABI:-arm64-v8a}" in
   x86_64) target_arch=x86_64 ;;
   *) printf 'Unsupported Android ABI: %s\n' "$LUI_ANDROID_ABI" >&2; exit 1 ;;
 esac
-export LG_ANDROID_OCAML_PREFIX=${LG_ANDROID_OCAML_PREFIX:-$toolchain_root/ocaml-${LUI_MOBILE_OCAML_VERSION:-5.5.0}/targets/$target_arch-linux-android${LUI_ANDROID_API_LEVEL:-21}}
+export LG_ANDROID_OCAML_PREFIX=${LG_ANDROID_OCAML_PREFIX:-$toolchain_root/ocaml-${LUI_MOBILE_OCAML_VERSION:-5.5.2}/targets/$target_arch-linux-android${LUI_ANDROID_API_LEVEL:-21}}
 
 "$repo_root/tooling/mobile/build_components_ios_simulator.sh"
 "$repo_root/tooling/mobile/build_components_android.sh"
