@@ -71,6 +71,8 @@ runs:
           sudo apt-get update -qq
           sudo apt-get install -y libpango1.0-dev libfontconfig1-dev
         fi
+        # Keep Dune 3.24.2 pinned for the unlocked dependency install and builds.
+        opam pin add --no-action --yes dune 3.24.2
         opam install . --deps-only --with-test -y --locked --confirm-level=unsafe-yes
         # Top up dependencies introduced after the lock overlay was written.
         opam install . --deps-only --with-test -y --confirm-level=unsafe-yes
