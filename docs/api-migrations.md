@@ -136,6 +136,16 @@ the themed native navigation control. Both title callbacks are optional and the
 wire schema gains an optional `title` property on `navigation-page`; existing
 navigation stacks need no migration.
 
+### Borderless Apple menu triggers
+
+Apple `menu`/`menu-trigger` nodes recognize the `borderless` style-class
+token. Simple single-level menus on macOS use a borderless `NSPopUpButton`,
+matching compact form pickers whose trailing value and up/down indicator sit
+directly in the row rather than inside a filled capsule. Other platforms and
+menus containing disabled, nested, empty, or non-item children use the
+platform borderless-button menu chrome. Native menu actions are unchanged;
+applications need no migration unless they opt into the new token.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list

@@ -5501,6 +5501,7 @@ private struct LUIMenuTriggerView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
     @Environment(\.luiInHoistedToolbar) private var inHoistedToolbar
+    @Environment(\.luiSemanticColors) private var semanticColors
 
     private var menu: LUINodeModel? {
         model.children
@@ -5522,6 +5523,10 @@ private struct LUIMenuTriggerView: View {
     /// 12pt side padding inside the hit region.
     private var capsuleCell: Bool {
         model.derived.styleClassTokens.contains("capsule")
+    }
+
+    private var borderlessTrigger: Bool {
+        model.derived.styleClassTokens.contains("borderless")
     }
 
     private var iconOnly: Bool {
@@ -5561,12 +5566,71 @@ private struct LUIMenuTriggerView: View {
             // The toolbar owns the glass capsule; keep the native Menu's
             // button label at its declared size inside that capsule.
             menuControl.menuStyle(.button).buttonStyle(.plain)
+        } else if borderlessTrigger {
+            borderlessControl
         } else {
             menuControl
         }
         #else
-        menuControl
+        if borderlessTrigger {
+            borderlessControl
+        } else {
+            menuControl
+        }
         #endif
+    }
+
+    @ViewBuilder
+    private var borderlessControl: some View {
+        if let menu, let items = nativePickerItems(in: menu) {
+            #if os(macOS)
+            LUIBorderlessPopupButton(
+                items: items,
+                enabled: model.isEnabled,
+                foreground: borderlessForeground,
+                accessibilityLabel: spokenLabel,
+                accessibilityIdentifier: model.property(.accessibilityIdentifier)?.stringValue,
+                onSelect: { try? backend.performPress(node: $0) }
+            )
+            .fixedSize()
+            .offset(x: 3.5)
+            #else
+            menuControl.menuStyle(.borderlessButton)
+            #endif
+        } else {
+            menuControl.menuStyle(.borderlessButton)
+        }
+    }
+
+    private var borderlessForeground: Color {
+        let name = LUIThemeColorPolicy.menuItemForegroundName(
+            explicit: model.property(.foreground)?.stringValue,
+            destructive: model.buttonVariant == "destructive"
+        )
+        return LUIThemeColorResolver.color(
+            name,
+            semanticColors: semanticColors,
+            foreground: true
+        ) ?? .primary
+    }
+
+    struct NativePickerItem: Identifiable {
+        let id: Int
+        let text: String
+        let selected: Bool
+    }
+
+    private func nativePickerItems(in menu: LUINodeModel) -> [NativePickerItem]? {
+        var items: [NativePickerItem] = []
+        for childID in menu.children {
+            guard let item = backend.model(id: childID),
+                  item.kind == .menuItem,
+                  item.isEnabled,
+                  !item.text.isEmpty
+            else { return nil }
+            items.append(NativePickerItem(id: childID, text: item.text, selected: item.isSelected))
+        }
+        return items.isEmpty ? nil : items
     }
 
     private var menuControl: some View {
@@ -5637,6 +5701,75 @@ private struct LUIMenuTriggerView: View {
         )
     }
 }
+
+#if os(macOS)
+private struct LUIBorderlessPopupButton: NSViewRepresentable {
+    let items: [LUIMenuTriggerView.NativePickerItem]
+    let enabled: Bool
+    let foreground: Color
+    let accessibilityLabel: String
+    let accessibilityIdentifier: String?
+    let onSelect: (Int) -> Void
+
+    func makeNSView(context: Context) -> LUIBorderlessPopupControl {
+        let control = LUIBorderlessPopupControl(frame: .zero)
+        control.onSelect = onSelect
+        configure(control)
+        return control
+    }
+
+    func updateNSView(_ control: LUIBorderlessPopupControl, context: Context) {
+        control.onSelect = onSelect
+        configure(control)
+    }
+
+    private func configure(_ control: LUIBorderlessPopupControl) {
+        control.isBordered = false
+        control.isEnabled = enabled
+        control.font = .systemFont(ofSize: NSFont.systemFontSize)
+        control.contentTintColor = NSColor(foreground)
+        control.setAccessibilityLabel(accessibilityLabel)
+        control.setAccessibilityIdentifier(accessibilityIdentifier)
+        control.configure(items: items)
+    }
+}
+
+private final class LUIBorderlessPopupControl: NSPopUpButton {
+    var onSelect: ((Int) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect, pullsDown: false)
+        target = self
+        action = #selector(handleSelection(_:))
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        target = self
+        action = #selector(handleSelection(_:))
+    }
+
+    func configure(items: [LUIMenuTriggerView.NativePickerItem]) {
+        removeAllItems()
+        for item in items {
+            addItem(withTitle: item.text)
+            guard let menuItem = itemArray.last else { continue }
+            menuItem.representedObject = NSNumber(value: item.id)
+            menuItem.state = item.selected ? .on : .off
+            if item.selected {
+                select(menuItem)
+            }
+        }
+    }
+
+    @objc private func handleSelection(_ sender: NSPopUpButton) {
+        guard let selected = sender.selectedItem,
+              let id = (selected.representedObject as? NSNumber)?.intValue
+        else { return }
+        onSelect?(id)
+    }
+}
+#endif
 
 private struct LUIMenuItemForegroundModifier: ViewModifier {
     let model: LUINodeModel
