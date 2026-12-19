@@ -968,6 +968,7 @@ public final class LUIAppleBackend {
     private var dropdownNodeIDs: Set<Int> = []
     private var eventDeferralDepth = 0
     private var deferredEvents: [(event: LUIEvent, isCurrent: (() -> Bool)?)] = []
+    private var navigationBackHandlers: [Int: () -> Bool] = [:]
     private var interactionLockedDrawers: Set<Int> = []
     private var images: [Int: CGImage] = [:]
     private var mediaSurfaces: [Int: CGImage] = [:]
@@ -1082,6 +1083,19 @@ public final class LUIAppleBackend {
             parent = models[ancestor]?.parent ?? extensionModels[ancestor]?.parent
         }
         return true
+    }
+
+    func registerNavigationBackHandler(nodeID: Int, handler: @escaping () -> Bool) {
+        navigationBackHandlers[nodeID] = handler
+    }
+
+    func unregisterNavigationBackHandler(nodeID: Int) {
+        navigationBackHandlers.removeValue(forKey: nodeID)
+    }
+
+    @discardableResult
+    func performNavigationBack(nodeID: Int) -> Bool {
+        navigationBackHandlers[nodeID]?() ?? false
     }
 
     func extensionModel(id: Int) -> LUIExtensionNodeModel? {
