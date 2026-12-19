@@ -1,5 +1,12 @@
 # LUI API migration guide
 
+### macOS headerless grouped-section spacing
+
+On macOS, explicit headerless ``list_section`` groups in an inset-grouped list
+now reserve the same 27-point inter-group separation as macCatalyst grouped
+lists instead of drawing adjacent cards with no gap. This is a visual default
+correction; no source or wire migration is required.
+
 ### macOS inset-grouped list geometry
 
 On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list
