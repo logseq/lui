@@ -287,7 +287,7 @@ jobs:
           # by name, or the solver reports the package as missing.
           opam pin add --no-action --yes ocaml-signal.0.1.0 \
             git+https://github.com/logseq/ocaml-signal.git#02e18cdc5e0ad672aa223f638eaa3ba52fc9421e
-          opam install -y dune.3.24.2 ppxlib ocaml-signal melange.7.0.1-55
+          opam install -y dune.3.24.2 ppxlib ocamlfind ocaml-signal melange.7.0.1-55
       - name: Build portable OCaml bounded-row application
         run: bash tooling/test/build_bounded_virtual_fixture.sh "$RUNNER_TEMP/lui-bounded-native-fixture"
       - name: Actual OCaml and SwiftUI bounded-row lifecycle
