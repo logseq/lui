@@ -21,6 +21,11 @@ external waapi_cancel : waapi_animation -> unit = "cancel" [@@mel.send]
 
 external waapi_play_state : waapi_animation -> string = "playState" [@@mel.get]
 
+(* finished-playback callback: cancel() never fires it, so retargeted
+   playbacks do not double-measure — only the slide that truly settles does *)
+external set_waapi_onfinish : waapi_animation -> (unit -> unit) -> unit = "onfinish"
+[@@mel.set]
+
 type flip_state
 
 external make_flip_state : animation:waapi_animation -> x:float -> y:float ->
@@ -216,7 +221,13 @@ let playback_flip renderer befores =
           let animation = waapi_animate element keyframes options in
           let dist = Float.sqrt ((ox *. ox) +. (oy *. oy)) in
           set_own_flip element
-            (make_flip_state ~animation ~x:x1 ~y:y1 ~ms ~dist)
+            (make_flip_state ~animation ~x:x1 ~y:y1 ~ms ~dist);
+          (* translations are invisible to ResizeObserver and a batch-end
+             sample mid-flight reads the transform-shifted rect — measure
+             again when the slide truly finishes. A timer would risk firing
+             early because the browser can start playback a frame late *)
+          set_waapi_onfinish animation (fun () ->
+              Lui_web_events.schedule_frames renderer)
         end)
       entries
   end
@@ -776,7 +787,10 @@ let apply_set_prop renderer effects node property value =
                    match Nodes.retag renderer node tag with
                    | Some next ->
                        cleanup_node renderer node;
-                       Lui_web_events.attach_events renderer node kind next
+                       Lui_web_events.attach_events renderer node kind next;
+                       (* retagging drops the frame observer with the old
+                          element — re-establish reporting on the new one *)
+                       Lui_web_events.update_frame renderer node next
                    | None -> ())
                | _ -> ())
            | _ ->
@@ -807,7 +821,8 @@ let apply_remove_prop renderer effects node property =
                 match Nodes.retag renderer node (Nodes.simple_node_tag kind) with
                 | Some next ->
                     cleanup_node renderer node;
-                    Lui_web_events.attach_events renderer node kind next
+                    Lui_web_events.attach_events renderer node kind next;
+                    Lui_web_events.update_frame renderer node next
                 | None -> ())
             | _ ->
                 Lui_web_props.remove_property renderer (queue_split effects)

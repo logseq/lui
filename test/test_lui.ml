@@ -3496,7 +3496,8 @@ let test_property_matrix_sync () =
                 property = Lui_protocol.AccessibilityIdentifier
                 || (kind <> Lui_protocol.Root
                     && List.mem property Lui_protocol.[AlignmentValue; PopupX; PopupY; Layer; ClampToOverlay;
-                        PositionEasing; PositionDuration; SpringResponse; SpringDamping; PointerDownEnabled])
+                        PositionEasing; PositionDuration; SpringResponse; SpringDamping; PointerDownEnabled;
+                        FrameEnabled])
                 || List.mem property allowed
               in
               Alcotest.(check bool)

@@ -100,7 +100,9 @@ private final class LUIAppleBridge {
                 let payload: [String: Any] = ["x": x, "y": y, "width": width, "height": height]
                 guard let data = try? JSONSerialization.data(withJSONObject: payload),
                       let json = String(data: data, encoding: .utf8) else { return }
-                json.withCString { callback(22, Self.nodeArg(node), $0) }
+                // Event code 26: 22 is focusWithinChanged — reusing it decoded
+                // frame reports as focus updates downstream.
+                json.withCString { callback(26, Self.nodeArg(node), $0) }
             case let .scrollCompleted(node, token, outcome):
                 let payload: [String: Any] = [
                     "token": token,

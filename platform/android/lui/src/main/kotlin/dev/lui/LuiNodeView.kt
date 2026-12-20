@@ -283,6 +283,7 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
                 offset = with(LocalDensity.current) { DpOffset(anchor.x.toDp(), 0.dp) },
                 backend = backend,
                 menu = menu,
+                menuId = contextMenuId,
                 onSelect = { contextMenuOpen = false },
             )
         }
@@ -1283,6 +1284,7 @@ private fun LuiStackLike(
                 onDismissRequest = { backend.emit(LuiEvent.Dismiss(menuId)) },
                 backend = backend,
                 menu = menu,
+                menuId = menuId,
                 onSelect = { backend.emit(LuiEvent.Dismiss(menuId)) },
                 preserveInputFocus = visible.any { backend.node(it)?.kind == LuiNodeKind.combobox },
             )
@@ -1801,6 +1803,7 @@ private fun LuiSelect(backend: LuiBackend, node: LuiNodeLike, id: Long, modifier
 private fun LuiMenuPopup(
     backend: LuiBackend,
     menu: LuiNodeLike,
+    menuId: Long,
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     onSelect: () -> Unit,
@@ -1821,7 +1824,9 @@ private fun LuiMenuPopup(
     ) {
         DropdownMenuGroup(
             shapes = MenuDefaults.groupShapes(),
-            modifier = Modifier.verticalScroll(rememberScrollState()),
+            modifier = Modifier
+                .luiFrameReport(backend, menu, menuId)
+                .verticalScroll(rememberScrollState()),
         ) {
             LuiVirtualPortalLifetime()
             menu.children.forEachIndexedNode { index, childId ->
@@ -1923,6 +1928,7 @@ private fun LuiMenuItem(
                     onDismissRequest = { submenuOpen = false },
                     backend = backend,
                     menu = submenu,
+                    menuId = submenuId,
                     anchorPosition = MenuAnchorPosition.End,
                     onSelect = {
                         submenuOpen = false
@@ -2033,6 +2039,8 @@ private fun LuiMenuTrigger(backend: LuiBackend, node: LuiNodeLike, id: Long, mod
                 },
                 backend = backend,
                 menu = menu,
+                // non-null: the menu only exists when menuId does
+                menuId = menuId!!,
                 onSelect = { open = false },
             )
         }
@@ -2730,7 +2738,7 @@ private fun LuiModalSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
             val iconId = node.children.firstOrNull { backend.node(it)?.kind == LuiNodeKind.icon }
             val body = node.children.filter { it != iconId && backend.node(it)?.kind != LuiNodeKind.button }
             AlertDialog(
-                modifier = Modifier.luiChrome(node),
+                modifier = Modifier.luiFrameReport(backend, node, id).luiChrome(node),
                 onDismissRequest = onDismiss,
                 icon = if (iconId == null) null else { { LuiNodeView(backend, iconId) } },
                 title = if (node.text().isEmpty()) null else { { Text(node.text()) } },
@@ -2766,7 +2774,7 @@ private fun LuiModalSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
             )
             val scope = rememberCoroutineScope()
             ModalBottomSheet(
-                modifier = Modifier.luiChrome(node),
+                modifier = Modifier.luiFrameReport(backend, node, id).luiChrome(node),
                 onDismissRequest = onDismiss,
                 sheetState = sheetState,
                 properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),

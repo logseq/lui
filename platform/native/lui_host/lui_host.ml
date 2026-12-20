@@ -880,10 +880,13 @@ let tick h ~now =
       else begin
         let progress = min 1. ((now -. fa.fstarted) /. fa.fduration) in
         if progress >= 1. then begin
-          (* completing an animation must still paint one last frame:
-             without it the final decayed offset would stay frozen on
-             screen — no further frame is ever requested once the table
-             empties *)
+          (* completing an animation must still paint one last frame at the
+             settled position: the last painted frame carries a decayed
+             offset, and the node's layout position never changes, so
+             without re-emitting it the residual offset would stay frozen
+             on screen — and diverge from the hit-test mirror, which reads
+             the true layout position. *)
+          Hashtbl.replace h.moved_hints id ();
           completed := true;
           None
         end
