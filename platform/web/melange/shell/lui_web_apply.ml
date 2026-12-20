@@ -11,6 +11,125 @@ module Ext = Lui_web_extensions
 external element_is_connected : W.Element.t -> bool = "isConnected"
   [@@mel.get]
 
+(* Web Animations API for FLIP playback. *)
+type waapi_animation
+
+external waapi_animate : W.Element.t -> 'a -> 'b -> waapi_animation = "animate"
+  [@@mel.send]
+
+(* FLIP layout animation, mirroring the native host's contract: an element
+   opts in by naming [layout] in its transition prop ("layout 180ms
+   ease-out"). When a structurally relevant batch lands, eligible elements
+   whose position changed play the delta back to zero through the Web
+   Animations API. [layout] is not a CSS property, so the browser ignores
+   the segment in the stylesheet while this backend reads it as the
+   opt-in. *)
+let parse_layout_segment spec =
+  let parse_time_ms tok =
+    let len = String.length tok in
+    if len > 2 && String.sub tok (len - 2) 2 = "ms" then
+      Float.of_string_opt (String.sub tok 0 (len - 2))
+    else if len > 1 && String.sub tok (len - 1) 1 = "s" then
+      Option.map (fun s -> s *. 1000.) (Float.of_string_opt (String.sub tok 0 (len - 1)))
+    else None
+  in
+  List.find_map (fun seg ->
+    let tokens = List.filter (fun t -> t <> "")
+      (String.split_on_char ' ' (String.trim seg)) in
+    match tokens with
+    | "layout" :: rest -> (
+        match List.filter_map parse_time_ms rest with
+        | duration :: _ when duration > 0. ->
+            let easing =
+              if List.exists (fun t -> t = "linear") rest then "linear"
+              else "ease-in-out"
+            in
+            Some (duration, easing)
+        | _ -> None)
+    | _ -> None)
+    (String.split_on_char ',' spec)
+
+let flip_befores_of_store renderer =
+  let befores = ref [] in
+  Node_table.iter
+    (fun node current ->
+      match Property_map.find_opt Transition current.retained_properties with
+      | Some (StringValue spec) -> (
+          match parse_layout_segment spec with
+          | Some (ms, easing) ->
+              let element = Lazy.force current.platform_node in
+              if element_is_connected element then begin
+                let rect = W.Element.getBoundingClientRect element in
+                befores :=
+                  (node, element, W.DomRect.left rect, W.DomRect.top rect, ms, easing)
+                  :: !befores
+              end
+          | None -> ())
+      | _ -> ())
+    renderer.web_store.retained_nodes;
+  !befores
+
+let playback_flip renderer befores =
+  (* raw absolute displacement per eligible node *)
+  let raw = Hashtbl.create 8 in
+  let entries =
+    List.filter_map
+      (fun (node, element, x0, y0, ms, easing) ->
+        if element_is_connected element then begin
+          let rect = W.Element.getBoundingClientRect element in
+          let dx = x0 -. W.DomRect.left rect in
+          let dy = y0 -. W.DomRect.top rect in
+          if Float.abs dx > 0.5 || Float.abs dy > 0.5 then begin
+            Hashtbl.replace raw node (dx, dy);
+            Some (node, element, dx, dy, ms, easing)
+          end
+          else None
+        end
+        else None)
+      befores
+  in
+  if entries <> [] then begin
+    (* DOM transforms compose down the tree, so each element animates only
+       the delta not already carried by its nearest animated ancestor:
+       raw minus the ancestor's raw, telescoping back to the absolute
+       displacement the measurement saw. *)
+    let nearest_animated node =
+      let rec walk id =
+        match Store.node renderer.web_store id with
+        | Some current -> (
+            match current.retained_parent with
+            | Some pid when Hashtbl.mem raw pid -> Some pid
+            | Some pid -> walk pid
+            | None -> None)
+        | None -> None
+      in
+      walk node
+    in
+    List.iter
+      (fun (node, element, dx, dy, ms, easing) ->
+        let pdx, pdy =
+          match nearest_animated node with
+          | Some pid -> Hashtbl.find raw pid
+          | None -> 0., 0.
+        in
+        let ox = dx -. pdx and oy = dy -. pdy in
+        if Float.abs ox > 0.5 || Float.abs oy > 0.5 then begin
+          let transform_from =
+            Printf.sprintf "translate(%spx, %spx)" (Js.Float.toString ox)
+              (Js.Float.toString oy)
+          in
+          let keyframes =
+            [%mel.obj { transform = [| transform_from; "translate(0px, 0px)" |] }]
+          in
+          let options =
+            [%mel.obj
+              { duration = ms; easing; composite = "replace" }]
+          in
+          ignore (waapi_animate element keyframes options)
+        end)
+      entries
+  end
+
 let prev_node previous_nodes node_id = previous_nodes node_id
 
 let prev_kind_is previous_nodes node_id expected =
@@ -985,6 +1104,17 @@ let apply_dom_batch renderer previous_nodes batch =
   let visible node =
     visible_in_virtual renderer previous_nodes visibility node
   in
+  let moves_children =
+    List.exists
+      (fun operation ->
+        match operation with
+        | InsertChild _ | RemoveChild _ | MoveChild _ | DetachSubtree _ -> true
+        | _ -> false)
+      batch.ops
+  in
+  let flip_befores =
+    if moves_children then flip_befores_of_store renderer else []
+  in
   List.iter
     (fun operation ->
        mirror operation;
@@ -999,6 +1129,7 @@ let apply_dom_batch renderer previous_nodes batch =
          invalid_arg
            (Printf.sprintf "op %s: %s" (Lui_wire.encode_op operation) msg))
     batch.ops;
+  if flip_befores <> [] then playback_flip renderer flip_befores;
   (* Parent-scoped widget refreshes recorded during the ops loop run once
      per parent here instead of once per op. *)
   run_effects renderer effects;
