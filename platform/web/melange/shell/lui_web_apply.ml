@@ -21,6 +21,11 @@ external waapi_cancel : waapi_animation -> unit = "cancel" [@@mel.send]
 
 external waapi_play_state : waapi_animation -> string = "playState" [@@mel.get]
 
+(* finished-playback callback: cancel() never fires it, so retargeted
+   playbacks do not double-measure — only the slide that truly settles does *)
+external set_waapi_onfinish : waapi_animation -> (unit -> unit) -> unit = "onfinish"
+[@@mel.set]
+
 type flip_state
 
 external make_flip_state : animation:waapi_animation -> x:float -> y:float ->
@@ -179,7 +184,6 @@ let playback_flip renderer befores =
       in
       walk node
     in
-    let max_ms = ref 0. in
     List.iter
       (fun (node, element, dx, dy, ms, easing, x1, y1) ->
         let pdx, pdy =
@@ -218,13 +222,14 @@ let playback_flip renderer befores =
           let dist = Float.sqrt ((ox *. ox) +. (oy *. oy)) in
           set_own_flip element
             (make_flip_state ~animation ~x:x1 ~y:y1 ~ms ~dist);
-          max_ms := Float.max !max_ms ms
+          (* translations are invisible to ResizeObserver and a batch-end
+             sample mid-flight reads the transform-shifted rect — measure
+             again when the slide truly finishes. A timer would risk firing
+             early because the browser can start playback a frame late *)
+          set_waapi_onfinish animation (fun () ->
+              Lui_web_events.schedule_frames renderer)
         end)
-      entries;
-    if !max_ms > 0. then
-      (* transforms are invisible to ResizeObserver and the batch-end pass
-         samples mid-flight — re-measure once the longest slide settles *)
-      Lui_web_events.schedule_frames ~after:(!max_ms +. 16.) renderer
+      entries
   end
 
 let prev_node previous_nodes node_id = previous_nodes node_id
