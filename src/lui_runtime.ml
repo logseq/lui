@@ -971,7 +971,7 @@ let keyed_children children reload_keys =
        match Hashtbl.find_opt reload_keys child with
        | Some key ->
          if Hashtbl.mem result key then
-           invalid_arg "duplicate reload key among siblings";
+           invalid_arg ("duplicate reload key among siblings: " ^ key);
          Hashtbl.replace result key child;
          result
        | None -> result)
