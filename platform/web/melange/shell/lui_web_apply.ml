@@ -17,6 +17,14 @@ type waapi_animation
 external waapi_animate : W.Element.t -> 'a -> 'b -> waapi_animation = "animate"
   [@@mel.send]
 
+external waapi_cancel : waapi_animation -> unit = "cancel" [@@mel.send]
+
+external set_own_flip : W.Element.t -> waapi_animation -> unit = "__luiFlip"
+  [@@mel.set]
+
+external own_flip : W.Element.t -> waapi_animation option = "__luiFlip"
+  [@@mel.get] [@@mel.return nullable]
+
 (* FLIP layout animation, mirroring the native host's contract: an element
    opts in by naming [layout] in its transition prop ("layout 180ms
    ease-out"). When a structurally relevant batch lands, eligible elements
@@ -24,6 +32,25 @@ external waapi_animate : W.Element.t -> 'a -> 'b -> waapi_animation = "animate"
    Animations API. [layout] is not a CSS property, so the browser ignores
    the segment in the stylesheet while this backend reads it as the
    opt-in. *)
+(* Transition segments split on top-level commas only: a cubic-bezier
+   easing carries commas inside its parentheses and must survive as one
+   token for the browser to accept it. *)
+let split_transition_segments spec =
+  let len = String.length spec in
+  let rec scan index depth start acc =
+    if index >= len then
+      List.rev (String.sub spec start (len - start) :: acc)
+    else
+      match spec.[index] with
+      | '(' -> scan (index + 1) (depth + 1) start acc
+      | ')' -> scan (index + 1) (max 0 (depth - 1)) start acc
+      | ',' when depth = 0 ->
+          scan (index + 1) depth (index + 1)
+            (String.sub spec start (index - start) :: acc)
+      | _ -> scan (index + 1) depth start acc
+  in
+  scan 0 0 0 []
+
 let parse_layout_segment spec =
   let parse_time_ms tok =
     let len = String.length tok in
@@ -54,7 +81,7 @@ let parse_layout_segment spec =
             Some (duration, easing)
         | _ -> None)
     | _ -> None)
-    (String.split_on_char ',' spec)
+    (split_transition_segments spec)
 
 let flip_befores_of_store renderer =
   let befores = ref [] in
@@ -79,6 +106,19 @@ let flip_befores_of_store renderer =
 let playback_flip renderer befores =
   (* raw absolute displacement per eligible node *)
   let raw = Hashtbl.create 8 in
+  (* Retargeting: a reorder landing mid-animation must continue from the
+     visible position, not jump. The before measurement already reads the
+     displaced rect (getBoundingClientRect includes transforms); cancel our
+     own in-flight playback here so the after measurement reads the final
+     layout position, then the new animation spans the true remaining
+     delta. No frame paints between cancel and the replacement animate
+     within this task. *)
+  List.iter
+    (fun (_node, element, _x0, _y0, _ms, _easing) ->
+      match own_flip element with
+      | Some running -> waapi_cancel running
+      | None -> ())
+    befores;
   let entries =
     List.filter_map
       (fun (node, element, x0, y0, ms, easing) ->
@@ -132,7 +172,8 @@ let playback_flip renderer befores =
             [%mel.obj
               { duration = ms; easing; composite = "replace" }]
           in
-          ignore (waapi_animate element keyframes options)
+          let animation = waapi_animate element keyframes options in
+          set_own_flip element animation
         end)
       entries
   end
