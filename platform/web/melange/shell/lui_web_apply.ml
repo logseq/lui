@@ -19,10 +19,21 @@ external waapi_animate : W.Element.t -> 'a -> 'b -> waapi_animation = "animate"
 
 external waapi_cancel : waapi_animation -> unit = "cancel" [@@mel.send]
 
-external set_own_flip : W.Element.t -> waapi_animation -> unit = "__luiFlip"
+type flip_state
+
+external make_flip_state : animation:waapi_animation -> x:float -> y:float ->
+  ms:float -> dist:float -> flip_state = "" [@@mel.obj]
+
+external fs_animation : flip_state -> waapi_animation = "animation" [@@mel.get]
+external fs_x : flip_state -> float = "x" [@@mel.get]
+external fs_y : flip_state -> float = "y" [@@mel.get]
+external fs_ms : flip_state -> float = "ms" [@@mel.get]
+external fs_dist : flip_state -> float = "dist" [@@mel.get]
+
+external set_own_flip : W.Element.t -> flip_state -> unit = "__luiFlip"
   [@@mel.set]
 
-external own_flip : W.Element.t -> waapi_animation option = "__luiFlip"
+external own_flip : W.Element.t -> flip_state option = "__luiFlip"
   [@@mel.get] [@@mel.return nullable]
 
 (* FLIP layout animation, mirroring the native host's contract: an element
@@ -113,10 +124,17 @@ let playback_flip renderer befores =
      layout position, then the new animation spans the true remaining
      delta. No frame paints between cancel and the replacement animate
      within this task. *)
+  (* cancel upfront so measurements are clean, but remember each running
+     playback's destination: an element whose layout target did not move in
+     this batch continues its slide with a velocity-scaled tail instead of
+     restarting the full duration. *)
+  let previous = Hashtbl.create 4 in
   List.iter
-    (fun (_node, element, _x0, _y0, _ms, _easing) ->
+    (fun (node, element, _x0, _y0, _ms, _easing) ->
       match own_flip element with
-      | Some running -> waapi_cancel running
+      | Some state ->
+          waapi_cancel (fs_animation state);
+          Hashtbl.replace previous node state
       | None -> ())
     befores;
   let entries =
@@ -128,7 +146,8 @@ let playback_flip renderer befores =
           let dy = y0 -. W.DomRect.top rect in
           if Float.abs dx > 0.5 || Float.abs dy > 0.5 then begin
             Hashtbl.replace raw node (dx, dy);
-            Some (node, element, dx, dy, ms, easing)
+            Some (node, element, dx, dy, ms, easing,
+                  W.DomRect.left rect, W.DomRect.top rect)
           end
           else None
         end
@@ -153,7 +172,7 @@ let playback_flip renderer befores =
       walk node
     in
     List.iter
-      (fun (node, element, dx, dy, ms, easing) ->
+      (fun (node, element, dx, dy, ms, easing, x1, y1) ->
         let pdx, pdy =
           match nearest_animated node with
           | Some pid -> Hashtbl.find raw pid
@@ -168,12 +187,28 @@ let playback_flip renderer befores =
           let keyframes =
             [%mel.obj { transform = [| transform_from; "translate(0px, 0px)" |] }]
           in
+          let ms =
+            match Hashtbl.find_opt previous node with
+            | Some state
+              when Float.abs (x1 -. fs_x state) <= 0.5
+                   && Float.abs (y1 -. fs_y state) <= 0.5
+                   && fs_dist state > 0.5 ->
+                (* same destination as the cancelled playback: the layout
+                   move already animating is the one we still want, so the
+                   tail keeps the original average velocity instead of
+                   restarting a full-duration slide *)
+                let residual = Float.sqrt ((ox *. ox) +. (oy *. oy)) in
+                fs_ms state *. (residual /. fs_dist state)
+            | _ -> ms
+          in
           let options =
             [%mel.obj
               { duration = ms; easing; composite = "replace" }]
           in
           let animation = waapi_animate element keyframes options in
-          set_own_flip element animation
+          let dist = Float.sqrt ((ox *. ox) +. (oy *. oy)) in
+          set_own_flip element
+            (make_flip_state ~animation ~x:x1 ~y:y1 ~ms ~dist)
         end)
       entries
   end
