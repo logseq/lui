@@ -1,5 +1,17 @@
 # LUI API migration guide
 
+### Web re-captures pointers whose capture breaks mid-gesture on reorders
+
+A move patch disconnects and reinserts DOM nodes inside one synchronous
+batch, and browsers drop pointer capture on the disconnection even though
+the pointer never lifted. `PointerCapture` elements now re-capture the
+still-active pointer one microtask after the loss instead of emitting
+`PointerCancel`, so drags survive their target element being reordered
+mid-gesture. `PointerCancel` still fires when the pointer itself is gone
+or the element stays disconnected. Applications that relied on cancel to
+end a reorder-drag should instead treat cancel as strictly user-facing
+interruption.
+
 ### Web honors the `layout` transition segment with FLIP playback
 
 The web backend now implements the ADR 0008 layout animation contract the
