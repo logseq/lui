@@ -1,5 +1,36 @@
 # LUI API migration guide
 
+### Web re-captures pointers whose capture breaks mid-gesture on reorders
+
+A move patch disconnects and reinserts DOM nodes inside one synchronous
+batch, and browsers drop pointer capture on the disconnection even though
+the pointer never lifted. `PointerCapture` elements now re-capture the
+still-active pointer one microtask after the loss instead of emitting
+`PointerCancel`, so drags survive their target element being reordered
+mid-gesture. `PointerCancel` still fires when the pointer itself is gone
+or the element stays disconnected. Applications that relied on cancel to
+end a reorder-drag should instead treat cancel as strictly user-facing
+interruption.
+
+### Web honors the `layout` transition segment with FLIP playback
+
+The web backend now implements the ADR 0008 layout animation contract the
+native host already honored: an element whose `transition` prop names the
+`layout` segment (`~transition:"layout 180ms ease-out"`) animates layout
+translations — position changes with unchanged size — instead of snapping.
+When a patch batch inserts, removes, moves or detaches children, eligible
+elements are measured before and after the ops land, and position deltas
+play back to zero through the Web Animations API with the declared duration
+and easing. DOM transforms compose down the tree, so each element animates
+only the delta not already carried by its nearest animated ancestor.
+
+Applications that already declared the segment for native need no changes —
+the same declaration now animates on web. Web-only applications can adopt it
+by adding the segment to any element's `transition`; browsers ignore the
+segment as a CSS property either way. Translations only: insert/remove
+enter-exit and size interpolation remain unanimated on both backends.
+
+
 ### Pointer modifier bitmask gains bit 16 for alt
 
 `pointer_detail.modifiers` (and the `PressModifiers` /
