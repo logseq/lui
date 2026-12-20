@@ -5,6 +5,7 @@ open Lui_protocol
 
 external has_pointer_capture : Dom.element -> int -> bool = "hasPointerCapture" [@@mel.send]
 external release_pointer_capture : Dom.element -> int -> unit = "releasePointerCapture" [@@mel.send]
+external queue_microtask : (unit -> unit) -> unit = "queueMicrotask"
 open Lui_web_types
 
 module W = Webapi.Dom
@@ -899,7 +900,27 @@ let rec sync_pointer_events renderer node kind dom_node =
       let pointer_cancel event =
         if captured && !active = Some (Util.pointer_id event) then cancel ()
       in
-      let lost_pointer_capture event = pointer_cancel event in
+      let lost_pointer_capture event =
+        (* a reorder patch can disconnect and reinsert the capturing
+           element inside one synchronous batch, and the browser drops
+           capture on the removal even though the pointer never lifted.
+           Defer the decision one microtask — the reinsertion has landed
+           by then — and re-capture the still-active pointer instead of
+           killing the gesture; only when the pointer is genuinely gone
+           does this fall back to cancelling *)
+        if captured && !active = Some (Util.pointer_id event) then begin
+          let active_id = Util.pointer_id event in
+          let capture_id = W.PointerEvent.pointerId (Util.as_pointer_event event) in
+          queue_microtask (fun () ->
+            if !active = Some active_id then begin
+              (try
+                 if not (has_pointer_capture dom_node active_id) then
+                   W.Element.setPointerCapture capture_id dom_node
+               with _ -> ());
+              if not (has_pointer_capture dom_node active_id) then cancel ()
+            end)
+        end
+      in
       let window = W.HtmlDocument.defaultView
           (W.Document.unsafeAsHtmlDocument renderer.web_document) in
       let blur _event = cancel () in
