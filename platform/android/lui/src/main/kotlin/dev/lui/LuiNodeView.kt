@@ -2039,6 +2039,8 @@ private fun LuiMenuTrigger(backend: LuiBackend, node: LuiNodeLike, id: Long, mod
                 },
                 backend = backend,
                 menu = menu,
+                // non-null: the menu only exists when menuId does
+                menuId = menuId!!,
                 onSelect = { open = false },
             )
         }
