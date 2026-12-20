@@ -1431,6 +1431,10 @@ let property_supported kind property =
   | AlignmentValue | PopupX | PopupY | Layer | ClampToOverlay
   | PositionDuration | PositionEasing | SpringResponse | SpringDamping
   | PointerDownEnabled -> kind <> Root
+  (* Frame reporting is admitted for every non-root kind, mirroring the
+     FrameChanged event admission; restrictive kinds otherwise reject the
+     enable flag at mount even though their frames are reportable. *)
+  | FrameEnabled -> kind <> Root
   | _ ->
     (* The restrictive arms below mirror schema/components.json
        kindProperties; test/property_matrix asserts the two stay in sync. *)
