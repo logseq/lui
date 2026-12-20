@@ -2730,7 +2730,7 @@ private fun LuiModalSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
             val iconId = node.children.firstOrNull { backend.node(it)?.kind == LuiNodeKind.icon }
             val body = node.children.filter { it != iconId && backend.node(it)?.kind != LuiNodeKind.button }
             AlertDialog(
-                modifier = Modifier.luiChrome(node),
+                modifier = Modifier.luiFrameReport(backend, node, id).luiChrome(node),
                 onDismissRequest = onDismiss,
                 icon = if (iconId == null) null else { { LuiNodeView(backend, iconId) } },
                 title = if (node.text().isEmpty()) null else { { Text(node.text()) } },
@@ -2766,7 +2766,7 @@ private fun LuiModalSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
             )
             val scope = rememberCoroutineScope()
             ModalBottomSheet(
-                modifier = Modifier.luiChrome(node),
+                modifier = Modifier.luiFrameReport(backend, node, id).luiChrome(node),
                 onDismissRequest = onDismiss,
                 sheetState = sheetState,
                 properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
