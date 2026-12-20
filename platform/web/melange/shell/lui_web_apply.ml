@@ -19,6 +19,8 @@ external waapi_animate : W.Element.t -> 'a -> 'b -> waapi_animation = "animate"
 
 external waapi_cancel : waapi_animation -> unit = "cancel" [@@mel.send]
 
+external waapi_play_state : waapi_animation -> string = "playState" [@@mel.get]
+
 type flip_state
 
 external make_flip_state : animation:waapi_animation -> x:float -> y:float ->
@@ -133,8 +135,14 @@ let playback_flip renderer befores =
     (fun (node, element, _x0, _y0, _ms, _easing) ->
       match own_flip element with
       | Some state ->
+          (* only a live playback continues: a finished one leaves the
+             expando behind, and scaling a fresh reorder by its stale
+             timing would stretch the slide arbitrarily. Read playState
+             before cancelling — cancel itself drops it to idle. *)
+          let play_state = waapi_play_state (fs_animation state) in
           waapi_cancel (fs_animation state);
-          Hashtbl.replace previous node state
+          if play_state = "running" || play_state = "pending" then
+            Hashtbl.replace previous node state
       | None -> ())
     befores;
   let entries =
