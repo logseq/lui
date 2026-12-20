@@ -1,5 +1,14 @@
 # LUI API migration guide
 
+### JSON escape handling across runtimes
+
+The bridge and paint decoders now read "\u4e2d\ud83d\ude00" as "中😀"
+on both native and Web. Send ordinary JSON and remove any client-side
+UTF-8 repair step for escaped text on Web. Both decoders reject isolated
+low surrogate escapes. Send a complete pair such as "\ud83d\ude00"
+for an emoji.
+
+
 ### Frame reporting corrections across backends
 
 Five frame-reporting defects are fixed together; no client code changes,

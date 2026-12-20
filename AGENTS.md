@@ -12,6 +12,8 @@ See `.agents/skills/` for platform-specific development guides and `docs/agent-g
 - Record every public API, wire-contract, default and event behavior change in `docs/api-migrations.md`, including compatibility rules and concrete migration examples for downstream applications.
 - Do not commit downloaded third-party dependency trees, caches, build outputs or demo recordings. Use pinned dependencies and authorized forks, and review both staged files and the complete PR diff before pushing.
 
+For OCaml Unicode, encoding, escaping, offsets or truncation, load [ocaml-unicode](.agents/skills/ocaml-unicode/SKILL.md) before editing or reviewing.
+
 ## UI/UX pull requests
 
 Every pull request that changes UI or UX must include a before-and-after comparison video showing the experience before and after the change.
