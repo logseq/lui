@@ -463,7 +463,6 @@ let apply_accessibility_label kind dom_node label =
 
 let apply_accessibility_hint kind dom_node hint =
   W.Element.setAttribute "aria-description" hint (accessibility_target kind dom_node)
-    W.Element.setAttribute "aria-label" label (accessibility_target kind dom_node)
 
 let apply_accessibility_value kind dom_node value =
   W.Element.setAttribute "aria-description" value (accessibility_target kind dom_node)
@@ -1511,10 +1510,6 @@ let remove_property renderer queue_split node kind dom_node property =
            W.Element.removeAttribute "aria-label" (accessibility_target kind dom_node)
        | AccessibilityHint ->
            W.Element.removeAttribute "aria-description" (accessibility_target kind dom_node)
-           W.Element.removeAttribute "aria-label"
-             (if Store.direct_toggle kind || kind = NumberStepper then
-                Util.child_element dom_node 0
-              else dom_node)
        | AccessibilityValue ->
            W.Element.removeAttribute "aria-description" (accessibility_target kind dom_node)
        | MinValue ->
