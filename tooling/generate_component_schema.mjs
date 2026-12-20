@@ -38,6 +38,67 @@ function unique(entries, field, label) {
   }
 }
 
+
+const semanticRoleNames = [
+  'group', 'text', 'heading', 'button', 'switch', 'checkbox', 'radio',
+  'radio-group', 'slider', 'spin-button', 'text-input', 'search-input',
+  'progress', 'separator', 'list', 'list-item', 'combobox', 'tab-group',
+  'tab', 'menu', 'menu-item', 'image', 'table', 'table-row', 'table-cell',
+  'tree', 'dialog', 'alert', 'tooltip', 'status', 'toolbar', 'navigation',
+  'link', 'custom',
+];
+const semanticFields = [
+  'role', 'interactive', 'focusable', 'textInput', 'scrollContainer',
+  'requiresAccessibleName', 'layoutOnly',
+];
+
+function semanticRoleOcaml(role) {
+  return `Semantic${role.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('')}`;
+}
+
+function semanticRoleCamel(role) {
+  const parts = role.split('-');
+  return parts[0] + parts.slice(1).map((part) => part[0].toUpperCase() + part.slice(1)).join('');
+}
+
+
+function semanticRoleSwift(role) {
+  return role === 'switch' ? 'switchControl' : semanticRoleCamel(role);
+}
+
+function semanticValue(kind, field) {
+  const value = kind.semantics[field];
+  return typeof value === 'boolean' ? (value ? 'true' : 'false') : value;
+}
+
+function validateSemantics(kind) {
+  const semantics = kind.semantics;
+  if (!semantics || typeof semantics !== 'object' || Array.isArray(semantics)) {
+    fail(`node kind ${kind.wire} requires a semantics object`);
+  }
+  for (const field of semanticFields) {
+    if (!(field in semantics)) fail(`node kind ${kind.wire} is missing semantics.${field}`);
+  }
+  for (const field of Object.keys(semantics)) {
+    if (!semanticFields.includes(field)) fail(`node kind ${kind.wire} has unknown semantics field ${field}`);
+  }
+  if (!semanticRoleNames.includes(semantics.role)) {
+    fail(`node kind ${kind.wire} has unknown semantic role ${semantics.role}`);
+  }
+  for (const field of semanticFields.slice(1)) {
+    if (typeof semantics[field] !== 'boolean') {
+      fail(`node kind ${kind.wire} semantics.${field} must be boolean`);
+    }
+  }
+  if (semantics.layoutOnly && (semantics.interactive || semantics.focusable || semantics.textInput
+      || semantics.scrollContainer || semantics.requiresAccessibleName)) {
+    fail(`layout-only node kind ${kind.wire} cannot own intrinsic interaction, input, scrolling, or naming semantics`);
+  }
+  if (semantics.textInput && (!semantics.interactive || !semantics.focusable)) {
+    fail(`text-input node kind ${kind.wire} must be interactive and focusable`);
+  }
+}
+
 function validate(schema) {
   if (schema.schemaVersion !== 1) fail('unsupported component schema version');
   if (!schema.reference || typeof schema.reference.revision !== 'string') {
@@ -50,6 +111,7 @@ function validate(schema) {
   unique(schema.nodeKinds, 'lg', 'node-kind LG name');
   unique(schema.nodeKinds, 'wire', 'node-kind wire name');
   unique(schema.nodeKinds, 'swift', 'node-kind Swift name');
+  for (const kind of schema.nodeKinds) validateSemantics(kind);
   unique(schema.properties, 'lg', 'property LG name');
   unique(schema.properties, 'wire', 'property wire name');
   unique(schema.properties, 'swift', 'property Swift name');
@@ -338,6 +400,23 @@ let all_properties = [ ${schema.properties.map(({ lg }) => lg).join('; ')} ]
 
 let property_web_only property = List.mem property [ ${schema.properties.filter(p => p.webOnly).map(p => p.lg).join('; ')} ]
 
+type semantic_role =
+${semanticRoleNames.map((role) => `  | ${semanticRoleOcaml(role)}`).join('\n')}
+
+type node_semantics = {
+  semantic_role : semantic_role;
+  semantic_interactive : bool;
+  semantic_focusable : bool;
+  semantic_text_input : bool;
+  semantic_scroll_container : bool;
+  semantic_requires_accessible_name : bool;
+  semantic_layout_only : bool;
+}
+
+let node_semantics kind =
+  match kind with
+${schema.nodeKinds.map((kind) => `  | ${kind.lg} -> { semantic_role = ${semanticRoleOcaml(kind.semantics.role)}; semantic_interactive = ${semanticValue(kind, 'interactive')}; semantic_focusable = ${semanticValue(kind, 'focusable')}; semantic_text_input = ${semanticValue(kind, 'textInput')}; semantic_scroll_container = ${semanticValue(kind, 'scrollContainer')}; semantic_requires_accessible_name = ${semanticValue(kind, 'requiresAccessibleName')}; semantic_layout_only = ${semanticValue(kind, 'layoutOnly')} }`).join('\n')}
+
 ${typedViewSchema(schema,
   readFileSync(resolve(repository, 'src/lui_elements.mli'), 'utf8'),
   readFileSync(resolve(repository, 'src/lui_elements.ml'), 'utf8'), {admission}).trimEnd()}
@@ -361,6 +440,21 @@ val kind_extra_properties : node_kind -> property list
 val all_node_kinds : node_kind list
 val all_properties : property list
 val property_web_only : property -> bool
+
+type semantic_role =
+${semanticRoleNames.map((role) => `  | ${semanticRoleOcaml(role)}`).join('\n')}
+
+type node_semantics = {
+  semantic_role : semantic_role;
+  semantic_interactive : bool;
+  semantic_focusable : bool;
+  semantic_text_input : bool;
+  semantic_scroll_container : bool;
+  semantic_requires_accessible_name : bool;
+  semantic_layout_only : bool;
+}
+
+val node_semantics : node_kind -> node_semantics
 
 ${typedViewSignature}
 val view_contract : node_kind -> property view_contract option
@@ -400,6 +494,28 @@ function renderSwift(schema) {
 
 enum LUINodeKind: String, Decodable, Equatable {
 ${nodeKinds}
+}
+
+enum LUISemanticRole: String, Decodable, Equatable {
+${semanticRoleNames.map((role) => `    case ${semanticRoleSwift(role)} = "${role}"`).join('\n')}
+}
+
+struct LUINodeSemantics: Equatable {
+    let role: LUISemanticRole
+    let interactive: Bool
+    let focusable: Bool
+    let textInput: Bool
+    let scrollContainer: Bool
+    let requiresAccessibleName: Bool
+    let layoutOnly: Bool
+}
+
+extension LUINodeKind {
+    var semantics: LUINodeSemantics {
+        switch self {
+${schema.nodeKinds.map((kind) => `        case .${kind.swift}: return LUINodeSemantics(role: .${semanticRoleSwift(kind.semantics.role)}, interactive: ${semanticValue(kind, 'interactive')}, focusable: ${semanticValue(kind, 'focusable')}, textInput: ${semanticValue(kind, 'textInput')}, scrollContainer: ${semanticValue(kind, 'scrollContainer')}, requiresAccessibleName: ${semanticValue(kind, 'requiresAccessibleName')}, layoutOnly: ${semanticValue(kind, 'layoutOnly')})`).join('\n')}
+        }
+    }
 }
 
 enum LUIProperty: String, Decodable, Hashable {
@@ -460,6 +576,26 @@ ${nodeKinds}
         fun fromWire(wire: String): LuiNodeKind? = byWire[wire]
     }
 }
+
+enum class LuiSemanticRole(val wireName: String) {
+${semanticRoleNames.map((role) => `    ${semanticRoleCamel(role)}("${role}"),`).join('\n')}
+    ;
+}
+
+data class LuiNodeSemantics(
+    val role: LuiSemanticRole,
+    val interactive: Boolean,
+    val focusable: Boolean,
+    val textInput: Boolean,
+    val scrollContainer: Boolean,
+    val requiresAccessibleName: Boolean,
+    val layoutOnly: Boolean,
+)
+
+val LuiNodeKind.semantics: LuiNodeSemantics
+    get() = when (this) {
+${schema.nodeKinds.map((kind) => `        LuiNodeKind.${kind.swift} -> LuiNodeSemantics(LuiSemanticRole.${semanticRoleCamel(kind.semantics.role)}, ${semanticValue(kind, 'interactive')}, ${semanticValue(kind, 'focusable')}, ${semanticValue(kind, 'textInput')}, ${semanticValue(kind, 'scrollContainer')}, ${semanticValue(kind, 'requiresAccessibleName')}, ${semanticValue(kind, 'layoutOnly')})`).join('\n')}
+    }
 
 enum class LuiProperty(val wireName: String) {
 ${properties}

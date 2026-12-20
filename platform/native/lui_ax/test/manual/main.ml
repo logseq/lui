@@ -4,7 +4,7 @@
    tree through Lui_ax, then dumps the AX attributes each element
    reports — the same answers VoiceOver would read. Run:
 
-     OPAMSWITCH=5.5.0 opam exec -- dune exec \
+     OPAMSWITCH=5.5.2 opam exec -- dune exec \
        platform/native/lui_ax/test/manual/main.exe
 
    Introspecting your own process needs no AXIsProcessTrusted grant. *)

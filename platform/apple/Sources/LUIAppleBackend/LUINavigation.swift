@@ -8,7 +8,7 @@ import UIKit
 @MainActor
 public enum LUINavigation {
     static let stackFingerprint = "lui-extension-v1|16:navigation-stack|profiles:ios/swiftui,macos/swiftui|standard-children:0|children:15:navigation-page|properties:4:path:string:required:none,8:revision:int:required:none|events:12:path-changed[6:length:int:required,8:revision:int:required],7:settled[6:length:int:required,8:revision:int:required]"
-    static let pageFingerprint = "lui-extension-v1|15:navigation-page|profiles:ios/swiftui,macos/swiftui|standard-children:1|children:|properties:8:entry-id:string:required:none|events:"
+    static let pageFingerprint = "lui-extension-v1|15:navigation-page|profiles:ios/swiftui,macos/swiftui|standard-children:1|children:|properties:5:title:string:optional:none,8:entry-id:string:required:none|events:"
 
     public static func register(in registry: LUIAppleExtensionRegistry) throws {
         let fields = [
@@ -31,9 +31,40 @@ public enum LUINavigation {
         try registry.register(LUIAppleExtension(
             identifier: "navigation-page", fingerprint: pageFingerprint,
             acceptsStandardChildren: true,
-            properties: [LUIExtensionProperty(name: "entry-id", kind: .string, isRequired: true)],
-            viewFactory: { $0.content }
+            properties: [
+                LUIExtensionProperty(name: "entry-id", kind: .string, isRequired: true),
+                LUIExtensionProperty(name: "title", kind: .string, isRequired: false),
+            ],
+            viewFactory: { AnyView(LUINavigationPageView(context: $0)) }
         ))
+    }
+}
+
+enum LUINavigationFormTitleEnvironmentKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var luiNavigationFormOwnsTitle: Bool {
+        get { self[LUINavigationFormTitleEnvironmentKey.self] }
+        set { self[LUINavigationFormTitleEnvironmentKey.self] = newValue }
+    }
+}
+
+private struct LUINavigationPageView: View {
+    let context: LUIAppleExtensionViewContext
+    @ViewBuilder var body: some View {
+        if let title = context.property("title")?.wireValue.stringValue {
+            #if os(iOS)
+            context.content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+            #else
+            context.content
+            #endif
+        } else {
+            context.content
+        }
     }
 }
 
@@ -95,6 +126,7 @@ private struct LUINavigationSnapshot: Equatable {
 @MainActor
 private struct LUINavigationStackView: View {
     let context: LUIAppleExtensionViewContext
+    @Environment(\.luiNavigationFormOwnsTitle) private var navigationFormOwnsTitle
     @State private var state: LUINavigationState
     @State private var settledRevision: Int?
     #if canImport(UIKit)
@@ -117,9 +149,16 @@ private struct LUINavigationStackView: View {
     }
 
     var body: some View {
-        NavigationStack(path: Binding(get: { state.path }, set: { propose($0) })) {
-            page("root")
-                .navigationDestination(for: String.self) { id in page(id) }
+        navigationContainer
+        .onAppear {
+            context.backend.registerNavigationBackHandler(nodeID: context.nodeID) {
+                guard !state.path.isEmpty else { return false }
+                propose(Array(state.path.dropLast()))
+                return true
+            }
+        }
+        .onDisappear {
+            context.backend.unregisterNavigationBackHandler(nodeID: context.nodeID)
         }
         .onChange(of: snapshot) { _, next in
             #if canImport(UIKit)
@@ -131,6 +170,29 @@ private struct LUINavigationStackView: View {
                 settle(page: next.path.last ?? "root", revision: next.revision)
             }
             #endif
+        }
+    }
+
+    @ViewBuilder private var navigationContainer: some View {
+        #if os(macOS)
+        if navigationFormOwnsTitle {
+            ZStack {
+                page(state.path.last ?? "root")
+                    .transition(.opacity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            navigationStack
+        }
+        #else
+        navigationStack
+        #endif
+    }
+
+    private var navigationStack: some View {
+        NavigationStack(path: Binding(get: { state.path }, set: { propose($0) })) {
+            page("root")
+                .navigationDestination(for: String.self) { id in page(id) }
         }
     }
 

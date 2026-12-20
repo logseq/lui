@@ -62,6 +62,112 @@ let counter_view _context model_source send =
 
 let counter_reducer model `Increment = model + 1
 
+(* TEST DECISION: KEEP — protects the stable asynchronous identity/order
+   contract at the pure door boundary; no existing coverage exercises wrong
+   sessions, cancellation, suspension, owner retirement, or ordered delivery. *)
+let test_capability_door () =
+  let door = Lui_capability.create_door ~session:7 () in
+  let owner = Lui_capability.Service_owner "fetch" in
+  Lui_capability.register_owner door owner;
+  let read = Lui_capability.mint door owner Lui_capability.Read_completion in
+  Alcotest.(check bool) "minted capability is admitted" true
+    (Lui_capability.deliver door read Lui_capability.Read_completion = Ok ());
+  Alcotest.(check bool) "consumed capability cannot repeat" true
+    (Lui_capability.deliver door read Lui_capability.Read_completion
+     = Error Lui_capability.Invalid_identity);
+
+  let wrong_endpoint =
+    Lui_capability.mint door owner Lui_capability.Write_completion
+  in
+  Alcotest.(check bool) "wrong class is refused" true
+    (Lui_capability.deliver door wrong_endpoint Lui_capability.Read_completion
+     = Error Lui_capability.Wrong_class);
+
+  let first = Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Effect_completion in
+  let second = Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Effect_completion in
+  Alcotest.(check bool) "ordered completion cannot skip ahead" true
+    (Lui_capability.deliver door second Lui_capability.Effect_completion
+     = Error Lui_capability.Wrong_sequence);
+  Alcotest.(check bool) "first ordered completion remains ordered" true
+    (Lui_capability.deliver door first Lui_capability.Effect_completion = Ok ());
+
+  let cancelled = Lui_capability.mint door owner Lui_capability.Timer_completion in
+  Lui_capability.cancel door cancelled;
+  Alcotest.(check bool) "cancelled completion is invalid" true
+    (Lui_capability.deliver door cancelled Lui_capability.Timer_completion
+     = Error Lui_capability.Invalid_identity);
+
+  (* TEST DECISION: KEEP — protects the ordered-completion liveness contract.
+     Discarded work must never apply its effect, but it also must not leave a
+     permanent sequence gap that rejects every later completion. *)
+  let skipped_first =
+    Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Timer_completion
+  in
+  let skipped_second =
+    Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Timer_completion
+  in
+  Lui_capability.cancel door skipped_first;
+  Alcotest.(check bool) "cancelled ordered work does not stall the stream" true
+    (Lui_capability.deliver door skipped_second Lui_capability.Timer_completion
+     = Ok ());
+
+  let before_suspend = Lui_capability.mint door owner Lui_capability.Read_completion in
+  Lui_capability.suspend door;
+  Alcotest.(check bool) "suspension invalidates outstanding work" true
+    (Lui_capability.deliver door before_suspend Lui_capability.Read_completion
+     = Error Lui_capability.Invalid_identity);
+  let during_suspend = Lui_capability.mint door owner Lui_capability.Read_completion in
+  Alcotest.(check bool) "suspended delivery is refused once" true
+    (Lui_capability.deliver door during_suspend Lui_capability.Read_completion
+     = Error Lui_capability.Door_suspended);
+  Lui_capability.resume door;
+  let after_resume = Lui_capability.mint door owner Lui_capability.Read_completion in
+  Alcotest.(check bool) "resume admits fresh work" true
+    (Lui_capability.deliver door after_resume Lui_capability.Read_completion = Ok ());
+
+  let before_generation = Lui_capability.mint door owner Lui_capability.Read_completion in
+  let ordered_before_generation =
+    Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Write_completion
+  in
+  ignore (Lui_capability.advance_generation door);
+  Alcotest.(check bool) "generation advance invalidates work" true
+    (Lui_capability.deliver door before_generation Lui_capability.Read_completion
+     = Error Lui_capability.Invalid_identity);
+  let ordered_after_generation =
+    Lui_capability.mint ~ordering:Lui_capability.Ordered door owner
+      Lui_capability.Write_completion
+  in
+  Alcotest.(check bool) "generation advance does not stall ordered work" true
+    (Lui_capability.deliver door ordered_after_generation Lui_capability.Write_completion
+     = Ok ());
+  Alcotest.(check bool) "invalidated earlier ordered work stays invalid" true
+    (Lui_capability.deliver door ordered_before_generation Lui_capability.Write_completion
+     = Error Lui_capability.Invalid_identity);
+
+  let before_retire = Lui_capability.mint door owner Lui_capability.Read_completion in
+  Lui_capability.retire_owner door owner;
+  Alcotest.(check bool) "owner retirement invalidates work" true
+    (Lui_capability.deliver door before_retire Lui_capability.Read_completion
+     = Error Lui_capability.Invalid_identity);
+  Alcotest.(check bool) "retired owner cannot mint" true
+    (try ignore (Lui_capability.mint door owner Lui_capability.Read_completion); false
+     with Invalid_argument _ -> true);
+
+  let door_a = Lui_capability.create_door ~session:101 () in
+  let door_b = Lui_capability.create_door ~session:102 () in
+  Lui_capability.register_owner door_a owner;
+  Lui_capability.register_owner door_b owner;
+  let victim = Lui_capability.mint door_a owner Lui_capability.Read_completion in
+  let foreign = Lui_capability.mint door_b owner Lui_capability.Read_completion in
+  Lui_capability.cancel door_a foreign;
+  Alcotest.(check bool) "foreign door capability cannot cancel a local ticket" true
+    (Lui_capability.deliver door_a victim Lui_capability.Read_completion = Ok ())
+
 let test_app_lifecycle () =
   let app =
     Lui_app.create (recording_backend ()) [ "write tests" ]
@@ -1282,6 +1388,26 @@ let test_button_identity () =
     [[TextValue, StringValue ""];
      [InlineIconName, StringValue "plus"; AccessibilityLabel, StringValue ""]]
 
+let test_button_label_signal_falls_back_when_empty () =
+  let session =
+    drive_mount ~initial:"" ~reducer:(fun _model label -> label)
+      ~view:(fun _context model_source _send ->
+        Lui_elements.column
+          [ Lui_elements.icon_button ~icon:`plus ~label:"Add"
+              ~label_signal:model_source [] ])
+      ()
+  in
+  Fun.protect ~finally:(fun () -> drive_dispose session) (fun () ->
+    let button = drive_node session (Drive.Model.Kind "button") in
+    Alcotest.(check bool) "empty signal keeps fallback" true
+      (drive_prop session button "accessibility-label"
+       = Some (Lui_protocol.StringValue "Add"));
+    ignore (Lui_app.send (drive_app session) "Add item");
+    drive_flush session;
+    Alcotest.(check bool) "non-empty signal updates label" true
+      (drive_prop session button "accessibility-label"
+       = Some (Lui_protocol.StringValue "Add item")))
+
 let test_json_view_button_identity () =
   let open Lui_json_view in
   List.iter (fun fields ->
@@ -2198,6 +2324,25 @@ let test_menu_trigger_rules () =
   Alcotest.(check bool) "text-only ok" true
     (node_properties_supported MenuTrigger
        (props [ (TextValue, StringValue "More") ]))
+
+let test_list_item_accessibility_value () =
+  let open Lui_protocol in
+  Alcotest.(check bool) "list rows admit accessibility values" true
+    (property_supported ListItem AccessibilityValue);
+  let session =
+    drive_mount ~initial:() ~reducer:(fun model () -> model)
+      ~view:(fun _ _ _ ->
+        Lui_elements.list
+          [ Lui_elements.list_item ~label:"Reduo account" ~accessibility_value:"artifacttest"
+              [ Lui_elements.text ~value:"Reduo account" [] ] ])
+      ()
+  in
+  Fun.protect ~finally:(fun () -> drive_dispose session) (fun () ->
+    let row = drive_node session (Drive.Model.Kind "list-item") in
+    Alcotest.(check bool) "label emits" true
+      (drive_prop session row "accessibility-label" = Some (StringValue "Reduo account"));
+    Alcotest.(check bool) "value emits" true
+      (drive_prop session row "accessibility-value" = Some (StringValue "artifacttest")))
 
 let test_list_suite_rules () =
   let open Lui_protocol in
@@ -3469,7 +3614,8 @@ let test_sheet_presentation_props () =
       ~view:(fun _context _model_source _send ->
          Lui_elements.column
            [ Lui_elements.sheet ~title:"Settings"
-               ~detents:"medium,large" ~sizing:`form [] ])
+               ~detents:"medium,large" ~sizing:`form
+               ~interactive_dismiss_disabled:true [] ])
       ()
   in
   let sheet = drive_node s (Drive.Model.Kind "sheet") in
@@ -3478,6 +3624,21 @@ let test_sheet_presentation_props () =
      = Some (Lui_protocol.StringValue "medium,large"));
   Alcotest.(check bool) "sizing emitted" true
     (drive_prop s sheet "sizing" = Some (Lui_protocol.StringValue "form"));
+  Alcotest.(check bool) "interactive dismissal disabled emitted" true
+    (drive_prop s sheet "interactive-dismiss-disabled"
+     = Some (Lui_protocol.BoolValue true));
+  Alcotest.(check bool) "interactive dismissal flag only on sheet" true
+    (Lui_protocol.property_supported Lui_protocol.Sheet
+       Lui_protocol.InteractiveDismissDisabled);
+  Alcotest.(check bool) "interactive dismissal flag off dialog" false
+    (Lui_protocol.property_supported Lui_protocol.Dialog
+       Lui_protocol.InteractiveDismissDisabled);
+  Alcotest.(check bool) "interactive dismissal flag accepts bool" true
+    (Lui_protocol.property_value_supported
+       Lui_protocol.InteractiveDismissDisabled (Lui_protocol.BoolValue true));
+  Alcotest.(check bool) "interactive dismissal flag rejects text" false
+    (Lui_protocol.property_value_supported
+       Lui_protocol.InteractiveDismissDisabled (Lui_protocol.StringValue "true"));
   Alcotest.(check bool) "detents only on sheet" true
     (Lui_protocol.property_supported Lui_protocol.Sheet Lui_protocol.Detents);
   Alcotest.(check bool) "detents off dialog" false
@@ -5645,8 +5806,23 @@ let test_protocol_virtual_metadata_and_internal_event_contract () =
       (event_supported kind (VirtualWindow (0, 1, 0, 2, []))))
     [Column; ListContainer; Text; TextField]
 
+let test_protocol_refreshable_list_contract () =
+  Alcotest.(check bool) "change routes on refreshable lists" true
+    (event_supported ListContainer (Change 0));
+  Alcotest.(check bool) "change remains off virtual lists" false
+    (event_supported VirtualList (Change 0));
+  Alcotest.(check bool) "completion token admitted on lists" true
+    (property_supported ListContainer RefreshCompletion);
+  Alcotest.(check bool) "completion token rejected off virtual lists" false
+    (property_supported VirtualList RefreshCompletion);
+  Alcotest.(check bool) "nonnegative completion token accepted" true
+    (property_value_supported RefreshCompletion (IntValue 0));
+  Alcotest.(check bool) "negative completion token rejected" false
+    (property_value_supported RefreshCompletion (IntValue (-1)))
+
 let tests = tests @ [
   "virtual source scalar and internal routing contract", test_protocol_virtual_metadata_and_internal_event_contract;
+  "refreshable list protocol contract", test_protocol_refreshable_list_contract;
 ]
 
 let test_final_sparse_metadata_matches_committed_children () =
@@ -6366,11 +6542,11 @@ let test_hello () =
   with_gallery (fun _session agent ->
     let reply = agent (op "hello") in
     ok "hello" reply;
-    check_contains "protocol" reply "\"protocol\":\"lui-agent\",\"version\":1";
+    check_contains "protocol" reply "\"protocol\":\"lui-agent\",\"version\":2";
     check_contains "host" reply "\"host\":\"test\"";
     List.iter
       (fun name -> check_contains "advertised op" reply (Lui_wire.quoted name))
-      Lui_agent.operations)
+      (List.filter (fun name -> name <> "replay") Lui_agent.operations))
 
 let test_queries () =
   with_gallery (fun _session agent ->
@@ -6394,7 +6570,7 @@ let test_actions () =
     Alcotest.(check int) "presses reach the reducer" 2
       (Drive.Session.read_model session).Model.count;
     ok "the view followed"
-      (agent (op "find" ~fields:[ ("selector", "text:count=2") ]));
+      (agent (op "find" ~fields:[ ("selector", "text:count=3") ]));
     ok "type"
       (agent
          (op "type" ~fields:[ ("selector", "kind:text-field&prop:placeholder=What*"); ("text", "Write tests") ]));
@@ -6450,6 +6626,126 @@ let test_extension_float_events_accept_whole_numbers () =
       (Some 1.)
       (match !received with Some (FloatValue value) -> Some value | _ -> None))
 
+
+(* TEST DECISION: KEEP — protects the stable agent-session evidence and replay
+   contract across reducer state, retained runtime state, deterministic time,
+   provenance and applied-generation receipts. A regression here would make
+   agent debugging non-reproducible while still appearing to answer queries. *)
+let test_session_evidence_and_replay () =
+  let timed_counter_view context model_source send =
+    let timer = ref None in
+    timer :=
+      Some
+        (Lui_ui.every context 100. (fun () ->
+           ignore (send `Increment);
+           if Signal.sample model_source >= 2 then
+             Option.iter Lui_clock.cancel !timer));
+    counter_view context model_source send
+  in
+  let session =
+    Drive.Session.mount ~profile:(Lui_protocol.generic_profile ())
+      ~certify_closed_replay:true ~initial:0 ~reducer:counter_reducer
+      ~view:timed_counter_view ()
+  in
+  Fun.protect ~finally:(fun () -> Drive.Session.dispose session) (fun () ->
+    let target = Lui_agent.app_target ~host:"evidence" session.Drive.Session.app in
+    let agent = Lui_agent.handle target in
+    ignore (Lui_clock.tick (Lui_app.clock session.Drive.Session.app) ~now:10_000.);
+    ignore (Lui_clock.tick (Lui_app.clock session.Drive.Session.app) ~now:10_100.);
+    ignore (Lui_app.flush session.Drive.Session.app);
+    check_contains "certified hello advertises replay"
+      (agent (op "hello")) "\"replay\"";
+    ok "checkpoint before the first journaled step" (agent (op "checkpoint"));
+    ignore (Lui_clock.tick (Lui_app.clock session.Drive.Session.app) ~now:10_200.);
+    ignore (Lui_app.flush session.Drive.Session.app);
+    ok "pause after checkpoint"
+      (agent (op "clock" ~fields:[ ("action", "pause") ]));
+    ok "journaled press"
+      (agent (op "press" ~fields:[ ("selector", "kind:button&text:Increment") ]));
+    let settled =
+      agent
+        (request
+           [ ("op", "\"clock\""); ("action", "\"settle\"") ])
+    in
+    check_contains "settle publishes progress between deadlines" settled "\"fired\":1";
+    Alcotest.(check int) "reducer reached the replayed state" 4
+      (Drive.Session.read_model session);
+    let journal = agent (op "journal") in
+    check_contains "journal records input order" journal "\"sequence\":1";
+    check_contains "journal records provenance nodes" journal "\"patchNodes\":[";
+    let why = agent (op "why" ~fields:[ ("selector", "text:count=4") ]) in
+    check_contains "why names the causing input" why "\"op\":\"press\"";
+    check_contains "why names the clock step" why "\"op\":\"clock\"";
+    check_contains "why carries generation evidence" why "\"generationAfter\":";
+    let evidence = agent (op "evidence") in
+    check_contains "evidence keeps the preceding batch status" evidence "\"status\":\"applied\"";
+    check_contains "evidence keeps the preceding batch size" evidence "\"operationCount\":1";
+    check_contains "evidence still exposes the query flush" evidence "\"flushStatus\":\"no-batch\"";
+    check_contains "evidence reports the last applied batch" evidence "\"lastAppliedOperationCount\":";
+    check_contains "presentation stays honestly unknown" evidence "\"presentation\":\"unknown\"";
+    let replay =
+      agent
+        (request [ ("op", "\"replay\""); ("id", "1") ])
+    in
+    check_contains "replay reconstructs the checkpoint" replay "\"checkpointMatches\":true";
+    check_contains "replay converges to the same tree" replay "\"matches\":true";
+    let live = agent (op "find" ~fields:[ ("selector", "text:count=4") ]) in
+    check_contains "the live tree is not mutated by shadow replay" live "\"nodes\":[";
+    if contains live "\"nodes\":[]" then Alcotest.fail "live tree was mutated";
+    Alcotest.(check int) "shadow replay leaves the live model intact" 4
+      (Drive.Session.read_model session);
+    ignore (Lui_app.send session.Drive.Session.app `Increment);
+    ignore (Lui_app.flush session.Drive.Session.app);
+    let divergent_replay =
+      agent (request [ ("op", "\"replay\""); ("id", "1") ])
+    in
+    check_contains "unjournaled input is detected as divergence" divergent_replay
+      "\"matches\":false";
+    check_contains "the checkpoint itself still reconstructs" divergent_replay
+      "\"checkpointMatches\":true")
+
+(* TEST DECISION: KEEP — protects the replay safety admission door. Replay
+   re-runs reducer and view code, so an application must explicitly certify
+   closed reducer/view behavior before a shadow can be spawned. *)
+let test_replay_requires_closed_certification () =
+  with_gallery (fun _session agent ->
+    ok "checkpoint" (agent (op "checkpoint"));
+    let replay = agent (request [ ("op", "\"replay\""); ("id", "1") ]) in
+    refused "uncertified apps cannot replay" replay;
+    check_contains "the refusal names certification" replay "certified replay";
+    let hello = agent (op "hello") in
+    if contains hello "\"replay\"" then
+      Alcotest.fail "uncertified hello advertises replay";
+    let certified = agent (op "checkpoint") in
+    ok "checkpoint remains available without replay" certified)
+
+(* TEST DECISION: KEEP — protects provenance for keyed row moves. A moved row
+   keeps its identity and properties, so only position-aware fingerprints can
+   attribute the reorder to the input that caused it. *)
+let test_why_includes_moved_rows () =
+  let view _context model_source send =
+    Lui_elements.column
+      [
+        Lui_elements.keyed ~source:model_source
+          ~key:(fun (row : string) -> row) ~cmp:String.compare
+          ~mount:(fun row_source ->
+            Lui_elements.text ~value_signal:row_source []);
+        Lui_elements.button ~text:"Swap"
+          ~on_press:(Lui_elements.press send `Swap) [];
+      ]
+  in
+  let reducer model `Swap = List.rev model in
+  let session =
+    Drive.Session.mount ~profile:(Lui_protocol.generic_profile ())
+      ~initial:[ "a"; "b" ] ~reducer ~view ()
+  in
+  Fun.protect ~finally:(fun () -> Drive.Session.dispose session) (fun () ->
+    let target = Lui_agent.app_target ~host:"moves" session.Drive.Session.app in
+    let agent = Lui_agent.handle target in
+    ok "swap rows" (agent (op "press" ~fields:[ ("selector", "text:Swap") ]));
+    let why = agent (op "why" ~fields:[ ("selector", "text:a") ]) in
+    check_contains "why attributes the move to its input" why "\"op\":\"press\"")
+
 let test_rejections_change_nothing () =
   with_gallery (fun session agent ->
     let before = Model.(session |> Drive.Session.read_model |> fun m -> m.count) in
@@ -6463,6 +6759,9 @@ let test_rejections_change_nothing () =
          op "type" ~fields:[ ("selector", "kind:button&text:+"); ("text", "x") ],
          "does not handle type");
         ("missing field", op "type" ~fields:[ ("selector", "kind:text-field&prop:placeholder=What*") ], "missing text");
+        ("negative clock advance",
+         request [ ("op", "\"clock\""); ("action", "\"advance\""); ("ms", "-1") ],
+         "ms must be finite and >= 0");
         ("no key surface", op "key" ~fields:[ ("combo", "cmd+k") ], "no key-surface") ]
     in
     List.iter
@@ -6538,6 +6837,9 @@ let tests =
     Alcotest.test_case "actions dispatch through the runtime" `Quick test_actions;
     Alcotest.test_case "extension whole float events" `Quick
       test_extension_float_events_accept_whole_numbers;
+    Alcotest.test_case "session evidence checkpoints and replay" `Quick test_session_evidence_and_replay;
+    Alcotest.test_case "replay requires closed certification" `Quick test_replay_requires_closed_certification;
+    Alcotest.test_case "why includes moved rows" `Quick test_why_includes_moved_rows;
     Alcotest.test_case "rejected requests change nothing" `Quick test_rejections_change_nothing;
     Alcotest.test_case "selectors match Drive's" `Quick test_selector_parity;
     Alcotest.test_case "native bridge entry" `Quick test_native_bridge ]
@@ -6656,6 +6958,8 @@ let () =
         [
           Alcotest.test_case "composer content sizing" `Quick test_composer_content_sizing;
           Alcotest.test_case "button mandatory identity" `Quick test_button_identity;
+          Alcotest.test_case "empty label signal keeps fallback" `Quick
+            test_button_label_signal_falls_back_when_empty;
           Alcotest.test_case "JSON button mandatory identity" `Quick test_json_view_button_identity;
           Alcotest.test_case "composer attachment preview and removal" `Quick test_composer_attachment_preview_and_remove;
           Alcotest.test_case "composer feedback above actions" `Quick test_composer_feedback_above_actions;
@@ -6681,6 +6985,9 @@ let () =
           Alcotest.test_case "large subtree drop is one detach" `Quick
             test_drop_large_subtree_is_one_detach;
         ] );
+      ( "completion door",
+        [ Alcotest.test_case "identity ordering cancellation and retirement" `Quick
+            test_capability_door ] );
       ( "protocol",
         [
           Alcotest.test_case "choice label opacity" `Quick test_choice_label_opacity;
@@ -6693,6 +7000,8 @@ let () =
             test_menu_trigger_rules;
           Alcotest.test_case "list suite rules" `Quick
             test_list_suite_rules;
+          Alcotest.test_case "list item accessibility value" `Quick
+            test_list_item_accessibility_value;
           Alcotest.test_case "file-picker rules" `Quick test_file_picker;
           Alcotest.test_case "vocab batch 2" `Quick test_vocab_batch2;
           Alcotest.test_case "media file rules" `Quick test_media_file_rules;

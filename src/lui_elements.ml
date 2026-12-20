@@ -751,6 +751,7 @@ let is_load = function Load _ -> true | _ -> false
 let is_appear = function Appear _ -> true | _ -> false
 let is_resize = function ValueChanged _ -> true | _ -> false
 let is_scroll_completed = function ScrollCompleted _ -> true | _ -> false
+let is_scroll_phase = function ScrollPhase _ -> true | _ -> false
 let is_visible_range = function
   | VisibleRange _ | ScrollEdges _ -> true
   | _ -> false
@@ -888,6 +889,12 @@ let register_visible_range context node handler =
   require_event_supported context node (VisibleRange (node, 0, 0))
     "visible-range";
   ignore (on_event context node is_visible_range (typed_handler "on_visible_range" Lui_event_payloads.on_visible_range handler))
+
+let register_scroll_phase context node handler =
+  enable context node PointerEnabled;
+  require_event_supported context node (ScrollPhase (node, "idle"))
+    "scroll-phase";
+  ignore (on_event context node is_scroll_phase (typed_handler "on_scroll_phase" Lui_event_payloads.on_scroll_phase handler))
 
 let is_press_detail = function PressDetail _ -> true | _ -> false
 let is_pointer_down = function PointerDown _ -> true | _ -> false
@@ -1406,7 +1413,7 @@ let scroll ?virtual_owner ?key ?gap ?grow ?padding ?padding_horizontal ?padding_
   mount_children context node children;
   node
 
-let list ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?style ?scroll_target ?scroll_anchor ?scroll_anchor_signal ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?scroll_start_threshold ?scroll_end_threshold ?scroll_end_pin ?on_scroll_completed ?on_visible_range ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : t =
+let list ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?style ?scroll_target ?scroll_anchor ?scroll_anchor_signal ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?scroll_start_threshold ?scroll_end_threshold ?scroll_end_pin ?refresh_completion ?refresh_completion_signal ?on_refresh ?on_scroll_completed ?on_visible_range ?on_scroll_phase ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.list context in
   apply_universal ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -1440,13 +1447,27 @@ let list ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vert
   Option.iter (Lui_ui.float_property context node ScrollEndThreshold)
     scroll_end_threshold;
   Option.iter (Lui_ui.bool_property context node ScrollEndPin) scroll_end_pin;
+  (match on_refresh, refresh_completion, refresh_completion_signal with
+   | Some _, None, None ->
+     invalid_arg "list: on_refresh requires refresh_completion"
+   | _ -> ());
+  Option.iter (Lui_ui.int_property context node RefreshCompletion) refresh_completion;
+  Option.iter
+    (Lui_ui.int_property_signal context node RefreshCompletion)
+    refresh_completion_signal;
+  (match on_refresh with
+   | Some handler ->
+     enable context node ChangeEnabled;
+     register_change context node handler
+   | None -> ());
   Option.iter (register_scroll_completed context node) on_scroll_completed;
   Option.iter (register_visible_range context node) on_visible_range;
+  Option.iter (register_scroll_phase context node) on_scroll_phase;
   attach context parent node;
   mount_children context node children;
   node
 
-let virtual_list ?viewport ?key ?overscan ?item_extent ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?scroll_target ?scroll_anchor ?scroll_anchor_signal ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?scroll_start_threshold ?scroll_end_threshold ?scroll_end_pin ?on_scroll_completed ?on_visible_range ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : _ el =
+let virtual_list ?viewport ?key ?overscan ?item_extent ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?scroll_target ?scroll_anchor ?scroll_anchor_signal ?scroll_token ?scroll_target_signal ?scroll_token_signal ?scroll_animated ?track_visible_range ?scroll_start_threshold ?scroll_end_threshold ?scroll_end_pin ?on_scroll_completed ?on_visible_range ?on_scroll_phase ?opacity ?opacity_signal ?list_marker ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.virtual_list context in
   Option.iter (fun source ->
@@ -1502,6 +1523,7 @@ let virtual_list ?viewport ?key ?overscan ?item_extent ?gap ?main ?cross ?grow ?
   Option.iter (Lui_ui.bool_property context node ScrollEndPin) scroll_end_pin;
   Option.iter (register_scroll_completed context node) on_scroll_completed;
   Option.iter (register_visible_range context node) on_visible_range;
+  Option.iter (register_scroll_phase context node) on_scroll_phase;
   attach context parent node;
   mount_children context node children;
   let segments = Option.value
@@ -1800,7 +1822,7 @@ let split ?key ?gap ?grow ?padding ?padding_horizontal ?padding_vertical ?margin
   ignore (second context (Some node));
   node
 
-let drawer ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?selected ?selected_signal ?disabled ?disabled_signal ?label ?on_toggle ?transition ?footer (first : t) (second : t) : t =
+let drawer ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?selected ?selected_signal ?disabled ?disabled_signal ?label ?accessibility_label ?accessibility_label_signal ?on_toggle ?transition ?footer (first : t) (second : t) : t =
  fun context parent ->
   let node = Lui_ui.drawer context in
   apply_universal ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -1809,6 +1831,8 @@ let drawer ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_h
   Option.iter (Lui_ui.disabled context node) disabled;
   Option.iter (Lui_ui.disabled_signal context node) disabled_signal;
   Option.iter (Lui_ui.string_property context node TextValue) label;
+  Option.iter (Lui_ui.string_property context node AccessibilityLabel) accessibility_label;
+  Option.iter (Lui_ui.string_property_signal context node AccessibilityLabel) accessibility_label_signal;
   (match on_toggle with
    | Some handler ->
      enable context node ToggleEnabled;
@@ -1842,11 +1866,13 @@ let spacer ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?ma
   
   node
 
-let spinner ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?size ?transition (_children : nothing list) : t =
+let spinner ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?size ?label ?label_signal ?transition (_children : nothing list) : t =
  fun context parent ->
   let node = Lui_ui.spinner context in
   apply_universal ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
   Option.iter (Lui_ui.string_property context node SizeValue) (Option.map control_size_value size);
+  Option.iter (Lui_ui.string_property context node AccessibilityLabel) label;
+  Option.iter (Lui_ui.string_property_signal context node AccessibilityLabel) label_signal;
   attach context parent node;
   
   node
@@ -1992,7 +2018,12 @@ let kbd ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?background ?f
 
   node
 
-let button_impl ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?variant ?size ?icon ?icon_signal ?icon_placement ?label ?text_alignment ?selected ?selected_signal ?autofocus ?disabled ?disabled_signal ?on_navigate ?on_press ?on_long_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?tooltip ?tooltip_signal ?shortcut_hint ?shortcut_hint_signal ?transition (children : t list) : t =
+let nonempty_label_or fallback value =
+  match fallback, value with
+  | Some fallback, "" -> fallback
+  | _, value -> value
+
+let button_impl ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?variant ?size ?icon ?icon_signal ?icon_placement ?label ?label_signal ?accessibility_hint ?text_alignment ?selected ?selected_signal ?autofocus ?disabled ?disabled_signal ?on_navigate ?on_press ?on_long_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?tooltip ?tooltip_signal ?shortcut_hint ?shortcut_hint_signal ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.button context in
   apply_universal ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -2004,6 +2035,12 @@ let button_impl ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal
   Option.iter (fun signal_ -> Lui_ui.string_property_signal context node InlineIconName (owned_map context icon_value signal_)) icon_signal;
   Option.iter (Lui_ui.string_property context node IconPlacementValue) (Option.map icon_placement_value icon_placement);
   Option.iter (Lui_ui.string_property context node AccessibilityLabel) label;
+  Option.iter
+    (fun signal_ ->
+      Lui_ui.string_property_signal context node AccessibilityLabel
+        (owned_map context (nonempty_label_or label) signal_))
+    label_signal;
+  Option.iter (Lui_ui.string_property context node AccessibilityHint) accessibility_hint;
   Option.iter (Lui_ui.string_property context node TextAlignment) (Option.map text_alignment_value text_alignment);
   Option.iter (Lui_ui.bool_property context node Selected) selected;
   Option.iter (Lui_ui.bool_property_signal context node Selected) selected_signal;
@@ -2031,13 +2068,13 @@ let button_impl ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal
   mount_children context node children;
   node
 
-let button ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ~text ?text_signal ?variant ?size ?icon ?icon_signal ?icon_placement ?label ?text_alignment ?selected ?selected_signal ?autofocus ?disabled ?disabled_signal ?on_navigate ?on_press ?on_long_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?tooltip ?tooltip_signal ?shortcut_hint ?shortcut_hint_signal ?transition (children : t list) : _ el =
-  button_impl ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ~text ?text_signal ?variant ?size:(Option.map (fun (size : button_size) -> (size :> control_size)) size) ?icon ?icon_signal ?icon_placement ?label ?text_alignment ?selected ?selected_signal ?autofocus ?disabled ?disabled_signal ?on_navigate ?on_press ?on_long_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?tooltip ?tooltip_signal ?shortcut_hint ?shortcut_hint_signal ?transition children
+let button ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ~text ?text_signal ?variant ?size ?icon ?icon_signal ?icon_placement ?label ?label_signal ?accessibility_hint ?text_alignment ?selected ?selected_signal ?autofocus ?disabled ?disabled_signal ?on_navigate ?on_press ?on_long_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?tooltip ?tooltip_signal ?shortcut_hint ?shortcut_hint_signal ?transition (children : t list) : _ el =
+button_impl ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ~text ?text_signal ?variant ?size:(Option.map (fun (size : button_size) -> (size :> control_size)) size) ?icon ?icon_signal ?icon_placement ?label ?label_signal ?accessibility_hint ?text_alignment ?selected ?selected_signal ?autofocus ?disabled ?disabled_signal ?on_navigate ?on_press ?on_long_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?tooltip ?tooltip_signal ?shortcut_hint ?shortcut_hint_signal ?transition children
 
-let icon_button ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?variant ?size ~icon ?icon_signal ?icon_placement ~label ?text_alignment ?selected ?selected_signal ?autofocus ?disabled ?disabled_signal ?on_navigate ?on_press ?on_long_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?tooltip ?tooltip_signal ?shortcut_hint ?shortcut_hint_signal ?transition (children : t list) : _ el =
-  button_impl ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?variant ?size ~icon ?icon_signal ?icon_placement ~label ?text_alignment ?selected ?selected_signal ?autofocus ?disabled ?disabled_signal ?on_navigate ?on_press ?on_long_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?tooltip ?tooltip_signal ?shortcut_hint ?shortcut_hint_signal ?transition children
+let icon_button ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?variant ?size ~icon ?icon_signal ?icon_placement ~label ?label_signal ?accessibility_hint ?text_alignment ?selected ?selected_signal ?autofocus ?disabled ?disabled_signal ?on_navigate ?on_press ?on_long_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?tooltip ?tooltip_signal ?shortcut_hint ?shortcut_hint_signal ?transition (children : t list) : _ el =
+button_impl ?style ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?variant ?size ~icon ?icon_signal ?icon_placement ~label ?label_signal ?accessibility_hint ?text_alignment ?selected ?selected_signal ?autofocus ?disabled ?disabled_signal ?on_navigate ?on_press ?on_long_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?tooltip ?tooltip_signal ?shortcut_hint ?shortcut_hint_signal ?transition children
 
-let toggle_button ?style ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?variant ?size ?icon ?icon_signal ?icon_placement ?label ?text_alignment ?selected ?checked ?checked_signal ?autofocus ?disabled ?disabled_signal ?on_toggle ?on_long_press ?on_context_menu ?transition (children : t list) : _ el =
+let toggle_button ?style ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?variant ?size ?icon ?icon_signal ?icon_placement ?label ?label_signal ?accessibility_hint ?text_alignment ?selected ?checked ?checked_signal ?autofocus ?disabled ?disabled_signal ?on_toggle ?on_long_press ?on_context_menu ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.toggle_button context in
   apply_universal ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -2049,6 +2086,12 @@ let toggle_button ?style ?key ?grow ?padding ?padding_horizontal ?padding_vertic
   Option.iter (fun signal_ -> Lui_ui.string_property_signal context node InlineIconName (owned_map context icon_value signal_)) icon_signal;
   Option.iter (Lui_ui.string_property context node IconPlacementValue) (Option.map icon_placement_value icon_placement);
   Option.iter (Lui_ui.string_property context node AccessibilityLabel) label;
+  Option.iter
+    (fun signal_ ->
+      Lui_ui.string_property_signal context node AccessibilityLabel
+        (owned_map context (nonempty_label_or label) signal_))
+    label_signal;
+  Option.iter (Lui_ui.string_property context node AccessibilityHint) accessibility_hint;
   Option.iter (Lui_ui.string_property context node TextAlignment) (Option.map text_alignment_value text_alignment);
   let selected = match selected with Some _ -> selected | None -> checked in
   Option.iter (Lui_ui.bool_property context node Selected) selected;
@@ -2583,7 +2626,7 @@ let dialog ?key ?gap ?padding ?padding_horizontal ?padding_vertical ?margin ?mar
   mount_children context node children;
   node
 
-let sheet ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ~title ?title_signal ?detents ?detents_signal ?sizing ?sizing_signal ?on_dismiss ?transition (children : t list) : t =
+let sheet ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ~title ?title_signal ?detents ?detents_signal ?sizing ?sizing_signal ?interactive_dismiss_disabled ?interactive_dismiss_disabled_signal ?on_dismiss ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.sheet context in
   apply_universal ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?width ?height ?accessibility_identifier ?accessibility_identifier_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -2593,6 +2636,8 @@ let sheet ?key ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_ho
   Option.iter (Lui_ui.string_property_signal context node Detents) detents_signal;
   Option.iter (fun value -> Lui_ui.string_property context node Sizing (sheet_sizing_value value)) sizing;
   Option.iter (fun signal -> Lui_ui.string_property_signal context node Sizing (owned_map context sheet_sizing_value signal)) sizing_signal;
+  Option.iter (Lui_ui.bool_property context node InteractiveDismissDisabled) interactive_dismiss_disabled;
+  Option.iter (Lui_ui.bool_property_signal context node InteractiveDismissDisabled) interactive_dismiss_disabled_signal;
   (match on_dismiss with
    | Some handler -> register_dismiss context node handler
    | None -> ());
@@ -2802,7 +2847,7 @@ let menu ?style ?key ?accessibility_identifier ?foreground ?style_class ?data_at
 let submenu ?style ?key ?text ?icon ?label ?disabled ?disabled_signal ?on_dismiss entries : _ el =
   menu ?style ?key ?text ?icon ?label ?disabled ?disabled_signal ?on_dismiss entries
 
-let list_item ?key ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?icon ?icon_signal ?icon_placement ?role ?tree_level ?expanded ?expanded_signal ?selected ?selected_signal ?disabled ?disabled_signal ?on_press ?on_long_press ?on_double_press ?on_submit ?on_toggle ?separator ?swipe_actions ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?list_marker ?transition (children : t list) : _ el =
+let list_item ?key ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?text ?text_signal ?icon ?icon_signal ?icon_placement ?accessibility_hint ?label ?label_signal ?accessibility_value ?accessibility_value_signal ?role ?tree_level ?expanded ?expanded_signal ?selected ?selected_signal ?disabled ?disabled_signal ?on_press ?on_long_press ?on_double_press ?on_submit ?on_toggle ?separator ?swipe_actions ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?list_marker ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.list_item context in
   apply_universal ?key ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
@@ -2812,6 +2857,11 @@ let list_item ?key ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vert
   Option.iter (Lui_ui.string_property context node InlineIconName) (Option.map icon_value icon);
   Option.iter (fun signal -> Lui_ui.string_property_signal context node InlineIconName (owned_map context icon_value signal)) icon_signal;
   Option.iter (Lui_ui.string_property context node IconPlacementValue) (Option.map icon_placement_value icon_placement);
+  Option.iter (Lui_ui.string_property context node AccessibilityHint) accessibility_hint;
+  Option.iter (Lui_ui.string_property context node AccessibilityLabel) label;
+  Option.iter (Lui_ui.string_property_signal context node AccessibilityLabel) label_signal;
+  Option.iter (Lui_ui.string_property context node AccessibilityValue) accessibility_value;
+  Option.iter (Lui_ui.string_property_signal context node AccessibilityValue) accessibility_value_signal;
   Option.iter (Lui_ui.string_property context node RoleValue) (Option.map role_value role);
   Option.iter (Lui_ui.int_property context node TreeLevel) tree_level;
   Option.iter (Lui_ui.bool_property context node Expanded) expanded;

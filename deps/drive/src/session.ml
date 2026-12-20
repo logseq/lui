@@ -43,15 +43,20 @@ type ('model, 'action) t = {
   drain : unit -> 'action list;
 }
 
-let mount ?(drain = fun () -> []) ?registry ~profile ~initial ~reducer ~view () =
+let mount ?(drain = fun () -> []) ?registry
+    ?(certify_closed_replay = false) ~profile ~initial ~reducer ~view () =
   let tree = Model.create () in
   let backend =
     { backend_profile = profile; apply_batch = (fun b -> Model.apply_batch tree b; true) }
   in
   let app =
-    match registry with
-    | Some r -> Lui_app.create_with_extensions backend r initial reducer view
-    | None -> Lui_app.create backend initial reducer view
+    match (registry, certify_closed_replay) with
+    | Some r, true ->
+      Lui_app.create_replayable_with_extensions backend r initial reducer view
+    | Some r, false ->
+      Lui_app.create_with_extensions backend r initial reducer view
+    | None, true -> Lui_app.create_replayable backend initial reducer view
+    | None, false -> Lui_app.create backend initial reducer view
   in
   ignore (Lui_app.start app);
   ignore (Lui_app.flush app);

@@ -256,6 +256,8 @@ let event_json (e : event) : J.t =
     `Assoc
       [ k "scroll-edges"; n id; ("top", `Bool at_top)
       ; ("bottom", `Bool at_bottom) ]
+  | ScrollPhase (id, phase) ->
+    `Assoc [ k "scroll-phase"; n id; ("phase", `String phase) ]
   | ExtensionEvent (id, ident, name, values) ->
     `Assoc
       [ k "extension-event"; n id; ("identifier", `String ident)
@@ -469,6 +471,7 @@ let event_of_json ctx (j : J.t) : event =
     ScrollCompleted (node (), jint_opt "token" j, jstr "outcome" j)
   | "visible-range" ->
     VisibleRange (node (), jint_opt "first" j, jint_opt "last" j)
+  | "scroll-phase" -> ScrollPhase (node (), jstr "phase" j)
   | "picked" -> Picked (node (), jstr "payload" j)
   | "press-modifiers" -> PressModifiers (node (), jint_opt "modifiers" j)
   | "press-detail" -> PressDetail (node (), detail ())

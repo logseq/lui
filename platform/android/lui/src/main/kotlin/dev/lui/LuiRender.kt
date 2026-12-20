@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.TextStyle
@@ -223,7 +224,8 @@ internal fun Modifier.luiChrome(node: LuiNodeLike): Modifier {
         "navigation-heading" -> modifier = modifier.semantics { heading() }
     }
     val label = node.propString("accessibility-label")
-    if (identifier != null || label != null) {
+    val accessibilityValue = node.propString("accessibility-value")
+    if (identifier != null || label != null || accessibilityValue != null) {
         // Dialogs and sheets own separate semantics roots, so the activity's
         // testTagsAsResourceId setting does not reach their controls.
         modifier = modifier.semantics {
@@ -232,6 +234,7 @@ internal fun Modifier.luiChrome(node: LuiNodeLike): Modifier {
                 testTagsAsResourceId = true
             }
             if (label != null) contentDescription = label
+            if (accessibilityValue != null) stateDescription = accessibilityValue
         }
     }
     return modifier

@@ -135,7 +135,9 @@ private final class LUIAppleBridge {
                 ]
                 guard let data = try? JSONSerialization.data(withJSONObject: payload),
                       let json = String(data: data, encoding: .utf8) else { return }
-                json.withCString { callback(23, Self.nodeArg(node), $0) }
+                json.withCString { callback(24, Self.nodeArg(node), $0) }
+            case let .scrollPhase(node, phase):
+                phase.withCString { callback(25, Self.nodeArg(node), $0) }
             case let .picked(node, payload):
                 payload.withCString { callback(13, Self.nodeArg(node), $0) }
             case let .pressDetail(node, x, y, modifiers, button, targetClass):

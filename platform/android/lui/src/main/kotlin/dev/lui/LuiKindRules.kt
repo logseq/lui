@@ -432,6 +432,7 @@ internal object LuiKindRules {
                 value.numberValue?.let { it.isFinite() && it > 0 } == true &&
                     (kind == LuiNodeKind.numberStepper || kind == LuiNodeKind.slider)
             "detents" -> value is LuiWireValue.Str && kind == LuiNodeKind.sheet
+            "interactive-dismiss-disabled" -> value is LuiWireValue.Bool && kind == LuiNodeKind.sheet
             "sizing" ->
                 value.stringValue in setOf("form", "fitted", "page") &&
                     kind == LuiNodeKind.sheet
@@ -496,7 +497,7 @@ internal object LuiKindRules {
                 value is LuiWireValue.Bool &&
                     (kind == LuiNodeKind.radio || isTextControl(kind) ||
                         kind == LuiNodeKind.slider || kind == LuiNodeKind.numberStepper ||
-                        kind == LuiNodeKind.split || isTreeRowKind(kind))
+                        kind == LuiNodeKind.split || kind == LuiNodeKind.list || isTreeRowKind(kind))
             "toggle-enabled" ->
                 value is LuiWireValue.Bool &&
                     (kind == LuiNodeKind.toggleButton || kind == LuiNodeKind.checkbox ||
@@ -736,6 +737,11 @@ internal object LuiKindRules {
             "placeholder" ->
                 value is LuiWireValue.Str &&
                     (isTextControl(kind) || kind == LuiNodeKind.select)
+            "accessibility-hint" ->
+                value is LuiWireValue.Str &&
+                    (isButtonKind(kind) || kind == LuiNodeKind.listItem)
+            "accessibility-value" ->
+                value is LuiWireValue.Str && kind == LuiNodeKind.listItem
             "accessibility-label" ->
                 value is LuiWireValue.Str &&
                     (isButtonKind(kind) ||
@@ -752,6 +758,7 @@ internal object LuiKindRules {
                         kind == LuiNodeKind.radio ||
                         kind == LuiNodeKind.slider ||
                         kind == LuiNodeKind.numberStepper ||
+                        kind == LuiNodeKind.spinner ||
                         kind == LuiNodeKind.avatar ||
                         kind == LuiNodeKind.image ||
                         kind == LuiNodeKind.mediaSurface ||
@@ -800,6 +807,8 @@ internal object LuiKindRules {
             "scroll-start-threshold", "scroll-end-threshold" ->
                 value.numberValue?.let { it.isFinite() && it >= 0 } == true &&
                     (kind == LuiNodeKind.list || kind == LuiNodeKind.virtualList)
+            "refresh-completion" ->
+                (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 } == true && kind == LuiNodeKind.list
             "font-size", "line-height", "font-family" ->
                 value is LuiWireValue.Str &&
                     value.stringValue?.isNotBlank() == true &&
@@ -989,6 +998,7 @@ internal object LuiKindRules {
             "scroll-anchor" -> value.stringValue in setOf("top", "center", "bottom")
             "scroll-token" -> (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 && it <= Long.MAX_VALUE / 2 } == true
             "scroll-animated", "track-visible-range", "scroll-end-pin" -> value is LuiWireValue.Bool
+            "refresh-completion" -> (value as? LuiWireValue.IntValue)?.value?.let { it >= 0 } == true
             "scroll-start-threshold", "scroll-end-threshold" ->
                 value.numberValue?.let { it.isFinite() && it >= 0 } == true
             "overscan" -> value.intValue?.let { it >= 0 } == true
@@ -1014,7 +1024,7 @@ internal object LuiKindRules {
             "selected", "toggle-enabled", "enabled", "press-enabled",
             "connector", "multiple", "appear-enabled", "directory",
             "pointer-enabled", "read-only", "pointer-capture", "indeterminate",
-            "toggle-detail-enabled", "focus-within-enabled" -> value is LuiWireValue.Bool
+            "toggle-detail-enabled", "focus-within-enabled", "interactive-dismiss-disabled" -> value is LuiWireValue.Bool
             "height", "width", "min-width", "max-width", "min-height",
             "max-height", "active", "gap", "border-width", "corner-radius",
             "selection-anchor", "selection-head",

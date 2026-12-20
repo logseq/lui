@@ -20,6 +20,7 @@ public enum LUIEvent: Equatable, Sendable {
     case scrollCompleted(node: Int, token: Int, outcome: String)
     case visibleRange(node: Int, first: Int, last: Int)
     case scrollEdges(node: Int, atStart: Bool, atEnd: Bool)
+    case scrollPhase(node: Int, phase: String)
     case virtualWindow(node: Int, generation: Int, first: Int, last: Int, pins: [Int])
     case virtualRetention(owner: Int, ticket: Int, receipt: String)
     case picked(node: Int, payload: String)
@@ -178,7 +179,8 @@ enum LUIWireValue: Decodable, Equatable {
              .selectionEnabled, .editEnabled,
              .doublePressEnabled, .appearEnabled, .pointerEnabled, .connector,
              .expanded, .enabled, .inert, .navigateEnabled, .navigationKeyEnabled,
-             .scrollAnimated, .trackVisibleRange, .scrollEndPin:
+             .scrollAnimated, .trackVisibleRange, .scrollEndPin,
+             .interactiveDismissDisabled:
             return boolValue != nil
         case .resizeHandleWidth:
             guard let value = intValue else { return false }
@@ -203,7 +205,7 @@ enum LUIWireValue: Decodable, Equatable {
              .paddingTop, .paddingRight, .paddingBottom, .paddingLeft,
              .borderWidth, .cornerRadius,
              .minWidth, .maxWidth, .minHeight, .maxHeight,
-             .containerRelativeFrameInset, .scrollToken:
+             .containerRelativeFrameInset, .scrollToken, .refreshCompletion:
             guard let value = intValue else { return false }
             return value >= 0
         case .width, .height:
@@ -248,7 +250,8 @@ enum LUIWireValue: Decodable, Equatable {
         case .title, .description, .meta, .indicator, .foreground, .borderColor,
              .indicatorBorderColor, .checkedIndicatorBorderColor,
              .text, .background, .placeholder, .accessibilityLabel,
-             .accessibilityIdentifier, .styleClass, .dataAttrs, .asTag,
+             .accessibilityHint, .accessibilityIdentifier, .styleClass, .dataAttrs, .asTag,
+             .accessibilityValue, .accessibilityIdentifier, .styleClass, .dataAttrs, .asTag,
              .key, .scrollTarget:
             return stringValue != nil
         case .containerRelativeFrame:

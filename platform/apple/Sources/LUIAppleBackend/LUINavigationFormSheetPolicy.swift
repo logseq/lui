@@ -34,6 +34,9 @@ enum LUINavigationFormSheetPolicy {
         hasStyle("navigation-back-action", in: styleClass)
     }
 
+    static let macNavigationBackCapsuleSize: CGFloat = 33.88
+    static let macNavigationBackLeadingOffset: CGFloat = -3.08
+
     static func actionPlacement(
         _ styleClass: String?
     ) -> LUINavigationFormActionPlacement? {
@@ -88,6 +91,7 @@ struct LUINavigationFormTitleStyle: ViewModifier {
 struct LUINavigationFormActionView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
+    var usesCapsule = false
     @Environment(\.luiSemanticColors) private var semanticColors
 
     var body: some View {
@@ -97,22 +101,100 @@ struct LUINavigationFormActionView: View {
 
     @ViewBuilder
     private var actionButton: some View {
-        Button(action: performPress) {
-            if let foreground = LUIThemeColorResolver.color(
-                model.property(.foreground)?.stringValue,
-                semanticColors: semanticColors
-            ) {
-                actionLabel.foregroundStyle(foreground.opacity(model.isEnabled ? 1 : 0.5))
-            } else {
-                actionLabel
-            }
-        }
-        .disabled(!model.isEnabled)
+        styledActionButton
+            .disabled(!model.isEnabled)
+            #if os(macOS)
+            .foregroundStyle(model.isEnabled ? .primary : .secondary)
+            #endif
+            .accessibilityIdentifier(actionAccessibilityIdentifier)
+            .accessibilityLabel(Text(verbatim: actionAccessibilityLabel))
+            .modifier(LUIOptionalAccessibilityHintModifier(hint: model.accessibilityHint(in: backend)))
+    }
+
+    @ViewBuilder
+    private var styledActionButton: some View {
         #if os(macOS)
-        .foregroundStyle(model.isEnabled ? .primary : .secondary)
+        if usesCapsule {
+            rawActionButton.buttonStyle(.plain)
+        } else {
+            rawActionButton
+        }
+        #else
+        rawActionButton
         #endif
-        .accessibilityIdentifier(actionAccessibilityIdentifier)
-        .accessibilityLabel(Text(verbatim: actionAccessibilityLabel))
+    }
+
+    private var rawActionButton: some View {
+        Button(action: performPress) {
+            decoratedActionLabel
+        }
+    }
+
+    @ViewBuilder
+    private var decoratedActionLabel: some View {
+        #if os(macOS)
+        if usesCapsule {
+            capsuleActionLabel
+        } else {
+            styledActionLabel
+        }
+        #else
+        styledActionLabel
+        #endif
+    }
+
+    #if os(macOS)
+    @ViewBuilder
+    private var capsuleActionLabel: some View {
+        let label = styledActionLabel
+            .padding(.horizontal, 9.33)
+            .padding(.vertical, 5.86)
+        if LUINavigationFormSheetPolicy.usesNavigationBackIcon(
+            model.derived.styleClass
+        ) {
+            capsuledActionLabel(
+                label.frame(
+                    width: LUINavigationFormSheetPolicy.macNavigationBackCapsuleSize,
+                    height: LUINavigationFormSheetPolicy.macNavigationBackCapsuleSize
+                )
+            )
+        } else {
+            capsuledActionLabel(label)
+        }
+    }
+
+    @ViewBuilder
+    private func capsuledActionLabel<Content: View>(_ content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+                .background(capsuleBackdrop, in: Capsule())
+                .modifier(LUIToolbarMenuCapsule(enabled: true))
+                .contentShape(Capsule())
+        } else {
+            content
+                .background(.regularMaterial, in: Capsule())
+                .contentShape(Capsule())
+        }
+    }
+
+    private var capsuleBackdrop: Color {
+        guard LUINavigationFormSheetPolicy.usesNavigationBackIcon(model.derived.styleClass) else {
+            return .clear
+        }
+        return semanticColors["surface"] ?? .clear
+    }
+    #endif
+
+    @ViewBuilder
+    private var styledActionLabel: some View {
+        if let foreground = LUIThemeColorResolver.color(
+            model.property(.foreground)?.stringValue,
+            semanticColors: semanticColors
+        ) {
+            actionLabel.foregroundStyle(foreground.opacity(model.isEnabled ? 1 : 0.5))
+        } else {
+            actionLabel
+        }
     }
 
     private var actionAccessibilityIdentifier: String {
@@ -129,6 +211,7 @@ struct LUINavigationFormActionView: View {
             model.derived.styleClass
         ) {
             Image(systemName: "chevron.backward")
+                .font(.system(size: 16, weight: .bold))
                 .accessibilityHidden(true)
         } else {
             Text(verbatim: model.text)

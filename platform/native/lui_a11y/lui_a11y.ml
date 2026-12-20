@@ -396,10 +396,13 @@ let compute_value store id role =
     | Some (IntValue i) -> Some (Float.of_int i)
     | _ -> None
   and text =
-    match prop store id "value" with
+    match prop store id "accessibility-value" with
     | Some (StringValue s) -> Some s
-    | _ -> if value_role role then Lui_store.string_prop store id "text"
-      else None
+    | _ ->
+      (match prop store id "value" with
+       | Some (StringValue s) -> Some s
+       | _ -> if value_role role then Lui_store.string_prop store id "text"
+         else None)
   and flt name =
     match prop store id name with
     | Some (FloatValue f) -> Some f

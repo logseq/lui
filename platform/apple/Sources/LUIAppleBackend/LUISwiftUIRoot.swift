@@ -573,6 +573,7 @@ private struct LUIDialogActions: View {
                 }
             }
             .disabled(!action.isEnabled)
+            .modifier(LUIOptionalAccessibilityHintModifier(hint: action.accessibilityHint(in: backend)))
             .accessibilityIdentifier(
                 action.property(.accessibilityIdentifier)?.stringValue ?? ""
             )
@@ -818,8 +819,10 @@ private struct LUINodeView: View {
             if !LUIUnmodifiedNodePolicy.bypassesSurface(kind: model.kind) && model.kind != .resizable {
                 view = AnyView(view.modifier(LUISurfaceModifier(model: model, backend: backend)))
             }
-            if model.kind != .button && model.kind != .toggleButton
-                && (model.accessibilityLabel(in: backend) != nil || model.accessibilityIdentifier(in: backend) != nil) {
+            if model.kind != .button && model.kind != .toggleButton && model.kind != .listItem
+                && (model.accessibilityLabel(in: backend) != nil
+                    || model.accessibilityHint(in: backend) != nil
+                    || model.accessibilityIdentifier(in: backend) != nil) {
                 view = AnyView(view.modifier(LUIAccessibilityModifier(model: model, backend: backend)))
             }
             if model.supportsAppear {
@@ -3075,6 +3078,9 @@ private struct LUIModalPresentationStyle: ViewModifier {
                     ? .visible
                     : .automatic
             )
+            .interactiveDismissDisabled(
+                LUIModalPresentationPolicy.interactiveDismissDisabled(for: model)
+            )
         if #available(iOS 18.0, macOS 15.0, *) {
             // `sizing` is a best-effort prop: absent or unrecognized values
             // keep the platform default.
@@ -3128,6 +3134,10 @@ enum LUIModalPresentationPolicy {
                   fraction > 0, fraction <= 1 else { return nil }
             return .fraction(CGFloat(fraction))
         }
+    }
+
+    static func interactiveDismissDisabled(for model: LUINodeModel) -> Bool {
+        model.property(.interactiveDismissDisabled)?.boolValue == true
     }
 
     static func sizing(for model: LUINodeModel) -> LUISheetSizing? {
@@ -3223,6 +3233,19 @@ private struct LUIModalSurfaceContent: View {
             model.derived.styleClass
         ) {
             NavigationStack {
+                #if os(macOS)
+                VStack(spacing: 0) {
+                    LUINavigationFormHeader(
+                        model: model,
+                        toolbarID: navigationToolbarID,
+                        backend: backend
+                    )
+                    navigationContent
+                        .environment(\.luiNavigationFormOwnsTitle, true)
+                        .background(modalBackground)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                #else
                 navigationContent
                 .background(modalBackground)
                 .navigationTitle(model.text)
@@ -3235,6 +3258,7 @@ private struct LUIModalSurfaceContent: View {
                         backend: backend
                     )
                 }
+                #endif
             }
             .background(modalBackground.ignoresSafeArea())
             .frame(width: surfaceWidth, height: surfaceHeight)
@@ -3495,6 +3519,148 @@ enum LUINavigationFormSectionPolicy {
         text?.isEmpty == true ? nil : headerID
     }
 }
+
+#if os(macOS)
+private struct LUINavigationFormHeader: View {
+    let model: LUINodeModel
+    let toolbarID: Int?
+    let backend: LUIAppleBackend
+    @Environment(\.luiSemanticColors) private var semanticColors
+
+    var body: some View {
+        let _ = model.revision
+        let _ = model.subtreeStamp
+        let navigation = activeNavigation()
+        let title = navigation?.title ?? model.text
+        return ZStack {
+            HStack {
+                if let navigation, navigation.canGoBack {
+                    automaticBackAction(stackID: navigation.stackID)
+                }
+                if let actionID = actionID(for: .cancellation) {
+                    capsuleAction(actionID)
+                }
+                Spacer()
+                if let actionID = actionID(for: .confirmation) {
+                    capsuleAction(actionID)
+                }
+            }
+            .padding(.horizontal, 11.78)
+            Text(verbatim: title)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .frame(height: 48.28)
+        .offset(y: 1)
+    }
+
+
+    private var navigationAccent: Color {
+        semanticColors["accent"] ?? semanticColors["primary"] ?? .accentColor
+    }
+
+    private struct ActiveNavigation {
+        let stackID: Int
+        let title: String?
+        let canGoBack: Bool
+    }
+
+    private func activeNavigation() -> ActiveNavigation? {
+        var visited: Set<Int> = []
+        return activeNavigation(in: model.id, visited: &visited, depth: 0)
+    }
+
+    private func activeNavigation(in nodeID: Int, visited: inout Set<Int>, depth: Int) -> ActiveNavigation? {
+        guard depth < 64, !visited.contains(nodeID) else { return nil }
+        visited.insert(nodeID)
+        if let extensionNode = backend.extensionModel(id: nodeID) {
+            if extensionNode.identifier == "navigation-stack" {
+                let entries = (extensionNode.properties["path"]?.stringValue ?? "")
+                    .split(separator: ",").map(String.init)
+                let top = entries.last ?? "root"
+                let pageID = extensionNode.children.first(where: { childID in
+                    guard let page = backend.extensionModel(id: childID),
+                          page.identifier == "navigation-page"
+                    else { return false }
+                    return page.properties["entry-id"]?.stringValue == top
+                })
+                let title = pageID.flatMap {
+                    backend.extensionModel(id: $0)?.properties["title"]?.stringValue
+                }.flatMap { $0.isEmpty ? nil : $0 }
+                return ActiveNavigation(
+                    stackID: nodeID,
+                    title: title,
+                    canGoBack: !entries.isEmpty
+                )
+            }
+            for childID in extensionNode.children {
+                if let navigation = activeNavigation(in: childID, visited: &visited, depth: depth + 1) {
+                    return navigation
+                }
+            }
+        } else if let node = backend.model(id: nodeID) {
+            for childID in node.children {
+                if let navigation = activeNavigation(in: childID, visited: &visited, depth: depth + 1) {
+                    return navigation
+                }
+            }
+        }
+        return nil
+    }
+
+    @ViewBuilder
+    private func automaticBackAction(stackID: Int) -> some View {
+        Button {
+            backend.performNavigationBack(nodeID: stackID)
+        } label: {
+            let label = Image(systemName: "chevron.backward")
+                .foregroundStyle(navigationAccent)
+                .padding(.horizontal, 9.33)
+                .padding(.vertical, 5.86)
+            if #available(macOS 26.0, *) {
+                label
+                    .background(semanticColors["surface"] ?? Color.clear, in: Capsule())
+                    .modifier(LUIToolbarMenuCapsule(enabled: true))
+                    .contentShape(Capsule())
+            } else {
+                label
+                    .background(.regularMaterial, in: Capsule())
+                    .contentShape(Capsule())
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(navigationAccent)
+        .tint(navigationAccent)
+        .accessibilityLabel("Back")
+        .accessibilityIdentifier("BackButton")
+    }
+
+    @ViewBuilder
+    private func capsuleAction(_ actionID: Int) -> some View {
+        if let model = backend.model(id: actionID) {
+            LUINavigationFormActionView(
+                model: model,
+                backend: backend,
+                usesCapsule: true
+            )
+            .offset(
+                x: LUINavigationFormSheetPolicy.usesNavigationBackIcon(model.derived.styleClass)
+                    ? LUINavigationFormSheetPolicy.macNavigationBackLeadingOffset
+                    : 0
+            )
+        }
+    }
+
+    private func actionID(for placement: LUINavigationFormActionPlacement) -> Int? {
+        guard let toolbarID, let toolbar = backend.model(id: toolbarID) else { return nil }
+        return toolbar.children.first { childID in
+            LUINavigationFormSheetPolicy.actionPlacement(
+                toolbar.childData.layout[childID]?.styleClass
+            ) == placement
+        }
+    }
+}
+#endif
 
 private struct LUINavigationFormToolbar: ToolbarContent {
     let toolbarID: Int?
@@ -3885,6 +4051,9 @@ private final class LUIAppKitToolbarCoordinator: NSObject, NSToolbarDelegate {
             button.isEnabled = model.isEnabled
             button.toolTip = label
             button.setAccessibilityLabel(label)
+            if let hint = model.accessibilityHint(in: backend) {
+                button.setAccessibilityHelp(hint)
+            }
             if let identifier = model.accessibilityIdentifier(in: backend) {
                 button.setAccessibilityIdentifier(identifier)
             }
@@ -4387,7 +4556,7 @@ private struct LUIToolbarGroupAnchor: View {
 }
 
 @available(iOS 26.0, macOS 26.0, *)
-private struct LUIToolbarMenuCapsule: ViewModifier {
+struct LUIToolbarMenuCapsule: ViewModifier {
     let enabled: Bool
 
     @ViewBuilder
@@ -5332,6 +5501,7 @@ private struct LUIMenuTriggerView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
     @Environment(\.luiInHoistedToolbar) private var inHoistedToolbar
+    @Environment(\.luiSemanticColors) private var semanticColors
 
     private var menu: LUINodeModel? {
         model.children
@@ -5353,6 +5523,10 @@ private struct LUIMenuTriggerView: View {
     /// 12pt side padding inside the hit region.
     private var capsuleCell: Bool {
         model.derived.styleClassTokens.contains("capsule")
+    }
+
+    private var borderlessTrigger: Bool {
+        model.derived.styleClassTokens.contains("borderless")
     }
 
     private var iconOnly: Bool {
@@ -5392,12 +5566,78 @@ private struct LUIMenuTriggerView: View {
             // The toolbar owns the glass capsule; keep the native Menu's
             // button label at its declared size inside that capsule.
             menuControl.menuStyle(.button).buttonStyle(.plain)
+        } else if borderlessTrigger {
+            borderlessControl
         } else {
             menuControl
         }
         #else
-        menuControl
+        if borderlessTrigger {
+            borderlessControl
+        } else {
+            menuControl
+        }
         #endif
+    }
+
+    @ViewBuilder
+    private var borderlessControl: some View {
+        if let menu, let items = nativePickerItems(in: menu),
+           items.contains(where: { $0.selected }) {
+            #if os(macOS)
+            LUIBorderlessPopupButton(
+                items: items,
+                enabled: model.isEnabled,
+                foreground: borderlessForeground,
+                accessibilityLabel: spokenLabel,
+                accessibilityIdentifier: model.property(.accessibilityIdentifier)?.stringValue,
+                onSelect: { try? backend.performPress(node: $0) }
+            )
+            .fixedSize()
+            .offset(x: 3.5)
+            #else
+            menuControl.menuStyle(.borderlessButton)
+            #endif
+        } else {
+            menuControl.menuStyle(.borderlessButton)
+        }
+    }
+
+    private var borderlessForeground: Color {
+        let name = LUIThemeColorPolicy.menuItemForegroundName(
+            explicit: model.property(.foreground)?.stringValue,
+            destructive: model.buttonVariant == "destructive"
+        )
+        return LUIThemeColorResolver.color(
+            name,
+            semanticColors: semanticColors,
+            foreground: true
+        ) ?? .primary
+    }
+
+    struct NativePickerItem: Identifiable {
+        let id: Int
+        let text: String
+        let selected: Bool
+        let checked: Bool
+    }
+
+    private func nativePickerItems(in menu: LUINodeModel) -> [NativePickerItem]? {
+        var items: [NativePickerItem] = []
+        for childID in menu.children {
+            guard let item = backend.model(id: childID),
+                  item.kind == .menuItem,
+                  item.isEnabled,
+                  !item.text.isEmpty
+            else { return nil }
+            items.append(NativePickerItem(
+                id: childID,
+                text: item.text,
+                selected: item.isSelected,
+                checked: item.isChecked
+            ))
+        }
+        return items.isEmpty ? nil : items
     }
 
     private var menuControl: some View {
@@ -5468,6 +5708,75 @@ private struct LUIMenuTriggerView: View {
         )
     }
 }
+
+#if os(macOS)
+private struct LUIBorderlessPopupButton: NSViewRepresentable {
+    let items: [LUIMenuTriggerView.NativePickerItem]
+    let enabled: Bool
+    let foreground: Color
+    let accessibilityLabel: String
+    let accessibilityIdentifier: String?
+    let onSelect: (Int) -> Void
+
+    func makeNSView(context: Context) -> LUIBorderlessPopupControl {
+        let control = LUIBorderlessPopupControl(frame: .zero)
+        control.onSelect = onSelect
+        configure(control)
+        return control
+    }
+
+    func updateNSView(_ control: LUIBorderlessPopupControl, context: Context) {
+        control.onSelect = onSelect
+        configure(control)
+    }
+
+    private func configure(_ control: LUIBorderlessPopupControl) {
+        control.isBordered = false
+        control.isEnabled = enabled
+        control.font = .systemFont(ofSize: NSFont.systemFontSize)
+        control.contentTintColor = NSColor(foreground)
+        control.setAccessibilityLabel(accessibilityLabel)
+        control.setAccessibilityIdentifier(accessibilityIdentifier)
+        control.configure(items: items)
+    }
+}
+
+private final class LUIBorderlessPopupControl: NSPopUpButton {
+    var onSelect: ((Int) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect, pullsDown: false)
+        target = self
+        action = #selector(handleSelection(_:))
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        target = self
+        action = #selector(handleSelection(_:))
+    }
+
+    func configure(items: [LUIMenuTriggerView.NativePickerItem]) {
+        removeAllItems()
+        for item in items {
+            let menuItem = NSMenuItem(title: item.text, action: nil, keyEquivalent: "")
+            menu?.addItem(menuItem)
+            menuItem.representedObject = NSNumber(value: item.id)
+            menuItem.state = item.selected || item.checked ? .on : .off
+            if item.selected {
+                select(menuItem)
+            }
+        }
+    }
+
+    @objc private func handleSelection(_ sender: NSPopUpButton) {
+        guard let selected = sender.selectedItem,
+              let id = (selected.representedObject as? NSNumber)?.intValue
+        else { return }
+        onSelect?(id)
+    }
+}
+#endif
 
 private struct LUIMenuItemForegroundModifier: ViewModifier {
     let model: LUINodeModel
@@ -5543,8 +5852,18 @@ private struct LUIListItemView: View {
                 case .button:
                     Button(action: performPrimaryAction) {
                         rowContent
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .accessibilityElement(children: .combine)
+                            .accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(model.isSelected ? .isSelected : [])
+                    .modifier(LUIAccessibilityModifier(
+                        model: model,
+                        backend: backend,
+                        preservesContainedChildren: false
+                    ))
                 case .composite:
                     rowContent
                         .contentShape(Rectangle())
@@ -5580,7 +5899,10 @@ private struct LUIListItemView: View {
             try? backend.performSubmit(node: model.id)
             return .handled
         }
-        .accessibilityAddTraits(model.isSelected ? .isSelected : [])
+        .modifier(LUIListRowSelectionTraitsModifier(
+            isSelected: model.isSelected,
+            usesPrimaryAction: usesPrimaryButton
+        ))
         .disabled(!model.isEnabled)
         .modifier(LUIListItemSwipeActionsModifier(
             model: model,
@@ -5592,11 +5914,20 @@ private struct LUIListItemView: View {
         // so they never see LUIContextMenuModifier from the node path — attach
         // it here too so `context-menu` children work on every render path.
         .modifier(LUIContextMenuModifier(model: model, backend: backend))
-        .modifier(LUINativeListRowAccessibilityModifier(
+        .modifier(LUIListRowAccessibilityModifier(
             model: model,
             backend: backend,
-            isNativeListRow: isNativeListRow
+            usesPrimaryAction: usesPrimaryButton
         ))
+    }
+
+    private var usesPrimaryButton: Bool {
+        nestedRowIDs.isEmpty
+            && !suppressesPrimaryAction
+            && (model.supportsPress || model.isTreeItem)
+            && LUIListItemInteractionPolicy.style(
+                hasInteractiveChildren: hasInteractiveChildren
+            ) == .button
     }
 
     private var rowContent: some View {
@@ -5798,15 +6129,21 @@ private struct LUIListItemView: View {
     }
 
     private func containsInteractiveControl(_ nodeID: Int) -> Bool {
-        guard let child = backend.model(id: nodeID) else { return true }
-        switch child.kind {
-        case .button, .toggleButton, .toggle, .radio, .slider, .textField,
-             .secureField, .input, .searchField, .textarea, .checkbox,
-             .switchControl, .select, .combobox, .menuItem, .listItem:
-            return true
-        default:
-            return child.children.contains(where: containsInteractiveControl)
+        if let child = backend.model(id: nodeID) {
+            switch child.kind {
+            case .button, .toggleButton, .toggle, .radio, .slider, .textField,
+                 .secureField, .input, .searchField, .textarea, .checkbox,
+                 .switchControl, .select, .combobox, .menuItem, .listItem:
+                return true
+            default:
+                return child.children.contains(where: containsInteractiveControl)
+            }
         }
+        if let extensionNode = backend.extensionModel(id: nodeID) {
+            return backend.extensionIsInteractive(extensionNode)
+                || extensionNode.children.contains(where: containsInteractiveControl)
+        }
+        return true
     }
 
     private var contextMenu: LUINodeModel? {
@@ -5862,17 +6199,31 @@ private struct LUIListItemView: View {
     }
 }
 
-private struct LUINativeListRowAccessibilityModifier: ViewModifier {
-    let model: LUINodeModel
-    let backend: LUIAppleBackend
-    let isNativeListRow: Bool
+private struct LUIListRowSelectionTraitsModifier: ViewModifier {
+    let isSelected: Bool
+    let usesPrimaryAction: Bool
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if isNativeListRow {
-            content.modifier(LUIAccessibilityModifier(model: model, backend: backend))
-        } else {
+        if usesPrimaryAction {
             content
+        } else {
+            content.accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+    }
+}
+
+private struct LUIListRowAccessibilityModifier: ViewModifier {
+    let model: LUINodeModel
+    let backend: LUIAppleBackend
+    let usesPrimaryAction: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if usesPrimaryAction {
+            content
+        } else {
+            content.modifier(LUIAccessibilityModifier(model: model, backend: backend))
         }
     }
 }
@@ -6151,9 +6502,10 @@ private struct LUIButtonView: View {
         sizedButton
             .accessibilityLabel(Text(verbatim: model.accessibilityLabel(in: backend)
                 ?? (model.text.isEmpty ? model.buttonIconName : model.text)))
-            .accessibilityHint(Text(verbatim: model.accessibilityHint(in: backend) ?? ""))
-            .accessibilityIdentifier(model.accessibilityIdentifier(in: backend)
-                ?? model.accessibilityLabel(in: backend) ?? "")
+            .modifier(LUIOptionalAccessibilityHintModifier(hint: model.accessibilityHint(in: backend)))
+            .modifier(LUIOptionalAccessibilityIdentifierModifier(
+                identifier: model.accessibilityIdentifier(in: backend)
+            ))
             .disabled(!model.isEnabled)
             #if os(macOS)
             .focusable()
@@ -6684,6 +7036,7 @@ private struct LUISegmentedTabsView: View {
     private func segmentLabel(_ segment: LUINodeModel) -> some View {
         if segment.buttonIconName.isEmpty {
             Text(verbatim: segment.text)
+                .modifier(LUIOptionalAccessibilityHintModifier(hint: segment.accessibilityHint(in: backend)))
         } else {
             Label {
                 Text(verbatim: segment.text)
@@ -6693,6 +7046,7 @@ private struct LUISegmentedTabsView: View {
                     bundle: backend.appIconBundle
                 )
             }
+            .modifier(LUIOptionalAccessibilityHintModifier(hint: segment.accessibilityHint(in: backend)))
         }
     }
 }
@@ -7435,8 +7789,40 @@ struct LUIListSection: Equatable, Identifiable {
     var id: Int { nodeID ?? headerID ?? childIDs.first ?? footerID ?? Int.min }
 }
 
+#if os(macOS)
+private struct LUIMacGroupedFirstHeaderlessTopInset: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear
+                    .frame(height: LUIListSurfacePolicy.macGroupedFirstHeaderlessTopInset)
+                    .accessibilityHidden(true)
+            }
+        } else {
+            content
+        }
+    }
+}
+#endif
+
 enum LUIListSurfacePolicy {
     static let scrollContentBackground: Visibility = .visible
+    static let macGroupedHorizontalInset: CGFloat = 16
+    static let macGroupedContentInset: CGFloat = 16
+    static let macGroupedVerticalInset: CGFloat = 12
+    static let macGroupedIconSeparatorInset: CGFloat = 48
+    static let macGroupedCornerRadius: CGFloat = 20
+    static let macGroupedSeparatorOpacity: CGFloat = 0.87
+    static let macGroupedRowHorizontalInsetCorrection: CGFloat = -16
+    static let macGroupedHeaderLeadingInset: CGFloat = 0
+    static let macGroupedFirstHeaderHeight: CGFloat = 19.15
+    static let macGroupedFirstHeaderCenterOffset: CGFloat = -4.1
+    static let macGroupedSectionHeaderHeight: CGFloat = 31.57
+    static let macGroupedSectionHeaderCenterOffset: CGFloat = 0
+    static let macGroupedHeaderlessSectionSpacing: CGFloat = 27
+    static let macGroupedFirstHeaderlessTopInset: CGFloat = 19
 
     static func usesTransparentBackground(listStyle: String?) -> Bool {
         listStyle == "plain"
@@ -7444,6 +7830,58 @@ enum LUIListSurfacePolicy {
 
     static func scrollContentBackgroundVisibility(listStyle: String?, background: Color?) -> Visibility {
         usesTransparentBackground(listStyle: listStyle) || background != nil ? .hidden : scrollContentBackground
+    }
+}
+
+enum LUIMacGroupedRowPosition {
+    case single
+    case top
+    case middle
+    case bottom
+
+    var showsSeparator: Bool {
+        self == .top || self == .middle
+    }
+
+    var topRadius: CGFloat {
+        self == .single || self == .top ? LUIListSurfacePolicy.macGroupedCornerRadius : 0
+    }
+
+    var bottomRadius: CGFloat {
+        self == .single || self == .bottom ? LUIListSurfacePolicy.macGroupedCornerRadius : 0
+    }
+}
+
+private struct LUIMacGroupedRowBackground: View {
+    let fill: Color
+    let position: LUIMacGroupedRowPosition
+    let separatorLeadingInset: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            UnevenRoundedRectangle(
+                topLeadingRadius: position.topRadius,
+                bottomLeadingRadius: position.bottomRadius,
+                bottomTrailingRadius: position.bottomRadius,
+                topTrailingRadius: position.topRadius,
+                style: .continuous
+            )
+            .fill(fill)
+            if position.showsSeparator {
+                separator
+                    .frame(height: 1)
+                    .padding(.leading, separatorLeadingInset)
+                    .padding(.trailing, LUIListSurfacePolicy.macGroupedContentInset)
+            }
+        }
+    }
+
+    private var separator: Color {
+        #if os(macOS)
+        Color(nsColor: .separatorColor).opacity(LUIListSurfacePolicy.macGroupedSeparatorOpacity)
+        #else
+        Color(uiColor: .separator)
+        #endif
     }
 }
 
@@ -7550,15 +7988,17 @@ enum LUIScrollEdgeMetrics {
         visibleMaxY: CGFloat,
         contentHeight: CGFloat,
         containerHeight: CGFloat,
+        bottomInset: CGFloat,
         startThreshold: CGFloat,
         endThreshold: CGFloat
     ) -> (atStart: Bool, atEnd: Bool, isMeasurable: Bool) {
-        // visibleRect is in content coordinates. Inferring edges from
-        // contentOffset/contentInsets double-counts automatic bottom insets on
-        // macOS ScrollView, whose resting end offset remains content-container.
+        // Bottom content insets are part of visibleRect even when the pinned
+        // overlay visually covers them. Remove that inset before measuring the
+        // content distance, matching SwiftUI chat transcript behavior.
+        let safeBottom = visibleMaxY - bottomInset
         return (
             atStart: visibleMinY <= startThreshold,
-            atEnd: contentHeight - visibleMaxY <= endThreshold,
+            atEnd: contentHeight - safeBottom <= endThreshold,
             isMeasurable: contentHeight > 1 && containerHeight > 1
         )
     }
@@ -7576,12 +8016,97 @@ struct LUIScrollEdgeState: Equatable {
             visibleMaxY: geometry.visibleRect.maxY,
             contentHeight: geometry.contentSize.height,
             containerHeight: geometry.containerSize.height,
+            bottomInset: geometry.contentInsets.bottom,
             startThreshold: startThreshold,
             endThreshold: endThreshold
         )
         atStart = edges.atStart
         atEnd = edges.atEnd
         isMeasurable = edges.isMeasurable
+    }
+}
+
+
+@available(iOS 18.0, macOS 15.0, *)
+func luiScrollPhaseName(_ phase: ScrollPhase) -> String {
+    switch phase {
+    case .idle: return "idle"
+    case .tracking: return "tracking"
+    case .interacting: return "interacting"
+    case .decelerating: return "decelerating"
+    case .animating: return "animating"
+    }
+}
+
+struct LUIScrollPhaseTrackingModifier: ViewModifier {
+    var startThreshold: CGFloat = 1
+    var endThreshold: CGFloat = 1
+    var emitEdges: ((LUIScrollEdgeState) -> Void)?
+    let emit: (String) -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            content
+                .onScrollPhaseChange { _, phase, context in
+                    if let emitEdges {
+                        let edges = LUIScrollEdgeState(
+                            geometry: context.geometry,
+                            startThreshold: startThreshold,
+                            endThreshold: endThreshold
+                        )
+                        if edges.isMeasurable { emitEdges(edges) }
+                    }
+                    emit(luiScrollPhaseName(phase))
+                }
+        } else {
+            content
+        }
+    }
+}
+
+
+private final class LUIEndPinnedScrollController {
+    var scrollToBottom: (() -> Void)?
+}
+
+@available(iOS 18.0, macOS 15.0, *)
+private struct LUIEndPinnedScrollPositionModifier: ViewModifier {
+    let controller: LUIEndPinnedScrollController
+
+    #if os(iOS)
+    @State private var position = ScrollPosition(id: "lui-list-bottom-sentinel", anchor: .bottom)
+    #else
+    @State private var position = ScrollPosition(edge: .bottom)
+    #endif
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onAppear {
+                let positionBinding = $position
+                controller.scrollToBottom = {
+                    #if os(iOS)
+                    positionBinding.wrappedValue.scrollTo(id: "lui-list-bottom-sentinel", anchor: .bottom)
+                    #else
+                    positionBinding.wrappedValue.scrollTo(edge: .bottom)
+                    #endif
+                }
+            }
+            .onDisappear {
+                controller.scrollToBottom = nil
+            }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func luiEndPinnedScrollPosition(controller: LUIEndPinnedScrollController) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            modifier(LUIEndPinnedScrollPositionModifier(controller: controller))
+        } else {
+            self
+        }
     }
 }
 
@@ -7624,6 +8149,34 @@ struct LUIScrollEdgeTrackingModifier: ViewModifier {
     }
 }
 
+private struct LUIPullToRefreshModifier: ViewModifier {
+    let enabled: Bool
+    let perform: @Sendable () async -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.refreshable(action: perform)
+        } else {
+            content
+        }
+    }
+}
+
+private struct LUIListRowActivationTagModifier: ViewModifier {
+    let rowID: Int
+    let enabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.tag(rowID)
+        } else {
+            content
+        }
+    }
+}
+
 private struct LUIListView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
@@ -7637,6 +8190,8 @@ private struct LUIListView: View {
     @State private var visibleRowIDs = Set<Int>()
     @State private var lastEmittedRange: (Int, Int)?
     @State private var rangeDebounce: Task<Void, Never>?
+    @State private var endScrollController = LUIEndPinnedScrollController()
+    @State private var primaryActivatedRowID: Int?
 
     var body: some View {
         Group {
@@ -7661,6 +8216,15 @@ private struct LUIListView: View {
                                         atEnd: edges.atEnd
                                     )
                                 })
+                                .modifier(LUIScrollPhaseTrackingModifier(
+                                    startThreshold: model.scrollStartThreshold,
+                                    endThreshold: model.scrollEndThreshold,
+                                    emitEdges: model.tracksVisibleRange ? { edges in
+                                        backend.performScrollEdges(node: model.id, atStart: edges.atStart, atEnd: edges.atEnd)
+                                    } : nil
+                                ) { phase in
+                                    backend.performScrollPhase(node: model.id, phase: phase)
+                                })
                         } else {
                             nativeList
                                 .modifier(LUIScrollEdgeTrackingModifier(
@@ -7674,6 +8238,15 @@ private struct LUIListView: View {
                                         atStart: edges.atStart,
                                         atEnd: edges.atEnd
                                     )
+                                })
+                                .modifier(LUIScrollPhaseTrackingModifier(
+                                    startThreshold: model.scrollStartThreshold,
+                                    endThreshold: model.scrollEndThreshold,
+                                    emitEdges: model.tracksVisibleRange ? { edges in
+                                        backend.performScrollEdges(node: model.id, atStart: edges.atStart, atEnd: edges.atEnd)
+                                    } : nil
+                                ) { phase in
+                                    backend.performScrollPhase(node: model.id, phase: phase)
                                 })
                         }
                     }
@@ -7721,18 +8294,43 @@ private struct LUIListView: View {
             }
             if model.usesEndPinnedScrollSurface {
                 Color.clear
-                    .frame(height: 0)
+                    .frame(height: 1 + scrollContentPadding.bottom)
                     .id("lui-list-bottom-sentinel")
             }
         }
+        .padding(endPinnedContentPadding)
+        #if os(iOS)
+        .scrollTargetLayout()
+        #endif
+    }
+
+    private var endPinnedContentPadding: EdgeInsets {
+        guard model.usesEndPinnedScrollSurface else { return EdgeInsets() }
+        let padding = scrollContentPadding
+        return EdgeInsets(top: padding.top, leading: padding.leading, bottom: 0, trailing: padding.trailing)
+    }
+
+    private var scrollContentPadding: EdgeInsets {
+        let padding = model.property(.padding)?.intValue ?? 0
+        let horizontal = model.property(.paddingHorizontal)?.intValue ?? padding
+        let vertical = model.property(.paddingVertical)?.intValue ?? padding
+        return EdgeInsets(
+            top: CGFloat(model.property(.paddingTop)?.intValue ?? vertical),
+            leading: CGFloat(model.property(.paddingLeft)?.intValue ?? horizontal),
+            bottom: CGFloat(model.property(.paddingBottom)?.intValue ?? vertical),
+            trailing: CGFloat(model.property(.paddingRight)?.intValue ?? horizontal))
     }
 
     private var scrollableFallbackList: some View {
         ScrollView {
             fallbackRows
         }
+        .luiEndPinnedScrollPosition(controller: endScrollController)
         .scrollContentBackground(.hidden)
         .background(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : listBackground)
+        .modifier(LUIPullToRefreshModifier(enabled: supportsPullToRefresh) {
+            await performPullToRefresh()
+        })
     }
 
     private var fallbackList: some View {
@@ -7748,6 +8346,68 @@ private struct LUIListView: View {
                     outcome: "cancelled"
                 )
             }
+        }
+    }
+
+    // SwiftUI owns the hit area in native row chrome. Route that area through
+    // a transient selection without exposing persistent LUI selection state.
+    private var primaryRowActivation: Binding<Int?> {
+        Binding(
+            get: { primaryActivatedRowID },
+            set: { rowID in
+                guard let rowID else {
+                    primaryActivatedRowID = nil
+                    return
+                }
+                primaryActivatedRowID = rowID
+                #if os(macOS)
+                if NSApp.currentEvent?.type == .leftMouseUp {
+                    performPrimaryRowActivation(rowID)
+                }
+                #endif
+                DispatchQueue.main.async {
+                    if primaryActivatedRowID == rowID {
+                        primaryActivatedRowID = nil
+                    }
+                }
+            }
+        )
+    }
+
+    private var usesPrimaryRowActivation: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    private func primaryRowActivationEnabled(_ row: LUINodeModel) -> Bool {
+        usesPrimaryRowActivation && row.isEnabled && (row.supportsPress || row.isTreeItem)
+    }
+
+    private func performPrimaryRowActivation(_ rowID: Int) {
+        guard let row = backend.model(id: rowID), primaryRowActivationEnabled(row) else { return }
+        if row.isTreeItem {
+            try? backend.performTreeTap(node: rowID)
+        } else {
+            try? backend.performPress(node: rowID)
+        }
+    }
+
+    private var supportsPullToRefresh: Bool {
+        model.property(.refreshCompletion) != nil && model.supportsChange
+    }
+
+    @MainActor
+    private func performPullToRefresh() async {
+        let nodeID = model.id
+        let initialCompletion = model.property(.refreshCompletion)
+        backend.performRefresh(node: nodeID)
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            guard let current = backend.model(id: nodeID) else { return }
+            if current.property(.refreshCompletion) != initialCompletion { return }
         }
     }
 
@@ -7769,10 +8429,24 @@ private struct LUIListView: View {
 
     private var nativeList: some View {
         styledList(
-            List {
+            List(selection: primaryRowActivation) {
                 ForEach(sections) { section in
                     let sectionModel = section.nodeID.flatMap { backend.model(id: $0) }
-                    if let headerID = section.headerID,
+                    if macGroupedRows {
+                        if section.headerID == nil && section.id != sections.first?.id {
+                            groupedHeaderlessSectionSpacer()
+                        }
+                        if let headerID = section.headerID {
+                            groupedHeaderRow(
+                                headerID,
+                                isFirst: section.id == sections.first?.id
+                            )
+                        }
+                        rows(section.childIDs)
+                        if let footerID = section.footerID {
+                            groupedFooterRow(footerID)
+                        }
+                    } else if let headerID = section.headerID,
                        let footerID = section.footerID {
                         Section {
                             rows(section.childIDs)
@@ -7782,7 +8456,7 @@ private struct LUIListView: View {
                             sectionSlot(footerID, isHeader: false)
                         }
                         .modifier(LUIListSectionSeparatorModifier(
-                            visibility: sectionModel?.separatorVisibility
+                            visibility: macGroupedRows ? "hidden" : sectionModel?.separatorVisibility
                         ))
                     } else if let headerID = section.headerID {
                         Section {
@@ -7791,7 +8465,7 @@ private struct LUIListView: View {
                             sectionSlot(headerID, isHeader: true)
                         }
                         .modifier(LUIListSectionSeparatorModifier(
-                            visibility: sectionModel?.separatorVisibility
+                            visibility: macGroupedRows ? "hidden" : sectionModel?.separatorVisibility
                         ))
                     } else if let footerID = section.footerID {
                         Section {
@@ -7800,7 +8474,7 @@ private struct LUIListView: View {
                             sectionSlot(footerID, isHeader: false)
                         }
                         .modifier(LUIListSectionSeparatorModifier(
-                            visibility: sectionModel?.separatorVisibility
+                            visibility: macGroupedRows ? "hidden" : sectionModel?.separatorVisibility
                         ))
                     } else if section.nodeID != nil {
                         // An explicit headerless section still needs a real
@@ -7809,18 +8483,26 @@ private struct LUIListView: View {
                             rows(section.childIDs)
                         }
                         .modifier(LUIListSectionSeparatorModifier(
-                            visibility: sectionModel?.separatorVisibility
+                            visibility: macGroupedRows ? "hidden" : sectionModel?.separatorVisibility
                         ))
                     } else {
                         rows(section.childIDs)
                             .modifier(LUIListSectionSeparatorModifier(
-                                visibility: sectionModel?.separatorVisibility
+                                visibility: macGroupedRows ? "hidden" : sectionModel?.separatorVisibility
                             ))
                     }
                 }
             }
 
         )
+        #if os(macOS)
+        .modifier(LUIMacGroupedFirstHeaderlessTopInset(
+            enabled: macGroupedRows && sections.first?.headerID == nil
+        ))
+        #endif
+        .modifier(LUIPullToRefreshModifier(enabled: supportsPullToRefresh) {
+            await performPullToRefresh()
+        })
         .scrollContentBackground(
             LUIListSurfacePolicy.scrollContentBackgroundVisibility(
                 listStyle: model.listStyle,
@@ -7853,6 +8535,14 @@ private struct LUIListView: View {
         switch model.listStyle {
         case "plain":
             content.listStyle(.plain)
+        case "inset-grouped":
+            content
+                .listStyle(.inset)
+                .listRowSeparator(.hidden)
+                .listRowSeparatorTint(.clear)
+                .listSectionSeparator(.hidden)
+                .listSectionSeparatorTint(.clear)
+                .padding(.horizontal, LUIListSurfacePolicy.macGroupedHorizontalInset)
         default:
             content.listStyle(.inset)
         }
@@ -7891,28 +8581,102 @@ private struct LUIListView: View {
         return backend.model(id: fieldID)
     }
 
+    private func groupedHeaderRow(_ id: Int, isFirst: Bool) -> some View {
+        sectionSlot(id, isHeader: true)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.leading, LUIListSurfacePolicy.macGroupedHeaderLeadingInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: isFirst
+                ? LUIListSurfacePolicy.macGroupedFirstHeaderHeight
+                : LUIListSurfacePolicy.macGroupedSectionHeaderHeight
+            )
+            .offset(y: isFirst
+                ? LUIListSurfacePolicy.macGroupedFirstHeaderCenterOffset
+                : LUIListSurfacePolicy.macGroupedSectionHeaderCenterOffset
+            )
+            .listRowInsets(EdgeInsets(
+                top: 0,
+                leading: LUIListSurfacePolicy.macGroupedContentInset
+                    + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection,
+                bottom: 0,
+                trailing: LUIListSurfacePolicy.macGroupedContentInset
+                    + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection
+            ))
+            .listRowBackground(Color.clear)
+            .modifier(LUIListRowSeparatorModifier(visibility: "hidden"))
+    }
+
+    private func groupedHeaderlessSectionSpacer() -> some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: LUIListSurfacePolicy.macGroupedHeaderlessSectionSpacing)
+            .accessibilityHidden(true)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .modifier(LUIListRowSeparatorModifier(visibility: "hidden"))
+    }
+
+    private func groupedFooterRow(_ id: Int) -> some View {
+        sectionSlot(id, isHeader: false)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowInsets(EdgeInsets(
+                top: 4,
+                leading: LUIListSurfacePolicy.macGroupedContentInset
+                    + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection,
+                bottom: 4,
+                trailing: LUIListSurfacePolicy.macGroupedContentInset
+                    + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection
+            ))
+            .listRowBackground(Color.clear)
+            .modifier(LUIListRowSeparatorModifier(visibility: "hidden"))
+    }
+
     @ViewBuilder
     private func rows(_ childIDs: [Int]) -> some View {
-        ForEach(childIDs.filter {
-            $0 != searchableField?.id
-        }, id: \.self) { childID in
+        let visibleIDs = childIDs.filter { $0 != searchableField?.id }
+        ForEach(visibleIDs, id: \.self) { childID in
             Group {
-                if model.childData.layout[childID]?.kind == .listItem,
-                   let child = backend.model(id: childID) {
+                if let child = backend.model(id: childID), child.kind == .listItem {
                     LUIListItemView(model: child, backend: backend, isNativeListRow: true)
+                        .modifier(LUIFrameReportModifier(nodeID: childID, backend: backend))
                 } else {
                     LUIAnyNodeView(nodeID: childID, backend: backend).equatable()
                 }
             }
             .id(childID)
             .modifier(LUIRowVisibilityModifier(rowID: childID))
-            .modifier(LUIListRowSeparatorModifier(
-                visibility: backend.model(id: childID)?.separatorVisibility
-            ))
             .environment(\.luiIsNativeFormRow, true)
-            .listRowInsets(explicitRowInsets(childID))
-            .listRowBackground(LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) ? Color.clear : semanticColors["surface"])
+            .modifier(LUIListRowActivationTagModifier(
+                rowID: childID,
+                enabled: backend.model(id: childID).map(primaryRowActivationEnabled) ?? false
+            ))
+            .listRowInsets(rowInsets(childID))
+            .listRowBackground(rowBackground(childID, visibleIDs: visibleIDs))
+            .modifier(LUIListRowSeparatorModifier(
+                visibility: macGroupedRows ? "hidden" : backend.model(id: childID)?.separatorVisibility
+            ))
         }
+    }
+
+    private var macGroupedRows: Bool {
+        #if os(macOS)
+        return model.listStyle == "inset-grouped"
+        #else
+        return false
+        #endif
+    }
+
+    private func rowInsets(_ id: Int) -> EdgeInsets? {
+        if let explicit = explicitRowInsets(id) { return explicit }
+        guard macGroupedRows else { return nil }
+        return EdgeInsets(
+            top: LUIListSurfacePolicy.macGroupedVerticalInset,
+            leading: LUIListSurfacePolicy.macGroupedContentInset
+                + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection,
+            bottom: LUIListSurfacePolicy.macGroupedVerticalInset,
+            trailing: LUIListSurfacePolicy.macGroupedContentInset
+                + LUIListSurfacePolicy.macGroupedRowHorizontalInsetCorrection
+        )
     }
 
     private func explicitRowInsets(_ id: Int) -> EdgeInsets? {
@@ -7927,6 +8691,59 @@ private struct LUIListView: View {
                           leading: CGFloat(row.property(.paddingLeft)?.intValue ?? horizontal),
                           bottom: CGFloat(row.property(.paddingBottom)?.intValue ?? vertical),
                           trailing: CGFloat(row.property(.paddingRight)?.intValue ?? horizontal))
+    }
+
+    @ViewBuilder
+    private func rowBackground(_ id: Int, visibleIDs: [Int]) -> some View {
+        if macGroupedRows {
+            LUIMacGroupedRowBackground(
+                fill: rowFillColor(id),
+                position: groupedRowPosition(id, visibleIDs: visibleIDs),
+                separatorLeadingInset: groupedSeparatorLeadingInset(id)
+            )
+        } else if LUIListSurfacePolicy.usesTransparentBackground(listStyle: model.listStyle) {
+            Color.clear
+        } else {
+            semanticColors["surface"]
+        }
+    }
+
+    private func rowFillColor(_ id: Int) -> Color {
+        if let row = backend.model(id: id),
+           let explicit = LUIThemeColorResolver.color(
+               row.property(.background)?.stringValue,
+               semanticColors: semanticColors
+           ) {
+            return explicit
+        }
+        return semanticColors["surface"] ?? Color.clear
+    }
+
+    private func groupedRowPosition(_ id: Int, visibleIDs: [Int]) -> LUIMacGroupedRowPosition {
+        guard visibleIDs.count > 1 else { return .single }
+        if id == visibleIDs.first { return .top }
+        if id == visibleIDs.last { return .bottom }
+        return .middle
+    }
+
+    private func groupedSeparatorLeadingInset(_ id: Int) -> CGFloat {
+        guard let row = backend.model(id: id), rowHasLeadingIcon(row) else {
+            return LUIListSurfacePolicy.macGroupedContentInset
+        }
+        return LUIListSurfacePolicy.macGroupedIconSeparatorInset
+    }
+
+    private func rowHasLeadingIcon(_ row: LUINodeModel, depth: Int = 0) -> Bool {
+        if !row.buttonIconName.isEmpty { return true }
+        guard depth < 4, let firstID = row.visibleChildren.first,
+              let first = backend.model(id: firstID) else { return false }
+        if first.kind == .icon { return true }
+        switch first.kind {
+        case .row, .column, .box:
+            return rowHasLeadingIcon(first, depth: depth + 1)
+        default:
+            return false
+        }
     }
 
     private var sections: [LUIListSection] {
@@ -8037,7 +8854,11 @@ private struct LUIListView: View {
         let scrollsToEnd = anchor == .bottom && rowID == flatRowOrder.last
         func performScroll() {
             if scrollsToEnd {
-                proxy.scrollTo("lui-list-bottom-sentinel", anchor: .bottom)
+                if let scrollToBottom = endScrollController.scrollToBottom {
+                    scrollToBottom()
+                } else {
+                    proxy.scrollTo("lui-list-bottom-sentinel", anchor: .bottom)
+                }
             } else {
                 proxy.scrollTo(rowID, anchor: anchor)
             }
@@ -8121,7 +8942,10 @@ private struct LUIListRowSeparatorModifier: ViewModifier {
     func body(content: Content) -> some View {
         switch visibility {
         case "hidden":
-            content.listRowSeparator(.hidden)
+            content
+                .listRowSeparator(.hidden, edges: .top)
+                .listRowSeparator(.hidden, edges: .bottom)
+                .listRowSeparatorTint(.clear)
         case "visible":
             content.listRowSeparator(.visible)
         default:
@@ -8137,7 +8961,10 @@ private struct LUIListSectionSeparatorModifier: ViewModifier {
     func body(content: Content) -> some View {
         switch visibility {
         case "hidden":
-            content.listSectionSeparator(.hidden)
+            content
+                .listSectionSeparator(.hidden, edges: .top)
+                .listSectionSeparator(.hidden, edges: .bottom)
+                .listSectionSeparatorTint(.clear)
         case "visible":
             content.listSectionSeparator(.visible)
         default:
@@ -8257,6 +9084,15 @@ private struct LUIVirtualListView: View {
                     atStart: edges.atStart,
                     atEnd: edges.atEnd
                 )
+            })
+            .modifier(LUIScrollPhaseTrackingModifier(
+                startThreshold: model.scrollStartThreshold,
+                endThreshold: model.scrollEndThreshold,
+                emitEdges: model.tracksVisibleRange ? { edges in
+                    backend.performScrollEdges(node: model.id, atStart: edges.atStart, atEnd: edges.atEnd)
+                } : nil
+            ) { phase in
+                backend.performScrollPhase(node: model.id, phase: phase)
             })
             .onAppear {
                 if !rows.usesMeasuredStack, let request {
@@ -9118,6 +9954,8 @@ private struct LUINavigationFormRowSurfaceModifier: ViewModifier {
 
 struct LUITextDraftState: Equatable {
     private(set) var text: String
+    /// Increments when an authoritative wire value replaces the visible draft.
+    private(set) var authoritativeRevision = 0
     private var userEdited = false
 
     init(source: String) {
@@ -9141,6 +9979,7 @@ struct LUITextDraftState: Equatable {
         if !focused || source.isEmpty || !userEdited {
             text = source
             userEdited = false
+            authoritativeRevision += 1
         }
     }
 }
@@ -9413,7 +10252,25 @@ private struct LUITextControlView: View {
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
             #endif
         } else {
+            #if os(macOS)
+            if grouped || isNativeFormRow {
+                LUIPlainTextField(
+                    placeholder: model.property(.placeholder)?.stringValue ?? "",
+                    text: binding,
+                    authoritativeRevision: draftState.authoritativeRevision,
+                    isEnabled: model.isEnabled,
+                    isReadOnly: model.property(.readOnly)?.boolValue == true,
+                    onSubmit: { try? backend.performSubmit(node: model.id) }
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                TextField(model.property(.placeholder)?.stringValue ?? "", text: binding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            #else
             TextField(model.property(.placeholder)?.stringValue ?? "", text: binding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            #endif
         }
     }
 
@@ -10056,7 +10913,9 @@ private struct LUISurfaceModifier: ViewModifier {
             ? 0
             : model.property(.paddingHorizontal)?.intValue ?? padding
         let vertical = model.property(.paddingVertical)?.intValue ?? padding
-        let insets = model.kind == .scroll ? EdgeInsets() : EdgeInsets(
+        let consumesOwnPadding = model.kind == .scroll ||
+            (model.kind == .list && model.usesEndPinnedScrollSurface)
+        let insets = consumesOwnPadding ? EdgeInsets() : EdgeInsets(
             top: CGFloat(model.property(.paddingTop)?.intValue ?? vertical),
             leading: CGFloat(model.property(.paddingLeft)?.intValue ?? horizontal),
             bottom: CGFloat(model.property(.paddingBottom)?.intValue ?? vertical),
@@ -11059,45 +11918,90 @@ private struct LUIResizableView: View {
     }
 }
 
+struct LUIOptionalAccessibilityHintModifier: ViewModifier {
+    let hint: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let hint {
+            content.accessibilityHint(Text(verbatim: hint))
+        } else {
+            content
+        }
+    }
+}
+
+private struct LUIOptionalAccessibilityIdentifierModifier: ViewModifier {
+    let identifier: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let identifier {
+            content.accessibilityIdentifier(identifier)
+        } else {
+            content
+        }
+    }
+}
+
+private struct LUIOptionalAccessibilityValueModifier: ViewModifier {
+    let value: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, iOS 18.0, *) {
+            content.accessibilityValue(Text(value ?? ""), isEnabled: value != nil)
+        } else {
+            content.accessibilityValue(Text(value ?? ""))
+        }
+    }
+}
+
 private struct LUIAccessibilityModifier: ViewModifier {
     let model: LUINodeModel
     let backend: LUIAppleBackend
+    var preservesContainedChildren = true
 
     @ViewBuilder
     func body(content: Content) -> some View {
         let label = model.accessibilityLabel(in: backend)
+        let value = model.accessibilityValue(in: backend)
         let hint = model.accessibilityHint(in: backend)
-        let identifier = model.accessibilityIdentifier(in: backend) ?? label
+        let identifier = model.accessibilityIdentifier(in: backend)
+        let containmentIdentifier = identifier ?? label
         let accessibleContent = content.modifier(
             LUIAccessibilityContainmentModifier(
-                containsChildren: LUIAccessibilityPolicy.shouldContainChildren(
+                containsChildren: preservesContainedChildren && LUIAccessibilityPolicy.shouldContainChildren(
                     hasChildren: !model.children.isEmpty,
-                    identifier: identifier
+                    identifier: containmentIdentifier
                 )
             )
         )
-        .modifier(LUIAppearanceTraceModifier(identifier: identifier))
+        .modifier(LUIAppearanceTraceModifier(identifier: containmentIdentifier))
+        let valuedContent = accessibleContent.modifier(
+            LUIOptionalAccessibilityValueModifier(value: value)
+        )
         if let label, let hint, let identifier {
-            accessibleContent
+            valuedContent
                 .accessibilityLabel(Text(label))
                 .accessibilityHint(Text(hint))
                 .accessibilityIdentifier(identifier)
         } else if let label, let identifier {
-            accessibleContent
+            valuedContent
                 .accessibilityLabel(Text(label))
                 .accessibilityIdentifier(identifier)
         } else if let label, let hint {
-            accessibleContent
+            valuedContent
                 .accessibilityLabel(Text(label))
                 .accessibilityHint(Text(hint))
         } else if let label {
-            accessibleContent.accessibilityLabel(Text(label))
+            valuedContent.accessibilityLabel(Text(label))
         } else if let identifier {
-            accessibleContent.accessibilityIdentifier(identifier)
+            valuedContent.accessibilityIdentifier(identifier)
         } else if let hint {
-            accessibleContent.accessibilityHint(Text(hint))
+            valuedContent.accessibilityHint(Text(hint))
         } else {
-            accessibleContent
+            valuedContent
         }
     }
 }

@@ -176,8 +176,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -1021,13 +1021,19 @@ private fun LuiNodeContent(
         LuiNodeKind.spacer -> Spacer(modifier.size(1.dp))
 
         LuiNodeKind.spinner -> CircularProgressIndicator(
-            modifier = modifier.size(
-                when (node.propString("size")) {
-                    "sm" -> 16.dp
-                    "lg" -> 24.dp
-                    else -> 20.dp
-                },
-            ),
+            modifier = modifier
+                .then(
+                    node.propString("accessibility-label")?.let { label ->
+                        Modifier.semantics { contentDescription = label }
+                    } ?: Modifier,
+                )
+                .size(
+                    when (node.propString("size")) {
+                        "sm" -> 16.dp
+                        "lg" -> 24.dp
+                        else -> 20.dp
+                    },
+                ),
             strokeWidth = 2.dp,
             color = luiThemeColor(node.propString("foreground"), foreground = true)
                 ?: MaterialTheme.colorScheme.primary,
@@ -2748,8 +2754,15 @@ private fun LuiModalSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
         LuiNodeKind.sheet -> {
             val skipPartiallyExpanded = node.prop("detents")?.stringValue
                 ?.split(",")?.map { it.trim() }?.contains("medium") != true
+            val interactiveDismissDisabled = rememberUpdatedState(
+                node.prop("interactive-dismiss-disabled")?.boolValue == true,
+            )
+            val confirmValueChange = remember<(SheetValue) -> Boolean> {
+                { value -> !(interactiveDismissDisabled.value && value == SheetValue.Hidden) }
+            }
             val sheetState = rememberModalBottomSheetState(
                 skipPartiallyExpanded = skipPartiallyExpanded,
+                confirmValueChange = confirmValueChange,
             )
             val scope = rememberCoroutineScope()
             ModalBottomSheet(
@@ -2762,7 +2775,7 @@ private fun LuiModalSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
                 BackHandler {
                     if (!skipPartiallyExpanded && sheetState.currentValue == SheetValue.Expanded) {
                         scope.launch { sheetState.partialExpand() }
-                    } else {
+                    } else if (!interactiveDismissDisabled.value) {
                         onDismiss()
                     }
                 }

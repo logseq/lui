@@ -1,0 +1,22 @@
+(lang dune 3.17)
+
+(name lui-desktop)
+
+(generate_opam_files true)
+
+(package
+ (name lui-desktop)
+ (synopsis "Standalone OCaml system-WebView host for LUI Web applications")
+ (maintainers "Tienson Qin <tiensonqin@gmail.com>")
+ (authors "LUI contributors")
+ (license MIT)
+ (allow_empty)
+ (depends
+  (ocaml (= 5.5.2))
+  (ocamlfind (>= 1.9.8))
+  (yojson (= 3.0.0))
+  (uri (= 4.4.0))
+  (digestif (= 1.4.1))
+  (mirage-crypto-ec (= 2.4.1))
+  (mirage-crypto-rng (= 2.4.1))
+  (ohex (= 0.2.0))))

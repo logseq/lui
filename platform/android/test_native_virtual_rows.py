@@ -182,7 +182,11 @@ def run(fixture):
                 assert runtime.call("agent nope") == 1
                 assert runtime.agent_reply["ok"] is False and "bad request" in runtime.agent_reply["error"]
                 assert runtime.call('agent {"op":"press","selector":"prop:accessibility-identifier=sparse-clear"}') == 1
-                assert runtime.agent_reply == {"ok": True, "op": "press", "node": runtime.named("sparse-clear")}
+                # Protocol v2 may add receipt fields; older host assertions must
+                # not reject compatible extensions.
+                assert runtime.agent_reply["ok"] is True
+                assert runtime.agent_reply["op"] == "press"
+                assert runtime.agent_reply["node"] == runtime.named("sparse-clear")
                 assert runtime.nodes[list_id]["props"]["virtual-total-count"] == 0
                 assert runtime.nodes[list_id]["children"] == []
                 assert len(runtime.nodes) < 30

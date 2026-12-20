@@ -449,18 +449,23 @@ let apply_placeholder renderer node kind dom_node placeholder =
     W.HtmlInputElement.setPlaceholder (Util.text_control_node dom_node)
       placeholder
 
+let accessibility_target kind dom_node =
+  if kind = BottomTabs then Util.bottom_tabs_bar_node dom_node
+  else if Store.direct_toggle kind || kind = NumberStepper then Util.child_element dom_node 0
+  else dom_node
+
 let apply_accessibility_label kind dom_node label =
-  if kind = BottomTabs then
-    W.Element.setAttribute "aria-label" label
-      (Util.bottom_tabs_bar_node dom_node)
-  else if kind = Split then
+  if kind = Split then
     W.Element.setAttribute "aria-label" (label ^ " divider")
       (Util.child_element dom_node 1)
   else
-    W.Element.setAttribute "aria-label" label
-      (if Store.direct_toggle kind || kind = NumberStepper then
-         Util.child_element dom_node 0
-       else dom_node)
+    W.Element.setAttribute "aria-label" label (accessibility_target kind dom_node)
+
+let apply_accessibility_hint kind dom_node hint =
+  W.Element.setAttribute "aria-description" hint (accessibility_target kind dom_node)
+
+let apply_accessibility_value kind dom_node value =
+  W.Element.setAttribute "aria-description" value (accessibility_target kind dom_node)
 
 external set_input_indeterminate : W.HtmlInputElement.t_htmlInputElement -> bool -> unit = "indeterminate" [@@mel.set]
 
@@ -998,6 +1003,10 @@ let rec apply_property renderer queue_split node kind dom_node property
       apply_placeholder renderer node kind dom_node placeholder
   | AccessibilityLabel, StringValue label ->
       apply_accessibility_label kind dom_node label
+  | AccessibilityHint, StringValue hint ->
+      apply_accessibility_hint kind dom_node hint
+  | AccessibilityValue, StringValue value ->
+      apply_accessibility_value kind dom_node value
   | AccessibilityIdentifier, StringValue identifier ->
       W.Element.setAttribute "id" identifier dom_node
   | StyleClass, StringValue _class_name ->
@@ -1072,6 +1081,7 @@ and apply_secondary_property renderer queue_split node kind dom_node
       W.Element.setAttribute "step" (Js.Float.toString value)
         (text_control_element dom_node);
       reapply_progress_value renderer node kind dom_node
+  | InteractiveDismissDisabled, BoolValue _ -> ()
   | Detents, StringValue value ->
       W.Element.setAttribute "data-detents" value dom_node;
       if kind = Sheet then apply_sheet_detents dom_node value
@@ -1303,7 +1313,7 @@ and apply_secondary_property renderer queue_split node kind dom_node
   | StyleValue, StringValue style ->
       W.Element.setAttribute "data-list-style" style dom_node
   | (ScrollTarget | ScrollAnchor | ScrollToken | ScrollAnimated | TrackVisibleRange
-     | ScrollStartThreshold | ScrollEndThreshold | ScrollEndPin
+     | ScrollStartThreshold | ScrollEndThreshold | ScrollEndPin | RefreshCompletion
      | VirtualTotalCount | VirtualGeneration | VirtualIndices | VirtualScrollIndex), _ -> ()
   | SeparatorValue, StringValue separator ->
       W.Element.setAttribute "data-separator" separator dom_node
@@ -1430,7 +1440,7 @@ let remove_property renderer queue_split node kind dom_node property =
              W.Element.setAttribute "aria-selected" "false" dom_node
            else W.Element.removeAttribute "aria-pressed" dom_node
        | NavigateEnabled | SubmitOnBlur | ScrollTarget | ScrollAnchor | ScrollToken | ScrollAnimated | TrackVisibleRange
-       | ScrollStartThreshold | ScrollEndThreshold | ScrollEndPin -> ()
+       | ScrollStartThreshold | ScrollEndThreshold | ScrollEndPin | RefreshCompletion -> ()
        | ToggleDetailEnabled ->
            W.Element.removeAttribute "data-toggle-detail-enabled" dom_node
        | FocusWithinEnabled -> ()
@@ -1503,10 +1513,11 @@ let remove_property renderer queue_split node kind dom_node property =
              W.HtmlInputElement.setPlaceholder
                (Util.text_control_node dom_node) ""
        | AccessibilityLabel ->
-           W.Element.removeAttribute "aria-label"
-             (if Store.direct_toggle kind || kind = NumberStepper then
-                Util.child_element dom_node 0
-              else dom_node)
+           W.Element.removeAttribute "aria-label" (accessibility_target kind dom_node)
+       | AccessibilityHint ->
+           W.Element.removeAttribute "aria-description" (accessibility_target kind dom_node)
+       | AccessibilityValue ->
+           W.Element.removeAttribute "aria-description" (accessibility_target kind dom_node)
        | MinValue ->
            reset_range_attribute kind dom_node "min" "0";
            reapply_progress_value renderer node kind dom_node
@@ -1516,6 +1527,7 @@ let remove_property renderer queue_split node kind dom_node property =
        | StepValue ->
            reset_range_attribute kind dom_node "step" "any";
            reapply_progress_value renderer node kind dom_node
+       | InteractiveDismissDisabled -> ()
        | Detents ->
            W.Element.removeAttribute "data-detents" dom_node;
            if kind = Sheet then set_style dom_node "max-height" ""

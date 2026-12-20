@@ -111,7 +111,7 @@ root directly). See the Theming section of
 Run native macOS examples with the Apple SwiftUI backend:
 
 ```sh
-OPAMSWITCH=5.5.0 bash examples/todos/macos-appkit/build-app.sh
+OPAMSWITCH=5.5.2 bash examples/todos/macos-appkit/build-app.sh
 open examples/todos/macos-appkit/.build/debug/LUITodos.app
 ```
 
@@ -134,6 +134,8 @@ exercises ~10 sections of the component schema (layout, text, controls,
 fields, pickers, lists, overlays, navigation) mirroring the original gallery.
 
 ## Build and test
+
+Package dependencies are declared in `dune-project` (Dune minimum comes from its `lang`; CI pins Dune 3.24.2). Edit it and regenerate `lui.opam` with `dune build @opam`, keeping `lui.opam.locked` in sync. CI uses opam 2.6.1.
 
 ```sh
 # the (private) ocaml-signal pin lives in lui.opam.locked (pin-depends);

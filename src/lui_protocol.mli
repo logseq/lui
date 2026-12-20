@@ -148,6 +148,8 @@ type property =
   | ContainerRelativeFrameInset
   | PlaceholderValue
   | AccessibilityLabel
+  | AccessibilityHint
+  | AccessibilityValue
   | AccessibilityIdentifier
   | StyleClass
   | HeadingLevel
@@ -218,6 +220,7 @@ type property =
   | StepValue
   | Detents
   | Sizing
+  | InteractiveDismissDisabled
   | PathValue
   | UrlValue
   | MaxPixelSize
@@ -336,6 +339,7 @@ type property =
   | ScrollEndThreshold
   | ScrollEndPin
   | FrameEnabled
+  | RefreshCompletion
 
 module Property_map : Map.S with type key = property
 
@@ -398,6 +402,7 @@ type event =
   | SelectionChanged of int * int * int
   | TextEdit of int * int * int * string
   | FrameChanged of int * float * float * float * float
+  | ScrollPhase of int * string
 
 type patch_op =
   | CreateNode of int * node_kind

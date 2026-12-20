@@ -39,6 +39,12 @@ let test_metric_coverage () =
       "signal_stabilize p50";
       "patch_apply p50";
       "patch ops p50";
+      "layout syncs p50";
+      "mounted rows p50";
+      "engine overhead p50";
+      "engine overhead p95";
+      "hitch ms/s";
+      "over budget";
     ]
   in
   List.iter
@@ -53,6 +59,7 @@ let test_metric_coverage () =
       "blocks-2k-text";
       "blocks-2k-insert";
       "vlist-10k-scroll";
+      "vlist-10k-flick";
       "collapse-expand";
       "ime-compose";
     ]
@@ -70,7 +77,20 @@ let test_patches_flow () =
   check bool "edit patch small" true (ops "blocks-2k-text" <= 8.);
   check bool "insert patch small" true (ops "blocks-2k-insert" <= 16.);
   (* Scroll emits no patch at all: the offset lives host-side. *)
-  check bool "scroll patch-free" true (ops "vlist-10k-scroll" = 0.)
+  check bool "scroll patch-free" true (ops "vlist-10k-scroll" = 0.);
+  check bool "flick patch-free" true (ops "vlist-10k-flick" = 0.);
+  (* TEST DECISION: KEEP — protects quiet scrolling as an ownership contract.
+     A regression that rebuilds the layout mirror or enumerates the logical
+     list on every offset move would reintroduce data-sized work into scroll
+     frames while still passing patch-only checks. *)
+  List.iter
+    (fun scenario ->
+      check bool (scenario ^ " layout memo-hit") true
+        (find rows ~scenario ~metric:"layout syncs p50" = 0.);
+      let mounted = find rows ~scenario ~metric:"mounted rows p50" in
+      check bool (scenario ^ " bounded materialization") true
+        (mounted > 0. && mounted < 100.))
+    [ "vlist-10k-scroll"; "vlist-10k-flick" ]
 
 (* The frame pipeline is exercised end to end by the scenarios; this
    guards the harness itself: a typing frame must emit a patch and its

@@ -25,6 +25,391 @@ Existing switches need no changes. To customize the timing, set
 Use `~transition:"transform 0ms"` for the previous instant behavior.
 An explicit background-color transition controls track color independently.
 
+||||||| 609e19b0
+### Reactive button accessibility labels
+
+`Lui_elements.button`, `icon_button`, and `toggle_button` now accept optional
+`~label_signal` arguments. The signal updates the existing `accessibility-label`
+wire property after mount, matching localized or state-dependent assistive labels.
+The static `~label` argument remains the initial/fallback value and is still
+required for `icon_button`; an empty signal value falls back to that static label
+so an icon-only control cannot lose its accessible name. No wire or host migration
+is required.
+
+### Drawer dismissal accessibility
+
+`Lui_elements.drawer` now accepts optional `~accessibility_label` and
+`~accessibility_label_signal` in addition to its visible/title `~label`. Apple
+overlay drawers use that label, plus the drawer's existing
+`accessibility-identifier`, for their built-in dismissal affordance; when they
+are absent the host keeps the previous "Close sidebar" label and
+`button.sidebar.dismiss` identifier. The existing `accessibility-label` wire
+property is therefore now written by the public drawer constructor. This is
+additive: existing drawers need no migration.
+
+Stationary Apple drawers also match their reference interaction accessibility
+more closely: covered main content is hidden from accessibility, the panel and
+footer become accessible only once the opening transition is effectively
+complete, Escape invokes dismissal, and open/close haptics use selection
+feedback. These host behavior corrections require no source or wire migration.
+
+### Spinner accessibility labels
+
+`Lui_elements.spinner` accepts optional `~label` and `~label_signal` values.
+They map to the existing `accessibility-label` wire property, which is now
+admitted for spinner nodes. Apple and Android expose the label as the native
+progress indicator's accessible name; Web already forwards admitted
+accessibility labels through its generic attribute pipeline.
+
+This is additive: existing spinners need no migration. Use a label when the
+spinner represents a distinct operation whose visible state does not already
+provide an accessible name.
+
+### Accessibility hints for buttons and list rows
+
+`button`, `icon_button`, `toggle_button`, `list_item`, and their toolbar,
+list-section, tree, and JSON-view forms accept an optional static
+`accessibility_hint`. The hint is carried by the new `accessibility-hint` wire
+property. Apple exposes it through the native control's accessibility hint,
+including navigation-form toolbar actions, and Web renders it as
+`aria-description`. Android retains the hint but currently has no exact
+Compose accessibility-hint channel.
+
+On Apple, a pressable list row without nested interactive controls now combines
+its child accessibility content into one row-level accessibility element. This
+keeps the row label, hint, identifier, and activation together instead of
+exposing each text or icon child as an independent control. Rows containing
+nested interactive controls retain those controls as separate accessibility
+elements.
+
+Extension components are interactive by default, preserving the existing
+conservative hit-testing behavior. A purely presentational extension can opt
+out with `Lui_extension.component_with_interactive ~interactive:false` and
+`isInteractive: false` in its Apple registration; it is then treated as
+ordinary row content for this calculation. The default does not change
+extension fingerprints. Noninteractive fingerprints carry an explicit marker,
+so update the runtime schema and host registration together.
+
+This is additive: existing controls need no migration. Use hints only for
+action results that are not already clear from the control's accessible name.
+
+### Plain text input hit width
+
+Plain Apple text inputs now expand horizontally to the width allocated by the
+LUI layout instead of hit-testing only their intrinsic text width. On macOS,
+plain inputs inside native form rows use a borderless AppKit field so clicks
+across the exposed input frame focus the control and place the caret at the
+same end-of-text position as native form-row editing. The wire contract and
+source API are unchanged; no migration is required.
+
+### macOS headerless grouped-section spacing
+
+On macOS, explicit headerless ``list_section`` groups in an inset-grouped list
+now reserve the same 27-point inter-group separation as macCatalyst grouped
+lists instead of drawing adjacent cards with no gap. A headerless first group
+also reserves the platform's 19-point top separation through the scroll safe
+area rather than a spacer row, because macOS clamps spacer rows to its minimum
+row height and would push the first card several points too far down. This is
+a visual default correction; no source or wire migration is required.
+
+### Native list-row switch width
+
+Direct `switch` children of Apple native list rows now stretch across the
+row's allocated width, matching a SwiftUI `Toggle` used as row content: the
+label remains leading and the native switch control moves to the trailing
+edge. macOS grouped section headers also use the macCatalyst 31.57 pt row
+height without an extra leading or vertical offset. These are rendering
+corrections; the wire contract and source API are unchanged.
+
+### macOS navigation-form back-action metrics
+
+On macOS, navigation-form actions marked with the existing
+`navigation-back-action` style class now use the circular 33.88-point capsule,
+native leading placement, and a heavier chevron matching macCatalyst navigation
+back controls. The circular capsule also preserves the semantic `surface`
+color behind the liquid glass so the control remains anchored to the sheet's
+visual surface instead of turning into an untinted disk. Textual capsule
+actions are unchanged. This is a rendering correction; the wire contract and
+source API are unchanged.
+
+### Explicit Apple accessibility identifiers
+
+On Apple platforms, `accessibility-identifier` is now the only source of the
+native accessibility identifier. `accessibility-label` remains the assistive
+technology label, but it is no longer copied into the identifier of buttons or
+other accessible containers. Native accessibility structure and labels are
+unchanged.
+
+Applications that locate controls through the former label-as-identifier
+fallback should set an explicit stable identifier instead:
+
+```ocaml
+button ~label:"Refresh" ~accessibility_identifier:"button.refresh" ...
+```
+
+### Apple navigation entry titles
+
+`Lui.Navigation.navigation_stack` accepts optional `~root_title` and
+`~destination_title` callbacks, plus signal variants for reactive updates. On
+iOS these values become inline native navigation titles for the corresponding
+entries. Inside a macOS
+navigation-form sheet, the sheet header owns the active destination title and
+the extension switches pages directly without a second inner navigation bar;
+outside that presentation macOS keeps the existing navigation-stack chrome.
+The macOS automatic back action also uses the semantic accent color and keeps
+the semantic `surface` color behind its circular liquid-glass capsule, matching
+the themed native navigation control. Both title callbacks are optional and the
+wire schema gains an optional `title` property on `navigation-page`; existing
+navigation stacks need no migration.
+
+### Borderless Apple menu triggers
+
+Apple `menu`/`menu-trigger` nodes recognize the `borderless` style-class
+token. Simple single-level menus with a selected item on macOS use a borderless
+`NSPopUpButton`, matching compact form pickers whose trailing value and up/down
+indicator sit directly in the row rather than inside a filled capsule. Menus
+without a selected item keep the original trigger text instead of inventing a
+selection. Other platforms and
+menus containing disabled, nested, empty, or non-item children use the
+platform borderless-button menu chrome. Native menu actions are unchanged;
+applications need no migration unless they opt into the new token.
+
+### List row accessibility values
+
+`Lui_elements.list_item` now exposes `~label` for the existing accessibility-label
+contract and adds `~accessibility_value` (wire property `accessibility-value`).
+Both are strings and may be static or reactive. The value is valid only on `list-item` rows.
+
+Apple applies the label, value and explicit identifier to the row's primary
+action when the row is a single pressable row, so assistive technologies see one
+action element instead of an outer group plus a nested button. Rows containing
+interactive children retain their composite accessibility structure. Android maps
+the value to `stateDescription`; the Web backend exposes it as `aria-description`;
+the native semantic model exposes it as the row's text value.
+
+Applications that depended on descendants of a single-action row being separately
+discoverable should make those rows composite by using real interactive children,
+or move the required accessibility metadata onto the row itself.
+
+```ocaml
+list_item ~label:"Reduo account" ~accessibility_value:"artifacttest"
+  ~on_press:open_account [ account_row_content ]
+```
+
+### Explicit Apple accessibility identifiers
+
+On Apple platforms, `accessibility-identifier` is now the only source of the
+native accessibility identifier. `accessibility-label` remains the assistive
+technology label, but it is no longer copied into the identifier of buttons or
+other accessible containers. Native accessibility structure and labels are
+unchanged.
+
+Applications that locate controls through the former label-as-identifier
+fallback should set an explicit stable identifier instead:
+
+```ocaml
+button ~label:"Refresh" ~accessibility_identifier:"button.refresh" ...
+```
+
+### Transcript layout spacing
+
+`Lui_ai.Transcript.transcript` now accepts optional `~row_gap`,
+`~row_padding_vertical`, and `~content_padding_vertical` values. Their defaults
+remain `12`, `4`, and `0`, so existing transcripts keep the current layout.
+Applications matching a platform transcript can now supply its exact row pitch
+and scroll-container padding without replacing the keyed transcript implementation:
+
+```ocaml
+Lui_ai.Transcript.transcript
+  ~row_gap:5 ~row_padding_vertical:0 ~content_padding_vertical:14
+  ~messages ()
+```
+
+The values are layout-only integers, apply to both `list` and `virtual-list`
+viewports, and do not change item keys, grouping, scrolling, or wire events.
+
+On Apple, end-pinned `list` surfaces now consume their padding inside the
+scrollable content instead of insetting the scroll viewport, matching SwiftUI
+`ScrollView`/`LazyVStack` content-padding semantics. The initial layout is
+unchanged; the difference is visible only while scrolling: rows can now travel
+through the padding region instead of being clipped at the inset viewport edge.
+Non-end-pinned and grouped `list` surfaces keep the viewport behavior because
+SwiftUI `List` cannot consume padding inside its scroll content.
+
+### Apple auxiliary children leave flow layout
+
+Apple flow containers now consistently exclude auxiliary children such as
+`context-menu`, `swipe-actions`, section header/footer slots, and tooltips from
+layout spacing. These children still attach their behavior to the host, but they
+no longer create a zero-sized flow slot that contributes row or column gaps.
+Applications that accidentally depended on that extra spacing should express it
+with an explicit spacer instead.
+
+### macOS inset-grouped list geometry
+
+On macOS, ``list ~style:`inset_grouped`` now reproduces the macCatalyst grouped-list
+surface instead of using the platform's full-width inset rows: sections are inset
+16 points, rows form one continuous card with continuous outer corners, default row
+content uses 16-point horizontal and 12-point vertical insets, and row separators
+are inset from the text edge. Native list rows use the ``list_item`` renderer even
+when the child has no entry in the parent's layout metadata, so explicit item sizing
+and press behavior are not routed through the generic container surface. Primary-action
+rows also fill their allocated row bounds before installing their hit shape, so taps in
+the row's vertical padding activate the row instead of only its text-height content.
+Primary-action rows additionally route the horizontal row chrome through a transient
+native selection, so taps in the leading and trailing system insets activate the row
+without exposing persistent selection state. Section headers are rendered as regular
+scrolling rows rather than macOS pinned section chrome, matching the macCatalyst
+behavior. Explicit row padding and explicit row background colors still take precedence.
+This is a visual and hit-target correction; no source or wire migration is required.
+
+### macOS navigation-form sheet chrome
+
+On macOS, fixed-size ``navigation-form navigation-inline-title`` sheets now use an
+inline header inside the sheet instead of relying on macOS toolbar placements.
+Cancellation and confirmation actions remain native rounded capsule buttons at the
+leading and trailing edges, while the navigation title stays centered. Their events,
+schema, and wire contract are unchanged; this is a visual and hit-target correction.
+No source or wire migration is required.
+
+### Native switch motion
+
+The retained native renderer now moves a switch thumb and blends its track
+over 150 ms when a mounted switch changes checked state. Input events and
+the stored boolean remain immediate. Initial mount and reduced motion
+show the final state immediately. Reversing a switch continues from its
+current position.
+
+Existing switches need no changes. To customize the timing, set
+`~transition:"transform 180ms ease-out"` on `Lui_elements.switch_`.
+Use `~transition:"transform 0ms"` for the previous instant behavior.
+An explicit background-color transition controls track color independently.
+
+### Refreshable lists
+
+`Lui_elements.list` accepts optional `~on_refresh:(unit -> unit)` together
+with `~refresh_completion` or `~refresh_completion_signal`. On Apple platforms
+this attaches SwiftUI's native pull-to-refresh control to scrollable lists.
+Pulling emits the list's existing `Change` event, and the control remains
+visible until the nonnegative integer completion token changes. Increment the
+token only after refresh work finishes, whether it succeeded or failed.
+
+This is additive: existing lists need no migration. The new wire property is
+`refresh-completion`; `change-enabled` is now admitted on ordinary `list`
+nodes for this interaction. Web, Android, and virtual-list hosts currently do
+not implement the gesture and do not emit the event, so applications must
+treat pull-to-refresh as a progressive enhancement rather than the only way
+to reload content.
+
+### Scroll phase edge ordering
+
+On Apple platforms, a scroll-phase transition now emits the geometric
+`scrollEdges` state measured from that transition's `ScrollGeometry` immediately
+before the `scrollPhase` event. Consumers that restore tail following on `idle`
+therefore observe edge state belonging to the same scroll position instead of a
+stale measurement from earlier in the gesture. The event names and payload
+shapes are unchanged; backends without scroll geometry support are unchanged.
+
+### Apple cyan color token
+
+The Apple backend resolves the color token `cyan` to SwiftUI's native
+`Color.cyan`. Applications that already use the token now render the native
+dynamic cyan color instead of a transparent unresolved color. Applications
+that need a fixed RGB value can continue to supply an explicit hex color; no
+source migration is required.
+
+### Agent session evidence and replay
+
+`Lui_agent` protocol version 2 is additive for existing requests. It adds
+`clock`, `journal`, `why`, `evidence`, `checkpoint`, and `replay` operations
+for deterministic session control, input provenance, batch evidence, and
+shadow replay verification. `hello`'s `ops` are target capabilities: targets
+without a certified replay shadow omit `replay`. `evidence` names the latest
+batch through `status`, `batchGeneration` and `operationCount`, while `flushStatus`,
+`flushGeneration` and `flushOperationCount` describe the latest flush attempt.
+Existing version-1 clients need no migration; clients using the new operations
+should check `hello`'s `version` and `ops`. Clock `advance` rejects a negative
+or non-finite `ms` as a protocol error instead of raising out of the request
+handler.
+
+`Lui_app.create_replayable` and `Lui_app.create_replayable_with_extensions`
+are new additive constructors. Use them only when the initial model, reducer
+and view closure can be re-run without mutating or depending on external
+mutable state, hidden process state, wall-clock time, or host navigation.
+`Lui_app.spawn` is a new additive API that creates a fresh independent copy of
+such a certified non-reloadable reducer application against a supplied backend.
+Uncertified and reloadable applications return `None`.
+`Lui_agent.target` also gained session-state fields; construct targets with
+`Lui_agent.app_target` rather than filling the record directly.
+`Lui_clock.settle_with_step` is a new additive function for callers that
+publish timer effects between deadlines. `Lui_clock.settle` keeps its existing
+calling convention; existing callers are unchanged.
+
+### Semantic node-kind contract
+
+`schema/components.json` now requires a `semantics` object for every standard
+node kind and the generated wire schema exposes additive semantic tables:
+`Lui_wire_schema.node_semantics` in OCaml, `LUINodeKind.semantics` in Swift,
+and `LuiNodeKind.semantics` in Kotlin. Existing applications need no migration.
+Backend and tooling authors should use these tables for new accessibility,
+focus, text-input, scrolling, and layout-only decisions instead of maintaining
+a second hand-written node classification. Host rendering behavior is
+unchanged in this first slice.
+
+### Typed asynchronous completion door
+
+`Lui_capability` is a new additive core module for subsystems that start work
+which completes asynchronously. The door mints capabilities carrying session,
+generation, owner, class, ordering, sequence and ticket identity; completions
+must be admitted through `Lui_capability.deliver` before touching application
+state. Existing applications need no migration. Subsystems adopting the door
+should mint before starting work, cancel on owner disposal, retire owners when
+their incarnation ends, and treat every refusal as terminal for that
+completion.
+
+### Idle tiled renderer staging
+
+A host that keeps its own copies of presented tiles can call
+`Lui_raster.Tile_renderer.trim renderer` after input and rendering settle.
+The renderer releases background workers and their scratch images while
+preserving damage history. Resume with the same renderer and `render`
+call. Continue to use `release` when discarding the renderer.
+
+Tiles now use 32 framebuffer rows. Size presentation buffers using
+`Lui_raster.Tile_renderer.band_height` and the rectangle passed to `emit`.
+
+## Discard an idle native layout mirror
+
+An idle native host can call `Lui_layout.discard_mirror layout` before a
+heap collection. The host can keep presenting and hit-testing the resolved
+layout until its next `Lui_layout.sync` rebuilds the flex tree. Existing
+layout integrations continue to use the same synchronization contract.
+
+### Scroll phase events
+
+`Lui_elements.list` and `Lui_elements.virtual_list` accept optional
+`~on_scroll_phase:(string -> unit)`. On Apple platforms running iOS 18 or
+macOS 15 and later, the host reports SwiftUI scroll phases as `idle`,
+`tracking`, `interacting`, `decelerating`, or `animating`. Earlier Apple OS
+versions and backends that do not yet expose phase transitions simply do not
+emit the event, so applications must keep geometric edge handling as the
+baseline behavior.
+
+`Lui_ai.Transcript` uses these events to match native chat tail following:
+`interacting` and `decelerating` unpin immediately, while returning to the
+bottom during a gesture does not restore following until the scroll becomes
+`idle`. Sending a message or pressing Jump to latest can still explicitly
+re-pin during a gesture. Applications using the transcript need no source
+migration; applications with their own tail-follow logic can register the new
+callback on list containers.
+
+The legacy Apple bridge event-callback numbering is also corrected:
+`scrollEdges` now uses event kind 24 instead of colliding with
+`selectionChanged` on kind 23, and `scrollPhase` uses kind 25. Hosts that
+call the dedicated exported functions are unaffected. Hosts that consume the
+legacy numeric callback must dispatch kind 24 by its `atStart`/`atEnd` payload
+and kind 25 as a phase string.
+
 ### Configurable scroll edge thresholds
 
 `Lui_elements.list` and `Lui_elements.virtual_list` accept optional
@@ -33,9 +418,11 @@ pixel arguments. When `~track_visible_range:true` is enabled, Apple geometric
 edge tracking uses these distances to decide the `ScrollEdges` event:
 `at_start` is true while the visible content start is within the start
 threshold, and `at_end` is true while the visible content end is within the
-end threshold. The distances are measured in the scroll content coordinate
-space, so automatic platform insets are not subtracted a second time.
-Omitting both properties preserves the previous one-point
+end threshold. Apple `ScrollGeometry.visibleRect` includes bottom content
+insets created by pinned safe-area chrome, so the end distance subtracts that
+bottom inset before comparing against the threshold; this matches SwiftUI chat
+transcripts whose composer overlays the scroll view. Omitting both properties
+preserves the previous one-point
 edge behavior. Supplying a start threshold also makes transcript history
 paging use that geometric start edge instead of the legacy first-visible-row
 approximation; omitting it preserves that fallback for backends without edge
@@ -80,11 +467,14 @@ list
   rows
 ```
 
-`Lui_ai.Transcript` now sets this contract for anchored transcripts. A newly
+`Lui_ai.Transcript` now sets this contract for anchored transcripts. A
 newly appended user item also re-pins the transcript and follows the tail, even when an assistant placeholder is appended behind it,
 matching the local-send behavior of chat applications; assistant/appended
-stream rows still do not move an unpinned viewport. Applications need no
-source migration.
+stream rows still do not move an unpinned viewport. On Apple platforms running
+iOS 18 or macOS 15 and later, end-pinned tail requests use native
+`ScrollPosition` alignment so the tail remains above safe-area composer
+chrome; older Apple versions keep the previous `ScrollViewProxy` path.
+Applications need no source migration.
 
 Apple visible-range reporting for tracked lists now uses geometric row/frame
 intersection with the viewport rather than treating realized lazily buffered
@@ -3741,7 +4131,7 @@ Build the Apple backend through the root Swift package:
 ```sh
 swift build
 # Shared OCaml gallery library for the maintained Apple host:
-opam exec --switch=5.5.0 -- dune build examples/components/native/liblui_components.dylib
+opam exec --switch=5.5.2 -- dune build examples/components/native/liblui_components.dylib
 LUI_COMPONENTS_NATIVE_LINK_INPUTS="$PWD/_build/default/examples/components/native/liblui_components.dylib" \
   swift build --package-path examples/components/ios-swiftui --product LUIComponentsApp
 ```
@@ -3912,8 +4302,9 @@ The protocol has these parts:
 
 - **Ops.** `hello`, `tree`, `dump`, `find`, `prop`, `press`, `long-press`,
   `double-press`, `submit`, `dismiss`, `appear`, `change`, `type`, `toggle`,
-  `value`, `key` and `ext`. `hello` reports `protocol` (`"lui-agent"`),
-  `version` (`1`), `host`, `generation` and `ops`.
+  `value`, `key` and `ext`. Protocol version 2 adds `clock`, `journal`,
+  `why`, `evidence`, `checkpoint` and `replay`. `hello` reports `protocol`
+  (`"lui-agent"`), `version`, `host`, `generation` and `ops`.
 - **Selectors.** They use the Drive scenario grammar: `id:N`, `kind:name`,
   `ext:identifier`, `text:needle`, `prop:name=value` and `prop:name=prefix*`,
   joined with `&`. A bare number is an id and a bare word is a text needle.
@@ -3929,7 +4320,20 @@ The protocol has these parts:
   before the reply.
 - **Clock.** An action may arm or cancel application-clock timers, so every
   native host re-reads the clock's next delay after each agent request, as it
-  does after an event.
+  does after an event. Version-2 `clock` requests can query, pause, resume,
+  advance or settle that deterministic clock.
+- **Session evidence.** Version-2 `journal` and `why` expose accepted input
+  and clock steps in order, with generation and retained-node provenance.
+  `evidence` reports runtime flush diagnostics and explicitly keeps visual
+  presentation unknown until a host acknowledgement contract exists.
+- **Checkpoints and replay.** Version-2 `checkpoint` stores canonical tree
+  evidence and deterministic clock time. `replay` constructs a fresh shadow
+  reducer application only when that application opted in with
+  `Lui_app.create_replayable`, advances the shadow clock to each journaled
+  step's recorded clock time and to the checkpoint clock time, replays the
+  journal, and reports whether checkpoint and final trees match. It never
+  rewinds or mutates the live application. Individual host ticks outside the
+  journal can still make replay diverge.
 
 The new APIs, by layer:
 
@@ -3993,8 +4397,11 @@ The new APIs, by layer:
 
 `tooling/lui_agent.mjs` is the client for every host. It accepts
 `--tcp HOST:PORT` or `--ws-listen PORT`, and runs Drive-vocabulary script lines
-(`press`, `type`, `toggle`, `expect`, `wait`, `expect-prop`, `dump`, …),
-reporting every failing line.
+(`press`, `type`, `toggle`, `expect`, `wait`, `expect-prop`, `dump`, …).
+Protocol-v2 hosts also accept `clock`, `journal`, `why`, `evidence`,
+`checkpoint` and `replay` script lines. The client speaks to version-1 and
+version-2 hosts; the new lines naturally fail on a version-1 host. It reports
+every failing line.
 
 The build scripts now write `<artifact>.lui-build.json`. It holds the
 artifact digest and the sha256 of every input file. The scripts that write it
@@ -4011,7 +4418,7 @@ with code `3`. `--unchecked` skips the check. `node tooling/lui_build_receipt.mj
 check --artifact PATH` runs the check alone.
 
 ```sh
-OPAMSWITCH=5.5.0 bash examples/todos/macos-appkit/build-app.sh
+OPAMSWITCH=5.5.2 bash examples/todos/macos-appkit/build-app.sh
 LUI_AGENT_LISTEN=127.0.0.1:49380 examples/todos/macos-appkit/.build/debug/LUITodos.app/Contents/MacOS/LUITodos &
 node tooling/lui_agent.mjs --tcp 127.0.0.1:49380 --artifact examples/todos/macos-appkit/.build/debug/LUITodos.app \
   'hello' 'tree'
@@ -4076,7 +4483,9 @@ Time is in milliseconds (float). Host time only moves forward; the first
 `Lui_clock.tick` anchors the clock without firing anything. `Lui_clock.pause`
 makes host ticks no-ops, `Lui_clock.advance clock ms` moves simulated time and
 fires due timers even while paused, and `Lui_clock.settle` fires every pending
-timer (raising after 10,000 firings to stop runaway `every` loops). Time cannot
+timer (raising after 10,000 firings to stop runaway `every` loops).
+`Lui_clock.settle_with_step` additionally runs a caller-supplied step after
+each deadline. Time cannot
 move from inside a timer action (`Invalid_argument`).
 
 Host contract, implemented by every maintained host in this release:
@@ -6302,3 +6711,17 @@ drawers keep their existing width, opacity, direction and navigation behavior.
 Applications using `drawer-stationary` do not need a source migration, but any
 application-specific workaround that suppressed drawer gestures for pushed
 navigation destinations can be removed.
+
+## Sheet interactive dismissal control
+
+`sheet` now accepts optional `?interactive_dismiss_disabled` and
+`?interactive_dismiss_disabled_signal` Boolean values. When true, users cannot
+dismiss the sheet interactively: Apple sheets apply SwiftUI's
+`interactiveDismissDisabled`, Android sheets cannot settle into the hidden
+state through sheet gestures or final back dismissal, and web sheets ignore
+backdrop, Escape and swipe dismissal while retaining programmatic removal.
+The wire property is `interactive-dismiss-disabled` and is admitted only on
+`sheet`. Applications that do not use the new argument keep the previous
+interactive dismissal behavior; applications that previously prevented close
+only in reducer logic can keep that logic as the authoritative state guard and
+use this property to suppress the native gesture itself.

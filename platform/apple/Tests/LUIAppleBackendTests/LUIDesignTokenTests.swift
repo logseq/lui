@@ -8,7 +8,7 @@ struct LUIDesignTokenTests {
         let names = ["background", "surface", "surface-raised", "card", "foreground",
                      "muted-foreground", "primary", "secondary", "accent", "muted",
                      "destructive", "warning", "success", "info", "border", "input",
-                     "ring", "glass", "bar", "transparent"]
+                     "ring", "glass", "bar", "transparent", "cyan"]
         for name in names {
             #expect(LUIThemeColorResolver.color(name, semanticColors: [:]) != nil)
             #expect(LUIThemeColorResolver.color(name, semanticColors: [:], foreground: true) != nil)

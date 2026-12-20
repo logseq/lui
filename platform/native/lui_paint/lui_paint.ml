@@ -70,6 +70,8 @@ let prop_coverage =
     ("container-relative-frame-inset", Layout);
     ("placeholder", Painted_by_text);
     ("accessibility-label", Host);
+    ("accessibility-hint", Host);
+    ("accessibility-value", Host);
     ("accessibility-identifier", Host);
     ("style-class", Painted_by_text);
     ("heading-level", Painted_by_text);
@@ -146,6 +148,7 @@ let prop_coverage =
     ("scroll-start-threshold", Host);
     ("scroll-end-threshold", Host);
     ("scroll-end-pin", Host);
+    ("refresh-completion", Host);
     ("overscan", Layout); (* virtual-list mount window *)
     ("item-extent", Layout); (* virtual-list row estimate *)
     ("virtual-total-count", Host); (* sparse virtual-list wire *)
@@ -175,6 +178,7 @@ let prop_coverage =
     ("step", Host); (* input snapping, not a paint concern *)
     ("detents", Host);
     ("sizing", Host);
+    ("interactive-dismiss-disabled", Host);
     ("path", Painted_by_image); (* file-preview source *)
     ("url", Host);
     ("max-pixel-size", Painted_by_image); (* decode hint *)

@@ -88,6 +88,10 @@ let on_visible_range : Lui_protocol.event -> visible_range option = function
   | Lui_protocol.ScrollEdges (_, at_start, at_end) -> Some (Edges { at_start; at_end })
   | _ -> None
 
+let on_scroll_phase : Lui_protocol.event -> string option = function
+  | Lui_protocol.ScrollPhase (_, value) -> Some (value)
+  | _ -> None
+
 let on_press_detail : Lui_protocol.event -> pointer_detail option = function
   | Lui_protocol.PressDetail (_, value) when Float.is_finite value.Lui_protocol.x && Float.is_finite value.Lui_protocol.y -> Some (value)
   | _ -> None

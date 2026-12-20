@@ -150,6 +150,8 @@ type property =
   | ContainerRelativeFrameInset
   | PlaceholderValue
   | AccessibilityLabel
+  | AccessibilityHint
+  | AccessibilityValue
   | AccessibilityIdentifier
   | StyleClass
   | HeadingLevel
@@ -220,6 +222,7 @@ type property =
   | StepValue
   | Detents
   | Sizing
+  | InteractiveDismissDisabled
   | PathValue
   | UrlValue
   | MaxPixelSize
@@ -338,6 +341,7 @@ type property =
   | ScrollEndThreshold
   | ScrollEndPin
   | FrameEnabled
+  | RefreshCompletion
 
 module Property_map =
   Map.Make
@@ -408,6 +412,7 @@ type event =
   | SelectionChanged of int * int * int
   | TextEdit of int * int * int * string
   | FrameChanged of int * float * float * float * float
+  | ScrollPhase of int * string
 
 type patch_op =
   | CreateNode of int * node_kind
@@ -472,6 +477,7 @@ let event_node event =
   | SelectionChanged (node, _, _)
   | TextEdit (node, _, _, _)
   | FrameChanged (node, _, _, _, _)
+  | ScrollPhase (node, _)
   | ExtensionEvent (node, _, _, _) -> node
 
 let modal_surface kind = kind = Dialog || kind = Drawer || kind = Sheet
@@ -593,7 +599,7 @@ let event_supported kind event =
     | Drawer
     | ListItem -> true
     | _ -> false)
-  | Change _ -> kind = Radio
+  | Change _ -> kind = Radio || kind = ListContainer
   | ValueChanged _ ->
     (match kind with
     | Slider
@@ -616,7 +622,7 @@ let event_supported kind event =
     | _ -> false)
   | DoublePress _ -> kind = ListItem
   | Appear _ | FrameChanged _ -> kind <> Root
-  | ScrollCompleted _ | VisibleRange _ | ScrollEdges _ ->
+  | ScrollCompleted _ | VisibleRange _ | ScrollEdges _ | ScrollPhase _ ->
       kind = ListContainer || kind = VirtualList
   | VirtualWindow _ -> kind = VirtualList
   | VirtualRetention _ -> kind = Scroll
@@ -1101,6 +1107,8 @@ let common_property_supported kind property =
   | As ->
       kind = Text || kind = Heading || kind = Paragraph || kind = Label
       || kind = Column || kind = Row
+  | AccessibilityHint ->
+    kind = Button || kind = ToggleButton || kind = ListItem
   | AccessibilityLabel ->
     kind = Button
     || kind = MenuItem
@@ -1118,6 +1126,7 @@ let common_property_supported kind property =
     || kind = Radio
     || kind = Slider
     || kind = NumberStepper
+    || kind = Spinner
     || horizontal_container kind
     || kind = Avatar
     || kind = Image
@@ -1132,6 +1141,7 @@ let common_property_supported kind property =
     || kind = Link
     || kind = FileImage
     || tree_row_kind kind
+  | AccessibilityValue -> kind = ListItem
   | AccessibilityIdentifier -> true
   | PlaceholderValue ->
     kind = TextField
@@ -1257,11 +1267,12 @@ let common_property_supported kind property =
   | ScrollStartThreshold
   | ScrollEndThreshold
   | ScrollEndPin -> kind = ListContainer || kind = VirtualList
+  | RefreshCompletion -> kind = ListContainer
   | EdgeValue -> kind = SwipeAction || kind = EdgeInset
   | ResizeDuration | ResizeEasing | ResizeOrigin -> kind = Split
   | FirstPaneWidth | ResizeHandleWidth | ResizeHandleOffset -> kind = Split
   | MinValue | MaxValue | StepValue -> kind = NumberStepper || kind = Slider
-  | Detents | Sizing -> kind = Sheet
+  | Detents | Sizing | InteractiveDismissDisabled -> kind = Sheet
   | ThemeValue | ThemeMode -> can_contain_children kind
   | TextValue ->
     (match kind with
@@ -1843,6 +1854,8 @@ let property_value_supported property value =
   | ContainerRelativeFrameInset, IntValue value -> value >= 0
   | PlaceholderValue, StringValue _ -> true
   | AccessibilityLabel, StringValue _ -> true
+  | AccessibilityHint, StringValue _ -> true
+  | AccessibilityValue, StringValue _ -> true
   | AccessibilityIdentifier, StringValue _ -> true
   | StyleClass, StringValue _ -> true
   | HeadingLevel, IntValue value -> value >= 1 && value <= 6
@@ -1932,6 +1945,7 @@ let property_value_supported property value =
   | ScrollStartThreshold, FloatValue value
   | ScrollEndThreshold, FloatValue value -> is_finite value && value >= 0.0
   | ScrollEndPin, BoolValue _ -> true
+  | RefreshCompletion, IntValue value -> value >= 0
   | EdgeValue, StringValue value ->
     value = "top" || value = "bottom" || value = "leading"
     || value = "trailing"
@@ -1945,6 +1959,7 @@ let property_value_supported property value =
   | StepValue, FloatValue value -> is_finite value && value > 0.0
   | Detents, StringValue _ -> true
   | Sizing, StringValue value -> sizing_supported value
+  | InteractiveDismissDisabled, BoolValue _ -> true
   | PathValue, StringValue _ | UrlValue, StringValue _ -> true
   | AltValue, StringValue _ -> true
   | LoadingValue, StringValue value -> value = "eager" || value = "lazy"

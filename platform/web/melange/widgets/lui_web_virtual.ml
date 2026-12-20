@@ -4,6 +4,14 @@ module W = Webapi.Dom
 module Store = Lui_web_store
 module V = Lui_web_virtualizer
 
+type scroll_options
+
+external scroll_options : top:float -> behavior:string -> scroll_options = ""
+[@@mel.obj]
+
+external scroll_to : W.Element.t -> scroll_options -> unit = "scrollTo"
+[@@mel.send]
+
 external connected : W.Element.t -> bool = "isConnected" [@@mel.get]
 external pointer_id : Dom.event -> int = "pointerId" [@@mel.get]
 
@@ -319,22 +327,30 @@ let install renderer node ~materialize ~unmount =
                  (missing-target), or the node disposes. scrollToIndex
                  is idempotent while pending; repeated issues converge
                  once the row is measured. *)
-              let landed =
+              let landed, measured_destination =
                 match Option.bind (row_at index) (Hashtbl.find_opt mounted) with
                 | Some wrapper ->
                     let bounds = W.Element.getBoundingClientRect root
                     and r = W.Element.getBoundingClientRect wrapper in
                     let viewport =
                       float_of_int (W.Element.clientHeight root) in
+                    let padding_top =
+                      Lui_web_util.computed_style_pixels
+                        (W.Document.unsafeAsHtmlDocument renderer.web_document)
+                        root "padding-top"
+                    in
                     let top =
                       W.Element.scrollTop root +. W.DomRect.top r
                       -. W.DomRect.top bounds
                     and height = W.DomRect.height r in
+                    (* Top padding is part of the scrollable overflow. A
+                       leading edge lands after that padding, while center
+                       and end edges still align with the visible viewport. *)
                     let position =
                       match align with
                       | "end" -> top -. viewport +. height
                       | "center" -> top -. ((viewport -. height) /. 2.)
-                      | _ -> top
+                      | _ -> top -. padding_top
                     in
                     let destination =
                       max 0.
@@ -342,15 +358,20 @@ let install renderer node ~materialize ~unmount =
                            (float_of_int (W.Element.scrollHeight root)
                             -. viewport))
                     in
-                    W.DomRect.height r > 0.5
-                    && abs_float (W.Element.scrollTop root -. destination)
-                       < 1.
-                | None -> false
+                    ( W.DomRect.height r > 0.5
+                      && abs_float (W.Element.scrollTop root -. destination)
+                         < 1.
+                    , Some destination )
+                | None -> false, None
               in
               if landed then complete_pending "succeeded"
               else begin
-                V.scroll_to_index virtualizer index
-                  (V.scroll_to_index_options ~align ~behavior);
+                (match measured_destination with
+                 | Some destination ->
+                     scroll_to root (scroll_options ~top:destination ~behavior)
+                 | None ->
+                     V.scroll_to_index virtualizer index
+                       (V.scroll_to_index_options ~align ~behavior));
                 prog_scroll := W.Element.scrollTop root;
                 pending_scroll :=
                   Some (token, target_key, align, behavior, tries)

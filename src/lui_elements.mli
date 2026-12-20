@@ -1157,8 +1157,17 @@ val list :
   ?scroll_start_threshold:float ->
   ?scroll_end_threshold:float ->
   ?scroll_end_pin:bool ->
+  ?refresh_completion:int ->
+  ?refresh_completion_signal:int Signal.signal ->
+  ?on_refresh:(unit -> unit) ->
+   (* Native scrollable hosts attach pull-to-refresh when [on_refresh] and a
+      nonnegative completion token are present. Pulling emits the list's
+      change event; the refresh control remains visible until the token value
+      changes. Increment the token only after the refresh work finishes,
+      whether it succeeded or failed. *)
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
+  ?on_scroll_phase:(string -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and
       focus-retained rows excluded) and [ScrollEdges] (whether the
       scroll viewport touches its top/bottom edges — the typed signal
@@ -1232,6 +1241,7 @@ val virtual_list :
   ?scroll_end_pin:bool ->
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
+  ?on_scroll_phase:(string -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and
       focus-retained rows excluded) and [ScrollEdges] (whether the
       scroll viewport touches its top/bottom edges — the typed signal
@@ -1764,7 +1774,10 @@ val drawer :
   ?selected_signal:bool Signal.signal ->
   ?disabled:bool ->
   ?disabled_signal:bool Signal.signal ->
-  ?label:string -> ?on_toggle:(bool -> unit) ->
+  ?label:string ->
+  ?accessibility_label:string ->
+  ?accessibility_label_signal:string Signal.signal ->
+  ?on_toggle:(bool -> unit) ->
   ?transition:string -> ?footer:t -> t -> t -> t
 val status_bar :
   ?key:string ->
@@ -1879,6 +1892,8 @@ val spinner :
   ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) -> ?size:control_size ->
+  ?label:string ->
+  ?label_signal:string Signal.signal ->
   ?transition:string -> nothing list -> t
 val icon :
   ?key:string ->
@@ -2226,6 +2241,8 @@ val button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?label_signal:string Signal.signal ->
+       ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -2294,6 +2311,8 @@ val icon_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   label:string ->
+  ?label_signal:string Signal.signal ->
+       ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -2358,6 +2377,8 @@ val toggle_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?label_signal:string Signal.signal ->
+       ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?checked:bool ->
@@ -3441,6 +3462,8 @@ val sheet :
   ?detents_signal:string Signal.signal ->
   ?sizing:sheet_sizing ->
   ?sizing_signal:sheet_sizing Signal.signal ->
+  ?interactive_dismiss_disabled:bool ->
+  ?interactive_dismiss_disabled_signal:bool Signal.signal ->
   ?on_dismiss:(unit -> unit) ->
   ?transition:string -> t list -> t
 val tooltip :
@@ -3756,6 +3779,11 @@ val list_item :
   ?icon:icon ->
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
+  ?accessibility_hint:string ->
+  ?label:string ->
+  ?label_signal:string Signal.signal ->
+  ?accessibility_value:string ->
+  ?accessibility_value_signal:string Signal.signal ->
   ?role:role ->
   ?tree_level:int ->
   ?expanded:bool ->
@@ -4145,6 +4173,8 @@ val toolbar_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?label_signal:string Signal.signal ->
+  ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -4213,6 +4243,8 @@ val toolbar_icon_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   label:string ->
+  ?label_signal:string Signal.signal ->
+  ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?selected_signal:bool Signal.signal ->
@@ -4277,6 +4309,8 @@ val toolbar_toggle_button :
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
   ?label:string ->
+  ?label_signal:string Signal.signal ->
+  ?accessibility_hint:string ->
   ?text_alignment:text_alignment ->
   ?selected:bool ->
   ?checked:bool ->
@@ -5367,6 +5401,11 @@ val list_section_item :
   ?icon:icon ->
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
+  ?accessibility_hint:string ->
+  ?label:string ->
+  ?label_signal:string Signal.signal ->
+  ?accessibility_value:string ->
+  ?accessibility_value_signal:string Signal.signal ->
   ?role:role ->
   ?tree_level:int ->
   ?expanded:bool ->
@@ -5688,6 +5727,11 @@ val tree_list_item :
   ?icon:icon ->
   ?icon_signal:icon Signal.signal ->
   ?icon_placement:icon_placement ->
+  ?accessibility_hint:string ->
+  ?label:string ->
+  ?label_signal:string Signal.signal ->
+  ?accessibility_value:string ->
+  ?accessibility_value_signal:string Signal.signal ->
   ?role:role ->
   ?tree_level:int ->
   ?expanded:bool ->
@@ -5765,6 +5809,7 @@ val tree_virtual_list :
   ?scroll_end_pin:bool ->
   ?on_scroll_completed:(scroll_completed -> unit) ->
   ?on_visible_range:(visible_range -> unit) ->
+  ?on_scroll_phase:(string -> unit) ->
    (* Receives [VisibleRange] (intersecting row indices — overscan and
       focus-retained rows excluded) and [ScrollEdges] (whether the
       scroll viewport touches its top/bottom edges — the typed signal

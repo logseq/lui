@@ -121,10 +121,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/dune
-          key: dune-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          key: dune-${{ runner.os }}-5.5.2-${{ github.job }}-${{ github.sha }}
           restore-keys: |
-            dune-${{ runner.os }}-${{ github.job }}-
-            dune-${{ runner.os }}-
+            dune-${{ runner.os }}-5.5.2-${{ github.job }}-
+            dune-${{ runner.os }}-5.5.2-
       - name: Enable dune cache
         run: |
           echo "DUNE_CACHE=enabled" >> "$GITHUB_ENV"
@@ -163,7 +163,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/dune
-          key: dune-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          key: dune-${{ runner.os }}-5.5.2-${{ github.job }}-${{ github.sha }}
 
   web-tests:
     runs-on: ubuntu-latest
@@ -182,10 +182,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/dune
-          key: dune-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          key: dune-${{ runner.os }}-5.5.2-${{ github.job }}-${{ github.sha }}
           restore-keys: |
-            dune-${{ runner.os }}-${{ github.job }}-
-            dune-${{ runner.os }}-
+            dune-${{ runner.os }}-5.5.2-${{ github.job }}-
+            dune-${{ runner.os }}-5.5.2-
       - name: Enable dune cache
         run: |
           echo "DUNE_CACHE=enabled" >> "$GITHUB_ENV"
@@ -251,7 +251,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/dune
-          key: dune-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          key: dune-${{ runner.os }}-5.5.2-${{ github.job }}-${{ github.sha }}
 
   apple-tests:
     # Package.swift requires swift-tools-version 6.2 (Xcode 26).
@@ -281,7 +281,13 @@ jobs:
         with:
           scope: compiler
       - name: Install portable fixture dependencies
-        run: opam install -y dune ppxlib ocaml-signal melange
+        run: |
+          # ocaml-signal is not published to the upstream opam repository;
+          # pin the same snapshot the lock overlay uses before installing it
+          # by name, or the solver reports the package as missing.
+          opam pin add --no-action --yes ocaml-signal.0.1.0 \
+            git+https://github.com/logseq/ocaml-signal.git#02e18cdc5e0ad672aa223f638eaa3ba52fc9421e
+          opam install -y dune.3.24.2 ppxlib ocamlfind ocaml-signal melange.7.0.1-55
       - name: Build portable OCaml bounded-row application
         run: bash tooling/test/build_bounded_virtual_fixture.sh "$RUNNER_TEMP/lui-bounded-native-fixture"
       - name: Actual OCaml and SwiftUI bounded-row lifecycle

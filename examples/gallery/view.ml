@@ -1929,6 +1929,7 @@ let event_payload = function
     Printf.sprintf "scroll-completed:%d:%s" token outcome
   | VisibleRange (_, first, last) -> Printf.sprintf "visible-range:%d:%d" first last
   | ScrollEdges (_, at_start, at_end) -> Printf.sprintf "scroll-edges:%b:%b" at_start at_end
+  | ScrollPhase (_, phase) -> "scroll-phase:" ^ phase
   | VirtualWindow (_, generation, first, last, _) ->
     Printf.sprintf "virtual-window:%d:%d:%d" generation first last
   | ExtensionEvent (_, identifier, name, _) -> "extension:" ^ identifier ^ ":" ^ name

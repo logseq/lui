@@ -113,6 +113,12 @@
         "ScrollEdges"
       ]
     },
+    "on_scroll_phase": {
+      "payload": "string",
+      "events": [
+        "ScrollPhase"
+      ]
+    },
     "on_press_detail": {
       "payload": "pointer_detail",
       "events": [
@@ -189,6 +195,9 @@
   "eventCallbackOverrides": {
     "slider": {
       "on_change": "on_resize"
+    },
+    "list": {
+      "on_refresh": "on_change"
     }
   },
   "eventPayloadRecords": {
@@ -864,529 +873,1321 @@
       "lg": "Root",
       "wire": "root",
       "swift": "root",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Row",
       "wire": "row",
       "swift": "row",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": true
+      }
     },
     {
       "lg": "Column",
       "wire": "column",
       "swift": "column",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": true
+      }
     },
     {
       "lg": "Grid",
       "wire": "grid",
       "swift": "grid",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": true
+      }
     },
     {
       "lg": "Stack",
       "wire": "stack",
       "swift": "stack",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": true
+      }
     },
     {
       "lg": "EdgeInset",
       "wire": "edge-inset",
       "swift": "edgeInset",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": true
+      }
     },
     {
       "lg": "Overlay",
       "wire": "overlay",
       "swift": "overlay",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": true
+      }
     },
     {
       "lg": "ViewThatFits",
       "wire": "view-that-fits",
       "swift": "viewThatFits",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": true
+      }
     },
     {
       "lg": "Panel",
       "wire": "panel",
       "swift": "panel",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Card",
       "wire": "card",
       "swift": "card",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Alert",
       "wire": "alert",
       "swift": "alert",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "alert",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Bubble",
       "wire": "bubble",
       "swift": "bubble",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Box",
       "wire": "box",
       "swift": "box",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": true
+      }
     },
     {
       "lg": "Text",
       "wire": "text",
       "swift": "text",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "text",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Heading",
       "wire": "heading",
       "swift": "heading",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "heading",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Paragraph",
       "wire": "paragraph",
       "swift": "paragraph",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "text",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Label",
       "wire": "label",
       "swift": "label",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "text",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Button",
       "wire": "button",
       "swift": "button",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "button",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "ToggleButton",
       "wire": "toggle-button",
       "swift": "toggleButton",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "button",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Toggle",
       "wire": "toggle",
       "swift": "toggle",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "switch",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "RadioGroup",
       "wire": "radio-group",
       "swift": "radioGroup",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "radio-group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Radio",
       "wire": "radio",
       "swift": "radio",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "radio",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Slider",
       "wire": "slider",
       "swift": "slider",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "slider",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "NumberStepper",
       "wire": "number-stepper",
       "swift": "numberStepper",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "spin-button",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "TextField",
       "wire": "text-field",
       "swift": "textField",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "text-input",
+        "interactive": true,
+        "focusable": true,
+        "textInput": true,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "SecureField",
       "wire": "secure-field",
       "swift": "secureField",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "text-input",
+        "interactive": true,
+        "focusable": true,
+        "textInput": true,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Input",
       "wire": "input",
       "swift": "input",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "text-input",
+        "interactive": true,
+        "focusable": true,
+        "textInput": true,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "SearchField",
       "wire": "search-field",
       "swift": "searchField",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "search-input",
+        "interactive": true,
+        "focusable": true,
+        "textInput": true,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Textarea",
       "wire": "textarea",
       "swift": "textarea",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "text-input",
+        "interactive": true,
+        "focusable": true,
+        "textInput": true,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Checkbox",
       "wire": "checkbox",
       "swift": "checkbox",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "checkbox",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "SwitchControl",
       "wire": "switch",
       "swift": "switchControl",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "switch",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Progress",
       "wire": "progress",
       "swift": "progress",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "progress",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Paint",
       "wire": "paint",
       "swift": "paint",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "custom",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Divider",
       "wire": "divider",
       "swift": "divider",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "separator",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Scroll",
       "wire": "scroll",
       "swift": "scroll",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": true,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "ListContainer",
       "wire": "list",
       "swift": "list",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "list",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": true,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "VirtualList",
       "wire": "virtual-list",
       "swift": "virtualList",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "list",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": true,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Tabs",
       "wire": "tabs",
       "swift": "tabs",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "tab-group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "BottomTabs",
       "wire": "bottom-tabs",
       "swift": "bottomTabs",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "tab-group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "BottomTab",
       "wire": "bottom-tab",
       "swift": "bottomTab",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "tab",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "ButtonGroup",
       "wire": "button-group",
       "swift": "buttonGroup",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "ToggleGroup",
       "wire": "toggle-group",
       "swift": "toggleGroup",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Spacer",
       "wire": "spacer",
       "swift": "spacer",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": true
+      }
     },
     {
       "lg": "Spinner",
       "wire": "spinner",
       "swift": "spinner",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "progress",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Icon",
       "wire": "icon",
       "swift": "icon",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "image",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Select",
       "wire": "select",
       "swift": "select",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "combobox",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Combobox",
       "wire": "combobox",
       "swift": "combobox",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "combobox",
+        "interactive": true,
+        "focusable": true,
+        "textInput": true,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "DropdownMenu",
       "wire": "dropdown-menu",
       "swift": "dropdownMenu",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "menu",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "ContextMenu",
       "wire": "context-menu",
       "swift": "contextMenu",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "menu",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "MenuItem",
       "wire": "menu-item",
       "swift": "menuItem",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "menu-item",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "MenuTrigger",
       "wire": "menu-trigger",
       "swift": "menuTrigger",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "button",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "ListItem",
       "wire": "list-item",
       "swift": "listItem",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "list-item",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Avatar",
       "wire": "avatar",
       "swift": "avatar",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "image",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Image",
       "wire": "image",
       "swift": "image",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "image",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "MediaSurface",
       "wire": "media-surface",
       "swift": "mediaSurface",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "custom",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Stepper",
       "wire": "stepper",
       "swift": "stepper",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "list",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Step",
       "wire": "step",
       "swift": "step",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "list-item",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Timeline",
       "wire": "timeline",
       "swift": "timeline",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "list",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "TimelineItem",
       "wire": "timeline-item",
       "swift": "timelineItem",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "list-item",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "InputGroup",
       "wire": "input-group",
       "swift": "inputGroup",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "InputGroupActions",
       "wire": "input-group-actions",
       "swift": "inputGroupActions",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": true
+      }
     },
     {
       "lg": "Breadcrumb",
       "wire": "breadcrumb",
       "swift": "breadcrumb",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "navigation",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Pagination",
       "wire": "pagination",
       "swift": "pagination",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "navigation",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Accordion",
       "wire": "accordion",
       "swift": "accordion",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Table",
       "wire": "table",
       "swift": "table",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "table",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "TableRow",
       "wire": "table-row",
       "swift": "tableRow",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "table-row",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "TableCell",
       "wire": "table-cell",
       "swift": "tableCell",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "table-cell",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Tree",
       "wire": "tree",
       "swift": "tree",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "tree",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Resizable",
       "wire": "resizable",
       "swift": "resizable",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": true
+      }
     },
     {
       "lg": "Split",
       "wire": "split",
       "swift": "split",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "separator",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Dialog",
       "wire": "dialog",
       "swift": "dialog",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "dialog",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Drawer",
       "wire": "drawer",
       "swift": "drawer",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "dialog",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Sheet",
       "wire": "sheet",
       "swift": "sheet",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "dialog",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Tooltip",
       "wire": "tooltip",
       "swift": "tooltip",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "tooltip",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Toast",
       "wire": "toast",
       "swift": "toast",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "status",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Toolbar",
       "wire": "toolbar",
       "swift": "toolbar",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "toolbar",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "StatusBar",
       "wire": "status-bar",
       "swift": "statusBar",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "status",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "ListSection",
       "wire": "list-section",
       "swift": "listSection",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "ListSectionHeader",
       "wire": "list-section-header",
       "swift": "listSectionHeader",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "ListSectionFooter",
       "wire": "list-section-footer",
       "swift": "listSectionFooter",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "SwipeActions",
       "wire": "swipe-actions",
       "swift": "swipeActions",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "SwipeAction",
       "wire": "swipe-action",
       "swift": "swipeAction",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "button",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "FilePicker",
       "wire": "file-picker",
       "swift": "filePicker",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "button",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Kbd",
       "wire": "kbd",
       "swift": "kbd",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "text",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Link",
       "wire": "link",
       "swift": "link",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "link",
+        "interactive": true,
+        "focusable": true,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "FileImage",
       "wire": "file-image",
       "swift": "fileImage",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "image",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "FilePreview",
       "wire": "file-preview",
       "swift": "filePreview",
-      "container": false
+      "container": false,
+      "semantics": {
+        "role": "group",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": false,
+        "layoutOnly": false
+      }
     },
     {
       "lg": "Popover",
       "wire": "popover",
       "swift": "popover",
-      "container": true
+      "container": true,
+      "semantics": {
+        "role": "dialog",
+        "interactive": false,
+        "focusable": false,
+        "textInput": false,
+        "scrollContainer": false,
+        "requiresAccessibleName": true,
+        "layoutOnly": false
+      }
     }
   ],
   "properties": [
@@ -1569,6 +2370,16 @@
       "lg": "AccessibilityLabel",
       "wire": "accessibility-label",
       "swift": "accessibilityLabel"
+    },
+    {
+      "lg": "AccessibilityHint",
+      "wire": "accessibility-hint",
+      "swift": "accessibilityHint"
+    },
+    {
+      "lg": "AccessibilityValue",
+      "wire": "accessibility-value",
+      "swift": "accessibilityValue"
     },
     {
       "lg": "AccessibilityIdentifier",
@@ -1919,6 +2730,11 @@
       "lg": "Sizing",
       "wire": "sizing",
       "swift": "sizing"
+    },
+    {
+      "lg": "InteractiveDismissDisabled",
+      "wire": "interactive-dismiss-disabled",
+      "swift": "interactiveDismissDisabled"
     },
     {
       "lg": "PathValue",
@@ -2505,12 +3321,16 @@
       "lg": "ScrollEndPin",
       "wire": "scroll-end-pin",
       "swift": "scrollEndPin"
-
     },
     {
       "lg": "FrameEnabled",
       "wire": "frame-enabled",
       "swift": "frameEnabled"
+    },
+    {
+      "lg": "RefreshCompletion",
+      "wire": "refresh-completion",
+      "swift": "refreshCompletion"
     }
   ],
   "events": [
@@ -2728,6 +3548,11 @@
     {
       "lg": "FrameChanged",
       "fields": [":int", ":float", ":float", ":float", ":float"],
+      "afterExtension": true
+    },
+    {
+      "lg": "ScrollPhase",
+      "fields": [":int", ":string"],
       "afterExtension": true
     }
   ],

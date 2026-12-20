@@ -182,15 +182,20 @@ let install renderer node =
               in
               let top = offset +. (W.DomRect.top rect -. W.DomRect.top bounds) /. scale in
               let height = W.DomRect.height rect /. scale in
+              let padding_top =
+                Lui_web_util.computed_style_pixels
+                  (W.Document.unsafeAsHtmlDocument renderer.web_document)
+                  root "padding-top"
+              in
               let position =
                 match anchor with
                 | "nearest" ->
-                    if top < offset then top
+                    if top < offset then top -. padding_top
                     else if top +. height > offset +. viewport then top -. viewport +. height
                     else offset
                 | "center" -> top -. ((viewport -. height) /. 2.)
                 | "bottom" -> top -. viewport +. height
-                | _ -> top
+                | _ -> top -. padding_top
               in
               let destination =
                 max 0.

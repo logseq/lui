@@ -27,6 +27,8 @@ type ('model, 'action) reducer_app = {
   app_root_node : int;
   app_lifecycle_state : lifecycle_state ref;
   app_reload_state : ('model, 'action) reloadable_view_state option;
+  app_spawn :
+    (Lui_protocol.backend -> ('model, 'action) reducer_app) option;
 }
 
 let reduce model_state reducer action =
@@ -64,7 +66,8 @@ let prune_state_scopes state_scopes active =
   Hashtbl.iter (Hashtbl.replace state_scopes) retained;
   true
 
-let create_with_extensions ?virtual_rows ?virtual_capabilities backend registry initial_model reducer view =
+let rec create_with_extensions_impl ?virtual_rows ?virtual_capabilities
+    ~certify_closed_replay backend registry initial_model reducer view =
   let scheduler = Signal.scheduler () in
   let application =
     Lui_runtime.create_with_extensions ?virtual_rows ?virtual_capabilities scheduler backend registry
@@ -93,11 +96,34 @@ let create_with_extensions ?virtual_rows ?virtual_capabilities backend registry 
     app_root_node = root;
     app_lifecycle_state = lifecycle;
     app_reload_state = None;
+    app_spawn =
+      (if certify_closed_replay then
+         Some
+           (fun replay_backend ->
+              create_with_extensions_impl ?virtual_rows ?virtual_capabilities
+                ~certify_closed_replay replay_backend registry initial_model
+                reducer view)
+       else None);
   }
 
+let create_with_extensions ?virtual_rows ?virtual_capabilities backend registry
+    initial_model reducer view =
+  create_with_extensions_impl ?virtual_rows ?virtual_capabilities
+    ~certify_closed_replay:false backend registry initial_model reducer view
+
+let create_replayable_with_extensions ?virtual_rows ?virtual_capabilities backend
+    registry initial_model reducer view =
+  create_with_extensions_impl ?virtual_rows ?virtual_capabilities
+    ~certify_closed_replay:true backend registry initial_model reducer view
+
 let create ?virtual_rows ?virtual_capabilities backend initial_model reducer view =
-  create_with_extensions ?virtual_rows ?virtual_capabilities backend (Lui_extension.registry ()) initial_model
-    reducer view
+  create_with_extensions ?virtual_rows ?virtual_capabilities backend
+    (Lui_extension.registry ()) initial_model reducer view
+
+let create_replayable ?virtual_rows ?virtual_capabilities backend initial_model
+    reducer view =
+  create_replayable_with_extensions ?virtual_rows ?virtual_capabilities backend
+    (Lui_extension.registry ()) initial_model reducer view
 
 let create_reloadable_with_extensions ?virtual_rows ?virtual_capabilities backend registry source_hash
     contract_hash initial_model reducer view =
@@ -149,6 +175,7 @@ let create_reloadable_with_extensions ?virtual_rows ?virtual_capabilities backen
             reload_view_node = ref view_node;
             reload_session = session;
           };
+      app_spawn = None;
     }
   in
   Lui_runtime.insert_child application root view_node 0;
@@ -191,6 +218,8 @@ let dispose app =
     true
 
 let disposed app = !(app.app_lifecycle_state) = Disposed
+
+let spawn app backend = Option.map (fun spawn -> spawn backend) app.app_spawn
 
 let model app = app.app_read_model ()
 

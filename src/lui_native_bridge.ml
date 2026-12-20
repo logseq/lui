@@ -304,6 +304,8 @@ let register ~(register_named : registrar) prefix bridge =
       dispatch_event bridge (ScrollCompleted (id, token, outcome)));
   register "scroll_edges" (fun id at_start at_end ->
       dispatch_event bridge (ScrollEdges (id, at_start, at_end)));
+  register "scroll_phase" (fun id phase ->
+      dispatch_event bridge (ScrollPhase (id, phase)));
   register "virtual_window" (fun id generation first last pins ->
       dispatch_event bridge (VirtualWindow (id, generation, first, last, pins)));
   register "virtual_retention_utf8" (fun id ticket receipt ->

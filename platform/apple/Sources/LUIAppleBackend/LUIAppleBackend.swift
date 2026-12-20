@@ -22,7 +22,7 @@ enum LUIListItemLayoutPolicy {
     }
 
     static func stretchesChild(kind: LUINodeKind?, grow: Double?) -> Bool {
-        kind == .row || (grow ?? 0.0) > 0.0
+        kind == .row || kind == .switchControl || (grow ?? 0.0) > 0.0
     }
 
     static func showsTrailingSpacer(childGrows: Bool) -> Bool {
@@ -268,12 +268,12 @@ final class LUINodeModel: Identifiable {
         access(keyPath: \.childData)
         return storedChildData.visible
     }
-    /// `children` minus `display: none` children, which leave flow
+    /// Visible children minus `display: none` children, which leave flow
     /// layout entirely — no slot, spacing or grow participation.
     /// Children without a cached layout entry (extension, unmounted)
     /// stay in the flow.
     var flowChildren: [Int] {
-        childData.ordered.filter { !isHiddenFlowChild($0) }
+        childData.visible.filter { !isHiddenFlowChild($0) }
     }
     /// Whether child `id` carries `display: none`; children without a
     /// cached layout entry (extension, unmounted) count as visible.
@@ -685,11 +685,17 @@ final class LUINodeModel: Identifiable {
         properties[.accessibilityLabel]?.stringValue
     }
 
+    func accessibilityValue(in backend: LUIAppleBackend) -> String? {
+        properties[.accessibilityValue]?.stringValue
+    }
+
     func accessibilityIdentifier(in backend: LUIAppleBackend) -> String? {
         properties[.accessibilityIdentifier]?.stringValue
     }
 
-    func accessibilityHint(in backend: LUIAppleBackend) -> String? { nil }
+    func accessibilityHint(in backend: LUIAppleBackend) -> String? {
+        properties[.accessibilityHint]?.stringValue
+    }
 }
 
 /// Observable flags backing `LUIAppleBackend`'s frame reporting: the
@@ -991,6 +997,7 @@ public final class LUIAppleBackend {
     private var dropdownNodeIDs: Set<Int> = []
     private var eventDeferralDepth = 0
     private var deferredEvents: [(event: LUIEvent, isCurrent: (() -> Bool)?)] = []
+    private var navigationBackHandlers: [Int: () -> Bool] = [:]
     private var interactionLockedDrawers: Set<Int> = []
     private var images: [Int: CGImage] = [:]
     private var mediaSurfaces: [Int: CGImage] = [:]
@@ -1107,9 +1114,26 @@ public final class LUIAppleBackend {
         return true
     }
 
+    func registerNavigationBackHandler(nodeID: Int, handler: @escaping () -> Bool) {
+        navigationBackHandlers[nodeID] = handler
+    }
+
+    func unregisterNavigationBackHandler(nodeID: Int) {
+        navigationBackHandlers.removeValue(forKey: nodeID)
+    }
+
+    @discardableResult
+    func performNavigationBack(nodeID: Int) -> Bool {
+        navigationBackHandlers[nodeID]?() ?? false
+    }
+
     func extensionModel(id: Int) -> LUIExtensionNodeModel? {
         _ = lookupObservation[id]
         return extensionModels[id]
+    }
+
+    func extensionIsInteractive(_ model: LUIExtensionNodeModel) -> Bool {
+        extensionRegistry.registration(model.identifier)?.isInteractive ?? true
     }
 
     func extensionView(nodeID: Int) -> AnyView {
@@ -1574,6 +1598,15 @@ public final class LUIAppleBackend {
 
     func performScrollEdges(node: Int, atStart: Bool, atEnd: Bool) {
         emit(.scrollEdges(node: node, atStart: atStart, atEnd: atEnd))
+    }
+
+    func performScrollPhase(node: Int, phase: String) {
+        emit(.scrollPhase(node: node, phase: phase))
+    }
+
+    func performRefresh(node: Int) {
+        guard let model = models[node], model.kind == .list, model.supportsChange else { return }
+        emit(.change(node: node))
     }
 
     func performVirtualWindow(model: LUINodeModel, generation: Int, first: Int, last: Int, pins: [Int]) {

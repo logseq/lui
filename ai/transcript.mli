@@ -37,6 +37,9 @@ val transcript :
   ?overscan:int ->
   ?item_extent:float ->
   ?content_width:int ->
+  ?row_gap:int ->
+  ?row_padding_vertical:int ->
+  ?content_padding_vertical:int ->
   ?group_tools:bool ->
   ?render_item:(Model.item Signal.signal -> t option) ->
   ?render_attachment:(Model.attachment -> t) ->
@@ -87,6 +90,10 @@ val transcript :
       that implement geometric edge tracking. Supplying
       [scroll_start_threshold] also disables the legacy first-visible-row
       approximation, so [on_reach_top] follows the geometric start edge.
+    - [row_gap] is the spacing between transcript rows (default [12]),
+      [row_padding_vertical] is the vertical padding inside each row wrapper
+      (default [4]), and [content_padding_vertical] is vertical padding on the scroll container (default [0]). They are layout-only and apply identically
+      to list and virtual-list viewports.
     - [container_class]/[container_data_attrs] land on the scroll
       container itself (list or virtual_list) for host CSS/locators;
       [item_class]/[item_data_attrs] land on each item, including grouped

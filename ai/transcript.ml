@@ -23,6 +23,7 @@ type config = {
   on_load_full : (id -> unit) option;
   load_full_label : item -> string;
   content_width : int;
+  row_padding_vertical : int;
 }
 
 (* Per-mount states are created under the mount's ui_state_scope so they
@@ -32,6 +33,8 @@ let request_slot = Signal.state_slot "lui-ai-scroll-request"
 let scroll_anchor_slot = Signal.state_slot "lui-ai-scroll-anchor"
 let at_top_slot = Signal.state_slot "lui-ai-at-top"
 let edge_top_slot = Signal.state_slot "lui-ai-edge-top"
+let edge_bottom_slot = Signal.state_slot "lui-ai-edge-bottom"
+let user_scrolling_slot = Signal.state_slot "lui-ai-user-scrolling"
 let first_row_visible_slot = Signal.state_slot "lui-ai-first-row-visible"
 let visible_first_slot = Signal.state_slot "lui-ai-visible-first"
 let history_anchor_slot = Signal.state_slot "lui-ai-history-anchor"
@@ -248,7 +251,7 @@ let rendered_body cfg fallback item_s =
 let content_row cfg body =
   row ~main:`center ~grow:1.0 ~min_width:0
     [ column ~grow:1.0 ~max_width:cfg.content_width ~min_width:0
-        ~cross:`stretch ~padding_horizontal:8 ~padding_vertical:4 [ body ] ]
+        ~cross:`stretch ~padding_horizontal:8 ~padding_vertical:cfg.row_padding_vertical [ body ] ]
 
 let grouped_item cfg (item_s : item Signal.signal) : t =
   scoped (fun _context ->
@@ -406,16 +409,18 @@ let jump_pill pinned rows_s scroll_to scroll_animated : t =
           ~accessibility_identifier:"lui-ai-jump" ~on_press:jump_now []))
 
 let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
-    ~on_visible_range ?scroll_start_threshold ?scroll_end_threshold ~request
+    ~on_visible_range ~on_scroll_phase ?scroll_start_threshold ?scroll_end_threshold ~request
     ~anchor_request ~scroll_animated ~container_class
     ~container_data_attrs ~container_data_attrs_signal
+    ~row_gap ~content_padding_vertical
     ?on_scroll_completed rows : t =
   match container_kind, anchored with
   | `list, true ->
-      list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ~style:`plain
-        ~min_height:0 ~min_width:0
+      list ?key ~grow:1.0 ~gap:row_gap ~cross:`stretch ~style:`plain
+        ~min_height:0 ~min_width:0 ~padding_vertical:content_padding_vertical
         ~track_visible_range:true ~on_visible_range
         ?scroll_start_threshold ?scroll_end_threshold ~scroll_end_pin:true
+        ~on_scroll_phase
         ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
@@ -424,10 +429,11 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
         ?data_attrs_signal:container_data_attrs_signal
         ?on_scroll_completed [ rows ]
   | `virtual_list, true ->
-      virtual_list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ?overscan
-        ?item_extent ~min_height:0 ~min_width:0
+      virtual_list ?key ~grow:1.0 ~gap:row_gap ~cross:`stretch ?overscan
+        ?item_extent ~min_height:0 ~min_width:0 ~padding_vertical:content_padding_vertical
         ~track_visible_range:true ~on_visible_range
         ?scroll_start_threshold ?scroll_end_threshold ~scroll_end_pin:true
+        ~on_scroll_phase
         ~scroll_anchor_signal:(Signal.value anchor_request)
         ~scroll_target:(reactive (fun (k, _) -> k) (Signal.value request))
         ~scroll_token:(reactive (fun (_, t) -> t) (Signal.value request))
@@ -436,19 +442,19 @@ let list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
         ?data_attrs_signal:container_data_attrs_signal
         ?on_scroll_completed [ rows ]
   | `list, false ->
-      list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ~style:`plain
-        ~min_height:0 ~min_width:0 ?style_class:container_class
+      list ?key ~grow:1.0 ~gap:row_gap ~cross:`stretch ~style:`plain
+        ~min_height:0 ~min_width:0 ~padding_vertical:content_padding_vertical ?style_class:container_class
         ?data_attrs:container_data_attrs
         ?data_attrs_signal:container_data_attrs_signal [ rows ]
   | `virtual_list, false ->
-      virtual_list ?key ~grow:1.0 ~gap:12 ~cross:`stretch ?overscan
-        ?item_extent ~min_height:0 ~min_width:0
+      virtual_list ?key ~grow:1.0 ~gap:row_gap ~cross:`stretch ?overscan
+        ?item_extent ~min_height:0 ~min_width:0 ~padding_vertical:content_padding_vertical
         ?style_class:container_class ?data_attrs:container_data_attrs
         ?data_attrs_signal:container_data_attrs_signal [ rows ]
 
 let make_cfg ~render_item ~render_attachment ~item_class
     ~item_data_attrs ~item_actions ~on_retry ~retry_label ~on_load_full
-    ~load_full_label ~content_width : config =
+    ~load_full_label ~content_width ~row_padding_vertical : config =
   {
     render_item = Option.value render_item ~default:(fun _ -> None);
     render_attachment =
@@ -462,10 +468,12 @@ let make_cfg ~render_item ~render_attachment ~item_class
     on_load_full;
     load_full_label;
     content_width;
+    row_padding_vertical;
   }
 
 let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
-    ?(content_width = 768) ?(group_tools = true) ?render_item
+    ?(content_width = 768) ?(row_gap = 12) ?(row_padding_vertical = 4)
+    ?(content_padding_vertical = 0) ?(group_tools = true) ?render_item
     ?render_attachment ?item_class ?item_data_attrs ?container_class
     ?container_data_attrs ?item_actions ?on_retry
     ?(retry_label = "Retry same message") ?on_load_full
@@ -483,7 +491,7 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     let cfg =
       make_cfg ~render_item ~render_attachment ~item_class
         ~item_data_attrs ~item_actions ~on_retry ~retry_label
-        ~on_load_full ~load_full_label ~content_width
+        ~on_load_full ~load_full_label ~content_width ~row_padding_vertical
     in
     let container_kind =
       match viewport with
@@ -536,6 +544,8 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
                   scroll_to ~anchor:`top ~key:anchor ~animated:false
                 | _ -> ())));
     let edge_top = scoped_state context edge_top_slot false in
+    let edge_bottom = scoped_state context edge_bottom_slot true in
+    let user_scrolling = scoped_state context user_scrolling_slot false in
     let first_row_visible =
       scoped_state context first_row_visible_slot false in
     let visible_first = scoped_state context visible_first_slot 0 in
@@ -575,11 +585,23 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
       (match ev with
        | Edges { at_start = top; at_end = bottom } ->
          Signal.set edge_top top;
-         set_pinned bottom
+         Signal.set edge_bottom bottom;
+         if current_state user_scrolling then evaluate_top ()
+         else set_pinned bottom
        | Range { first; last } ->
          Signal.set visible_first first;
          Signal.set first_row_visible (first = 0 && last >= first);
          evaluate_top ())
+    in
+    let on_scroll_phase phase =
+      match phase with
+      | "interacting" | "decelerating" ->
+        Signal.set user_scrolling true;
+        set_pinned false
+      | "idle" when current_state user_scrolling ->
+        Signal.set user_scrolling false;
+        set_pinned (current_state edge_bottom)
+      | _ -> ()
     in
     let anchored =
       match viewport with
@@ -592,9 +614,10 @@ let transcript ?key ?(viewport = Anchored) ?overscan ?item_extent
     in
     let list_el =
       list_el_of ~key ~container_kind ~anchored ?overscan ?item_extent
-        ~on_visible_range ?scroll_start_threshold ?scroll_end_threshold ~request
+        ~on_visible_range ~on_scroll_phase ?scroll_start_threshold ?scroll_end_threshold ~request
         ~anchor_request ~scroll_animated ~container_class
         ~container_data_attrs ~container_data_attrs_signal
+        ~row_gap ~content_padding_vertical
         ?on_scroll_completed rows
     in
     overlay ~grow:1.0 ~min_height:0 ~min_width:0
@@ -617,5 +640,6 @@ let item_row (item : item) : t =
         on_load_full = None;
         load_full_label = (fun _ -> "Load full item");
         content_width = 768;
+        row_padding_vertical = 4;
       }
       context item_s)

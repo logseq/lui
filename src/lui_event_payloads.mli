@@ -30,6 +30,7 @@ val on_navigate : Lui_protocol.event -> navigation option
 val on_navigation_key : Lui_protocol.event -> navigation_key option
 val on_scroll_completed : Lui_protocol.event -> scroll_completed option
 val on_visible_range : Lui_protocol.event -> visible_range option
+val on_scroll_phase : Lui_protocol.event -> string option
 val on_press_detail : Lui_protocol.event -> pointer_detail option
 val on_pointer_down : Lui_protocol.event -> pointer_detail option
 val on_pointer_up : Lui_protocol.event -> pointer_detail option
