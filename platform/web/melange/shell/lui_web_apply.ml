@@ -40,9 +40,16 @@ let parse_layout_segment spec =
     | "layout" :: rest -> (
         match List.filter_map parse_time_ms rest with
         | duration :: _ when duration > 0. ->
+            (* honor the declared CSS easing keyword — the browser resolves
+               it natively. Non-time tokens make up the easing, defaulting
+               to ease-in-out like the native host's standard. *)
+            let easing_tokens =
+              List.filter (fun tok -> Option.is_none (parse_time_ms tok)) rest
+            in
             let easing =
-              if List.exists (fun t -> t = "linear") rest then "linear"
-              else "ease-in-out"
+              match easing_tokens with
+              | [] -> "ease-in-out"
+              | tokens -> String.concat " " tokens
             in
             Some (duration, easing)
         | _ -> None)
