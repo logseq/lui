@@ -1,5 +1,24 @@
 # LUI API migration guide
 
+### Frame reporting corrections across backends
+
+Five frame-reporting defects are fixed together; no client code changes,
+but two behavior corrections are observable:
+
+- `frame-enabled` is now admitted on restrictive kinds (`toolbar`, `kbd`,
+  `menu-trigger`, …), matching the `FrameChanged` event admission —
+  mounting `on_frame` there no longer raises. Applications that
+  defensively avoided those kinds can now use them.
+- Apple `frameChanged` events serialize with event code **26** instead of
+  22, which collided with `focusWithinChanged`. Hosts decoding the C
+  bridge numerically must read 26 for frames; anything decoded as a focus
+  update on 22 was never a frame.
+
+Backend corrections with no contract impact: native re-emits nodes when
+their layout animation completes (pixels now match hit targets), Android
+modal surfaces report frames, and web re-measures after FLIP animations
+settle and re-establishes reporting across `as` retagging.
+
 ### Web re-captures pointers whose capture breaks mid-gesture on reorders
 
 A move patch disconnects and reinserts DOM nodes inside one synchronous
