@@ -16,6 +16,7 @@ public enum LUIEvent: Equatable, Sendable {
     case dismiss(node: Int)
     case doublePress(node: Int)
     case appear(node: Int)
+    case frameChanged(node: Int, x: Double, y: Double, width: Double, height: Double)
     case scrollCompleted(node: Int, token: Int, outcome: String)
     case visibleRange(node: Int, first: Int, last: Int)
     case scrollEdges(node: Int, atStart: Bool, atEnd: Bool)
@@ -154,7 +155,7 @@ enum LUIWireValue: Decodable, Equatable {
     func matches(_ property: LUIProperty, on kind: LUINodeKind) -> Bool {
         switch property {
         case .layer: return intValue != nil
-        case .focusWithinEnabled, .pointerDownEnabled, .clampToOverlay:
+        case .focusWithinEnabled, .pointerDownEnabled, .clampToOverlay, .frameEnabled:
             return boolValue != nil
         case .virtualTotalCount:
             return intValue.map { $0 >= 0 } ?? false

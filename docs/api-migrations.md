@@ -1,5 +1,62 @@
 # LUI API migration guide
 
+### Web re-captures pointers whose capture breaks mid-gesture on reorders
+
+A move patch disconnects and reinserts DOM nodes inside one synchronous
+batch, and browsers drop pointer capture on the disconnection even though
+the pointer never lifted. `PointerCapture` elements now re-capture the
+still-active pointer one microtask after the loss instead of emitting
+`PointerCancel`, so drags survive their target element being reordered
+mid-gesture. `PointerCancel` still fires when the pointer itself is gone
+or the element stays disconnected. Applications that relied on cancel to
+end a reorder-drag should instead treat cancel as strictly user-facing
+interruption.
+
+### Web honors the `layout` transition segment with FLIP playback
+
+The web backend now implements the ADR 0008 layout animation contract the
+native host already honored: an element whose `transition` prop names the
+`layout` segment (`~transition:"layout 180ms ease-out"`) animates layout
+translations — position changes with unchanged size — instead of snapping.
+When a patch batch inserts, removes, moves or detaches children, eligible
+elements are measured before and after the ops land, and position deltas
+play back to zero through the Web Animations API with the declared duration
+and easing. DOM transforms compose down the tree, so each element animates
+only the delta not already carried by its nearest animated ancestor.
+
+Applications that already declared the segment for native need no changes —
+the same declaration now animates on web. Web-only applications can adopt it
+by adding the segment to any element's `transition`; browsers ignore the
+segment as a CSS property either way. Translations only: insert/remove
+enter-exit and size interpolation remain unanimated on both backends.
+
+
+### Pointer modifier bitmask gains bit 16 for alt
+
+`pointer_detail.modifiers` (and the `PressModifiers` /
+`ToggleChangedDetail` payloads) now carry the alt/option key as bit 16
+(1=ctrl, 2=shift, 4=meta, 8=secondary button, 16=alt). The SDL/native
+input layer already tracked alt internally; it was simply never encoded
+onto the wire. Readers that masked the modifier bits are unaffected —
+bit 16 was always zero before, so existing bit tests keep their meaning.
+Applications wanting alt-click gestures can now test `modifiers land 16`.
+The Apple, Android and web backends emit their platform alt state through
+the same bit when they populate modifier details.
+
+### Native switch motion
+
+The retained native renderer now moves a switch thumb and blends its track
+over 150 ms when a mounted switch changes checked state. Input events and
+the stored boolean remain immediate. Initial mount and reduced motion
+show the final state immediately. Reversing a switch continues from its
+current position.
+
+Existing switches need no changes. To customize the timing, set
+`~transition:"transform 180ms ease-out"` on `Lui_elements.switch_`.
+Use `~transition:"transform 0ms"` for the previous instant behavior.
+An explicit background-color transition controls track color independently.
+
+||||||| 609e19b0
 ### Reactive button accessibility labels
 
 `Lui_elements.button`, `icon_button`, and `toggle_button` now accept optional
@@ -693,6 +750,87 @@ unchanged. Call `Lui_metal.render_and_present` after checking `ready` to
 queue a window render and its presentation in one command buffer. Existing
 callers can continue to use `render` with `present` or `present_async`.
 
+### macOS contextual menu action
+
+Pass `~show_menu:(fun node -> …)` to `Lui_ax.attach` for enabled elements
+that provide contextual menus. For example, use the predicate to select
+list rows that already have a context menu. Handle `Show_menu` in
+`Lui_ax.drain_actions` by checking that the target is still eligible and
+opening its existing menu. The predicate defaults to false. Update
+exhaustive matches on `Lui_ax.action` to handle `Show_menu`.
+
+## Unreleased: Modal scope for native popovers
+
+A presented popover can opt into native modal input with
+`~data_attrs:[ "data-overlay-modal", "true" ]`. Use this for a custom
+confirmation that opens above another dialog. It owns Tab and Escape,
+blocks outside presses and restores focus after dismissal while keeping
+its existing popover layout. Ordinary popovers and permanent overlay
+layer hosts keep their existing behavior.
+
+Native overlay input follows popup paint order, including promotion
+through boxed overlay hosts and sibling z-index. Hosts can use
+`Lui_window.Ui.modal_scope ui store` to apply the same scope when
+publishing accessibility. Use the painted overlay order when arranging
+controls that should receive input.
+
+### Element fullscreen for macOS webviews
+
+`Lui_webview.create` accepts `~element_fullscreen:true` to allow content
+such as a video to enter WebKit-managed fullscreen on macOS 12.3 and later.
+Existing calls retain their behavior. The option has no effect on other
+backends or older macOS releases.
+
+```ocaml
+let video_view =
+  Lui_webview.create ~element_fullscreen:true host frame
+    (Lui_webview.opts (Lui_webview.Url video_url))
+```
+
+Continue passing the inline placement to `Lui_webview.layout_webview_clipped`
+while fullscreen is active. WebKit owns the presentation frame until the
+content returns to the inline view.
+
+### Idle tiled renderer staging
+
+A host that keeps its own copies of presented tiles can call
+`Lui_raster.Tile_renderer.trim renderer` after input and rendering settle.
+The renderer releases background workers and their scratch images while
+preserving damage history. Resume with the same renderer and `render`
+call. Continue to use `release` when discarding the renderer.
+
+Tiles now use 32 framebuffer rows. Size presentation buffers using
+`Lui_raster.Tile_renderer.band_height` and the rectangle passed to `emit`.
+
+## Unreleased: Native menu-item icons use the Web glyph size
+
+The retained Native host now paints a `menu-item` `icon` in an 18px box,
+matching Web, where the icon span carries both `.lui-menu-item-icon` and the
+later `.lui-icon` rule. The label moves 2px right to keep the authored gap
+after the icon, and an intrinsically sized menu row grows by 2px. Selection
+checks stay 16px. No view or wire changes are required. For example,
+
+```ocaml
+menu_item ~icon:`settings ~text:"Settings" ~gap:4 ~padding_horizontal:8 []
+```
+
+now starts its label 30px from the row edge, as on Web.
+
+### Application zoom shortcuts in WebView2
+
+Register a host callback if Ctrl+Plus/Equals, Ctrl+Minus and Ctrl+0 should
+change application zoom while a Windows WebView2 has focus:
+
+```ocaml
+let registered = Lui_webview.set_on_zoom_shortcut view (Some apply_zoom)
+```
+
+`apply_zoom` receives one of the `In`, `Out`, or `Reset` variants when the host
+drains the view. WebView2 reserves these keys for the host while registered
+and retains keyboard focus. Other keys continue through the normal input
+path. Registration is opt-in. Pass `None` to restore default behavior.
+Check the registration result if the feature is required. Other backends
+return `false` and their input routing is unaffected.
 ### Typed vector paint node
 
 `Lui_elements.paint` adds a leaf node for retained vector paint operations.
@@ -915,6 +1053,7 @@ now starts its label 30px from the row edge, as on Web.
 An icon-only `Menu` action in `Lui_element_combine.buttons` now uses the same
 24-point icon frame as an icon-only `Press` action. Existing action
 descriptors and hit areas require no changes.
+
 
 ### Fitting candidates in the experimental SDL renderer
 
@@ -6255,6 +6394,13 @@ Terminal `pump` retries short PTY writes; `flush_pending` is the
 testable helper. Incoming chunks enqueue in O(1). `Terminal_pty.close`
 is idempotent.
 
+## Discard an idle native layout mirror
+
+An idle native host can call `Lui_layout.discard_mirror layout` before a
+heap collection. The host can keep presenting and hit-testing the resolved
+layout until its next `Lui_layout.sync` rebuilds the flex tree. Existing
+layout integrations continue to use the same synchronization contract.
+
 ## Native vector paint scene coverage
 
 The experimental native SDL scene IR gains a `Vector` op. Paint elements
@@ -6265,6 +6411,42 @@ instance format, so GL, Metal, Direct3D 11 and Vulkan consume the same coverage
 geometry without a backend-specific curve approximation. This is additive for
 applications: the `paint-ops` wire contract is unchanged, but native embedders
 that pattern-match exhaustively on `Lui_scene.op` must handle `Vector`.
+
+
+## Element frame reporting events
+
+Elements can now opt into layout measurement feedback with the `frame-enabled`
+wire property. Typed constructors expose it as `?on_frame`; registering the
+callback sets `frame-enabled=true` automatically. When the element's laid-out
+frame first becomes available, and whenever it later changes, hosts dispatch
+`FrameChanged (node, x, y, width, height)`. `Lui_event_payloads.on_frame`
+decodes the event as `{ x; y; width; height }` and rejects non-finite values.
+
+Coordinates use the host's logical units (CSS px on web, points on Apple,
+dp on Android, logical px in native hosts). `x`/`y` are relative to the
+element's parent frame; `width`/`height` are the element border-box size. The
+initial layout reports once even when the initial frame is zero-sized. Web uses
+a `ResizeObserver` plus a post-batch measurement pass: size changes are
+observer-driven, while parent-relative position changes caused by LUI patches
+are measured after the batch. Android uses `onGloballyPositioned`, native hosts
+scan frames after layout, and Apple reuses its ownership-fenced SwiftUI frame
+reporter. Removed or disabled `frame-enabled` properties stop future reports;
+there is no removal event.
+
+```ocaml
+(* New API *)
+column
+  ~on_frame:(fun frame ->
+   Printf.printf "child at %.1f,%.1f sized %.1fx%.1f\n"
+      frame.x frame.y frame.width frame.height)
+  [ child ]
+```
+
+Existing applications are source-compatible. Applications that pattern-match
+exhaustively on `Lui_protocol.event` must handle `FrameChanged`; embedders
+using raw wire patches may set `frame-enabled` explicitly but should prefer
+the typed callback.
+
 
 ## Native color transitions
 
@@ -6277,6 +6459,7 @@ the prop already existed and validation is unchanged; hosts that do not
 declare color segments see no behavior difference. Completion restores
 the original target string so `var()` references stay theme-live;
 unresolvable endpoints snap. Spatial and resize channels are unchanged.
+
 
 ### GPU batch instances are arrays
 
@@ -6293,6 +6476,31 @@ allocation is irrelevant). `Lui_gpu.instance` clip fields are mutable so
 the compiler can stamp freshly created instances without copying them;
 consumers must treat returned instances as renderer-owned values and must not
 mutate them.
+
+## FLIP layout animation through the `layout` transition segment (native)
+
+When an element's `transition` wire property includes a `layout` segment
+(for example `"layout 150ms ease-out"`), native hosts opt the element into
+FLIP layout animation: after a layout pass moves the element without resizing
+it, the host paints it at its previous position and decays the offset over the
+declared duration instead of snapping. Retargeting continues from the live
+visual position, and the final frame always repaints so no offset can freeze
+on screen. Hit-testing follows the painted position. Reduced-motion disables
+the animation. Width or height changes never animate — they apply immediately.
+
+The opt-in segment is deliberately `layout`, not `transform`. Shared view
+code declares `transform` transitions for web CSS effects (hover zooms,
+popover scaling), and on web a transform transition can never animate a
+layout move — so treating it as the opt-in flooded FLIP with elements that
+only meant their web transform effect (editor blocks sliding on
+indent/outdent, popovers, sidebar rows). `layout` is not a real CSS
+property, so browsers harmlessly ignore the segment while native hosts
+read it as the explicit layout-move opt-in. Declare it only on elements
+whose layout moves should slide (tab strips, reorderable lists).
+
+```ocaml
+row ~transition:"background-color 150ms ease-out, layout 150ms ease-out" []
+```
 
 ## SVG percentage root dimensions
 

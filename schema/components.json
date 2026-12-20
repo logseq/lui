@@ -184,6 +184,12 @@
       "events": [
         "TextEdit"
       ]
+    },
+    "on_frame": {
+      "payload": "frame",
+      "events": [
+        "FrameChanged"
+      ]
     }
   },
   "eventCallbackOverrides": {
@@ -237,6 +243,10 @@
     "edit": {
       "event": "TextEdit",
       "fields": ["from_", "to_", "insert"]
+    },
+    "frame": {
+      "event": "FrameChanged",
+      "fields": ["x", "y", "width", "height"]
     }
   },
   "eventPayloadVariants": {
@@ -3313,6 +3323,11 @@
       "swift": "scrollEndPin"
     },
     {
+      "lg": "FrameEnabled",
+      "wire": "frame-enabled",
+      "swift": "frameEnabled"
+    },
+    {
       "lg": "RefreshCompletion",
       "wire": "refresh-completion",
       "swift": "refreshCompletion"
@@ -3528,6 +3543,11 @@
     {
       "lg": "TextEdit",
       "fields": [":int", ":int", ":int", ":string"],
+      "afterExtension": true
+    },
+    {
+      "lg": "FrameChanged",
+      "fields": [":int", ":float", ":float", ":float", ":float"],
       "afterExtension": true
     },
     {

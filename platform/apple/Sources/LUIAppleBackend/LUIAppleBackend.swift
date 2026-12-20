@@ -427,6 +427,7 @@ final class LUINodeModel: Identifiable {
         properties[.doublePressEnabled]?.boolValue ?? false
     }
     var supportsAppear: Bool { properties[.appearEnabled]?.boolValue ?? false }
+    var supportsFrame: Bool { properties[.frameEnabled]?.boolValue ?? false }
     var supportsPointer: Bool { properties[.pointerEnabled]?.boolValue ?? false }
     var rowKey: String? { properties[.key]?.stringValue }
     var separatorVisibility: String? { properties[.separator]?.stringValue }
@@ -706,6 +707,7 @@ final class LUINodeModel: Identifiable {
 final class LUIFrameReporting {
     var isEnabled = false
     var isSuspended = false
+    var eventsEnabled = false
 }
 
 @MainActor
@@ -761,6 +763,7 @@ public final class LUIAppleBackend {
         weak var reporter: LUIFrameReporter?
     }
     private var nodeFrameReporters: [Int: [FrameRegistration]] = [:]
+    private var emittedNodeFrames: [Int: CGRect] = [:]
     private var framesReportScheduled = false
 
 #if DEBUG && os(iOS)
@@ -896,12 +899,33 @@ public final class LUIAppleBackend {
         nodeFrameOwners[owner.nodeID] = owner
     }
 
+    private func emitFrameEventIfReady(_ nodeID: Int) {
+        guard let model = models[nodeID], model.supportsFrame,
+              let rect = nodeFrames[nodeID],
+              let parentID = model.parent,
+              let parentRect = nodeFrames[parentID] else { return }
+        let relative = CGRect(
+            x: rect.minX - parentRect.minX,
+            y: rect.minY - parentRect.minY,
+            width: rect.width,
+            height: rect.height
+        )
+        guard emittedNodeFrames[nodeID] != relative else { return }
+        emittedNodeFrames[nodeID] = relative
+        emit(.frameChanged(node: nodeID, x: relative.minX, y: relative.minY,
+                           width: relative.width, height: relative.height), isCurrent: { [weak self] in
+            self?.models[nodeID] === model && model.supportsFrame
+        })
+    }
+
     func reportNodeFrame(_ nodeID: Int, _ rect: CGRect, owner: LUIFrameOwner) {
         if frameCollectionSuspended { return }
         guard owner.nodeID == nodeID, isCurrentFrameOwner(owner),
               nodeFrameOwners[nodeID] == owner else { return }
         if nodeFrames[nodeID] == rect { return }
         nodeFrames[nodeID] = rect
+        emitFrameEventIfReady(nodeID)
+        for child in models[nodeID]?.children ?? [] { emitFrameEventIfReady(child) }
         if let view = hostQueries.textViews[nodeID]?.value, view.model?.id == nodeID {
             view.reportInlineFrames()
         }
@@ -931,6 +955,7 @@ public final class LUIAppleBackend {
     }
 
     private func revokeNodeFrame(_ nodeID: Int) {
+        emittedNodeFrames[nodeID] = nil
         nodeFrameOwners[nodeID] = nil
         if nodeFrames.removeValue(forKey: nodeID) != nil {
             scheduleFramesReport()
@@ -1996,6 +2021,12 @@ public final class LUIAppleBackend {
         // Every state, revision and lookup now belongs to the same commit.
         // Observation willSet can synchronously flush SwiftUI transactions;
         // publish only after that flush can traverse the complete new graph.
+        frameReporting.eventsEnabled = tree.nodes.values.contains {
+            $0.properties[.frameEnabled]?.boolValue == true
+        }
+        for id in Array(emittedNodeFrames.keys) {
+            if models[id]?.supportsFrame != true { emittedNodeFrames[id] = nil }
+        }
         for (model, changes) in nodeChanges.values { model.publish(changes) }
         for (model, changes) in extensionChanges.values { model.publish(changes) }
         for id in membershipChanges { lookupObservation.publish(id: id) }

@@ -320,7 +320,7 @@ internal object LuiKindRules {
         when (property) {
             "x", "y" -> return value.numberValue?.isFinite() == true
             "layer" -> return value.intValue != null
-            "clamp-to-overlay", "pointer-down-enabled" -> return value.boolValue != null
+            "clamp-to-overlay", "pointer-down-enabled", "frame-enabled" -> return value.boolValue != null
             "position-duration" -> return value.intValue?.let { it >= 0 } == true
             "position-easing" -> return value.stringValue in setOf("linear", "standard", "emphasized", "spring")
             "spring-response", "spring-damping" -> return value.numberValue?.let { it.isFinite() && it > 0 } == true

@@ -305,6 +305,9 @@ module Ui : sig
   (** Topmost overlay-kind node currently tracked (0 = none). *)
   val overlay_top : t -> int
 
+  (** Frontmost presented modal, using the scope that owns native input. *)
+  val modal_scope : t -> Lui_store.t -> int option
+
   val open_menu : t -> int
   (** The trigger-owned menu panel currently open, 0 when none. *)
 

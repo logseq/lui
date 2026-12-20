@@ -55,7 +55,9 @@ let list_items store st ~scope =
   if not (list_scope_live store st ~scope) then []
   else
     List.filter
-      (fun id -> Lui_query.kind_name store id = "list-item")
+      (fun id ->
+         Lui_query.kind_name store id = "list-item"
+         && Lui_focus.chain_visible store id)
       (Lui_store.preorder ~root:st.list_scope store)
 
 (* Highlight [items.(i)] and scroll it into view. *)
@@ -107,7 +109,25 @@ let step_value store n dir =
        | Some (FloatValue v) -> v | Some (IntValue i) -> float i
        | _ -> 1.) )
   in
-  let v = Float.max lo (Float.min hi (cur +. dir *. step)) in
+  let v =
+    if step > 0. && hi > lo then begin
+      let raw_index = (cur -. lo) /. step in
+      let rounded_index = Float.round raw_index in
+      let tolerance = 1e-9 *. Float.max 1. (Float.abs raw_index) in
+      let index =
+        if Float.abs (raw_index -. rounded_index) <= tolerance
+        then rounded_index
+        else raw_index
+      in
+      let next_index =
+        if dir > 0. then Float.floor index +. 1.
+        else Float.ceil index -. 1.
+      in
+      lo +. next_index *. step
+    end
+    else cur +. dir *. step
+  in
+  let v = Float.max lo (Float.min hi v) in
   if v <> cur && Lui_query.event_supported store n (ValueChanged (n, v))
   then [ `Dispatch (ValueChanged (n, v)) ] else []
 

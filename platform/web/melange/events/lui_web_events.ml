@@ -5,6 +5,7 @@ open Lui_protocol
 
 external has_pointer_capture : Dom.element -> int -> bool = "hasPointerCapture" [@@mel.send]
 external release_pointer_capture : Dom.element -> int -> unit = "releasePointerCapture" [@@mel.send]
+external queue_microtask : (unit -> unit) -> unit = "queueMicrotask"
 open Lui_web_types
 
 module W = Webapi.Dom
@@ -426,6 +427,75 @@ let schedule_appear renderer =
              0)
   end
 
+
+(* Frame measurement is DOM-best-effort: ResizeObserver reports size changes,
+   while batch-end passes catch position changes caused by LUI layout updates.
+   Coordinates are CSS pixels relative to the DOM parent's border box. *)
+let release_frame renderer node =
+  (match Hashtbl.find_opt renderer.web_frame_observers node with
+   | Some disconnect -> disconnect ()
+   | None -> ());
+  Hashtbl.remove renderer.web_frame_observers node;
+  Hashtbl.remove renderer.web_frame_last node
+
+let measure_frame renderer node dom_node =
+  if Store.event_admitted renderer node (FrameChanged (node, 0., 0., 0., 0.)) then begin
+    let bounds = W.Element.getBoundingClientRect dom_node in
+    let parent_left, parent_top =
+      match W.Element.parentElement dom_node with
+      | Some parent ->
+          let parent_bounds = W.Element.getBoundingClientRect parent in
+          (W.DomRect.left parent_bounds, W.DomRect.top parent_bounds)
+      | None -> (0., 0.)
+    in
+    let frame =
+      ( W.DomRect.left bounds -. parent_left,
+        W.DomRect.top bounds -. parent_top,
+        W.DomRect.width bounds,
+        W.DomRect.height bounds )
+    in
+    match Hashtbl.find_opt renderer.web_frame_last node with
+    | Some previous when previous = frame -> ()
+    | _ ->
+        Hashtbl.replace renderer.web_frame_last node frame;
+        let x, y, width, height = frame in
+        emit renderer (FrameChanged (node, x, y, width, height))
+  end
+
+let update_frame renderer node dom_node =
+  if Store.true_property renderer node FrameEnabled then begin
+    if not (Hashtbl.mem renderer.web_frame_observers node) then begin
+      let observer =
+        Webapi.ResizeObserver.make (fun _ -> measure_frame renderer node dom_node)
+      in
+      Webapi.ResizeObserver.observe observer dom_node;
+      Hashtbl.replace renderer.web_frame_observers node
+        (fun () -> Webapi.ResizeObserver.disconnect observer)
+    end;
+    measure_frame renderer node dom_node
+  end
+  else release_frame renderer node
+
+let schedule_frames renderer =
+  if !(renderer.web_frame_timer) = None && Hashtbl.length renderer.web_frame_observers > 0 then
+    renderer.web_frame_timer :=
+      Some
+        (Js.Global.setTimeout
+           ~f:(fun () ->
+             renderer.web_frame_timer := None;
+             let ids =
+               Hashtbl.fold (fun node _ ids -> node :: ids) renderer.web_frame_observers []
+               |> List.sort Int.compare
+             in
+             List.iter
+               (fun node ->
+                  match Store.node renderer.web_store node with
+                  | Some current when Lazy.is_val current.platform_node ->
+                      measure_frame renderer node (Lazy.force current.platform_node)
+                  | _ -> release_frame renderer node)
+               ids)
+           0)
+
 let button_cancel_timer state =
   (match !(state.button_timer) with
    | Some timer_id -> Js.Global.clearTimeout timer_id
@@ -830,7 +900,27 @@ let rec sync_pointer_events renderer node kind dom_node =
       let pointer_cancel event =
         if captured && !active = Some (Util.pointer_id event) then cancel ()
       in
-      let lost_pointer_capture event = pointer_cancel event in
+      let lost_pointer_capture event =
+        (* a reorder patch can disconnect and reinsert the capturing
+           element inside one synchronous batch, and the browser drops
+           capture on the removal even though the pointer never lifted.
+           Defer the decision one microtask — the reinsertion has landed
+           by then — and re-capture the still-active pointer instead of
+           killing the gesture; only when the pointer is genuinely gone
+           does this fall back to cancelling *)
+        if captured && !active = Some (Util.pointer_id event) then begin
+          let active_id = Util.pointer_id event in
+          let capture_id = W.PointerEvent.pointerId (Util.as_pointer_event event) in
+          queue_microtask (fun () ->
+            if !active = Some active_id then begin
+              (try
+                 if not (has_pointer_capture dom_node active_id) then
+                   W.Element.setPointerCapture capture_id dom_node
+               with _ -> ());
+              if not (has_pointer_capture dom_node active_id) then cancel ()
+            end)
+        end
+      in
       let window = W.HtmlDocument.defaultView
           (W.Document.unsafeAsHtmlDocument renderer.web_document) in
       let blur _event = cancel () in

@@ -338,6 +338,7 @@ type property =
   | ScrollStartThreshold
   | ScrollEndThreshold
   | ScrollEndPin
+  | FrameEnabled
   | RefreshCompletion
 
 module Property_map : Map.S with type key = property
@@ -400,6 +401,7 @@ type event =
   | VirtualRetention of int * int * string
   | SelectionChanged of int * int * int
   | TextEdit of int * int * int * string
+  | FrameChanged of int * float * float * float * float
   | ScrollPhase of int * string
 
 type patch_op =

@@ -72,7 +72,9 @@ let () =
     (String.concat "," (List.map string_of_int (Lui_a11y.root_ids a11y)));
 
   let view = manual_window () in
-  let bridge = Lui_ax.attach ~frame_of a11y view in
+  let bridge =
+    Lui_ax.attach ~show_menu:(fun node -> node.Lui_a11y.id = 5) ~frame_of a11y view
+  in
   manual_dump view;
 
   (* move focus + a value change, then re-sync *)
@@ -85,7 +87,11 @@ let () =
   (* drive the elements the way VoiceOver would, then drain the queue *)
   manual_perform view 5 "AXPress";
   manual_perform view 6 "AXIncrement";
+  manual_perform view 5 "AXShowMenu";
+  manual_perform view 6 "AXShowMenu";
   let acts = Lui_ax.drain_actions bridge in
+  assert (List.filter (fun (_, action) -> action = Lui_ax.Show_menu) acts
+          = [ 5, Lui_ax.Show_menu ]);
   Printf.fprintf stderr "== drained actions: %d ==\n" (List.length acts);
   List.iter
     (fun (id, a) ->
@@ -99,6 +105,7 @@ let () =
          | Lui_ax.Replace_text_selection replacement ->
            "replace-selection:" ^ replacement
          | Lui_ax.Custom_action -> "custom"
+         | Lui_ax.Show_menu -> "show-menu"
          | Lui_ax.Scroll_to_visible -> "scroll-to-visible"
          | Lui_ax.Expand -> "expand" | Lui_ax.Collapse -> "collapse"))
     acts;

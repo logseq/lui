@@ -340,6 +340,7 @@ type property =
   | ScrollStartThreshold
   | ScrollEndThreshold
   | ScrollEndPin
+  | FrameEnabled
   | RefreshCompletion
 
 module Property_map =
@@ -359,7 +360,7 @@ type wire_value =
 
 (* Pointer-level event payload shared by PressDetail, PointerDown,
    PointerUp and ContextMenuPress. [modifiers] uses the same bitmask as
-   PressModifiers (1=ctrl, 2=shift, 4=meta, 8=secondary button).
+   PressModifiers (1=ctrl, 2=shift, 4=meta, 8=secondary button, 16=alt).
    [target_class] carries the deepest hit element's class list on web;
    hosts without a DOM emit an empty string. *)
 type pointer_detail = {
@@ -410,6 +411,7 @@ type event =
   | VirtualRetention of int * int * string
   | SelectionChanged of int * int * int
   | TextEdit of int * int * int * string
+  | FrameChanged of int * float * float * float * float
   | ScrollPhase of int * string
 
 type patch_op =
@@ -474,6 +476,7 @@ let event_node event =
   | VirtualRetention (node, _, _)
   | SelectionChanged (node, _, _)
   | TextEdit (node, _, _, _)
+  | FrameChanged (node, _, _, _, _)
   | ScrollPhase (node, _)
   | ExtensionEvent (node, _, _, _) -> node
 
@@ -618,7 +621,7 @@ let event_supported kind event =
     | Popover -> true
     | _ -> false)
   | DoublePress _ -> kind = ListItem
-  | Appear _ -> kind <> Root
+  | Appear _ | FrameChanged _ -> kind <> Root
   | ScrollCompleted _ | VisibleRange _ | ScrollEdges _ | ScrollPhase _ ->
       kind = ListContainer || kind = VirtualList
   | VirtualWindow _ -> kind = VirtualList
@@ -637,6 +640,7 @@ let event_supported kind event =
     | MenuItem
     | ListItem
     | Text
+    | Link
     | TableCell
     | TimelineItem
     | FileImage
@@ -666,6 +670,7 @@ let event_supported_for_lookup kind lookup event =
   in
   match event with
   | FocusWithinChanged _ -> enabled FocusWithinEnabled && event_supported kind event
+  | FrameChanged _ -> enabled FrameEnabled && event_supported kind event
   | SelectionChanged _ -> enabled SelectionEnabled && event_supported kind event
   | TextEdit _ -> enabled EditEnabled && event_supported kind event
   | (Press _ | PressModifiers _) when kind = Link -> enabled PressEnabled
@@ -1225,7 +1230,7 @@ let common_property_supported kind property =
   | NavigationKeyEnabled -> kind = Textarea
   | SubmitEnabled -> event_supported kind (Submit 0)
   | DoublePressEnabled -> kind = ListItem
-  | AppearEnabled -> kind <> Root
+  | AppearEnabled | FrameEnabled -> kind <> Root
   | FocusWithinEnabled -> (match kind with Row | Column | Box -> true | _ -> false)
   | PointerEnabled -> kind <> Root
   | ImageIdValue | SourceX | SourceY | SourceWidth | SourceHeight ->
@@ -1883,6 +1888,7 @@ let property_value_supported property value =
   | SubmitEnabled, BoolValue _ -> true
   | DoublePressEnabled, BoolValue _ -> true
   | AppearEnabled, BoolValue _ -> true
+  | FrameEnabled, BoolValue _ -> true
   | FocusWithinEnabled, BoolValue _ -> true
   | (PointerEnabled | ClampToOverlay | PointerDownEnabled), BoolValue _ -> true
   | Layer, IntValue _ -> true

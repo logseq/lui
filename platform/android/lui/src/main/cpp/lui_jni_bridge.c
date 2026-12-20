@@ -318,6 +318,20 @@ JNIEXPORT jint JNICALL LUI_JNI_NAME(nativeSliderChanged)(JNIEnv *env,
   return accepted;
 }
 
+
+JNIEXPORT jint JNICALL LUI_JNI_NAME(nativeFrameChanged)(
+    JNIEnv *env, jclass clazz, jlong node, jdouble x, jdouble y,
+    jdouble width, jdouble height) {
+  int32_t accepted;
+  (void)env;
+  (void)clazz;
+  caml_leave_blocking_section();
+  accepted = lui_dispatch_frame("lui_kotlin_frame_changed", node, x, y,
+                                width, height, dispatch_patch_to_jvm);
+  caml_enter_blocking_section();
+  return accepted;
+}
+
 JNIEXPORT jint JNICALL LUI_JNI_NAME(nativePressDetail)(
     JNIEnv *env, jclass clazz, jlong node, jdouble x, jdouble y,
     jint modifiers, jint button, jbyteArray target_class) {

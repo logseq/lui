@@ -17,6 +17,13 @@ sealed class LuiEvent {
     abstract val node: Long
 
     data class Appear(override val node: Long) : LuiEvent()
+    data class FrameChanged(
+        override val node: Long,
+        val x: Double,
+        val y: Double,
+        val width: Double,
+        val height: Double,
+    ) : LuiEvent()
     data class Press(override val node: Long) : LuiEvent()
     data class LongPress(override val node: Long) : LuiEvent()
     data class DoublePress(override val node: Long) : LuiEvent()

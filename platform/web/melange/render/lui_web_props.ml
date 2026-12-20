@@ -1117,6 +1117,7 @@ and apply_secondary_property renderer queue_split node kind dom_node
       apply_selected renderer node kind dom_node selected
   | Autofocus, BoolValue autofocus -> apply_autofocus dom_node autofocus
   | AppearEnabled, BoolValue _ -> Lui_web_events.update_appear renderer node
+  | FrameEnabled, BoolValue _ -> Lui_web_events.update_frame renderer node dom_node
   | SubmitOnEnter, BoolValue enabled ->
       Util.set_state_attribute dom_node "data-submit-on-enter" enabled
   | LongPressEnabled, BoolValue enabled ->
@@ -1132,6 +1133,8 @@ and apply_secondary_property renderer queue_split node kind dom_node
       apply_press_enabled kind dom_node enabled
   | PointerEnabled, BoolValue enabled ->
       Util.set_state_attribute dom_node "data-pointer-enabled" enabled
+  | PointerDownEnabled, BoolValue enabled ->
+      Util.set_state_attribute dom_node "data-pointer-down-enabled" enabled
   | PointerCapture, BoolValue capture ->
       Util.set_state_attribute dom_node "data-pointer-capture" capture
   | RoleValue, StringValue role ->
@@ -1428,6 +1431,7 @@ let remove_property renderer queue_split node kind dom_node property =
                  set_style icon "--lui-icon-image" "")
                (inline_icon_node renderer node kind dom_node)
        | AppearEnabled -> Lui_web_events.release_appear renderer node
+       | FrameEnabled -> Lui_web_events.release_frame renderer node
        | StyleValue -> W.Element.removeAttribute "data-list-style" dom_node
        | SizeValue -> W.Element.removeAttribute "data-size" dom_node
        | Selected when kind = ListItem ->
@@ -1440,6 +1444,8 @@ let remove_property renderer queue_split node kind dom_node property =
        | ToggleDetailEnabled ->
            W.Element.removeAttribute "data-toggle-detail-enabled" dom_node
        | FocusWithinEnabled -> ()
+       | PointerDownEnabled ->
+           W.Element.removeAttribute "data-pointer-down-enabled" dom_node
        | PointerCapture ->
            W.Element.removeAttribute "data-pointer-capture" dom_node
        | TextValue -> apply_text_value renderer node kind dom_node ""

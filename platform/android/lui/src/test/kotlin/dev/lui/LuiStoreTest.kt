@@ -109,6 +109,23 @@ class LuiStoreTest {
     }
 
     @Test
+    fun `frame reporting accepts non-root booleans including restrictive kinds`() {
+        val property = "frame-enabled"
+        for (kind in listOf(LuiNodeKind.text, LuiNodeKind.kbd, LuiNodeKind.row)) {
+            for (flag in listOf(true, false)) {
+                val value = LuiWireValue.Bool(flag)
+                assertEquals(value, withEventFlag(kind, property, value).node(1L)!!.properties[property])
+            }
+        }
+        assertThrows(LuiBackendException::class.java) {
+            withEventFlag(LuiNodeKind.root, property, LuiWireValue.Bool(true))
+        }
+        assertThrows(LuiBackendException::class.java) {
+            withEventFlag(LuiNodeKind.text, property, LuiWireValue.IntValue(1))
+        }
+    }
+
+    @Test
     fun `wrapping text retains pre-wrap and rejects unsupported whitespace modes`() {
         fun apply(value: LuiWireValue): LuiRetainedTree = tree().also {
             it.apply(batch(1,

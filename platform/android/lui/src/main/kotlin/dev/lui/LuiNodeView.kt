@@ -174,9 +174,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -235,6 +241,7 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
     if (contextMenuId == null) {
         val modifier = retainedVisibility
             .luiInspection(backend, id)
+            .luiFrameReport(backend, node, id)
             .luiChrome(node)
             .luiGestures(backend, node, id) {}
         if (node.kind == LuiNodeKind.popover) {
@@ -250,6 +257,7 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
     var contextMenuOpen by remember(id) { mutableStateOf(false) }
     val modifier = retainedVisibility
         .luiInspection(backend, id)
+        .luiFrameReport(backend, node, id)
         .luiChrome(node)
         .luiGestures(backend, node, id) { offset ->
             contextMenuAt = offset
@@ -714,19 +722,48 @@ private fun LuiNodeContent(
             val snapStep = if (node.prop("step") == null) 0.0 else node.propDouble("step")
             val keyboardStep = node.propDouble("step", 0.05)
             val current = node.propDouble("value").coerceIn(minimum, maximum)
-            val span = maximum - minimum
             val layoutDirection = LocalLayoutDirection.current
 
-            fun emitSliderValue(rawValue: Double) {
+            fun sliderValue(rawValue: Double): Double {
                 val stepped = if (snapStep > 0.0) {
                     minimum + kotlin.math.round((rawValue - minimum) / snapStep) * snapStep
                 } else {
                     rawValue
                 }
-                backend.emit(LuiEvent.ValueChanged(id, stepped.coerceIn(minimum, maximum)))
+                return stepped.coerceIn(minimum, maximum)
             }
 
-            val sliderModifier = modifier.onPreviewKeyEvent { event ->
+            fun emitSliderValue(rawValue: Double) {
+                backend.emit(LuiEvent.ValueChanged(id, sliderValue(rawValue)))
+            }
+
+            fun adjacentSliderValue(direction: Double): Double {
+                val stepped = if (snapStep > 0.0) {
+                    val rawIndex = (current - minimum) / snapStep
+                    val roundedIndex = kotlin.math.round(rawIndex)
+                    val tolerance = 1e-9 * maxOf(1.0, kotlin.math.abs(rawIndex))
+                    val index = if (kotlin.math.abs(rawIndex - roundedIndex) <= tolerance) {
+                        roundedIndex
+                    } else {
+                        rawIndex
+                    }
+                    val nextIndex = if (direction > 0.0) {
+                        kotlin.math.floor(index) + 1.0
+                    } else {
+                        kotlin.math.ceil(index) - 1.0
+                    }
+                    minimum + nextIndex * snapStep
+                } else {
+                    current + direction * keyboardStep
+                }
+                return stepped.coerceIn(minimum, maximum)
+            }
+
+            fun emitKeyboardSliderValue(direction: Double) {
+                backend.emit(LuiEvent.ValueChanged(id, adjacentSliderValue(direction)))
+            }
+
+            val sliderModifier = Modifier.onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) {
                     false
                 } else {
@@ -741,20 +778,63 @@ private fun LuiNodeContent(
                     if (!enabled || direction == 0.0) {
                         false
                     } else {
-                        emitSliderValue(current + direction * keyboardStep)
+                        emitKeyboardSliderValue(direction)
                         true
                     }
                 }
             }
-            Slider(
-                value = (current - minimum).toFloat().coerceIn(0f, span.toFloat()),
-                onValueChange = { value ->
-                    if (enabled) emitSliderValue(minimum + value.toDouble())
+            val range = maximum - minimum
+            val fraction = if (range > 0.0) {
+                ((current - minimum) / range).coerceIn(0.0, 1.0).toFloat()
+            } else {
+                0.0f
+            }
+            Box(
+                modifier.clearAndSetSemantics {
+                    node.propString("accessibility-label")?.let { contentDescription = it }
+                    if (!enabled) disabled()
+                    if (minimum < 0.0) stateDescription = current.toString()
+                    setProgress(
+                        action = { targetValue ->
+                            if (!enabled) {
+                                false
+                            } else {
+                                val requested = targetValue.toDouble()
+                                var target = sliderValue(requested)
+                                if (target == current && requested != current && snapStep > 0.0) {
+                                    target = adjacentSliderValue(
+                                        if (requested > current) 1.0 else -1.0,
+                                    )
+                                }
+                                if (target == current) {
+                                    false
+                                } else {
+                                    backend.emit(LuiEvent.ValueChanged(id, target))
+                                    true
+                                }
+                            }
+                        }
+                    )
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current.toFloat().coerceIn(minimum.toFloat(), maximum.toFloat()),
+                        minimum.toFloat()..maximum.toFloat(),
+                        0,
+                    )
                 },
-                modifier = sliderModifier,
-                enabled = enabled,
-                valueRange = 0f..span.toFloat(),
-            )
+                propagateMinConstraints = true,
+            ) {
+                Slider(
+                    value = fraction,
+                    onValueChange = { value ->
+                        if (enabled) {
+                            emitSliderValue(minimum + value.toDouble() * range)
+                        }
+                    },
+                    modifier = sliderModifier,
+                    enabled = enabled,
+                    valueRange = 0.0f..1.0f,
+                )
+            }
         }
 
         LuiNodeKind.numberStepper -> Row(

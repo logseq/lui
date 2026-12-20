@@ -731,7 +731,7 @@ private struct LUIFrameReportModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if backend.frameReporting.isEnabled && !backend.frameReporting.isSuspended,
+        if (backend.frameReporting.isEnabled || backend.frameReporting.eventsEnabled) && !backend.frameReporting.isSuspended,
            !inHoistedToolbar {
             content.modifier(LUIMountedFrameReportModifier(nodeID: nodeID, backend: backend))
         } else {

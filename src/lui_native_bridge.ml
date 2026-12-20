@@ -246,6 +246,8 @@ let register ~(register_named : registrar) prefix bridge =
   in
   let node make node_id = dispatch_event bridge (make node_id) in
   register "appear" (node (fun id -> Appear id));
+  register "frame_changed" (fun id x y width height ->
+      dispatch_event bridge (FrameChanged (id, x, y, width, height)));
   register "press" (node (fun id -> Press id));
   register "press_ex" (fun id modifiers ->
       dispatch_event bridge (PressModifiers (id, modifiers)));
