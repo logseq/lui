@@ -179,6 +179,7 @@ let playback_flip renderer befores =
       in
       walk node
     in
+    let max_ms = ref 0. in
     List.iter
       (fun (node, element, dx, dy, ms, easing, x1, y1) ->
         let pdx, pdy =
@@ -216,9 +217,14 @@ let playback_flip renderer befores =
           let animation = waapi_animate element keyframes options in
           let dist = Float.sqrt ((ox *. ox) +. (oy *. oy)) in
           set_own_flip element
-            (make_flip_state ~animation ~x:x1 ~y:y1 ~ms ~dist)
+            (make_flip_state ~animation ~x:x1 ~y:y1 ~ms ~dist);
+          max_ms := Float.max !max_ms ms
         end)
-      entries
+      entries;
+    if !max_ms > 0. then
+      (* transforms are invisible to ResizeObserver and the batch-end pass
+         samples mid-flight — re-measure once the longest slide settles *)
+      Lui_web_events.schedule_frames ~after:(!max_ms +. 16.) renderer
   end
 
 let prev_node previous_nodes node_id = previous_nodes node_id
@@ -776,7 +782,10 @@ let apply_set_prop renderer effects node property value =
                    match Nodes.retag renderer node tag with
                    | Some next ->
                        cleanup_node renderer node;
-                       Lui_web_events.attach_events renderer node kind next
+                       Lui_web_events.attach_events renderer node kind next;
+                       (* retagging drops the frame observer with the old
+                          element — re-establish reporting on the new one *)
+                       Lui_web_events.update_frame renderer node next
                    | None -> ())
                | _ -> ())
            | _ ->
@@ -807,7 +816,8 @@ let apply_remove_prop renderer effects node property =
                 match Nodes.retag renderer node (Nodes.simple_node_tag kind) with
                 | Some next ->
                     cleanup_node renderer node;
-                    Lui_web_events.attach_events renderer node kind next
+                    Lui_web_events.attach_events renderer node kind next;
+                    Lui_web_events.update_frame renderer node next
                 | None -> ())
             | _ ->
                 Lui_web_props.remove_property renderer (queue_split effects)

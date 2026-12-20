@@ -476,7 +476,15 @@ let update_frame renderer node dom_node =
   end
   else release_frame renderer node
 
-let schedule_frames renderer =
+let schedule_frames ?(after=0.) renderer =
+  (* a delayed pass (animation settle) supersedes a pending immediate one:
+     sampling mid-animation reads transform-shifted rects, so the immediate
+     pass adds noise the delayed pass would have to correct anyway *)
+  (match !(renderer.web_frame_timer) with
+   | Some timer when after > 0. ->
+       Js.Global.clearTimeout timer;
+       renderer.web_frame_timer := None
+   | _ -> ());
   if !(renderer.web_frame_timer) = None && Hashtbl.length renderer.web_frame_observers > 0 then
     renderer.web_frame_timer :=
       Some
@@ -494,7 +502,7 @@ let schedule_frames renderer =
                       measure_frame renderer node (Lazy.force current.platform_node)
                   | _ -> release_frame renderer node)
                ids)
-           0)
+           (int_of_float after))
 
 let button_cancel_timer state =
   (match !(state.button_timer) with
