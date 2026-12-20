@@ -192,82 +192,9 @@ type json =
   | JArray of json list
 
 
-(* String/number lexers mirror Lui_json, duplicated here so this module can
-   sit underneath the protocol without a dependency cycle. *)
-let hex_value c =
-  match c with
-  | '0' .. '9' -> Char.code c - Char.code '0'
-  | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
-  | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
-  | _ -> parse_error "invalid unicode escape"
-
-let parse_hex4 source index =
-  if index + 4 > String.length source then parse_error "truncated unicode escape";
-  let value = ref 0 in
-  for i = 0 to 3 do
-    value := (!value lsl 4) lor hex_value source.[index + i]
-  done;
-  !value
-
-let utf8_of_codepoint buffer code =
-  if code < 0x80 then Buffer.add_char buffer (Char.chr code)
-  else if code < 0x800 then begin
-    Buffer.add_char buffer (Char.chr (0xC0 lor (code lsr 6)));
-    Buffer.add_char buffer (Char.chr (0x80 lor (code land 0x3F)))
-  end
-  else if code < 0x10000 then begin
-    Buffer.add_char buffer (Char.chr (0xE0 lor (code lsr 12)));
-    Buffer.add_char buffer (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
-    Buffer.add_char buffer (Char.chr (0x80 lor (code land 0x3F)))
-  end
-  else begin
-    Buffer.add_char buffer (Char.chr (0xF0 lor (code lsr 18)));
-    Buffer.add_char buffer (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
-    Buffer.add_char buffer (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
-    Buffer.add_char buffer (Char.chr (0x80 lor (code land 0x3F)))
-  end
-
 let parse_string_literal source index =
-  let buffer = Buffer.create 16 in
-  let rec loop index =
-    if index >= String.length source then parse_error "unterminated string";
-    match source.[index] with
-    | '"' -> (Buffer.contents buffer, index + 1)
-    | '\\' ->
-      if index + 1 >= String.length source then parse_error "unterminated escape";
-      (match source.[index + 1] with
-       | '"' -> Buffer.add_char buffer '"'; loop (index + 2)
-       | '\\' -> Buffer.add_char buffer '\\'; loop (index + 2)
-       | '/' -> Buffer.add_char buffer '/'; loop (index + 2)
-       | 'b' -> Buffer.add_char buffer '\b'; loop (index + 2)
-       | 'f' -> Buffer.add_char buffer '\012'; loop (index + 2)
-       | 'n' -> Buffer.add_char buffer '\n'; loop (index + 2)
-       | 'r' -> Buffer.add_char buffer '\r'; loop (index + 2)
-       | 't' -> Buffer.add_char buffer '\t'; loop (index + 2)
-       | 'u' ->
-         let code = parse_hex4 source (index + 2) in
-         if code >= 0xD800 && code <= 0xDBFF then begin
-           if index + 7 >= String.length source
-              || source.[index + 6] <> '\\' || source.[index + 7] <> 'u'
-           then parse_error "unpaired surrogate escape";
-           let low = parse_hex4 source (index + 8) in
-           if low < 0xDC00 || low > 0xDFFF then
-             parse_error "invalid surrogate pair";
-           let combined =
-             0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00)
-           in
-           utf8_of_codepoint buffer combined;
-           loop (index + 12)
-         end
-         else begin
-           utf8_of_codepoint buffer code;
-           loop (index + 6)
-         end
-       | _ -> parse_error "invalid escape")
-    | c when Char.code c < 0x20 -> parse_error "unescaped control character"
-    | c -> Buffer.add_char buffer c; loop (index + 1)
-  in
-  loop index
+  try Lui_json_string.parse_string ~reject_controls:true source index
+  with Lui_json_string.Parse_error message -> parse_error message
 
 let parse_number_literal source index =
   let start = index in
