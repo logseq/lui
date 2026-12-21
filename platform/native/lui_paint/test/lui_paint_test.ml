@@ -2150,13 +2150,15 @@ let test_control_single_icon () =
                            ink.x +. ink.w -. pad <= slot.x
                          else ink.x +. pad >= slot.x +. slot.w)
                   | _ ->
+                      check bool "icon-only controls use whole device pixels" true
+                        (slot = rect_snap slot && slot.w = slot.h);
                       check bool "an icon-only control stays centered" true
                         (abs_float
                            (slot.x +. (slot.w /. 2.) -. (r.x +. (r.w /. 2.)))
-                        < 0.01))
+                        <= 0.5))
                 [ "leading"; "trailing" ])
             [ None; Some ""; Some "Search by keys" ])
-        [ 1.; 2. ])
+        [ 1.; 1.25; 2. ])
     [ Lui_protocol.Button; ToggleButton; Toggle; MenuTrigger ]
 
 let test_form_text_insets () =

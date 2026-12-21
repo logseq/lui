@@ -2615,21 +2615,22 @@ let control_icon_ops ctx store id r alpha =
     else
       let s = ctx.scale in
       let icon_size = if Lui_store.kind store id = "menu-item" then menu_icon_size else 18. in
-      let size = Float.min (icon_size *. s) (Float.min r.w r.h) in
+      (* Match the host's rounded-up bitmap size and place it on the
+         device grid. A fractional destination filters the icon twice. *)
+      let size = Float.min (Float.ceil (icon_size *. s)) (Float.min r.w r.h) in
       if size <= 0. then []
       else
-        let dst =
+        let x =
           match Lui_store.kind store id with
           | "menu-item" ->
             (* The icon follows the optional leading check and outer padding. *)
             let tp = text_placement_of store id in
             let gap = Option.value ~default:8. (pnum store id "gap") in
-            rect (r.x +. ((tp.tp_pad_left -. menu_icon_size -. gap) *. s))
-              (r.y +. ((r.h -. size) /. 2.)) size size
-          | _ ->
-            rect (r.x +. ((r.w -. size) /. 2.))
-              (r.y +. ((r.h -. size) /. 2.)) size size
+            r.x +. ((tp.tp_pad_left -. menu_icon_size -. gap) *. s)
+          | _ -> r.x +. ((r.w -. size) /. 2.)
         in
+        let y = r.y +. ((r.h -. size) /. 2.) in
+        let dst = rect (Float.round x) (Float.round y) size size in
         [ Image
             { irect2 = dst; iradii = (0., 0., 0., 0.);
               icontinuous = false; iimage = img;
