@@ -27,9 +27,11 @@ in single-line fields Ctrl+O is inert and Ctrl+Return keeps the field's
 submit behavior. Word movement and word deletion treat Unicode space
 separators such as U+00A0 as separators rather than word bytes. Hosts
 opting into Cocoa mode must translate Control and Command letter chords
-through the active keyboard layout (for example SDL's `keycode`) before
-constructing input events; positional scancodes alone cannot represent
-Dvorak or AZERTY letters.
+through the active keyboard layout before constructing input events.
+With SDL, use the modifier-aware keycode rather than the key event's
+unmodified `keycode`; positional scancodes alone cannot represent Dvorak
+or AZERTY letters, and modifier-aware translation is required for
+Dvorak-QWERTY Command.
 
 ### JSON escape handling across runtimes
 
