@@ -2357,7 +2357,20 @@ let test_cocoa_text_editing_keys () =
   Alcotest.(check string) "ctrl+y yanks the kill" "first\necon" (Ui.shadow ui);
   ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 8)));
   ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 23)));
-  Alcotest.(check string) "ctrl+t transposes" "first\necno" (Ui.shadow ui)
+  Alcotest.(check string) "ctrl+t transposes" "first\necno" (Ui.shadow ui);
+  ignore (Ui.handle ui s rects (key ~mods:ctrl Input.Return));
+  Alcotest.(check string) "ctrl+return cannot newline single-line field" "first\necno"
+    (Ui.shadow ui);
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 18)));
+  Alcotest.(check string) "ctrl+o cannot newline single-line field" "first\necno"
+    (Ui.shadow ui);
+  ignore (Ui.handle ui s rects (key ~mods:meta (Input.Other 4)));
+  ignore (Ui.handle ui s rects (Input.Text_input "one\xc2\xa0two"));
+  ignore
+    (Ui.handle ui s rects
+       (key ~mods:{ ctrl with Input.alt = true } Input.Backspace));
+  Alcotest.(check string) "word deletion stops at unicode space" "one\xc2\xa0"
+    (Ui.shadow ui)
 
 let test_read_only_text_field () =
   let s, rects = ui_store_fresh () in

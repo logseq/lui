@@ -56,6 +56,18 @@ let mods_of_keymod km =
       alt = km land Sdl.Kmod.alt <> 0;
       meta = km land Sdl.Kmod.gui <> 0 }
 
+(* AppKit matches Command shortcuts and Cocoa Control editing by the
+   layout letter rather than the physical key cap. SDL reports the
+   layout letter as [keycode], while [scancode] stays positional. *)
+let key_of_keyboard_event (key : Sdl.Event.key) =
+  let primary = key.keymod land (Sdl.Kmod.ctrl lor Sdl.Kmod.gui) <> 0 in
+  let scancode =
+    if primary && key.keycode >= Char.code 'a' && key.keycode <= Char.code 'z'
+    then Sdl.Scancode.a + key.keycode - Char.code 'a'
+    else key.scancode
+  in
+  Input.key_of_sdl_scancode scancode
+
 (* One SDL event → at most one backend-neutral input. Window and
    display events are handled (and routed) in [handle_window_event] /
    [drain_events] before this is called, so the Window_event arm here
@@ -66,7 +78,7 @@ let input_of_event e =
   | Sdl.Event.Quit -> Some Quit_input
   | Window (Resized, w, h) -> Some (Resize (w, h))
   | Window (Close_requested, _, _) -> Some Quit_input
-  | Key_down key -> Some (Key_down (Input.key_of_sdl_scancode key.scancode,
+  | Key_down key -> Some (Key_down (key_of_keyboard_event key,
                                    mods_of_keymod key.keymod, key.repeat))
   | Text_input text -> Some (Text_input text)
   | Text_editing (text, start, length) -> Some (Text_editing (text, start, length))

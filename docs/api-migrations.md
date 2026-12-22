@@ -22,6 +22,14 @@ Ctrl+K/Ctrl+Y use a per-field kill buffer rather than the system-wide
 Cocoa kill ring. Ctrl+L centers the caret in the nearest scrollable
 ancestor when one is present. Page-wise movement is approximate when a
 custom control does not expose viewport geometry to the text engine.
+Ctrl+O and Ctrl+Return insert line breaks only in `textarea` controls;
+in single-line fields Ctrl+O is inert and Ctrl+Return keeps the field's
+submit behavior. Word movement and word deletion treat Unicode space
+separators such as U+00A0 as separators rather than word bytes. Hosts
+opting into Cocoa mode must translate Control and Command letter chords
+through the active keyboard layout (for example SDL's `keycode`) before
+constructing input events; positional scancodes alone cannot represent
+Dvorak or AZERTY letters.
 
 ### JSON escape handling across runtimes
 

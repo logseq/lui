@@ -443,9 +443,13 @@ let edit_key hooks store rects st ~(k : Lui_input.key)
            splice_at ~store st ~lo ~hi replacement
          | None -> (st, []))
     | Lui_text_editing.Insert_line_break ->
-      if accepts_edits store n then splice ~store st "\n" else (st, [])
-    | Lui_text_editing.Insert_newline_after_caret ->
       if not (accepts_edits store n) then (st, [])
+      else if Lui_query.kind_name store n = "textarea" then splice ~store st "\n"
+      else (st, Lui_query.submit store n)
+    | Lui_text_editing.Insert_newline_after_caret ->
+      if not (accepts_edits store n)
+         || Lui_query.kind_name store n <> "textarea"
+      then (st, [])
       else
         let st', actions = splice ~store st "\n" in
         (set_caret st' ~off:(max 0 (st'.caret - 1)) ~extend:false, actions)
