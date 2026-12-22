@@ -35,6 +35,7 @@ type state = {
   caret : int;          (* byte offset into [text] *)
   anchor : int;         (* selection anchor; selection is
                            [min anchor caret .. max anchor caret) *)
+  kill : string;        (* last Cocoa ctrl+k kill, for ctrl+y yank *)
   undo : (string * int * int) list;
       (* (text, caret, anchor) snapshots; reset on focus change *)
   redo : (string * int * int) list;
@@ -46,7 +47,7 @@ type state = {
 let initial =
   { node = 0; controlled = false; session = 0; text = ""; local_rev = 0; model_rev = 0;
     model = ""; dirty_since_model = false; response = `None;
-    caret = 0; anchor = 0;
+    caret = 0; anchor = 0; kill = "";
     undo = []; redo = []; ime = Lui_ime.initial }
 
 let node st = st.node
@@ -99,7 +100,7 @@ let attach st ~node ~text =
   let caret = if node = 0 then 0 else String.length text in
   { node; controlled = false; session = !session_seq; text; local_rev = 0; model_rev = 0;
     model = text; dirty_since_model = false; response = `None;
-    caret; anchor = caret; undo = []; redo = []; ime }
+    caret; anchor = caret; kill = ""; undo = []; redo = []; ime }
 
 let adopt_controlled st ~text ~anchor ~head =
   let anchor = Lui_query.clamp_boundary text anchor
@@ -314,8 +315,20 @@ let point_move hooks store rects st ~x ~y =
    text the painter resolves — grapheme clusters horizontally,
    visual (soft-wrapped) lines vertically; the codepoint/paragraph
    fallbacks keep tests text-engine free. *)
+let cocoa_key_name (k : Lui_input.key) =
+  match k with
+  | Lui_input.Return -> Some "enter"
+  | Lui_input.Backspace -> Some "backspace"
+  | Lui_input.Arrow_left -> Some "arrowleft"
+  | Lui_input.Arrow_right -> Some "arrowright"
+  | Lui_input.Arrow_up -> Some "arrowup"
+  | Lui_input.Arrow_down -> Some "arrowdown"
+  | Lui_input.Other n ->
+    Option.map (fun c -> String.make 1 c) (Lui_input.char_of_scancode n)
+  | _ -> None
+
 let edit_key hooks store rects st ~(k : Lui_input.key)
-    ~(mods : Lui_input.mods) ~prim =
+    ~(mods : Lui_input.mods) ~prim ~cocoa =
   let n = st.node in
   let ops =
     match hooks.Lui_query.caret_ops with
@@ -334,11 +347,95 @@ let edit_key hooks store rects st ~(k : Lui_input.key)
     match ops with
     | Some o -> o.Lui_query.c_after i
     | None -> Lui_query.utf8_next cur i
-  and vmove dir =
-    match ops with
-    | Some o -> if dir < 0 then o.c_up caret else o.c_down caret
-    | None -> Lui_query.move_caret_line hooks store n cur caret dir
   in
+  let vmove_from dir pos =
+    match ops with
+    | Some o -> if dir < 0 then o.Lui_query.c_up pos else o.Lui_query.c_down pos
+    | None -> Lui_query.move_caret_line hooks store n cur pos dir
+  in
+  let vmove dir = vmove_from dir caret in
+  let page_move dir =
+    let r = Lui_query.Rects.get rects n in
+    let line_height = Float.max 1. (snd (hooks.Lui_query.measure store n "Ag")) in
+    let steps = max 1 (int_of_float (r.Lui_scene.h /. line_height)) in
+    let rec loop i pos =
+      if i <= 0 then pos else loop (i - 1) (vmove_from dir pos)
+    in
+    loop steps caret
+  in
+  let kill_between lo hi =
+    if hi <= lo then (st, [])
+    else
+      let killed = String.sub cur lo (hi - lo) in
+      let st', actions = delete_between ~store st lo hi in
+      ({ st' with kill = killed }, actions)
+  in
+  let apply_cocoa command =
+    let move dest = (set_caret st ~off:dest ~extend:mods.shift, [ `Repaint ]) in
+    match command with
+    | Lui_text_editing.Move movement ->
+      let line_lo, line_hi = Lui_query.line_bounds cur caret in
+      let dest =
+        match movement with
+        | Lui_text_editing.Paragraph_start -> line_lo
+        | Lui_text_editing.Paragraph_end -> line_hi
+        | Lui_text_editing.Backward ->
+          if (not mods.shift) && sel_hi st > sel_lo st then sel_lo st else prev caret
+        | Lui_text_editing.Forward ->
+          if (not mods.shift) && sel_hi st > sel_lo st then sel_hi st else next caret
+        | Lui_text_editing.Up -> vmove (-1)
+        | Lui_text_editing.Down -> vmove 1
+        | Lui_text_editing.Line_start -> line_lo
+        | Lui_text_editing.Line_end -> line_hi
+        | Lui_text_editing.Word_backward -> Lui_query.word_left cur caret
+        | Lui_text_editing.Word_forward -> Lui_query.word_right cur caret
+        | Lui_text_editing.Page_down -> page_move 1
+        | Lui_text_editing.Page_up -> page_move (-1)
+      in
+      move dest
+    | Lui_text_editing.Delete deletion ->
+      if not (accepts_edits store n) then (st, [])
+      else if sel_hi st > sel_lo st then
+        if deletion = Lui_text_editing.Delete_to_paragraph_end then
+          kill_between (sel_lo st) (sel_hi st)
+        else splice ~store st ""
+      else
+        (match deletion with
+         | Lui_text_editing.Delete_backward ->
+           if caret > 0 then delete_between ~store st (prev caret) caret else (st, [])
+         | Lui_text_editing.Delete_backward_decomposing ->
+           if caret > 0 then delete_between ~store st (Lui_query.utf8_prev cur caret) caret
+           else (st, [])
+         | Lui_text_editing.Delete_forward ->
+           if caret < String.length cur then delete_between ~store st caret (next caret)
+           else (st, [])
+         | Lui_text_editing.Delete_word_backward ->
+           let lo = Lui_query.word_left cur caret in
+           if lo < caret then delete_between ~store st lo caret else (st, [])
+         | Lui_text_editing.Delete_to_paragraph_end ->
+           (match Lui_text_editing.delete_to_paragraph_end_range cur caret with
+            | Some (lo, hi) -> kill_between lo hi
+            | None -> (st, [])))
+    | Lui_text_editing.Transpose ->
+      if not (accepts_edits store n) || sel_hi st > sel_lo st then (st, [])
+      else
+        (match Lui_text_editing.transpose_edit cur ~caret ~prev ~next with
+         | Some (lo, hi, replacement) ->
+           splice_at ~store st ~lo ~hi replacement
+         | None -> (st, []))
+    | Lui_text_editing.Insert_line_break ->
+      if accepts_edits store n then splice ~store st "\n" else (st, [])
+    | Lui_text_editing.Insert_newline_after_caret ->
+      if not (accepts_edits store n) then (st, [])
+      else
+        let st', actions = splice ~store st "\n" in
+        (set_caret st' ~off:(max 0 (st'.caret - 1)) ~extend:false, actions)
+    | Lui_text_editing.Yank ->
+      if accepts_edits store n && st.kill <> "" then splice ~store st st.kill
+      else (st, [])
+    | Lui_text_editing.Center_selection -> (st, [ `Repaint ])
+  in
+  let standard_key () =
   match k with
   | Lui_input.Return ->
     (match Lui_query.kind_name store n with
@@ -386,10 +483,21 @@ let edit_key hooks store rects st ~(k : Lui_input.key)
     ( set_caret st ~off:(String.length st.text) ~extend:mods.shift,
       [ `Repaint ] )
   | _ -> (st, [])
+  in
+  let cocoa_command =
+    if not cocoa then None
+    else
+      Option.bind (cocoa_key_name k) (fun key ->
+        Lui_text_editing.cocoa_command ~key ~ctrl:mods.ctrl ~alt:mods.alt
+          ~meta:mods.meta)
+  in
+  match cocoa_command with
+  | Some command -> apply_cocoa command
+  | None -> standard_key ()
 
 (* Opt-in list navigation keeps input focus, text and selection intact. *)
 let key hooks store rects st ~(k : Lui_input.key)
-    ~(mods : Lui_input.mods) ~prim =
+    ~(mods : Lui_input.mods) ~prim ~cocoa =
   if composing st || not (Lui_query.node_enabled store st.node) then (st, [])
   else
     let navigation =
@@ -408,7 +516,7 @@ let key hooks store rects st ~(k : Lui_input.key)
        (st, [`Dispatch event])
      | _ ->
        let before = st in
-       let st, actions = edit_key hooks store rects st ~k ~mods ~prim in
+       let st, actions = edit_key hooks store rects st ~k ~mods ~prim ~cocoa in
        (st, with_selection store before st actions))
 
 (* Translate one lui_ime action into domain actions plus the state

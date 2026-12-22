@@ -1,5 +1,27 @@
 # LUI API migration guide
 
+### Native Cocoa Control text-editing keys
+
+`Lui_window.Ui.set_cocoa_text_keys` opts a native window host into macOS
+Cocoa text editing. When enabled, editable text interprets Control chords
+through the shared `Lui_text_editing` command mapping — Ctrl+A/E move to
+paragraph boundaries, Ctrl+B/F/N/P move the caret, Ctrl+H/D delete,
+Ctrl+K kills to the paragraph end, Ctrl+Y yanks, Ctrl+T transposes, and
+the other standard Cocoa control editing forms have editing rather than
+accelerator behavior. Command is then the only primary accelerator
+modifier. Hosts on Linux and Windows should keep the default `false`;
+macOS hosts that create a `Ui` directly should enable it.
+
+`Lui_text_input.key` and its internal `edit_key` now take the required
+`~cocoa` argument so the state machine knows which interpretation to use.
+Hosts normally do not call these functions directly; if one does, pass
+the same value given to `set_cocoa_text_keys` (or `false` to preserve the
+previous non-Cocoa behavior).
+
+Ctrl+K/Ctrl+Y use a per-field kill buffer rather than the system-wide
+Cocoa kill ring. Page-wise movement is approximate when a custom control
+does not expose viewport geometry to the text engine.
+
 ### JSON escape handling across runtimes
 
 The bridge and paint decoders now read "\u4e2d\ud83d\ude00" as "中😀"

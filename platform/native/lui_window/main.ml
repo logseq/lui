@@ -732,6 +732,7 @@ let open_window ~title ~idx =
   and ui = Assembly.ui asm
   and rects = Assembly.rects asm
   and store = Assembly.store asm in
+  Ui.set_cocoa_text_keys ui true;
   let backend =
     Assembly.backend asm
       (Lui_protocol.profile Lui_protocol.MacOS Lui_protocol.GenericHost)

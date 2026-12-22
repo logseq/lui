@@ -414,12 +414,12 @@ let test_read_only_accepts_edits () =
   let rects = rects_of [ 1, rect 0. 0. 100. 20. ] in
   let st, _ =
     Lui_text_input.key hooks store rects st ~k:Lui_input.Backspace
-      ~mods:none ~prim:false
+      ~mods:none ~prim:false ~cocoa:false
   in
   Alcotest.(check string) "backspace ignored" "ref" (Lui_text_input.text st);
   let st, _ =
     Lui_text_input.key hooks store rects st ~k:Lui_input.Arrow_left
-      ~mods:none ~prim:false
+      ~mods:none ~prim:false ~cocoa:false
   in
   Alcotest.(check int) "navigation kept" 2 (Lui_text_input.caret st)
 
@@ -440,7 +440,7 @@ let test_text_selection_event () =
   let st = Lui_text_input.attach Lui_text_input.initial ~node:1 ~text:"hello" in
   let st, acts =
     Lui_text_input.key hooks store rects st ~k:Lui_input.Arrow_left
-      ~mods:{ none with shift = true } ~prim:false
+      ~mods:{ none with shift = true } ~prim:false ~cocoa:false
   in
   Alcotest.(check int) "caret" 4 (Lui_text_input.caret st);
   Alcotest.(check int) "anchor" 5 (Lui_text_input.anchor st);
@@ -467,7 +467,7 @@ let test_text_navigation () =
       SetProp (1,NavigateEnabled,BoolValue true)] in
     let rects = rects_of [1,rect 0. 0. 200. 60.] in
     let st = Lui_text_input.attach Lui_text_input.initial ~node:1 ~text:"first\nsecond" in
-    let run st mods key = Lui_text_input.key hooks store rects st ~k:key ~mods ~prim:false in
+    let run st mods key = Lui_text_input.key hooks store rects st ~k:key ~mods ~prim:false ~cocoa:false in
     List.iter (fun (key,event) ->
       let next,actions = run st none key in
       Alcotest.(check bool) "navigation dispatches without editing" true
@@ -505,7 +505,7 @@ let test_textarea_enter_navigation_key () =
   in
   let rects = rects_of [ 1, rect 0. 0. 200. 60. ] in
   let st = Lui_text_input.attach Lui_text_input.initial ~node:1 ~text:"first" in
-  let run mods key = Lui_text_input.key hooks store rects st ~k:key ~mods ~prim:false in
+  let run mods key = Lui_text_input.key hooks store rects st ~k:key ~mods ~prim:false ~cocoa:false in
   let shift = { none with Lui_input.shift = true } in
   let next, actions = run shift Lui_input.Return in
   Alcotest.(check bool) "opted-in shift enter dispatches navigation key" true
@@ -650,7 +650,7 @@ let test_text_caret_ops () =
   in
   let st, _ =
     Lui_text_input.key hooks' store rects st ~k:Lui_input.Arrow_left
-      ~mods:none ~prim:false
+      ~mods:none ~prim:false ~cocoa:false
   in
   Alcotest.(check int) "engine step back" 3
     (Lui_text_input.caret st);
@@ -658,7 +658,7 @@ let test_text_caret_ops () =
   (* the fallback path with no engine steps one codepoint *)
   let st, _ =
     Lui_text_input.key hooks store rects st ~k:Lui_input.Arrow_left
-      ~mods:none ~prim:false
+      ~mods:none ~prim:false ~cocoa:false
   in
   Alcotest.(check int) "codepoint step" 2 (Lui_text_input.caret st)
 

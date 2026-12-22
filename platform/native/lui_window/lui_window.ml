@@ -632,6 +632,7 @@ module Ui = struct
     mutable menu_picker : int;
     mutable pending_picker : (int * Input.key) option;
     mutable keyboard_input : bool;
+    mutable cocoa_text_keys : bool;
     mutable overlay_edit : Lui_text_input.state option;
     (* Space activation may dispose the menu before its text commit arrives. *)
     mutable suppress_space_commit : bool;
@@ -703,7 +704,8 @@ module Ui = struct
       tooltip_explicit_index = Hashtbl.create 8; tooltip_scan_rev = -1;
       menu_scope = 0; menu_lineage = []; menu_typeahead_deadline = 0.; menu_reveal = 0; menu_picker = 0; pending_picker = None;
       suppress_space_commit = false; suppress_return_commit = false;
-      held_text_activation_keys = []; keyboard_input = true; overlay_edit = None;
+      held_text_activation_keys = []; keyboard_input = true;
+      cocoa_text_keys = false; overlay_edit = None;
       scrolled = Hashtbl.create 8;
       scroll_metrics = Hashtbl.create 8;
       paint_snap =
@@ -713,6 +715,7 @@ module Ui = struct
           ps_marked = ""; ps_shadow = ""; ps_focus_vis = false } }
 
   let set_scale t s = t.scale <- s
+  let set_cocoa_text_keys t enabled = t.cocoa_text_keys <- enabled
   let set_measure t f = t.measure <- f
   let set_hit_text t f = t.hit_text <- Some f
   let set_caret_ops t f = t.caret_ops <- Some f
@@ -2252,11 +2255,14 @@ module Ui = struct
           IME — SDL filters most of them already; this gate is the
           belt. *)
        if not (Lui_text_input.composing t.session) then begin
-         (* The accelerator table: "primary" is Cmd on macOS, Ctrl
-            elsewhere — this host accepts either. Entries the wire
-            has a channel for route through dispatch;
-            clipboard/undo stay host-side (no wire event exists). *)
-         let prim = mods.Input.ctrl || mods.Input.meta in
+         (* The accelerator table: "primary" is Cmd in Cocoa mode and
+            Ctrl-or-meta in the legacy cross-platform mode. Entries the
+            wire has a channel for route through dispatch; clipboard/undo
+            stay host-side (no wire event exists). *)
+         let prim =
+           if t.cocoa_text_keys then mods.Input.meta && not mods.Input.ctrl
+           else mods.Input.ctrl || mods.Input.meta
+         in
          (match key with
           | (Input.Return | Input.Space)
               when repeat && Lui_query.pressable_text store (focused t) ->
@@ -2387,6 +2393,7 @@ module Ui = struct
               let s', m =
                 Lui_text_input.key (hooks t) store rects t.session
                   ~k:(conv_key key) ~mods:(conv_mods mods) ~prim
+                  ~cocoa:t.cocoa_text_keys
               in
               if List.exists
                    (function
