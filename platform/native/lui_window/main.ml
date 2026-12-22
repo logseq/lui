@@ -57,13 +57,16 @@ let mods_of_keymod km =
       meta = km land Sdl.Kmod.gui <> 0 }
 
 (* AppKit matches Command shortcuts and Cocoa Control editing by the
-   layout letter rather than the physical key cap. SDL key events carry
-   the unmodified layout letter in [keycode]; [modified_keycode] applies
-   the chord's modifiers, which is required by layouts such as
-   Dvorak-QWERTY Command. *)
+   layout letter rather than the physical key cap. Command needs SDL's
+   modifier-aware key for layouts such as Dvorak-QWERTY Command; Control
+   chords use the unmodified layout key so Option cannot replace the
+   letter Cocoa needs. *)
 let key_of_keyboard_event (key : Sdl.Event.key) =
   let primary = key.keymod land (Sdl.Kmod.ctrl lor Sdl.Kmod.gui) <> 0 in
-  let keycode = if primary then key.modified_keycode else key.keycode in
+  let keycode =
+    if key.keymod land Sdl.Kmod.gui <> 0 then key.modified_keycode
+    else key.keycode
+  in
   let keycode =
     if keycode >= Char.code 'A' && keycode <= Char.code 'Z'
     then keycode - Char.code 'A' + Char.code 'a'
