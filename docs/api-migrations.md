@@ -21,6 +21,13 @@ previous non-Cocoa behavior). `Lui_text_editing.cocoa_command` now requires
 the selection, while shifted non-movement chords are not Cocoa bindings
 and remain available to application shortcuts.
 
+Web text controls are DOM controls, so the browser already supplies their
+Cocoa Control editing behavior. The web backend now uses Command rather
+than Control as the submit accelerator on macOS; this keeps Ctrl+Return in
+a `textarea` on the platform line-break path instead of submitting.
+Command+Return still submits, and single-line fields retain their existing
+Ctrl+Return submit behavior, matching the native Cocoa-mode state machine.
+
 Ctrl+K/Ctrl+Y use a per-field kill buffer rather than the system-wide
 Cocoa kill ring. Ctrl+L centers the caret in the nearest scrollable
 ancestor when one is present. Page-wise movement is approximate when a
@@ -31,10 +38,11 @@ submit behavior. Word movement and word deletion treat Unicode space
 separators such as U+00A0 as separators rather than word bytes. Hosts
 opting into Cocoa mode must translate Control and Command letter chords
 through the active keyboard layout before constructing input events.
-With SDL, use the modifier-aware keycode rather than the key event's
-unmodified `keycode`; positional scancodes alone cannot represent Dvorak
-or AZERTY letters, and modifier-aware translation is required for
-Dvorak-QWERTY Command.
+With SDL, use the modifier-aware keycode for Command chords and the
+unmodified layout keycode for Control chords; positional scancodes alone
+cannot represent Dvorak or AZERTY letters. Modifier-aware translation is
+required for Dvorak-QWERTY Command, while Control chords must not let
+Option replace the letter Cocoa needs.
 
 ### JSON escape handling across runtimes
 
