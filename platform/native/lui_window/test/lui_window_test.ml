@@ -2399,6 +2399,22 @@ let test_cocoa_wrapped_line_end () =
   Alcotest.(check int) "ctrl+right includes the wrapped line's final grapheme" 3
     (Ui.caret ui)
 
+let test_cocoa_hard_line_end () =
+  let s, rects = ui_store_fresh () in
+  let ui = Ui.create () in
+  Ui.set_cocoa_text_keys ui true;
+  Ui.set_caret_ops ui (fun _ _ text ~lw:_ ~lh:_ ->
+    let n = String.length text in
+    { c_before = (fun i -> max 0 (i - 1));
+      c_after = (fun i -> min n (i + 1));
+      c_up = Fun.id; c_down = Fun.id;
+      c_rect = (fun i -> (float i *. 8., (if i >= 4 then 16. else 0.), 16.)) });
+  press_field s rects ui 5. 40.;
+  ignore (Ui.handle ui s rects (Input.Text_input "abc\ndef"));
+  ignore (Ui.handle ui s rects (key Input.Home));
+  ignore (Ui.handle ui s rects (key ~mods:ctrl Input.Arrow_right));
+  Alcotest.(check int) "ctrl+right stops before a hard newline" 3 (Ui.caret ui)
+
 let test_read_only_text_field () =
   let s, rects = ui_store_fresh () in
   Lui_store.apply_batch s
@@ -6169,6 +6185,8 @@ let () =
             test_cocoa_text_editing_keys;
           Alcotest.test_case "cocoa wrapped line end" `Quick
             test_cocoa_wrapped_line_end;
+          Alcotest.test_case "cocoa hard line end" `Quick
+            test_cocoa_hard_line_end;
           Alcotest.test_case "static text" `Quick test_static_select;
           Alcotest.test_case "pressable static text" `Quick test_pressable_text_selection;
           Alcotest.test_case "siblings" `Quick test_sel_siblings ] );
