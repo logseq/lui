@@ -29,7 +29,9 @@ Command+Return still submits, and single-line fields retain their existing
 Ctrl+Return submit behavior, matching the native Cocoa-mode state machine.
 
 Ctrl+K/Ctrl+Y use a per-field kill buffer rather than the system-wide
-Cocoa kill ring. Ctrl+L centers the caret in the nearest scrollable
+Cocoa kill ring. Ctrl+Backspace currently removes the previous Unicode
+scalar as a whole; canonical decomposition of a precomposed character is
+not yet implemented. Ctrl+L centers the caret in the nearest scrollable
 ancestor when one is present. Page-wise movement is approximate when a
 custom control does not expose viewport geometry to the text engine.
 Ctrl+O and Ctrl+Return insert line breaks only in `textarea` controls;

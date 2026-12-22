@@ -369,7 +369,14 @@ let edit_key hooks store rects st ~(k : Lui_input.key)
           if next_pos = pos then pos
           else
             let _, y, _ = o.Lui_query.c_rect next_pos in
-            if Float.abs (y -. y0) > 0.5 then pos else scan next_pos
+            if Float.abs (y -. y0) > 0.5 then
+              (* A soft-wrapped line end shares its offset with the next
+                 line's start; a hard line end stays before the newline. *)
+              if dir > 0
+                 && not (next_pos > 0 && cur.[next_pos - 1] = '\n')
+              then next_pos
+              else pos
+            else scan next_pos
       in
       scan caret
   in

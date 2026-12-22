@@ -122,16 +122,7 @@ let transpose_edit text ~caret ~prev ~next =
             hi,
             String.sub text mid (hi - mid) ^ String.sub text lo (mid - lo) )
       else None
-    else if caret = 0 then
-      let a = caret in
-      let mid = next a in
-      let b = next mid in
-      if a < mid && mid < b then
-        Some
-          ( a,
-            b,
-            String.sub text mid (b - mid) ^ String.sub text a (mid - a) )
-      else None
+    else if caret = 0 then None
     else
       let a = prev caret in
       let b = next caret in

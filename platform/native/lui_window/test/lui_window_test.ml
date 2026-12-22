@@ -2358,6 +2358,11 @@ let test_cocoa_text_editing_keys () =
   ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 8)));
   ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 23)));
   Alcotest.(check string) "ctrl+t transposes" "first\necno" (Ui.shadow ui);
+  ignore (Ui.handle ui s rects (key Input.Home));
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 23)));
+  Alcotest.(check string) "ctrl+t at document start is a no-op" "first\necno"
+    (Ui.shadow ui);
+  Alcotest.(check int) "ctrl+t at document start keeps the caret" 0 (Ui.caret ui);
   ignore (Ui.handle ui s rects (key ~mods:ctrl Input.Return));
   Alcotest.(check string) "ctrl+return cannot newline single-line field" "first\necno"
     (Ui.shadow ui);
@@ -2376,6 +2381,23 @@ let test_cocoa_text_editing_keys () =
        (key ~mods:{ ctrl with Input.alt = true } Input.Backspace));
   Alcotest.(check string) "word deletion stops at unicode space" "one\xc2\xa0"
     (Ui.shadow ui)
+
+let test_cocoa_wrapped_line_end () =
+  let s, rects = ui_store_fresh () in
+  let ui = Ui.create () in
+  Ui.set_cocoa_text_keys ui true;
+  Ui.set_caret_ops ui (fun _ _ text ~lw:_ ~lh:_ ->
+    let n = String.length text in
+    { c_before = (fun i -> max 0 (i - 1));
+      c_after = (fun i -> min n (i + 1));
+      c_up = Fun.id; c_down = Fun.id;
+      c_rect = (fun i -> (float i *. 8., (if i >= n then 16. else 0.), 16.)) });
+  press_field s rects ui 5. 40.;
+  ignore (Ui.handle ui s rects (Input.Text_input "abc"));
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 4)));
+  ignore (Ui.handle ui s rects (key ~mods:ctrl Input.Arrow_right));
+  Alcotest.(check int) "ctrl+right includes the wrapped line's final grapheme" 3
+    (Ui.caret ui)
 
 let test_read_only_text_field () =
   let s, rects = ui_store_fresh () in
@@ -6145,6 +6167,8 @@ let () =
         [ Alcotest.test_case "shift+all" `Quick test_sel_shift_and_all;
           Alcotest.test_case "cocoa text editing keys" `Quick
             test_cocoa_text_editing_keys;
+          Alcotest.test_case "cocoa wrapped line end" `Quick
+            test_cocoa_wrapped_line_end;
           Alcotest.test_case "static text" `Quick test_static_select;
           Alcotest.test_case "pressable static text" `Quick test_pressable_text_selection;
           Alcotest.test_case "siblings" `Quick test_sel_siblings ] );
