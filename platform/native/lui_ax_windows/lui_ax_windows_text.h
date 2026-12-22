@@ -253,7 +253,7 @@ static HRESULT STDMETHODCALLTYPE text_range_clone(ITextRangeProvider *iface,
 }
 
 static HRESULT STDMETHODCALLTYPE text_range_compare(ITextRangeProvider *iface,
-                                                     ITextRangeProvider *other, WINBOOL *out)
+                                                     ITextRangeProvider *other, BOOL *out)
 {
   axw_text_range *r = (axw_text_range *)iface, *target = as_text_range(other);
   if (!out) return E_POINTER;
@@ -313,7 +313,7 @@ static HRESULT STDMETHODCALLTYPE text_range_expand(ITextRangeProvider *iface, en
 
 static HRESULT STDMETHODCALLTYPE text_range_find_attribute(
     ITextRangeProvider *iface, TEXTATTRIBUTEID attribute, VARIANT value,
-    WINBOOL backward, ITextRangeProvider **out)
+    BOOL backward, ITextRangeProvider **out)
 {
   axw_text_range *r = (axw_text_range *)iface;
   (void)backward;
@@ -329,7 +329,7 @@ static HRESULT STDMETHODCALLTYPE text_range_find_attribute(
 }
 
 static HRESULT STDMETHODCALLTYPE text_range_find_text(
-    ITextRangeProvider *iface, BSTR text, WINBOOL backward, WINBOOL ignore_case,
+    ITextRangeProvider *iface, BSTR text, BOOL backward, BOOL ignore_case,
     ITextRangeProvider **out)
 {
   axw_text_range *r = (axw_text_range *)iface;
@@ -567,7 +567,7 @@ static HRESULT STDMETHODCALLTYPE text_range_change_multiple(ITextRangeProvider *
   return UIA_E_INVALIDOPERATION;
 }
 
-static HRESULT STDMETHODCALLTYPE text_range_scroll(ITextRangeProvider *iface, WINBOOL align_top)
+static HRESULT STDMETHODCALLTYPE text_range_scroll(ITextRangeProvider *iface, BOOL align_top)
 {
   axw_text_range *r = (axw_text_range *)iface;
   (void)align_top;
@@ -739,7 +739,7 @@ static HRESULT STDMETHODCALLTYPE text_selection_kind(ITextProvider2 *iface,
   return S_OK;
 }
 
-static HRESULT STDMETHODCALLTYPE text_caret_range(ITextProvider2 *iface, WINBOOL *active,
+static HRESULT STDMETHODCALLTYPE text_caret_range(ITextProvider2 *iface, BOOL *active,
                                                     ITextRangeProvider **out)
 {
   axw_node *n = NODE_OF(iface, i_text);

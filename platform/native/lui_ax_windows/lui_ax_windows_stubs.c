@@ -1170,7 +1170,7 @@ static HRESULT STDMETHODCALLTYPE selitem_RemoveFromSelection(
 }
 
 static HRESULT STDMETHODCALLTYPE selitem_get_IsSelected(
-    ISelectionItemProvider *This, WINBOOL *pRetVal)
+    ISelectionItemProvider *This, BOOL *pRetVal)
 {
   axw_node *n = NODE_OF(This, i_selitem);
   if (!pRetVal) return E_POINTER;
@@ -1240,7 +1240,7 @@ static HRESULT STDMETHODCALLTYPE select_GetSelection(
 }
 
 static HRESULT STDMETHODCALLTYPE select_get_CanSelectMultiple(
-    ISelectionProvider *This, WINBOOL *pRetVal)
+    ISelectionProvider *This, BOOL *pRetVal)
 {
   if (!pRetVal) return E_POINTER;
   *pRetVal = FALSE;
@@ -1249,7 +1249,7 @@ static HRESULT STDMETHODCALLTYPE select_get_CanSelectMultiple(
 }
 
 static HRESULT STDMETHODCALLTYPE select_get_IsSelectionRequired(
-    ISelectionProvider *This, WINBOOL *pRetVal)
+    ISelectionProvider *This, BOOL *pRetVal)
 {
   if (!pRetVal) return E_POINTER;
   *pRetVal = FALSE;
@@ -1295,7 +1295,7 @@ RANGE_GET(LargeChange,
 RANGE_GET(SmallChange, 1.0)
 
 static HRESULT STDMETHODCALLTYPE range_get_IsReadOnly(
-    IRangeValueProvider *This, WINBOOL *pRetVal)
+    IRangeValueProvider *This, BOOL *pRetVal)
 {
   axw_node *n = NODE_OF(This, i_range);
   if (!pRetVal) return E_POINTER;
@@ -1354,7 +1354,7 @@ static HRESULT STDMETHODCALLTYPE value_get_Value(
 }
 
 static HRESULT STDMETHODCALLTYPE value_get_IsReadOnly(
-    IValueProvider *This, WINBOOL *pRetVal)
+    IValueProvider *This, BOOL *pRetVal)
 {
   axw_node *n = NODE_OF(This, i_value);
   if (!pRetVal) return E_POINTER;
