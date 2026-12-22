@@ -360,25 +360,38 @@ let edit_key hooks store rects st ~(k : Lui_input.key)
       let line_lo, line_hi = Lui_query.line_bounds cur caret in
       if dir < 0 then line_lo else line_hi
     | Some o ->
-      let _, y0, _ = o.Lui_query.c_rect caret in
-      let len = String.length cur in
-      let rec scan pos =
-        if (dir < 0 && pos <= 0) || (dir > 0 && pos >= len) then pos
-        else
-          let next_pos = if dir < 0 then prev pos else next pos in
-          if next_pos = pos then pos
-          else
-            let _, y, _ = o.Lui_query.c_rect next_pos in
-            if Float.abs (y -. y0) > 0.5 then
-              (* A soft-wrapped line end shares its offset with the next
-                 line's start; a hard line end stays before the newline. *)
-              if dir > 0
-                 && not (next_pos > 0 && cur.[next_pos - 1] = '\n')
-              then next_pos
-              else pos
-            else scan next_pos
+      let y_at i =
+        let _, y, _ = o.Lui_query.c_rect i in
+        y
       in
-      scan caret
+      let y0 = y_at caret in
+      let len = String.length cur in
+      if dir > 0 then begin
+        if y_at len -. y0 <= 0.5 then len
+        else
+          let rec search lo hi =
+            if lo = hi then lo
+            else
+              let mid = (lo + hi) / 2 in
+              if y_at mid -. y0 > 0.5 then search lo mid
+              else search (mid + 1) hi
+          in
+          let boundary = search caret len in
+          (* A soft-wrapped line end shares its offset with the next line's
+             start; a hard line end stays before the newline. *)
+          if boundary > 0 && cur.[boundary - 1] = '\n' then boundary - 1
+          else boundary
+      end
+      else if y0 -. y_at 0 <= 0.5 then 0
+      else
+        let rec search lo hi =
+          if lo = hi then lo
+          else
+            let mid = (lo + hi) / 2 in
+            if y0 -. y_at mid > 0.5 then search (mid + 1) hi
+            else search lo mid
+        in
+        search 0 caret
   in
   let page_move dir =
     let r = Lui_query.Rects.get rects n in
