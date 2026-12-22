@@ -36,12 +36,13 @@ type command =
 
 (* Cocoa's standard control-key bindings (StandardKeyBinding.dict).
    [key] uses DOM-style names for non-printing keys and lower-case
-   letters for printing keys. Shift is not part of command lookup:
-   movement consumers use it to extend the selection. *)
-let cocoa_command ~key ~ctrl ~alt ~meta =
+   letters for printing keys. Movement consumers use [shift] to extend
+   the selection; shifted non-movement chords are not bindings. *)
+let cocoa_command ~shift ~key ~ctrl ~alt ~meta =
   if (not ctrl) || meta then None
   else
     let key = String.lowercase_ascii key in
+    let command =
     match key, alt with
     | "a", false -> Some (Move Paragraph_start)
     | "e", false -> Some (Move Paragraph_end)
@@ -67,6 +68,16 @@ let cocoa_command ~key ~ctrl ~alt ~meta =
     | "arrowup", false -> Some (Move Page_up)
     | "arrowdown", false -> Some (Move Page_down)
     | _ -> None
+    in
+    (* Shifted movement has its own Cocoa selectors, represented here by
+       the same movement plus the caller's shift state. Shift does not
+       implicitly extend deletion, transposition, insertion, yank, or
+       centering bindings, so chords such as Ctrl+Shift+O remain free for
+       application shortcuts. *)
+    (match command, shift with
+     | Some (Move _), _ -> command
+     | Some _, true -> None
+     | _ -> command)
 
 (* Paragraph means the hard newline-delimited run, not a visual
    soft-wrapped line. Newline is one byte/code unit in every string

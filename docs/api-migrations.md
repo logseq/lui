@@ -16,7 +16,10 @@ macOS hosts that create a `Ui` directly should enable it.
 `~cocoa` argument so the state machine knows which interpretation to use.
 Hosts normally do not call these functions directly; if one does, pass
 the same value given to `set_cocoa_text_keys` (or `false` to preserve the
-previous non-Cocoa behavior).
+previous non-Cocoa behavior). `Lui_text_editing.cocoa_command` now requires
+`~shift`; pass the chord's Shift state. Shifted movement extends
+the selection, while shifted non-movement chords are not Cocoa bindings
+and remain available to application shortcuts.
 
 Ctrl+K/Ctrl+Y use a per-field kill buffer rather than the system-wide
 Cocoa kill ring. Ctrl+L centers the caret in the nearest scrollable

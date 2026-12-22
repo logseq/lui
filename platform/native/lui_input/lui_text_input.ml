@@ -511,8 +511,8 @@ let edit_key hooks store rects st ~(k : Lui_input.key)
     if not cocoa then None
     else
       Option.bind (cocoa_key_name k) (fun key ->
-        Lui_text_editing.cocoa_command ~key ~ctrl:mods.ctrl ~alt:mods.alt
-          ~meta:mods.meta)
+        Lui_text_editing.cocoa_command ~shift:mods.shift ~key
+          ~ctrl:mods.ctrl ~alt:mods.alt ~meta:mods.meta)
   in
   match cocoa_command with
   | Some command -> apply_cocoa command

@@ -32,11 +32,12 @@ type command =
   | Center_selection
 
 val cocoa_command :
-  key:string -> ctrl:bool -> alt:bool -> meta:bool -> command option
+  shift:bool -> key:string -> ctrl:bool -> alt:bool -> meta:bool -> command option
 (** Interpret a key chord using macOS Cocoa's standard control-key
     text-editing bindings. [key] uses DOM-style names for non-printing
-    keys and lower-case letters for printing keys. Shift is deliberately
-    not part of lookup; movement consumers use it to extend selection. *)
+    keys and lower-case letters for printing keys. Movement consumers use
+    [shift] to extend selection; shifted non-movement chords are not Cocoa
+    editing bindings. *)
 
 val paragraph_bounds : string -> int -> int * int
 (** Hard newline-delimited paragraph bounds around a byte/code-unit

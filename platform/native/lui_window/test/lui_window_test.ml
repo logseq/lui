@@ -2364,6 +2364,11 @@ let test_cocoa_text_editing_keys () =
   ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 18)));
   Alcotest.(check string) "ctrl+o cannot newline single-line field" "first\necno"
     (Ui.shadow ui);
+  ignore
+    (Ui.handle ui s rects
+       (key ~mods:{ ctrl with Input.shift = true } (Input.Other 28)));
+  Alcotest.(check string) "ctrl+shift+y is not a cocoa yank" "first\necno"
+    (Ui.shadow ui);
   ignore (Ui.handle ui s rects (key ~mods:meta (Input.Other 4)));
   ignore (Ui.handle ui s rects (Input.Text_input "one\xc2\xa0two"));
   ignore
