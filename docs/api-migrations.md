@@ -19,8 +19,9 @@ the same value given to `set_cocoa_text_keys` (or `false` to preserve the
 previous non-Cocoa behavior).
 
 Ctrl+K/Ctrl+Y use a per-field kill buffer rather than the system-wide
-Cocoa kill ring. Page-wise movement is approximate when a custom control
-does not expose viewport geometry to the text engine.
+Cocoa kill ring. Ctrl+L centers the caret in the nearest scrollable
+ancestor when one is present. Page-wise movement is approximate when a
+custom control does not expose viewport geometry to the text engine.
 
 ### JSON escape handling across runtimes
 

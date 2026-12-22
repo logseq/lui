@@ -1347,6 +1347,30 @@ module Ui = struct
       in
       set_scroll t s';
       perform_all t store m
+    | `Center_selection ->
+      let node = focused t in
+      (match t.caret_ops with
+       | Some caret_ops when node <> 0 ->
+         sync_textarea t store ~node;
+         let r = t.content_rect node in
+         if Lui_scene.rect_empty r then []
+         else
+           let ops = caret_ops store node (shadow t) ~lw:r.w ~lh:r.h in
+           let _, y, h = ops.c_rect (caret t) in
+           (match Lui_scroll.scroll_ancestor ~require_range:true store t.scroll node with
+            | None -> []
+            | Some scrollport ->
+              let ar = t.content_rect scrollport in
+              if Lui_scene.rect_empty ar || ar.Lui_scene.h <= 0. then []
+              else
+                let caret_middle = r.Lui_scene.y +. y +. (h /. 2.) in
+                let target = caret_middle -. ar.Lui_scene.y -. (ar.Lui_scene.h /. 2.) in
+                let s', m =
+                  Lui_scroll.scroll_to (senv t) store t.scroll scrollport target
+                in
+                set_scroll t s';
+                perform_all t store m)
+       | _ -> [])
   and perform_all t store m_acts =
     List.concat_map (perform t store) m_acts
 

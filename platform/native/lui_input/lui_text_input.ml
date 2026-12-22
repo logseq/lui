@@ -354,6 +354,25 @@ let edit_key hooks store rects st ~(k : Lui_input.key)
     | None -> Lui_query.move_caret_line hooks store n cur pos dir
   in
   let vmove dir = vmove_from dir caret in
+  let visual_line_boundary dir =
+    match ops with
+    | None ->
+      let line_lo, line_hi = Lui_query.line_bounds cur caret in
+      if dir < 0 then line_lo else line_hi
+    | Some o ->
+      let _, y0, _ = o.Lui_query.c_rect caret in
+      let len = String.length cur in
+      let rec scan pos =
+        if (dir < 0 && pos <= 0) || (dir > 0 && pos >= len) then pos
+        else
+          let next_pos = if dir < 0 then prev pos else next pos in
+          if next_pos = pos then pos
+          else
+            let _, y, _ = o.Lui_query.c_rect next_pos in
+            if Float.abs (y -. y0) > 0.5 then pos else scan next_pos
+      in
+      scan caret
+  in
   let page_move dir =
     let r = Lui_query.Rects.get rects n in
     let line_height = Float.max 1. (snd (hooks.Lui_query.measure store n "Ag")) in
@@ -385,8 +404,8 @@ let edit_key hooks store rects st ~(k : Lui_input.key)
           if (not mods.shift) && sel_hi st > sel_lo st then sel_hi st else next caret
         | Lui_text_editing.Up -> vmove (-1)
         | Lui_text_editing.Down -> vmove 1
-        | Lui_text_editing.Line_start -> line_lo
-        | Lui_text_editing.Line_end -> line_hi
+        | Lui_text_editing.Line_start -> visual_line_boundary (-1)
+        | Lui_text_editing.Line_end -> visual_line_boundary 1
         | Lui_text_editing.Word_backward -> Lui_query.word_left cur caret
         | Lui_text_editing.Word_forward -> Lui_query.word_right cur caret
         | Lui_text_editing.Page_down -> page_move 1
@@ -433,7 +452,7 @@ let edit_key hooks store rects st ~(k : Lui_input.key)
     | Lui_text_editing.Yank ->
       if accepts_edits store n && st.kill <> "" then splice ~store st st.kill
       else (st, [])
-    | Lui_text_editing.Center_selection -> (st, [ `Repaint ])
+    | Lui_text_editing.Center_selection -> (st, [ `Center_selection ])
   in
   let standard_key () =
   match k with
