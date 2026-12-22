@@ -64,6 +64,11 @@ let mods_of_keymod km =
 let key_of_keyboard_event (key : Sdl.Event.key) =
   let primary = key.keymod land (Sdl.Kmod.ctrl lor Sdl.Kmod.gui) <> 0 in
   let keycode = if primary then key.modified_keycode else key.keycode in
+  let keycode =
+    if keycode >= Char.code 'A' && keycode <= Char.code 'Z'
+    then keycode - Char.code 'A' + Char.code 'a'
+    else keycode
+  in
   let scancode =
     if primary && keycode >= Char.code 'a' && keycode <= Char.code 'z'
     then Sdl.Scancode.a + keycode - Char.code 'a'
