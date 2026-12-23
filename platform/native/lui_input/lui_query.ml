@@ -501,9 +501,54 @@ let default_hooks =
     caret_ops = None;
     scale = 1. }
 
-let word_byte c =
+let ascii_word_byte c =
   (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-  || (c >= '0' && c <= '9') || c = '_' || Char.code c >= 0x80
+  || (c >= '0' && c <= '9') || c = '_'
+
+let utf8_continuation c = Char.code c land 0xC0 = 0x80
+
+let utf8_scalar_start s i =
+  let rec back j remaining =
+    if j <= 0 || remaining = 0 then max 0 j
+    else if utf8_continuation s.[j] then back (j - 1) (remaining - 1)
+    else j
+  in
+  back i 3
+
+let utf8_scalar_at s i =
+  let n = String.length s in
+  let byte j = Char.code s.[j] in
+  let cont j = j < n && utf8_continuation s.[j] in
+  if i < 0 || i >= n then None
+  else
+    let b0 = byte i in
+    if b0 < 0x80 then Some b0
+    else if b0 >= 0xC2 && b0 <= 0xDF && cont (i + 1) then
+      Some (((b0 land 0x1F) lsl 6) lor (byte (i + 1) land 0x3F))
+    else if b0 >= 0xE0 && b0 <= 0xEF && cont (i + 1) && cont (i + 2) then
+      Some (((b0 land 0x0F) lsl 12)
+            lor ((byte (i + 1) land 0x3F) lsl 6)
+            lor (byte (i + 2) land 0x3F))
+    else if b0 >= 0xF0 && b0 <= 0xF4 && cont (i + 1) && cont (i + 2) && cont (i + 3) then
+      Some (((b0 land 0x07) lsl 18)
+            lor ((byte (i + 1) land 0x3F) lsl 12)
+            lor ((byte (i + 2) land 0x3F) lsl 6)
+            lor (byte (i + 3) land 0x3F))
+    else None
+
+let unicode_space = function
+  | 0x00A0 | 0x1680 | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000 -> true
+  | cp when cp >= 0x2000 && cp <= 0x200A -> true
+  | _ -> false
+
+let word_byte_at s i =
+  let c = s.[i] in
+  if Char.code c < 0x80 then ascii_word_byte c
+  else
+    let start = utf8_scalar_start s i in
+    match utf8_scalar_at s start with
+    | Some cp when unicode_space cp -> false
+    | _ -> true
 
 (* [i] on a word byte expands to the word; on a non-word byte the
    contiguous same-class run is the unit. *)
@@ -511,9 +556,9 @@ let word_bounds s i =
   let n = String.length s in
   if i < 0 || i >= n then (n, n)
   else begin
-    let w = word_byte s.[i] in
-    let rec l j = if j > 0 && word_byte s.[j - 1] = w then l (j - 1) else j in
-    let rec r j = if j < n && word_byte s.[j] = w then r (j + 1) else j in
+    let w = word_byte_at s i in
+    let rec l j = if j > 0 && word_byte_at s (j - 1) = w then l (j - 1) else j in
+    let rec r j = if j < n && word_byte_at s j = w then r (j + 1) else j in
     (l i, r i)
   end
 
@@ -557,11 +602,11 @@ let utf8_next s i =
 let word_left s i =
   let rec skip j =
     if j <= 0 then 0
-    else if word_byte s.[j - 1] then j else skip (j - 1)
+    else if word_byte_at s (j - 1) then j else skip (j - 1)
   in
   let rec take j =
     if j <= 0 then 0
-    else if word_byte s.[j - 1] then take (j - 1) else j
+    else if word_byte_at s (j - 1) then take (j - 1) else j
   in
   take (skip i)
 
@@ -569,11 +614,11 @@ let word_right s i =
   let n = String.length s in
   let rec skip j =
     if j >= n then n
-    else if word_byte s.[j] then j else skip (j + 1)
+    else if word_byte_at s j then j else skip (j + 1)
   in
   let rec take j =
     if j >= n then n
-    else if word_byte s.[j] then take (j + 1) else j
+    else if word_byte_at s j then take (j + 1) else j
   in
   take (skip i)
 

@@ -56,6 +56,29 @@ let mods_of_keymod km =
       alt = km land Sdl.Kmod.alt <> 0;
       meta = km land Sdl.Kmod.gui <> 0 }
 
+(* AppKit matches Command shortcuts and Cocoa Control editing by the
+   layout letter rather than the physical key cap. Command needs SDL's
+   modifier-aware key for layouts such as Dvorak-QWERTY Command; Control
+   chords use the unmodified layout key so Option cannot replace the
+   letter Cocoa needs. *)
+let key_of_keyboard_event (key : Sdl.Event.key) =
+  let primary = key.keymod land (Sdl.Kmod.ctrl lor Sdl.Kmod.gui) <> 0 in
+  let keycode =
+    if key.keymod land Sdl.Kmod.gui <> 0 then key.modified_keycode
+    else key.keycode
+  in
+  let keycode =
+    if keycode >= Char.code 'A' && keycode <= Char.code 'Z'
+    then keycode - Char.code 'A' + Char.code 'a'
+    else keycode
+  in
+  let scancode =
+    if primary && keycode >= Char.code 'a' && keycode <= Char.code 'z'
+    then Sdl.Scancode.a + keycode - Char.code 'a'
+    else key.scancode
+  in
+  Input.key_of_sdl_scancode scancode
+
 (* One SDL event → at most one backend-neutral input. Window and
    display events are handled (and routed) in [handle_window_event] /
    [drain_events] before this is called, so the Window_event arm here
@@ -66,7 +89,7 @@ let input_of_event e =
   | Sdl.Event.Quit -> Some Quit_input
   | Window (Resized, w, h) -> Some (Resize (w, h))
   | Window (Close_requested, _, _) -> Some Quit_input
-  | Key_down key -> Some (Key_down (Input.key_of_sdl_scancode key.scancode,
+  | Key_down key -> Some (Key_down (key_of_keyboard_event key,
                                    mods_of_keymod key.keymod, key.repeat))
   | Text_input text -> Some (Text_input text)
   | Text_editing (text, start, length) -> Some (Text_editing (text, start, length))
@@ -732,6 +755,7 @@ let open_window ~title ~idx =
   and ui = Assembly.ui asm
   and rects = Assembly.rects asm
   and store = Assembly.store asm in
+  Ui.set_cocoa_text_keys ui true;
   let backend =
     Assembly.backend asm
       (Lui_protocol.profile Lui_protocol.MacOS Lui_protocol.GenericHost)

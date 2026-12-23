@@ -2327,6 +2327,94 @@ let test_sel_shift_and_all () =
 
 (* Read-only keeps focus, selection and copy; typing, paste, cut
    deletion, backspace and IME commits are rejected. *)
+let test_cocoa_text_editing_keys () =
+  let s, rects = ui_store_fresh () in
+  let ui = Ui.create () in
+  Ui.set_cocoa_text_keys ui true;
+  press_field s rects ui 5. 40.;
+  ignore (Ui.handle ui s rects (Input.Text_input "first\nsecond"));
+  ignore (Ui.handle ui s rects (key ~mods:meta (Input.Other 4)));
+  Alcotest.(check int) "cmd+a selects all" 0 (Ui.sel_anchor ui);
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 4)));
+  Alcotest.(check int) "ctrl+a is paragraph start" 6 (Ui.caret ui);
+  Alcotest.(check int) "ctrl+a collapses selection" 6 (Ui.sel_anchor ui);
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 8)));
+  Alcotest.(check int) "ctrl+e is paragraph end" 12 (Ui.caret ui);
+  ignore
+    (Ui.handle ui s rects
+       (key ~mods:{ ctrl with Input.shift = true } (Input.Other 5)));
+  Alcotest.(check int) "ctrl+shift+b extends backward" 11 (Ui.caret ui);
+  Alcotest.(check int) "ctrl+shift+b keeps anchor" 12 (Ui.sel_anchor ui);
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 8)));
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 11)));
+  Alcotest.(check string) "ctrl+h deletes backward" "first\nsecon" (Ui.shadow ui);
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 4)));
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 7)));
+  Alcotest.(check string) "ctrl+d deletes forward" "first\necon" (Ui.shadow ui);
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 14)));
+  Alcotest.(check string) "ctrl+k kills to paragraph end" "first\n" (Ui.shadow ui);
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 28)));
+  Alcotest.(check string) "ctrl+y yanks the kill" "first\necon" (Ui.shadow ui);
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 8)));
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 23)));
+  Alcotest.(check string) "ctrl+t transposes" "first\necno" (Ui.shadow ui);
+  ignore (Ui.handle ui s rects (key Input.Home));
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 23)));
+  Alcotest.(check string) "ctrl+t at document start is a no-op" "first\necno"
+    (Ui.shadow ui);
+  Alcotest.(check int) "ctrl+t at document start keeps the caret" 0 (Ui.caret ui);
+  ignore (Ui.handle ui s rects (key ~mods:ctrl Input.Return));
+  Alcotest.(check string) "ctrl+return cannot newline single-line field" "first\necno"
+    (Ui.shadow ui);
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 18)));
+  Alcotest.(check string) "ctrl+o cannot newline single-line field" "first\necno"
+    (Ui.shadow ui);
+  ignore
+    (Ui.handle ui s rects
+       (key ~mods:{ ctrl with Input.shift = true } (Input.Other 28)));
+  Alcotest.(check string) "ctrl+shift+y is not a cocoa yank" "first\necno"
+    (Ui.shadow ui);
+  ignore (Ui.handle ui s rects (key ~mods:meta (Input.Other 4)));
+  ignore (Ui.handle ui s rects (Input.Text_input "one\xc2\xa0two"));
+  ignore
+    (Ui.handle ui s rects
+       (key ~mods:{ ctrl with Input.alt = true } Input.Backspace));
+  Alcotest.(check string) "word deletion stops at unicode space" "one\xc2\xa0"
+    (Ui.shadow ui)
+
+let test_cocoa_wrapped_line_end () =
+  let s, rects = ui_store_fresh () in
+  let ui = Ui.create () in
+  Ui.set_cocoa_text_keys ui true;
+  Ui.set_caret_ops ui (fun _ _ text ~lw:_ ~lh:_ ->
+    let n = String.length text in
+    { c_before = (fun i -> max 0 (i - 1));
+      c_after = (fun i -> min n (i + 1));
+      c_up = Fun.id; c_down = Fun.id;
+      c_rect = (fun i -> (float i *. 8., (if i >= n then 16. else 0.), 16.)) });
+  press_field s rects ui 5. 40.;
+  ignore (Ui.handle ui s rects (Input.Text_input "abc"));
+  ignore (Ui.handle ui s rects (key ~mods:ctrl (Input.Other 4)));
+  ignore (Ui.handle ui s rects (key ~mods:ctrl Input.Arrow_right));
+  Alcotest.(check int) "ctrl+right includes the wrapped line's final grapheme" 3
+    (Ui.caret ui)
+
+let test_cocoa_hard_line_end () =
+  let s, rects = ui_store_fresh () in
+  let ui = Ui.create () in
+  Ui.set_cocoa_text_keys ui true;
+  Ui.set_caret_ops ui (fun _ _ text ~lw:_ ~lh:_ ->
+    let n = String.length text in
+    { c_before = (fun i -> max 0 (i - 1));
+      c_after = (fun i -> min n (i + 1));
+      c_up = Fun.id; c_down = Fun.id;
+      c_rect = (fun i -> (float i *. 8., (if i >= 4 then 16. else 0.), 16.)) });
+  press_field s rects ui 5. 40.;
+  ignore (Ui.handle ui s rects (Input.Text_input "abc\ndef"));
+  ignore (Ui.handle ui s rects (key Input.Home));
+  ignore (Ui.handle ui s rects (key ~mods:ctrl Input.Arrow_right));
+  Alcotest.(check int) "ctrl+right stops before a hard newline" 3 (Ui.caret ui)
+
 let test_read_only_text_field () =
   let s, rects = ui_store_fresh () in
   Lui_store.apply_batch s
@@ -6093,6 +6181,12 @@ let () =
           Alcotest.test_case "detail click capture" `Quick test_detail_click_capture_and_dots ] );
       ( "selection",
         [ Alcotest.test_case "shift+all" `Quick test_sel_shift_and_all;
+          Alcotest.test_case "cocoa text editing keys" `Quick
+            test_cocoa_text_editing_keys;
+          Alcotest.test_case "cocoa wrapped line end" `Quick
+            test_cocoa_wrapped_line_end;
+          Alcotest.test_case "cocoa hard line end" `Quick
+            test_cocoa_hard_line_end;
           Alcotest.test_case "static text" `Quick test_static_select;
           Alcotest.test_case "pressable static text" `Quick test_pressable_text_selection;
           Alcotest.test_case "siblings" `Quick test_sel_siblings ] );

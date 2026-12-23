@@ -414,6 +414,12 @@ module Ui : sig
       logical input coordinates hit-test against device-pixel rects. *)
   val set_scale : t -> float -> unit
 
+  (** Interpret unmodified Control chords in editable text using macOS
+      Cocoa's standard text-editing bindings, and reserve Command as the
+      only primary accelerator modifier. Linux and Windows hosts keep the
+      default [false], where Control remains a primary modifier. *)
+  val set_cocoa_text_keys : t -> bool -> unit
+
   (** Text as the app sees it: the store prop lags one frame behind
       dispatched edits, so the caret offset is defined against this
       shadow value. *)

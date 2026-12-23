@@ -1,5 +1,51 @@
 # LUI API migration guide
 
+### Native Cocoa Control text-editing keys
+
+`Lui_window.Ui.set_cocoa_text_keys` opts a native window host into macOS
+Cocoa text editing. When enabled, editable text interprets Control chords
+through the shared `Lui_text_editing` command mapping — Ctrl+A/E move to
+paragraph boundaries, Ctrl+B/F/N/P move the caret, Ctrl+H/D delete,
+Ctrl+K kills to the paragraph end, Ctrl+Y yanks, Ctrl+T transposes, and
+the other standard Cocoa control editing forms have editing rather than
+accelerator behavior. Command is then the only primary accelerator
+modifier. Hosts on Linux and Windows should keep the default `false`;
+macOS hosts that create a `Ui` directly should enable it.
+
+`Lui_text_input.key` and its internal `edit_key` now take the required
+`~cocoa` argument so the state machine knows which interpretation to use.
+Hosts normally do not call these functions directly; if one does, pass
+the same value given to `set_cocoa_text_keys` (or `false` to preserve the
+previous non-Cocoa behavior). `Lui_text_editing.cocoa_command` now requires
+`~shift`; pass the chord's Shift state. Shifted movement extends
+the selection, while shifted non-movement chords are not Cocoa bindings
+and remain available to application shortcuts.
+
+Web text controls are DOM controls, so the browser already supplies their
+Cocoa Control editing behavior. The web backend now uses Command rather
+than Control as the submit accelerator on macOS; this keeps Ctrl+Return in
+a `textarea` on the platform line-break path instead of submitting.
+Command+Return still submits, and single-line fields retain their existing
+Ctrl+Return submit behavior, matching the native Cocoa-mode state machine.
+
+Ctrl+K/Ctrl+Y use a per-field kill buffer rather than the system-wide
+Cocoa kill ring. Ctrl+Backspace currently removes the previous Unicode
+scalar as a whole; canonical decomposition of a precomposed character is
+not yet implemented. Ctrl+L centers the caret in the nearest scrollable
+ancestor when one is present. Page-wise movement is approximate when a
+custom control does not expose viewport geometry to the text engine.
+Ctrl+O and Ctrl+Return insert line breaks only in `textarea` controls;
+in single-line fields Ctrl+O is inert and Ctrl+Return keeps the field's
+submit behavior. Word movement and word deletion treat Unicode space
+separators such as U+00A0 as separators rather than word bytes. Hosts
+opting into Cocoa mode must translate Control and Command letter chords
+through the active keyboard layout before constructing input events.
+With SDL, use the modifier-aware keycode for Command chords and the
+unmodified layout keycode for Control chords; positional scancodes alone
+cannot represent Dvorak or AZERTY letters. Modifier-aware translation is
+required for Dvorak-QWERTY Command, while Control chords must not let
+Option replace the letter Cocoa needs.
+
 ### JSON escape handling across runtimes
 
 The bridge and paint decoders now read "\u4e2d\ud83d\ude00" as "中😀"

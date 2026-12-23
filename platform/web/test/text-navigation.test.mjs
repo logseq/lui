@@ -79,3 +79,25 @@ for (const kind of ['text-field', 'secure-field', 'input', 'search-field', 'text
     assert.deepEqual(f.key('ArrowDown'), untouched)
   })
 }
+
+
+test('textarea Enter uses Command rather than Control as the macOS submit modifier', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {platform: 'MacIntel'}, configurable: true,
+  })
+  try {
+    const f = fixture('textarea')
+    const untouched = {prevented: false, events: []}
+    assert.deepEqual(f.key('Enter', {ctrlKey: true}), untouched)
+    assert.deepEqual(f.key('Enter', {metaKey: true}), {
+      prevented: true, events: [{tag: eventTag('Submit'), node: 1}],
+    })
+    const input = fixture('input')
+    assert.deepEqual(input.key('Enter', {ctrlKey: true}), {
+      prevented: true, events: [{tag: eventTag('Submit'), node: 1}],
+    })
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', original)
+  }
+})

@@ -14,6 +14,13 @@ module Util = Lui_web_util
 
 external event_key : Dom.event -> string = "key" [@@mel.get]
 
+type navigator
+external navigator : navigator = "navigator"
+external navigator_platform : navigator -> string = "platform" [@@mel.get]
+
+let host_platform () = try navigator_platform navigator with _ -> ""
+let host_macos () = String.starts_with ~prefix:"Mac" (host_platform ())
+
 (* web.cljc enabled-node? — a node is interactive unless Enabled is
    explicitly BoolValue false; an absent property means enabled. *)
 let enabled_node renderer node =
@@ -72,20 +79,27 @@ let text_keydown renderer node kind composing event =
     let key = W.KeyboardEvent.key event in
     let enter = key = "Enter" in
     let shift = W.KeyboardEvent.shiftKey event in
-    let primary =
-      W.KeyboardEvent.metaKey event || W.KeyboardEvent.ctrlKey event
+    let meta = W.KeyboardEvent.metaKey event in
+    let ctrl = W.KeyboardEvent.ctrlKey event in
+    let modified = meta || ctrl in
+    let macos = host_macos () in
+    let cocoa_line_break =
+      enter && kind = Textarea && macos && ctrl && not meta && not shift
+      && not (W.KeyboardEvent.altKey event)
     in
+    let submit_primary = if macos then meta && not ctrl else modified in
     let submit =
       (not composing_now)
+      && not cocoa_line_break
       &&
       (if enter then
          (if kind = Textarea then
             (if Store.submit_on_enter renderer node then not shift
-             else primary)
+             else submit_primary)
           else true)
        else false)
     in
-    if not composing_now && not shift && not primary
+    if not composing_now && not shift && not modified
        && not (W.KeyboardEvent.altKey event)
        && Store.true_property renderer node NavigateEnabled
        && (key = "ArrowUp" || key = "ArrowDown") then begin
@@ -96,7 +110,7 @@ let text_keydown renderer node kind composing event =
       W.KeyboardEvent.preventDefault event;
       emit renderer (Submit node)
     end;
-    if kind = Combobox && not composing_now && not primary
+    if kind = Combobox && not composing_now && not modified
        && not (W.KeyboardEvent.altKey event) then
       combobox_keydown renderer node event
   end
