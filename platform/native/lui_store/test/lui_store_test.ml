@@ -168,6 +168,8 @@ let test_layout_rev () =
   check int "paint only" r0 (Lui_store.layout_rev t);
   apply t [ SetProp (2, ZIndex, IntValue 2) ];
   check int "z-index paint only" r0 (Lui_store.layout_rev t);
+  apply t [ SetProp (1, IconOpacity, FloatValue 0.4) ];
+  check int "icon opacity paint only" r0 (Lui_store.layout_rev t);
   apply t [ SetProp (2, AccessibilityLabel, StringValue "x") ];
   check int "a11y prop not layout" r0 (Lui_store.layout_rev t);
   apply t [ SetProp (2, WidthValue, IntValue 10) ];
