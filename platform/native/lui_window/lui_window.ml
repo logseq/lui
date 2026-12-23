@@ -3552,8 +3552,13 @@ module Assembly = struct
                | None -> None);
           scroll_of =
             (fun id ->
-               let cap = Ui.scroll_cap ui id in
+               let horizontal = Lui_paint.horizontal_scrollbar (store_of ()) id in
+               let cap = (if horizontal then Ui.scroll_cap_x else Ui.scroll_cap) ui id in
                if cap <= 0.001 || not (Ui.scrollbar_visible ui id) then None
+               else if horizontal then
+                 let width = (engine_rect id).Lui_scene.w in
+                 Some Lui_paint.{ sm_offset = Ui.scroll_offset_x ui id /. cap;
+                                  sm_extent = width /. (width +. cap) }
                else
                  let cr = engine_rect id in
                  let content =
