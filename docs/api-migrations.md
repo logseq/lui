@@ -1,5 +1,14 @@
 # LUI API migration guide
 
+### DirectWrite glyph blending
+
+`Lui_text_dwrite.rendering_params ()` exposes system gamma and grayscale
+and ClearType contrast before font registration. Pass gamma through
+`Lui_scene.gamma_ratios` and copy the two contrast fields into scene text
+parameters. Keep the host's existing policy on `None`. No change is needed
+for direct coverage. Hosts using gamma correction now get the full color
+coefficients and corrected gamma 2.0 row, so non-black ink may change.
+
 ### Native horizontal scrollbars
 
 Native `scroll_of` metrics now follow the scroll container's orientation.

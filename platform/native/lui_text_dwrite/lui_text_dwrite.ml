@@ -218,6 +218,15 @@ let measure ?(width = 0.) ?(rtl = false) f s =
 (0., 0.)
 (shape ~width ~rtl f s)
 
+type rendering_params = {
+  gamma : float;
+  contrast : float;
+  subpixel_contrast : float;
+}
+
+external rendering_params : unit -> rendering_params option
+  = "lui_dwrite_rendering_params"
+
 type subpixel_order = RGB | BGR
 
 let window_subpixel_order hwnd =
