@@ -138,6 +138,16 @@ val rasterize : ?scale:float -> ?dx:float -> ?shade:float -> font ->
     default 1): platforms that thicken glyphs by fill luminance use it.
     [None] when the glyph has no ink or is too large. *)
 
+type rendering_params = {
+  gamma : float;
+  contrast : float;
+  subpixel_contrast : float;
+}
+
+val rendering_params : unit -> rendering_params option
+(** System gamma and enhanced contrast for grayscale and ClearType glyphs.
+    Returns [None] when unavailable. Safe before [register_font_files]. *)
+
 type subpixel_order = RGB | BGR
 
 val window_subpixel_order : nativeint -> subpixel_order option

@@ -123,6 +123,8 @@ static void lui_init_factory(void)
                                 (void **)&lui_factory2);
   IDWriteFactory_QueryInterface(lui_factory, &IID_IDWriteFactory3,
                                 (void **)&lui_factory3);
+  /* Hosts can query blending settings before registering private fonts. */
+  IDWriteFactory_CreateRenderingParams(lui_factory, &lui_params);
 }
 
 static void lui_ensure(void)
@@ -137,8 +139,6 @@ static void lui_ensure(void)
     IDWriteFactory2_GetSystemFontFallback(lui_factory2,
                                           &lui_sysfallback);
   }
-  /* Rendering params drive the recommended rendering mode; optional. */
-  IDWriteFactory_CreateRenderingParams(lui_factory, &lui_params);
   int n = GetUserDefaultLocaleName(lui_locale, LOCALE_NAME_MAX_LENGTH);
   if (n <= 0) wcscpy(lui_locale, L"en-US");
   lui_ready = 1;
@@ -1777,6 +1777,28 @@ static value lui_color_glyph(const DWRITE_GLYPH_RUN *run, float dx,
   CAMLreturn(vres);
 }
 
+CAMLprim value lui_dwrite_rendering_params(value unit)
+{
+  CAMLparam1(unit);
+  CAMLlocal2(params, result);
+  lui_init_factory();
+  if (lui_params == NULL) CAMLreturn(Val_none);
+  FLOAT contrast = IDWriteRenderingParams_GetEnhancedContrast(lui_params);
+  FLOAT gray = contrast;
+  IDWriteRenderingParams1 *p1 = NULL;
+  if (SUCCEEDED(IDWriteRenderingParams_QueryInterface(lui_params,
+                      &IID_IDWriteRenderingParams1, (void **)&p1))) {
+    gray = IDWriteRenderingParams1_GetGrayscaleEnhancedContrast(p1);
+    IDWriteRenderingParams1_Release(p1);
+  }
+  params = caml_alloc(3 * Double_wosize, Double_array_tag);
+  Store_double_field(params, 0, IDWriteRenderingParams_GetGamma(lui_params));
+  Store_double_field(params, 1, gray);
+  Store_double_field(params, 2, contrast);
+  result = caml_alloc_some(params);
+  CAMLreturn(result);
+}
+
 /* 0: grayscale, 1: RGB display, 2: BGR display. */
 CAMLprim value lui_dwrite_window_subpixel_order(value vhwnd)
 {
@@ -1921,6 +1943,8 @@ CAMLprim value lui_dwrite_family(value a) {
 CAMLprim value lui_dwrite_shape(value a, value b, value c, value d,
                                 value e) {
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
+CAMLprim value lui_dwrite_rendering_params(value unit) {
+  (void)unit; return Val_none; }
 CAMLprim value lui_dwrite_window_subpixel_order(value vhwnd) {
   (void)vhwnd; return Val_int(0); }
 CAMLprim value lui_dwrite_rasterize(value a, value b, value c, value d,
