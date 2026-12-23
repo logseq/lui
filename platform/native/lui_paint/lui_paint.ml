@@ -492,6 +492,7 @@ type hooks = {
   state_of : int -> state;           (* node id → interaction state *)
   hidden : int -> bool;              (* host-owned subtree visibility *)
   scroll_of : int -> scroll_metrics option; (* scroll container metrics *)
+  scrollbar_width : int -> float; (* thumb thickness in logical pixels *)
   mounted_children : int -> int list option;
     (* virtualized container id → mounted child store ids: the child
        walk enumerates only that slice, so a scroll frame over a 100k
@@ -548,6 +549,7 @@ let default_hooks =
     state_of = (fun _ -> state_neutral);
     hidden = (fun _ -> false);
     scroll_of = (fun _ -> None);
+    scrollbar_width = (fun _ -> 6.);
     mounted_children = (fun _ -> None);
     text_ops = (fun _ _ _ _ -> []);
     text_flow = (fun _ _ -> None);
@@ -2742,7 +2744,7 @@ let scrollbar_ops ctx store id r alpha =
   match ctx.hooks.scroll_of id with
   | Some sm when sm.sm_extent > 0. && sm.sm_extent < 1. ->
     let s = ctx.scale in
-    let w = 6. *. s and m = 2.5 *. s in
+    let w = ctx.hooks.scrollbar_width id *. s and m = 2.5 *. s in
     let horizontal = horizontal_scrollbar store id in
     let length = if horizontal then r.w else r.h in
     let thumb = Float.min length (Float.max (length *. sm.sm_extent) (16. *. s)) in

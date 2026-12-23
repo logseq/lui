@@ -1,5 +1,14 @@
 # LUI API migration guide
 
+### Native scrollbar thickness
+
+`Lui_paint.hooks.scrollbar_width` selects thumb thickness in logical pixels
+by scroll node ID. Hosts using `default_hooks` still paint 6 px thumbs.
+For complete hook records, add `scrollbar_width = (fun _ -> 6.)`.
+For hover expansion, use e.g. `(fun id -> if Some id = !hover then 12. else 6.)`
+and invalidate paint on the old and new nodes. The outer margin and scroll
+travel do not change. Hosts still own visibility and pointer hit testing.
+
 ### DirectWrite glyph blending
 
 `Lui_text_dwrite.rendering_params ()` exposes system gamma and grayscale

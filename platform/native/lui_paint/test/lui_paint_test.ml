@@ -1477,7 +1477,14 @@ let test_scrollbar () =
   match List.rev s.ops with
   | Pop_clip :: Fill f :: _ ->
     check bool "thumb half" true (f.frect.h = 50.);
-    check bool "right edge" true (f.frect.x = 91.5)
+    check bool "right edge" true (f.frect.x = 91.5);
+    let expanded = { h with scrollbar_width = (fun _ -> 12.) } in
+    let s = paint_with expanded t ~width:100 ~height:100 () in
+    (match List.rev s.ops with
+     | Pop_clip :: Fill wide :: _ ->
+       check bool "thumb expands inward without changing travel"
+         true (wide.frect = { f.frect with x = 85.5; w = 12. })
+     | _ -> fail "expected expanded thumb inside clip")
   | _ -> fail "expected thumb inside clip"
 
 let test_extension () =
