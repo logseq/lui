@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+### Native horizontal scrollbars
+
+Native `scroll_of` metrics now follow the scroll container's orientation.
+For ``scroll ~orientation:`horizontal``, custom hosts should return the X
+offset divided by the X range and the viewport width divided by the content
+width. Return `None` for zero range. The thumb paints along the bottom.
+Vertical and unspecified orientations still use Y metrics and the right edge.
+
 ### Native Cocoa Control text-editing keys
 
 `Lui_window.Ui.set_cocoa_text_keys` opts a native window host into macOS

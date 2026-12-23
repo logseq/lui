@@ -2735,20 +2735,27 @@ let labeled_content_ops ?icon_alpha ctx store id r alpha ~fg ~placeholder_ok =
           :: text)
   | _ -> text_ops ~fg ctx store id r alpha ~placeholder_ok
 
-(* vertical scrollbar thumb inside a scroll container's clip. *)
+let horizontal_scrollbar store id =
+  pstr store id "orientation" = Some "horizontal"
+
 let scrollbar_ops ctx store id r alpha =
   match ctx.hooks.scroll_of id with
   | Some sm when sm.sm_extent > 0. && sm.sm_extent < 1. ->
     let s = ctx.scale in
     let w = 6. *. s and m = 2.5 *. s in
-    let th = Float.max (r.h *. sm.sm_extent) (16. *. s) in
-    let ty = r.y +. ((r.h -. th) *. clamp01 sm.sm_offset) in
+    let horizontal = horizontal_scrollbar store id in
+    let length = if horizontal then r.w else r.h in
+    let thumb = Float.min length (Float.max (length *. sm.sm_extent) (16. *. s)) in
+    let start = (length -. thumb) *. clamp01 sm.sm_offset in
     let c =
       match pcolor ctx.hooks store id "border-color" with
       | Some c -> c
       | None -> col_scrollbar ctx
     in
-    let tr = rect (r.x +. r.w -. w -. m) ty w th in
+    let tr =
+      if horizontal then rect (r.x +. start) (r.y +. r.h -. w -. m) thumb w
+      else rect (r.x +. r.w -. w -. m) (r.y +. start) w thumb
+    in
     [ fill ~continuous:true tr (corners tr (w /. 2., w /. 2., w /. 2., w /. 2.) false)
         ~paint:Solid ~c1:c ~c2:c ~grad:(0., 0., 0., 0.)
         ~border:(0., 0., 0., 0.) ~bcolor:(color 0 0 0 0) ~dashed:false ~alpha ]
