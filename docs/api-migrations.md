@@ -1,5 +1,15 @@
 # LUI API migration guide
 
+### Native submenu rows
+
+A labeled menu trigger directly inside a dropdown menu, context menu,
+or popover with the menu role now uses menu item spacing, a leading icon
+if supplied, and a trailing chevron. Its background highlights on hover,
+keyboard focus or while its submenu is open. Top-level and icon-only triggers keep their button
+appearance. Existing calls compile unchanged. For example, an Align
+submenu can keep its `~text:"Align"` and omit any manually drawn arrow.
+No event or wire changes are required.
+
 ### Native layout audit
 
 Native tests can call `Lui_layout.audit` after `sync`. Existing callers need

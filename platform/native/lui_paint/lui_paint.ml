@@ -1560,6 +1560,20 @@ type text_placement = {
    rule, so their glyph box is 18px. The selection check stays 16px. *)
 let menu_icon_size = 18.
 
+let submenu_trigger store id =
+  Lui_store.kind store id = "menu-trigger"
+  && Option.value ~default:"" (pstr store id "text") <> ""
+  && match Lui_store.parent store id with
+     | Some parent ->
+         (match Lui_store.kind store parent with
+          | "dropdown-menu" | "context-menu" -> true
+          | "popover" -> pstr store parent "role" = Some "menu"
+          | _ -> false)
+     | None -> false
+
+let menu_row store id =
+  Lui_store.kind store id = "menu-item" || submenu_trigger store id
+
 (* Where a kind's own ink sits inside its chrome: labeled controls
    center, fields and rows pad their ink, plain text flows from the
    edge. The text-alignment and padding props win over the table.
@@ -1568,6 +1582,7 @@ let menu_icon_size = 18.
 let text_placement ~layout_padding store id =
   let align, pad_x, pad_y, top =
     match Lui_store.kind store id with
+    | "menu-trigger" when submenu_trigger store id -> (Ta_start, 8., 6., false)
     | "button" | "toggle-button" | "toggle" | "menu-trigger"
     | "swipe-action" | "file-picker" -> (Ta_center, 14., 6., false)
     | "number-stepper" -> (Ta_center, 10., 5., false)
@@ -1602,12 +1617,13 @@ let text_placement ~layout_padding store id =
     | None, None, v -> (pad_x, Option.value ~default:pad_y v)
   in
   let leading, trailing =
-    if Lui_store.kind store id <> "menu-item" then (0., 0.)
+    if not (menu_row store id) then (0., 0.)
     else
       let gap = Option.value ~default:8. (pnum store id "gap") in
       let zone = 16. +. gap in
       let icon = if pstr store id "icon" = None then 0. else menu_icon_size +. gap in
-      if Lui_store.prop store id "selected" = None then (icon, 0.)
+      if submenu_trigger store id then (icon, zone)
+      else if Lui_store.prop store id "selected" = None then (icon, 0.)
       else if pstr store id "selection-placement" = Some "leading" then
         (icon +. zone, 0.)
       else (icon, zone)
@@ -2281,8 +2297,7 @@ let progress_ops ctx store id rs r alpha =
         ~c2:fill_c ~grad:(0., 0., 0., 0.) ~border:(0., 0., 0., 0.)
         ~bcolor:(color 0 0 0 0) ~dashed:false ~alpha ]
 
-(* Reuse the Tabler check bitmap at the current scale and ink color. *)
-let make_checkmark_painter () =
+let make_mark_painter (ax, ay) (bx, by) (cx, cy) =
   let cache = ref None in
   let bitmap size c =
     match !cache with
@@ -2311,8 +2326,8 @@ let make_checkmark_painter () =
                 let py = (float y +. ((float sy +. 0.5) /. 4.)) *. step in
                 if
                   Float.min
-                    (distance px py 5. 12. 10. 17.)
-                    (distance px py 10. 17. 20. 7.)
+                    (distance px py ax ay bx by)
+                    (distance px py bx by cx cy)
                   <= 1.
                 then incr coverage
               done
@@ -2337,6 +2352,8 @@ let make_checkmark_painter () =
         iimage = image; isrc = rect 0. 0. (float image.iw) (float image.ih);
         igrayscale = false; iopacity = alpha }
 
+let make_checkmark_painter () = make_mark_painter (5., 12.) (10., 17.) (20., 7.)
+let submenu_chevron = make_mark_painter (9., 6.) (15., 12.) (9., 18.)
 let checkbox_checkmark = make_checkmark_painter ()
 let menu_checkmark = make_checkmark_painter ()
 
@@ -2613,23 +2630,22 @@ let control_icon_ops ctx store id r alpha =
   match ctx.hooks.image_of id with
   | None -> []
   | Some img -> (
-    if not (has_control_icon_slot store id || Lui_store.kind store id = "menu-item") then []
+    if not (has_control_icon_slot store id || menu_row store id) then []
     else
       let s = ctx.scale in
-      let icon_size = if Lui_store.kind store id = "menu-item" then menu_icon_size else 18. in
+      let icon_size = if menu_row store id then menu_icon_size else 18. in
       (* Match the host's rounded-up bitmap size and place it on the
          device grid. A fractional destination filters the icon twice. *)
       let size = Float.min (Float.ceil (icon_size *. s)) (Float.min r.w r.h) in
       if size <= 0. then []
       else
         let x =
-          match Lui_store.kind store id with
-          | "menu-item" ->
+          if menu_row store id then
             (* The icon follows the optional leading check and outer padding. *)
             let tp = text_placement_of store id in
             let gap = Option.value ~default:8. (pnum store id "gap") in
             r.x +. ((tp.tp_pad_left -. menu_icon_size -. gap) *. s)
-          | _ -> r.x +. ((r.w -. size) /. 2.)
+          else r.x +. ((r.w -. size) /. 2.)
         in
         let y = r.y +. ((r.h -. size) /. 2.) in
         let dst = rect (Float.round x) (Float.round y) size size in
@@ -2939,6 +2955,10 @@ let default_chrome ctx store id st kind r rs alpha =
      else [])
     (* The final row has no divider. *)
     @ (if last_sibling then [] else [ hairline r.x (r.y +. r.h -. 1.) r.w ])
+  | "menu-trigger" when submenu_trigger store id ->
+    if bg_styled || not (st.hovered || st.focus_visible ||
+      List.exists (fun child -> not (ctx.hooks.hidden child)) (Lui_store.child_ids store id))
+    then [] else [face (col_surface_hover ctx) (rad (4. *. s)) zb zc ~dashed:false]
   | "button" | "toggle-button" | "toggle" | "menu-trigger"
   | "number-stepper" ->
     let rad = rad (6. *. s) in
@@ -3695,6 +3715,14 @@ let paint_own ?switch_face_override ctx store id st kind r rs alpha =
     | "number-stepper" ->
       box_ops ctx store id rs r alpha
       @ control_icon_ops ctx store id r alpha
+    | "menu-trigger" when submenu_trigger store id ->
+      let size = min (16. *. ctx.scale) (min r.h r.w) in
+      let arrow = rect (r.x +. r.w -. 8. *. ctx.scale -. size)
+        (r.y +. (r.h -. size) /. 2.) size size in
+      box_ops ctx store id rs r alpha
+      @ control_icon_ops ctx store id r alpha
+      @ text_ops ~fg ctx store id r alpha ~placeholder_ok:false
+      @ [submenu_chevron arrow alpha fg]
     | "menu-trigger" ->
       let opacity = Option.value ~default:1. (pnum store id "icon-opacity") in
       let opacity =
