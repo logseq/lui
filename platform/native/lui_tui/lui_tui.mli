@@ -8,6 +8,10 @@ type key =
 val create : cols:int -> rows:int -> unit -> t
 val backend : t -> Lui_protocol.backend
 val size : t -> int * int
+val clip : cols:int -> string -> string
+(** Sanitize as single-line text and keep the longest whole-grapheme
+    prefix that fits. Non-positive budgets return the empty string. *)
+
 val resize : t -> cols:int -> rows:int -> unit
 val snapshot : t -> string
 (** Plain viewport without ANSI escapes or trailing blank rows. *)

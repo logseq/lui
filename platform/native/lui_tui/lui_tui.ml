@@ -3,6 +3,8 @@ module S = Lui_store
 module P = Lui_protocol
 module App = Lui_app
 
+let clip = Cells.clip
+
 type t = {
   store : S.t;
   mutable cols : int;

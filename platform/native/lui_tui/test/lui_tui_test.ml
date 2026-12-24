@@ -112,6 +112,15 @@ let static_view () =
     resize t ~cols:1 ~rows:3;
     equal "one column" "a\nb\n�" (snapshot t))
 
+let clipping () =
+  equal "no budget" "" (clip ~cols:0 "abc");
+  equal "wide first" "" (clip ~cols:1 "中a");
+  equal "one spare cell" "A" (clip ~cols:2 "A😀é");
+  equal "exact fit" "A😀é" (clip ~cols:4 "A😀é中");
+  equal "joined emoji" "👩‍💻" (clip ~cols:2 "👩‍💻x");
+  equal "single line" "a b c" (clip ~cols:9 "a\r\nb\tc\027");
+  equal "malformed UTF-8" "�x" (clip ~cols:2 "\255x")
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "lui.tui" ["host", [
@@ -121,4 +130,5 @@ let () =
     case "patches and resize" patches;
     case "navigation callbacks and focus" navigation;
     case "cell wrapping and scrolling" static_view;
+    case "single-line clipping" clipping;
   ]]

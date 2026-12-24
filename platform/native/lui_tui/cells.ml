@@ -31,6 +31,21 @@ let width cluster =
   in
   loop 0 0
 
+let clip ~cols s =
+  if cols <= 0 then ""
+  else
+    let text = clean ~multiline:false s in
+    let bytes = ref 0 in
+    let exception Full in
+    try
+      ignore (fold (fun remaining cluster ->
+        let remaining = remaining - width cluster in
+        if remaining < 0 then raise_notrace Full;
+        bytes := !bytes + String.length cluster;
+        remaining) cols text);
+      text
+    with Full -> String.sub text 0 !bytes
+
 let boundary s offset ~forward =
   let _, result = fold (fun (i, result) cluster ->
     let next = i + String.length cluster in
