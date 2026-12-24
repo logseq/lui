@@ -1494,9 +1494,62 @@ let test_sync_scan_order () =
   let state, _ = Lui_scroll.sync env store Lui_scroll.initial in
   Alcotest.(check (list int)) "tracked lists keep tree order" [60;55] state.Lui_scroll.lists
 
+let test_tape_round_trip () =
+  let open Lui_input in
+  let module Tape = Input_tape in
+  let mods = { ctrl = true; alt = true; meta = false; shift = true } in
+  let text = "中😀\000\n\"\\" in
+  let inputs =
+    [ Move (Float.succ 1., -3.); Button_down (1., 2., Other 0, 3, mods);
+      Button_up (1., 2., Right, mods); Text_input text; Text_editing (text, 1, 2);
+      Caret { x = -1.; y = 2.; w = 3.; h = 4. };
+      Key_down (Other 40, mods, true); Key_down (Return, mods_none, false);
+      Paste text; Resize (500, 300); Wheel (-1., 0.25);
+      Wheel_mods (1., -2., { mods_none with meta = true });
+      Drop_file text; Drop_text text; Quit_input ]
+  in
+  let at_ms = Float.succ 1. in
+  let tape =
+    List.fold_left (fun tape input -> Tape.record ~at_ms input tape) Tape.empty inputs
+    |> Tape.wait ~ms:0.
+    |> Tape.record ~at_ms (Text_input "next")
+    |> Tape.wait ~ms:2.
+  in
+  let restored = Tape.decode (Tape.encode tape) in
+  let replay () =
+    let frames = ref [] in
+    Tape.replay restored ~frame:(fun ~now_ms events ->
+      frames := (now_ms, events) :: !frames);
+    List.rev !frames
+  in
+  let expected = [at_ms, inputs; at_ms, [Text_input "next"]; at_ms +. 2., []] in
+  Alcotest.(check bool) "all payloads and boundaries survive replay" true
+    (replay () = expected && replay () = expected)
+
+let test_tape_invalid_time () =
+  let open Lui_input.Input_tape in
+  let reject f =
+    match f () with
+    | exception Invalid_argument _ -> ()
+    | _ -> Alcotest.fail "accepted invalid tape"
+  in
+  let tape = wait ~ms:1. empty in
+  List.iter (fun ms ->
+    reject (fun () -> wait ~ms tape);
+    reject (fun () -> record ~at_ms:ms Quit_input empty))
+    [-1.; nan; infinity; neg_infinity];
+  reject (fun () -> record ~at_ms:0.5 Quit_input tape);
+  reject (fun () -> wait ~ms:Float.max_float (wait ~ms:Float.max_float empty));
+  reject (fun () -> wait ~ms:Float.min_float tape);
+  List.iter (fun trace -> reject (fun () -> decode trace))
+    [""; "[2,[]]"; {|[1,[["2",[]],["1",[]]]]|}; {|[1,[["nan",[]]]]|};
+     {|[1,[["0",[["unknown"]]]]]|}]
+
 let () =
   Alcotest.run "lui_input"
-    [ ( "store sync",
+    [ ("tape", [ Alcotest.test_case "round trip" `Quick test_tape_round_trip;
+                 Alcotest.test_case "invalid time" `Quick test_tape_invalid_time ]);
+      ( "store sync",
         [ Alcotest.test_case "autofocus allocation" `Quick (test_sync_scan_allocation scan_focus);
           Alcotest.test_case "appearance allocation" `Quick (test_sync_scan_allocation scan_appear);
           Alcotest.test_case "overlay allocation" `Quick (test_sync_scan_allocation scan_overlay);
