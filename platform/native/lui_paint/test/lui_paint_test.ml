@@ -1808,6 +1808,34 @@ let test_menu_item_single_icon () =
     check int "shortcut children preserve the menu icon" 1 (List.length images)
   | _ -> ()
 
+let test_submenu_row () =
+  let t = store () in
+  apply t
+    [ Lui_protocol.CreateNode (1, DropdownMenu);
+      CreateNode (2, MenuTrigger);
+      SetProp (2, TextValue, StringValue "Align");
+      CreateNode (3, DropdownMenu);
+      InsertChild (2, 3, 0); InsertChild (1, 2, 0) ];
+  let placement = Lui_paint.text_placement_of t 2 in
+  check bool "left aligned" true (placement.tp_align = Lui_paint.Ta_start);
+  check (float 0.01) "label inset" 8. placement.tp_pad_left;
+  check bool "room for disclosure" true (placement.tp_pad_right >= 24.);
+  let leading = new_image ~w:4 ~h:4 (Bytes.make 64 '\255') in
+  let h = { (hooks ()) with hidden = ((=) 3);
+            image_of = (fun id -> if id = 2 then Some leading else None) } in
+  let glyphs () =
+    List.filter_map (function Image i -> Some i.irect2.x | _ -> None)
+      (paint_with h t ()).ops in
+  check (list (float 0.01)) "trailing chevron" [76.] (glyphs ());
+  apply t [SetProp (2, InlineIconName, StringValue "align")];
+  check (list (float 0.01)) "icon and chevron" [8.; 76.] (glyphs ());
+  let hovered = { h with state_of = (fun id ->
+    { Lui_paint.state_neutral with hovered = id = 2 }) } in
+  check bool "hover adds a highlight" true
+    (List.length (paint_with hovered t ()).ops > List.length (paint_with h t ()).ops);
+  apply t [SetProp (2, TextValue, StringValue "")];
+  check (list (float 0.01)) "icon-only trigger stays centered" [41.] (glyphs ())
+
 let test_menu_trigger_icon_opacity () =
   let t = store () in
   apply t
@@ -2342,6 +2370,7 @@ let () =
        [ test_case "hover bg" `Quick test_state_background;
          test_case "hover foreground inheritance" `Quick test_hover_foreground;
          test_case "precedence" `Quick test_state_precedence;
+         test_case "submenu row" `Quick test_submenu_row;
          test_case "menu trigger icon opacity" `Quick test_menu_trigger_icon_opacity;
          test_case "selected+hover" `Quick test_selected_shadow;
          test_case "disabled opacity" `Quick test_disabled_opacity ]);
