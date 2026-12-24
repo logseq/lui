@@ -28,6 +28,8 @@ model and displayed as one space. Left/Right, Home/End and deletion
 use grapheme boundaries, not byte-sized steps. Ctrl+C exits. Pass
 `~on_key:(function Lui_tui.Ctrl 's' -> save (); true | _ -> false)` to
 override defaults. Return false to let the host process the key.
+In editable comboboxes Down opens the picker if wired; Enter submits
+or falls back to pressing the picker.
 For headless use, start and flush the app, then use `Lui_tui.handle`,
 `Lui_tui.resize` and `Lui_tui.snapshot` instead of `run`.
 Use `Lui_tui.clip ~cols:3 "A中B"` to keep a label on one line. It returns

@@ -36,7 +36,9 @@ let value store id =
 let action store id kind =
   let has = flag store id in
   let accepts = event_supported_for_lookup kind (prop store id) in
-  if S.is_editable_text_kind (S.kind store id) then Some Edit
+  if S.is_editable_text_kind (S.kind store id)
+     || (kind = Combobox && (has ChangeEnabled || has SubmitEnabled))
+  then Some Edit
   else if has ToggleEnabled && accepts (ToggleChanged (id, true)) then Some Toggle_value
   else if has ToggleDetailEnabled && accepts (ToggleChangedDetail (id, true, 0))
   then Some Toggle_detail
@@ -119,7 +121,7 @@ let build store ~cols ~editor =
         | _ -> false
       in
       (match kind with
-       | Some (TextField | Input | SearchField | SecureField | Textarea) ->
+       | Some (TextField | Input | SearchField | SecureField | Combobox | Textarea) ->
            let text = value store id in
            let cursor = match editor with
              | Some (active, offset) when active = id -> Some offset

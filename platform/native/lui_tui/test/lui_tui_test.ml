@@ -112,6 +112,22 @@ let static_view () =
     resize t ~cols:1 ~rows:3;
     equal "one column" "a\nb\n�" (snapshot t))
 
+let combobox_input () =
+  let t = create ~cols:32 ~rows:5 () in
+  let view _ _ send =
+    let open Lui_elements in
+    combobox ~placeholder:"Search" ~on_input:(fun s -> ignore (send s))
+      ~on_press:(press send "open") ~on_submit:(press send "commit") [] in
+  let app = A.create (backend t) "" (fun _ s -> s) view in
+  with_app t app (fun key ->
+    equal "placeholder" "Search" (snapshot t);
+    key (Text "dev");
+    equal "query" "dev" (A.model app);
+    key Down;
+    equal "open" "open" (A.model app);
+    key Enter;
+    equal "submit" "commit" (A.model app))
+
 let clipping () =
   equal "no budget" "" (clip ~cols:0 "abc");
   equal "wide first" "" (clip ~cols:1 "中a");
@@ -130,5 +146,6 @@ let () =
     case "patches and resize" patches;
     case "navigation callbacks and focus" navigation;
     case "cell wrapping and scrolling" static_view;
+    case "combobox_input" combobox_input;
     case "single-line clipping" clipping;
   ]]

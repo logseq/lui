@@ -179,6 +179,9 @@ let edit t send id offset key =
   | Enter when multiline && has NavigationKeyEnabled ->
       send (P.NavigationKey (id, "Enter", false))
   | Enter when multiline && not (has SubmitOnEnter) -> replace offset offset "\n"
+  | Down when S.kind t.store id = "combobox" && has PressEnabled -> send (P.Press id)
+  | Enter when S.kind t.store id = "combobox" && has PressEnabled && not (has SubmitEnabled) ->
+      send (P.Press id)
   | Enter -> send (P.Submit id)
   | Up when has NavigateEnabled -> send (P.NavigatePrevious id)
   | Down when has NavigateEnabled -> send (P.NavigateNext id)
