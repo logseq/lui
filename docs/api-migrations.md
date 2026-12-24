@@ -6880,3 +6880,40 @@ The wire property is `interactive-dismiss-disabled` and is admitted only on
 interactive dismissal behavior; applications that previously prevented close
 only in reducer logic can keep that logic as the authoritative state guard and
 use this property to suppress the native gesture itself.
+
+## Native input recording and replay
+
+Native tests can use `Lui_input.Input_tape` to record immutable frames and
+replay them against a fresh host. Existing `Lui_window.Input` constructors
+still work. They now share their types with `Lui_input`, so you can pass a
+recorded event directly to `Lui_window.Ui.handle`.
+
+```ocaml
+module Tape = Lui_input.Input_tape
+
+let trace =
+  Tape.empty
+  |> Tape.record ~at_ms:0. (Lui_input.Move (10., 10.))
+  |> Tape.record ~at_ms:0. (Lui_input.Wheel (0.5, -1.))
+  |> Tape.record ~at_ms:16.25 (Lui_input.Resize (800, 600))
+  |> Tape.wait ~ms:900.
+  |> Tape.encode
+
+let replay host ui dispatch =
+  Tape.replay (Tape.decode trace) ~frame:(fun ~now_ms inputs ->
+    Lui_host.tick host ~now:(now_ms /. 1000.);
+    Lui_window.Ui.tick_scrollbars ui ~now_ms;
+    List.iter dispatch inputs;
+    ignore (Lui_host.repaint host);
+    Lui_window.Ui.frame_done ui)
+```
+
+Supply your driver's dispatch function to apply actions such as
+`Resize_host`. Timestamps start at zero in milliseconds. Equal timestamps
+preserve input order within a frame. Each `wait` starts a new frame, even
+at zero duration. You can record inputs at that time or leave the frame
+empty. Replay visits only recorded frames and never sleeps.
+
+Use `encode` and `decode` to persist versioned compact JSON. Invalid
+timestamps, negative waits, clock overflow, positive waits too small to
+advance the clock, and unsupported trace versions raise `Invalid_argument`.

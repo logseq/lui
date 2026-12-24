@@ -86,3 +86,31 @@ val char_of_scancode : ?shift:bool -> int -> char option
 
 (** SDL_BUTTON_* integer values: 1 left, 2 middle, 3 right. *)
 val button_of_sdl : int -> mouse_button
+
+(** Immutable native input recordings. All times are milliseconds relative
+    to the start of the recording, independent of the system clock. *)
+module Input_tape : sig
+  type input = t
+  type t
+
+  val empty : t
+
+  val record : at_ms:float -> input -> t -> t
+  (** Append to the current frame at equal times, or start a new frame
+      at a later time. Reject negative, non-finite or decreasing times
+      with [Invalid_argument]. *)
+
+  val wait : ms:float -> t -> t
+  (** Start a new frame exactly [ms] after the last frame (initially zero).
+      Zero starts a distinct frame at the same time. Reject negative,
+      non-finite or unrepresentable advances with [Invalid_argument]. *)
+
+  val replay : t -> frame:(now_ms:float -> input list -> unit) -> unit
+  (** Call [frame] once per recorded frame, including empty frames.
+      Inputs arrive in recording order. Tick the host before dispatch. *)
+
+  val encode : t -> string
+  val decode : string -> t
+  (** Versioned compact JSON. [decode] raises [Invalid_argument] on
+      unknown versions, malformed traces or invalid timestamps. *)
+end
