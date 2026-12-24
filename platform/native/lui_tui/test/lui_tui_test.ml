@@ -143,6 +143,7 @@ let disclosures () =
   let view _ _ send =
     let open Lui_elements in
     column [
+      accordion ~title:"Static" [text ~value:"Visible" []];
       accordion ~title:"Details" ~selected:true ~on_toggle:(fun b -> ignore (send b))
         [text ~value:"Inside" []];
       tree ~label:"Files" [tree_list_item ~role:`treeitem ~tree_level:1 ~text:"Documents" ~expanded:true
@@ -151,7 +152,7 @@ let disclosures () =
   let app = A.create (backend t) [] (fun events b -> b :: events) view in
   with_app t app (fun key ->
     key Enter;
-    equal "collapsed" "Details\nDocuments" (snapshot t);
+    equal "collapsed" "Static\nVisible\nDetails\nDocuments" (snapshot t);
     key Tab; key Enter;
     Alcotest.(check (list bool)) "close both" [false; false] (A.model app))
 

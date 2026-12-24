@@ -140,7 +140,9 @@ let build store ~cols ~editor =
             | Some Button -> write "["
             | _ -> ());
            write ~bold:(kind = Some Heading) ~marked (Cells.clean ~multiline:true (label ())));
-      if kind <> Some Accordion || marked then
+      let collapsed = kind = Some Accordion && not marked
+        && (has ToggleEnabled || Option.is_some (get Selected)) in
+      if not collapsed then
         List.iter (visit ~inline:horizontal ~disabled) (S.child_ids store id);
       if kind = Some Button then write "]";
       Option.iter (fun item ->

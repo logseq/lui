@@ -32,7 +32,8 @@ In editable comboboxes Down opens the picker if wired; Enter submits
 or falls back to pressing the picker.
 Enter or Space dispatches Change on radios with an on_change handler.
 Tree rows toggle Expanded; accordions and drawers toggle Selected.
-Collapsed accordion contents are hidden and skipped during traversal.
+Collapsed accordion contents are skipped during traversal. An accordion
+without either selected or on_toggle displays its contents as static text.
 For headless use, start and flush the app, then use `Lui_tui.handle`,
 `Lui_tui.resize` and `Lui_tui.snapshot` instead of `run`.
 Use `Lui_tui.clip ~cols:3 "A中B"` to keep a label on one line. It returns
