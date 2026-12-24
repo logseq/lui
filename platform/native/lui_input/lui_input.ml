@@ -232,7 +232,7 @@ module Input_tape = struct
          | _ -> invalid ())
       | _ -> invalid ()
     in
-    match Json.decode text with
+    match Json.decode_document text with
     | Json.Array [Json.Int 1; Json.Array frames] -> List.fold_left frame empty frames
     | _ -> invalid ()
 end
