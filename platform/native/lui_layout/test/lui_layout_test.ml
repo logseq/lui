@@ -1266,7 +1266,9 @@ let test_scroll_audit () =
     check bool "reachable overflow" true (audit ~props size 100 300 = []);
     check bool "short content" true (audit ~props size 300 50 = []);
     check bool "outer scroll reaches inner" true
-      (audit ~outer:Scroll size 300 300 = []))
+      (audit ~outer:Scroll size 300 300 = []);
+    let outer_size = [SetProp (2, size, IntValue 200)] in
+    trapped Lui_layout.Frame 160. (audit ~outer:Scroll ~props:outer_size size 300 300))
     [ HeightValue, Lui_layout.Y; WidthValue, Lui_layout.X ];
   let store = Lui_store.create () in
   apply store
