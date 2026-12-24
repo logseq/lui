@@ -1,0 +1,129 @@
+open Lui_protocol
+module S = Lui_store
+
+type action = Edit | Activate | Toggle_value | Toggle_detail | Navigate
+type target = { id : int; action : action; row : int; col : int }
+type line = { text : string; strong : bool; selected : bool }
+type t = {
+  lines : line array;
+  targets : target array;
+  index : (int, int) Hashtbl.t;
+  autofocus : int option;
+  caret : (int * int) option;
+}
+
+let kinds =
+  let table = Hashtbl.create 97 in
+  List.iter (fun k -> Hashtbl.add table (Lui_wire_schema.node_kind_name k) k)
+    Lui_wire_schema.all_node_kinds;
+  table
+
+let prop store id p = S.prop store id (Lui_wire_schema.property_name p)
+let flag store id p = prop store id p = Some (BoolValue true)
+let string store id p =
+  match prop store id p with Some (StringValue s) -> s | _ -> ""
+
+let value store id =
+  Cells.clean ~multiline:(S.kind store id = "textarea") (string store id TextValue)
+
+let action store id kind =
+  let has = flag store id in
+  let accepts = event_supported_for_lookup kind (prop store id) in
+  if S.is_editable_text_kind (S.kind store id) then Some Edit
+  else if has ToggleEnabled && accepts (ToggleChanged (id, true)) then Some Toggle_value
+  else if has ToggleDetailEnabled && accepts (ToggleChangedDetail (id, true, 0))
+  then Some Toggle_detail
+  else if has PressEnabled && accepts (Press id) then Some Activate
+  else if accepts (NavigationKey (id, "ArrowDown", false)) then Some Navigate
+  else None
+
+let build store ~cols ~editor =
+  let lines = Dynarray.create () and targets = Dynarray.create () in
+  let index = Hashtbl.create 32 and autofocus = ref None and caret = ref None in
+  let buf = Buffer.create 128 and x = ref 0 in
+  let strong = ref false and selected = ref false in
+  let newline () =
+    Dynarray.add_last lines {text = Buffer.contents buf; strong = !strong; selected = !selected};
+    Buffer.clear buf; x := 0; strong := false; selected := false
+  in
+  let break () = if Buffer.length buf > 0 then newline () in
+  let fit w = if !x + w > cols then newline () in
+  let write ?(bold=false) ?(marked=false) ?(mask=false) ?cursor s =
+    let mark i =
+      if cursor = Some i then begin
+        fit 1;
+        caret := Some (Dynarray.length lines, !x)
+      end
+    in
+    let bytes = Cells.fold (fun i cluster ->
+      let glyph = if mask then "•" else cluster in
+      let w = Cells.width glyph in
+      let glyph, w = if w > cols then "�", 1 else glyph, w in
+      fit w;
+      mark i;
+      if glyph = "\n" then newline ()
+      else begin
+        strong := !strong || bold;
+        selected := !selected || marked;
+        Buffer.add_string buf glyph;
+        x := !x + w
+      end;
+      i + String.length cluster) 0 s in
+    mark bytes
+  in
+  let rec visit ~inline ~disabled id =
+    let get = prop store id and has = flag store id and str = string store id in
+    if get Visible <> Some (BoolValue false) && str DisplayValue <> "none" then begin
+      let disabled = disabled || get Enabled = Some (BoolValue false) || has Inert in
+      let kind = Hashtbl.find_opt kinds (S.kind store id) in
+      let target = if disabled then None else Option.bind kind (action store id) in
+      if not inline then break ()
+      else if !x > 0 then (if !x + 1 >= cols then newline () else write " ");
+      Option.iter (fun action ->
+        if has Autofocus then autofocus := Some id;
+        Hashtbl.add index id (Dynarray.length targets);
+        Dynarray.add_last targets {id; action; row = Dynarray.length lines; col = !x})
+        target;
+      let marked = has Selected in
+      let label () =
+        let first = function
+          | [] -> ""
+          | props -> Option.value ~default:"" (List.find_map (fun p ->
+              match str p with "" -> None | s -> Some s) props)
+        in
+        let s = first [TextValue; TitleValue; AltValue] in
+        if s = "" && S.child_count store id = 0
+        then first [AccessibilityLabel; IconName; InlineIconName] else s
+      in
+      let horizontal = match kind with
+        | Some (Row | Toolbar | StatusBar | ButtonGroup | TableRow | Button) -> true
+        | _ -> false
+      in
+      (match kind with
+       | Some (TextField | Input | SearchField | SecureField | Textarea) ->
+           let text = value store id in
+           let cursor = match editor with
+             | Some (active, offset) when active = id -> Some offset
+             | _ -> None in
+           let mask = kind = Some SecureField || str InputType = "password" in
+           if text = "" then write ?cursor:(Option.map (fun _ -> 0) cursor)
+             (Cells.clean ~multiline:false (str PlaceholderValue))
+           else write ~mask ?cursor text;
+           if !x = 0 then write " "
+       | Some Divider -> write (String.make cols '-')
+       | _ ->
+           (match kind with
+            | Some (Toggle | ToggleButton | SwitchControl | Checkbox | Radio) ->
+                write (if has Checked || marked then "[x] " else "[ ] ")
+            | Some Button -> write "["
+            | _ -> ());
+           write ~bold:(kind = Some Heading) ~marked (Cells.clean ~multiline:true (label ())));
+      List.iter (visit ~inline:horizontal ~disabled) (S.child_ids store id);
+      if kind = Some Button then write "]";
+      if not inline then break ()
+    end
+  in
+  List.iter (visit ~inline:false ~disabled:false) (S.root_ids store);
+  break ();
+  { lines = Dynarray.to_array lines; targets = Dynarray.to_array targets;
+    index; autofocus = !autofocus; caret = !caret }

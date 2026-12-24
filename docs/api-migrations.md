@@ -1,5 +1,35 @@
 # LUI API migration guide
 
+### Terminal backend (opt-in)
+
+Add `lui.tui` to the host executable's libraries. No view, schema, wire
+or existing backend changes are required. For the same model and view:
+
+```ocaml
+let terminal = Lui_tui.create ~cols:80 ~rows:24 () in
+let app = Lui_app.create (Lui_tui.backend terminal) model update view in
+Fun.protect ~finally:(fun () -> ignore (Lui_app.dispose app))
+  (fun () -> Lui_tui.run terminal app)
+```
+
+Run `dune exec platform/native/lui_tui/demo/todos.exe` in a UTF-8 POSIX
+terminal to try the existing Todos example. The generic profile receives
+standard patch batches. Rows flow inline, columns stack, and text wraps
+by grapheme in terminal cells. Other containers fall back to document
+order. This is not a pixel layout: no graphics, pointer input, native
+extensions, overlay positioning or virtual row requests.
+
+The first enabled control (or autofocus target) receives focus. Tab,
+Shift+Tab and Up/Down traverse controls, Escape releases focus, Page Up/Down
+scroll, Enter/Space press or toggle. Editors consume text and bracketed
+paste, dispatch TextChanged, and submit on Enter (textarea inserts a
+newline unless configured otherwise). Left/Right, Home/End and deletion
+use grapheme boundaries, not byte-sized steps. Ctrl+C exits. Pass
+`~on_key:(function Lui_tui.Ctrl 's' -> save (); true | _ -> false)` to
+override defaults. Return false to let the host process the key.
+For headless use, start and flush the app, then use `Lui_tui.handle`,
+`Lui_tui.resize` and `Lui_tui.snapshot` instead of `run`.
+
 ### Native text layout cache memory budget
 
 `Lui_text.Cache.create`, `Lui_text_pango.Cache.create`, and
