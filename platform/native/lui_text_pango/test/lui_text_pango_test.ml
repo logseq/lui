@@ -907,6 +907,13 @@ let test_cache_oversized () =
   ignore (Cache.layout c sys "this is a long string");
   Alcotest.(check int) "not kept" 0 (Cache.length c)
 
+let test_cache_total_byte_budget () =
+  let c = Cache.create ~max_total_bytes:24 8 in
+  List.iter
+    (fun text -> ignore (Cache.layout c sys text))
+    [ "aaaaaa"; "bbbbbb"; "cccccc"; "dddddd"; "eeeeee" ];
+  Alcotest.(check int) "aggregate budgeted" 4 (Cache.length c)
+
 let test_cache_span_keys () =
   let c = Cache.create 4 in
   let s = "abc" in
@@ -1065,4 +1072,5 @@ let () =
           test_case "eviction" `Quick test_cache_eviction;
           test_case "version" `Quick test_cache_version;
           test_case "oversized" `Quick test_cache_oversized;
+          test_case "total byte budget" `Quick test_cache_total_byte_budget;
           test_case "span keys" `Quick test_cache_span_keys ] ) ]

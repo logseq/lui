@@ -1,5 +1,18 @@
 # LUI API migration guide
 
+### Native text layout cache memory budget
+
+`Lui_text.Cache.create`, `Lui_text_pango.Cache.create`, and
+`Lui_text_dwrite.Cache.create` now accept optional `~max_total_bytes`.
+The cache remains entry-count bounded, and live entries are also bounded
+to 64 KiB of source-text bytes by default. `~max_bytes` still excludes
+individual oversized paragraphs. Hosts that need a larger shaped-text
+working set can pass an explicit aggregate budget, for example
+`Cache.create ~max_total_bytes:(256 * 1024) 384`. Set a small positive
+budget only when rare layouts are acceptable, because every miss shapes
+again. Existing callers compile unchanged but cold large-caption caches
+are evicted sooner; no wire or persistence migration is required.
+
 ### Native scrollbar thickness
 
 `Lui_paint.hooks.scrollbar_width` selects thumb thickness in logical pixels
