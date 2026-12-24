@@ -272,8 +272,8 @@ type audit_issue =
     in device pixels at zero scroll offset.
 
     [Trapped_scroller] reports a zero-range axis where content extends
-    beyond the right or bottom edge of [clip]. A scrollable ancestor can
-    reveal its descendants, so only intervening clips apply inside it.
+    beyond the right or bottom edge of [clip] even after accounting for
+    the available travel of enclosing scrollable ancestors.
     Virtual lists use their full vertical extent and visit mounted rows.
 
     [Crowded_text] reports a nonempty text content box inside the bounds

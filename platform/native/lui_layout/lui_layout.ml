@@ -4088,42 +4088,64 @@ let crowded_text ~scale store id path (container, bounds, radius) viewport =
 let audit ~width ~height t store =
   let open Lui_scene in
   let issues = ref [] in
-  let frame = Some (Frame, Lui_scene.rect 0. 0. width height) in
-  let limits = frame, frame in
+  let frame = Lui_scene.rect 0. 0. width height in
+  let limits = (Frame, frame, width), (Frame, frame, height) in
   let right r = r.x +. r.w and bottom r = r.y +. r.h in
-  let tighter edge previous current =
-    match previous with
-    | Some (_, clip) when edge clip < edge (snd current) -> previous
-    | _ -> Some current
+  let children id =
+    match mounted_children t id with
+    | Some ids -> ids
+    | None -> Lui_store.child_ids store id
   in
-  let empty = neg_infinity, neg_infinity in
-  let rec visit path limits rounded id =
+  let visible id = Lui_paint.node_shown store id && not (fit_child_hidden t id) in
+  let rec extend bounds id =
+    if not (visible id) then bounds
+    else if Lui_paint.unboxed store id then List.fold_left extend bounds (children id)
+    else
+      let kind = Lui_store.kind store id in
+      match Hashtbl.find_opt t.rects id with
+      | None -> bounds
+      | Some _ when Lui_paint.promotes store id kind -> bounds
+      | Some r ->
+        let x, y = bounds in
+        let bounds = max x (right r), max y (bottom r) in
+        if Lui_paint.clips kind store id then bounds
+        else List.fold_left extend bounds (children id)
+  in
+  let rec visit path inherited rounded id =
     let path = id :: path in
-    let children limits rounded =
-      let ids = match mounted_children t id with
-        | Some ids -> ids
-        | None -> Lui_store.child_ids store id
-      in
-      List.fold_left (fun (x, y) child ->
-        let cx, cy = visit path limits rounded child in
-        max x cx, max y cy) empty ids
-    in
-    if not (Lui_paint.node_shown store id) || fit_child_hidden t id then empty
-    else if Lui_paint.unboxed store id then children limits rounded
+    let descend limits rounded = List.iter (visit path limits rounded) (children id) in
+    if not (visible id) then ()
+    else if Lui_paint.unboxed store id then descend inherited rounded
     else match Hashtbl.find_opt t.rects id with
-    | None -> empty
+    | None -> ()
     | Some viewport ->
       let kind = Lui_store.kind store id in
       let promoted = Lui_paint.promotes store id kind in
-      let x_limit, y_limit = if promoted then frame, frame else limits in
+      let x_limit, y_limit = if promoted then limits else inherited in
       let scroll = Lui_paint.scrollable kind store id in
       let clips = Lui_paint.clips kind store id in
-      let own = Ancestor id, viewport in
-      let child_limits =
-        if scroll then None, None
-        else if clips then tighter right x_limit own, tighter bottom y_limit own
-        else x_limit, y_limit
+      let x, y =
+        if not scroll then neg_infinity, neg_infinity
+        else match virtual_extent t id with
+        | Some extent -> neg_infinity, viewport.y +. extent
+        | None -> List.fold_left extend (neg_infinity, neg_infinity) (children id)
       in
+      let axis_limit axis ((constraint_by, clip, reach) as limit) origin edge content_end =
+        if scroll && not (rect_empty viewport) && origin < reach
+           && reach < content_end && content_end <= edge then
+          issues := Trapped_scroller {
+            path = List.rev path; axis; constraint_by; clip; viewport;
+            content_extent = content_end -. origin } :: !issues;
+        if not clips then limit
+        else
+          let owner, bounds, visible_end =
+            if reach < edge then limit else Ancestor id, viewport, edge
+          in
+          let travel = if scroll then max 0. (content_end -. edge) else 0. in
+          owner, bounds, visible_end +. travel
+      in
+      let x_limit = axis_limit X x_limit viewport.x (right viewport) x in
+      let y_limit = axis_limit Y y_limit viewport.y (bottom viewport) y in
       let rounded =
         if scroll then None
         else match pnum store id "corner-radius" with
@@ -4138,29 +4160,9 @@ let audit ~width ~height t store =
          Option.iter (fun issue -> issues := issue :: !issues)
            (crowded_text ~scale:t.synced_scale store id path corner viewport)
        | _ -> ());
-      let x, y = children child_limits rounded in
-      let check axis limit origin edge content_end =
-        match limit with
-        | Some (constraint_by, clip)
-          when origin < edge clip && edge clip < content_end
-               && content_end <= edge viewport ->
-          issues := Trapped_scroller {
-            path = List.rev path; axis; constraint_by; clip; viewport;
-            content_extent = content_end -. origin } :: !issues
-        | _ -> ()
-      in
-      if scroll && not (rect_empty viewport) then begin
-        match virtual_extent t id with
-        | Some extent -> check Y y_limit viewport.y bottom (viewport.y +. extent)
-        | None ->
-          check X x_limit viewport.x right x;
-          check Y y_limit viewport.y bottom y
-      end;
-      if promoted then empty
-      else if clips then right viewport, bottom viewport
-      else max x (right viewport), max y (bottom viewport)
+      descend (x_limit, y_limit) rounded
   in
-  List.iter (fun id -> ignore (visit [] limits None id)) (Lui_store.root_ids store);
+  List.iter (visit [] limits None) (Lui_store.root_ids store);
   List.rev !issues
 
 let run ?(scale = 1.) ?hidden ?ctx_anchor store ~measure ~width ~height =
