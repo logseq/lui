@@ -1,5 +1,33 @@
 # LUI API migration guide
 
+### Native layout audit
+
+Native tests can call `Lui_layout.audit` after `sync`. Existing callers need
+no changes. Only the explicit call walks the layout. Pass the visible frame
+in device pixels, even when `content_extent` has grown to fit the children.
+
+```ocaml
+let check_layout store measure =
+  let layout = Lui_layout.create () in
+  let width = 800. and height = 600. in
+  Lui_layout.sync ~width ~height ~measure layout store;
+  Lui_layout.audit ~width ~height layout store
+  |> List.iter (function
+    | Lui_layout.Trapped_scroller { path; axis; content_extent; _ } ->
+      let ids = String.concat "/" (List.map string_of_int path) in
+      let direction = match axis with X -> "horizontal" | Y -> "vertical" in
+      failwith (Printf.sprintf "%s has %.0f px of trapped %s content"
+        ids content_extent direction)
+    | Lui_layout.Crowded_text { container; _ } ->
+      failwith (Printf.sprintf "Check text padding in node %d" container))
+```
+
+When a scroll viewport grows to the full size of its content, its scroll
+range drops to zero. Inspect `constraint_by` and `clip` to find the frame or
+ancestor that cuts off the content. Bound the viewport along the reported
+axis. `Crowded_text` flags a text content box that crosses a rounded corner.
+The check uses layout geometry and cannot determine which glyph pixels paint.
+
 ### Native minimum natural line height
 
 `Lui_text.with_minimum_natural_line_height`,

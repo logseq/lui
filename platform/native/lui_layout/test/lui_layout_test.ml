@@ -1197,6 +1197,96 @@ let vlist_store ?(item_h = 20.) ~n () =
 
 let vport y h id = if id = 2 then Some (y, h) else None
 
+let test_rounded_text_audit () =
+  let store = Lui_store.create () in
+  apply store
+    [ CreateNode (1, Root); CreateNode (2, Column); CreateNode (3, Text);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+      SetProp (2, CornerRadius, IntValue 20);
+      SetProp (2, BackgroundValue, StringValue "#ffffff");
+      SetProp (2, HeightValue, IntValue 40);
+      SetProp (3, TextValue, StringValue "Title") ];
+  let layout = Lui_layout.create () in
+  let measure _ _ _ _ = Some (60., 20.) in
+  let audit padding =
+    apply store [ SetProp (3, PaddingValue, IntValue padding) ];
+    Lui_layout.sync ~scale:2. ~measure ~width:200. ~height:100. layout store;
+    Lui_layout.audit ~width:200. ~height:100. layout store
+  in
+  (match audit 2 with
+   | [ Lui_layout.Crowded_text { path; container; radius; text_box; bounds } ] ->
+     check (list int) "text path" [1; 2; 3] path;
+     check int "rounded ancestor" 2 container;
+     check (float eps) "scaled radius" 40. radius;
+     check_rect "rounded box" 0. 0. 200. 80. bounds;
+     check (float eps) "text inset" 4. text_box.x
+   | _ -> fail "expected a crowded text box");
+  check bool "padding clears the arc" true (audit 8 = [])
+
+let test_scroll_audit () =
+  let audit ?(outer = Column) ?(props = []) size viewport content =
+    let minimum, cross = match size with
+      | HeightValue -> MinHeight, WidthValue
+      | _ -> MinWidth, HeightValue
+    in
+    let store = Lui_store.create () in
+    apply store
+      [ CreateNode (1, Root); CreateNode (2, outer); CreateNode (3, Column);
+        CreateNode (4, Scroll); CreateNode (5, Box);
+        InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+        InsertChild (3, 4, 0); InsertChild (4, 5, 0);
+        SetProp (2, WidthValue, IntValue 100);
+        SetProp (2, HeightValue, IntValue 100);
+        SetProp (3, minimum, IntValue viewport);
+        SetProp (4, size, IntValue viewport);
+        SetProp (5, cross, IntValue 50);
+        SetProp (5, size, IntValue content) ];
+    apply store props;
+    let layout = Lui_layout.create () in
+    Lui_layout.sync ~width:160. ~height:160. layout store;
+    Lui_layout.audit ~width:160. ~height:160. layout store
+  in
+  List.iter (fun (size, expected_axis) ->
+    let props = [ SetProp (2, Overflow, StringValue "hidden") ] in
+    let trapped source limit = function
+      | [ Lui_layout.Trapped_scroller
+            { path; axis; constraint_by; clip; viewport; content_extent } ] ->
+        check (list int) "store path" [1; 2; 3; 4] path;
+        check bool "scroll axis" true (axis = expected_axis);
+        check bool "clip owner" true (constraint_by = source);
+        let extent (r : Lui_scene.rect) =
+          match axis with X -> r.w | Y -> r.h in
+        check (float eps) "constraint" limit (extent clip);
+        check (float eps) "viewport" 300. (extent viewport);
+        check (float eps) "content" 300. content_extent
+      | _ -> fail "expected a single trapped scroller"
+    in
+    trapped (Lui_layout.Ancestor 2) 100. (audit ~props size 300 300);
+    trapped Lui_layout.Frame 160. (audit size 300 300);
+    check bool "reachable overflow" true (audit ~props size 100 300 = []);
+    check bool "short content" true (audit ~props size 300 50 = []);
+    check bool "outer scroll reaches inner" true
+      (audit ~outer:Scroll size 300 300 = []))
+    [ HeightValue, Lui_layout.Y; WidthValue, Lui_layout.X ];
+  let store = Lui_store.create () in
+  apply store
+    [ CreateNode (1, Root); CreateNode (2, Column); CreateNode (3, Scroll);
+      CreateNode (4, Box); InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+      InsertChild (3, 4, 0); SetProp (4, HeightValue, IntValue 300) ];
+  let layout = Lui_layout.create () in
+  Lui_layout.sync ~width:100. ~height:100. layout store;
+  (match Lui_layout.audit ~width:100. ~height:100. layout store with
+   | [ Trapped_scroller { path = [1; 2; 3]; axis = Y; constraint_by = Frame; viewport; _ } ] ->
+     check (float eps) "unbounded column expands viewport" 300. viewport.h
+   | _ -> fail "expected the frame to trap the auto-sized scroll");
+  let store = vlist_store ~n:1000 () in
+  apply store [ SetProp (2, HeightValue, IntValue 300) ];
+  let layout = Lui_layout.create () in
+  Lui_layout.sync ~width:100. ~height:100. ~vport:(vport 0. 100.) layout store;
+  check_some_rect "oversized list" 0. 0. 100. 300. (Lui_layout.rect layout 2);
+  check bool "virtual range extends past mounted rows" true
+    (Lui_layout.audit ~width:100. ~height:100. layout store = [])
+
 (* The mounted window is the fed viewport plus overscan — 1000 logical
    rows never materialize more than a couple dozen. *)
 let test_vlist_window_mounts_slice () =
@@ -2960,6 +3050,8 @@ let () =
          test_case "paint prop skips layout" `Quick test_paint_prop_skips_layout;
          test_case "discarded mirror retains rects" `Quick test_discard_mirror_preserves_rects;
          test_case "frame grows" `Quick test_frame_grows_to_content;
+         test_case "scroll audit" `Quick test_scroll_audit;
+         test_case "rounded text audit" `Quick test_rounded_text_audit;
          test_case "popup centered" `Quick test_popup_default_centered;
          test_case "root popup" `Quick test_root_popup_centered_in_frame;
          test_case "popup collision flip" `Quick test_popup_collision_flip;
