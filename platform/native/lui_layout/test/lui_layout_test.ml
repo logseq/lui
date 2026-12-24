@@ -1197,10 +1197,10 @@ let vlist_store ?(item_h = 20.) ~n () =
 
 let vport y h id = if id = 2 then Some (y, h) else None
 
-let test_rounded_text_audit () =
+let check_rounded_text_audit kind =
   let store = Lui_store.create () in
   apply store
-    [ CreateNode (1, Root); CreateNode (2, Column); CreateNode (3, Text);
+    [ CreateNode (1, Root); CreateNode (2, Column); CreateNode (3, kind);
       InsertChild (1, 2, 0); InsertChild (2, 3, 0);
       SetProp (2, CornerRadius, IntValue 20);
       SetProp (2, BackgroundValue, StringValue "#ffffff");
@@ -1222,6 +1222,9 @@ let test_rounded_text_audit () =
      check (float eps) "text inset" 4. text_box.x
    | _ -> fail "expected a crowded text box");
   check bool "padding clears the arc" true (audit 8 = [])
+
+let test_rounded_text_audit () =
+  List.iter check_rounded_text_audit [Text; Label; Heading; Paragraph; Link; Kbd]
 
 let test_scroll_audit () =
   let audit ?(outer = Column) ?(props = []) size viewport content =
