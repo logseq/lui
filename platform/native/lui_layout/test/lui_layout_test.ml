@@ -1262,6 +1262,11 @@ let test_scroll_audit () =
       | _ -> fail "expected a single trapped scroller"
     in
     trapped (Lui_layout.Ancestor 2) 100. (audit ~props size 300 300);
+    let margin = if size = HeightValue then MarginTop else MarginLeft in
+    List.iter (fun offset ->
+      let props = SetProp (3, margin, IntValue offset) :: props in
+      trapped (Lui_layout.Ancestor 2) 100. (audit ~props size 300 300))
+      [100; 120];
     trapped Lui_layout.Frame 160. (audit size 300 300);
     check bool "reachable overflow" true (audit ~props size 100 300 = []);
     check bool "short content" true (audit ~props size 300 50 = []);

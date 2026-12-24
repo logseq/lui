@@ -4131,7 +4131,7 @@ let audit ~width ~height t store =
         | None -> List.fold_left extend (neg_infinity, neg_infinity) (children id)
       in
       let axis_limit axis ((constraint_by, clip, reach) as limit) origin edge content_end =
-        if scroll && not (rect_empty viewport) && origin < reach
+        if scroll && not (rect_empty viewport) && origin < content_end
            && reach < content_end && content_end <= edge then
           issues := Trapped_scroller {
             path = List.rev path; axis; constraint_by; clip; viewport;
@@ -4141,7 +4141,10 @@ let audit ~width ~height t store =
           let owner, bounds, visible_end =
             if reach < edge then limit else Ancestor id, viewport, edge
           in
-          let travel = if scroll then max 0. (content_end -. edge) else 0. in
+          let travel =
+            if scroll && origin < visible_end then max 0. (content_end -. edge)
+            else 0.
+          in
           owner, bounds, visible_end +. travel
       in
       let x_limit = axis_limit X x_limit viewport.x (right viewport) x in
