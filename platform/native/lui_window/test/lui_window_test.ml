@@ -5314,6 +5314,31 @@ let test_menu_trigger_keyboard_lifecycle () =
   Alcotest.(check int) "Space opens the menu" 3 (Ui.open_menu ui);
   Alcotest.(check string) "Opening Space is not a search prefix" "" (Ui.typeahead ui)
 
+let test_submenu_keyboard_highlight () =
+  let asm = assembly_of [
+    CreateNode (1, Root);
+    CreateNode (2, DropdownMenu); InsertChild (1, 2, 0);
+    SetProp (2, HeightValue, IntValue 100);
+    CreateNode (3, MenuTrigger); InsertChild (2, 3, 0);
+    SetProp (3, TextValue, StringValue "Align");
+    SetProp (3, HeightValue, IntValue 32);
+    CreateNode (4, DropdownMenu); InsertChild (3, 4, 0);
+    CreateNode (5, MenuItem); InsertChild (4, 5, 0);
+    CreateNode (6, MenuItem); InsertChild (2, 6, 1);
+    SetProp (6, TextValue, StringValue "Copy");
+    SetProp (6, HeightValue, IntValue 32);
+  ] in
+  let ui = Assembly.ui asm and store = Assembly.store asm in
+  ignore (Assembly.repaint asm);
+  let r = Rects.get (Assembly.rects asm) 3 in
+  ignore (Assembly.handle asm (Input.Move (r.x +. r.w /. 2., r.y +. r.h /. 2.)));
+  let highlighted id = (Ui.state_of ui store id).Lui_paint.hovered in
+  Alcotest.(check bool) "pointer highlights Align" true (highlighted 3);
+  ignore (Assembly.handle asm (key Input.End));
+  ignore (Assembly.repaint asm);
+  Alcotest.(check bool) "keyboard highlights Copy" true (highlighted 6);
+  Alcotest.(check bool) "keyboard clears Align under the pointer" false (highlighted 3)
+
 let test_submenu_keyboard_and_typeahead () =
   let store = store_of [
     CreateNode (1, Root);
@@ -6298,6 +6323,7 @@ let () =
           Alcotest.test_case "pressable text menu hold" `Quick test_pressable_text_menu_hold;
           Alcotest.test_case "select keyboard lifecycle" `Quick test_select_keyboard_lifecycle;
           Alcotest.test_case "menu trigger keyboard lifecycle" `Quick test_menu_trigger_keyboard_lifecycle;
+          Alcotest.test_case "submenu keyboard highlight" `Quick test_submenu_keyboard_highlight;
           Alcotest.test_case "submenu keyboard and typeahead" `Quick test_submenu_keyboard_and_typeahead;
           Alcotest.test_case "portal submenu close focus" `Quick test_portal_submenu_close_restores_trigger_highlight;
           Alcotest.test_case "nested menu keyboard scope" `Quick test_menu_keyboard_scope;

@@ -2516,9 +2516,10 @@ module Ui = struct
 
   let state_of t store id =
     let menu_highlight =
-      kind_name store id = "menu-item"
-      && t.gesture.Lui_gesture.hl <> 0
+      t.gesture.Lui_gesture.hl <> 0
+      && Lui_gesture.menu_row store id
       && active_menu t store = Some t.gesture.Lui_gesture.list_scope
+      && Lui_query.is_desc store id t.gesture.Lui_gesture.list_scope
     in
     { Lui_paint.hovered =
         ((if menu_highlight then Lui_gesture.hl t.gesture = id
