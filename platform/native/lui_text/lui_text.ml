@@ -871,6 +871,7 @@ module Cache = struct
   type node = {
     nkey : key;
     nlay : layout option;  (* None only on the sentinel *)
+    nbytes : int;
     mutable nprev : node;
     mutable nnext : node;
   }
@@ -878,19 +879,21 @@ module Cache = struct
   type t = {
     cap : int;
     maxb : int;
+    maxt : int;
     tbl : (key, node) Hashtbl.t;
     head : node;
+    mutable total : int;
     mutable hits : int;
     mutable misses : int;
     mutable ver : int;
   }
 
-  let create ?(max_bytes = 65536) cap =
+  let create ?(max_bytes = 65536) ?(max_total_bytes = 65536) cap =
     let rec head =
-      { nkey = K_sentinel; nlay = None; nprev = head; nnext = head }
+      { nkey = K_sentinel; nlay = None; nbytes = 0; nprev = head; nnext = head }
     in
-    { cap = max 1 cap; maxb = max_bytes; tbl = Hashtbl.create 64;
-      head; hits = 0; misses = 0; ver = 0 }
+    { cap = max 1 cap; maxb = max_bytes; maxt = max_total_bytes;
+      tbl = Hashtbl.create 64; head; total = 0; hits = 0; misses = 0; ver = 0 }
 
   let detach n =
     n.nprev.nnext <- n.nnext;
@@ -905,7 +908,8 @@ module Cache = struct
   let clear t =
     Hashtbl.reset t.tbl;
     t.head.nnext <- t.head;
-    t.head.nprev <- t.head
+    t.head.nprev <- t.head;
+    t.total <- 0
 
   (* Glyph identities inside a layout reference the atlas implicitly:
       when the atlas version bumps the entries must not survive. *)
@@ -929,18 +933,26 @@ module Cache = struct
     | None ->
       t.misses <- t.misses + 1;
       let v = build () in
-      if text_len <= t.maxb then begin
-        let n =
-          { nkey = key; nlay = Some v; nprev = t.head; nnext = t.head }
-        in
-        push_front t n;
-        Hashtbl.replace t.tbl key n;
-        if Hashtbl.length t.tbl > t.cap then begin
+      if text_len <= t.maxb && text_len <= t.maxt then begin
+        let evict_lru () =
           let lru = t.head.nprev in
           if lru != t.head then begin
             detach lru;
-            Hashtbl.remove t.tbl lru.nkey
+            Hashtbl.remove t.tbl lru.nkey;
+            t.total <- t.total - lru.nbytes
           end
+        in
+        while t.total + text_len > t.maxt && t.head.nprev != t.head do
+          evict_lru ()
+        done;
+        if t.total + text_len <= t.maxt then begin
+          let n =
+            { nkey = key; nlay = Some v; nbytes = text_len; nprev = t.head; nnext = t.head }
+          in
+          push_front t n;
+          Hashtbl.replace t.tbl key n;
+          t.total <- t.total + text_len;
+          if Hashtbl.length t.tbl > t.cap then evict_lru ()
         end
       end;
       v
