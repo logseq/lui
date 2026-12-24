@@ -4157,9 +4157,9 @@ let audit ~width ~height t store =
           Some (id, viewport, radius)
         | _ -> if promoted then None else rounded
       in
-      (match rounded with
-       | Some corner when kind = "text"
-           && Option.exists (fun s -> String.trim s <> "") (pstr store id "text") ->
+      (match rounded, kind with
+       | Some corner, ("text" | "label" | "heading" | "paragraph" | "link" | "kbd" | "tooltip")
+         when Option.exists (fun s -> String.trim s <> "") (pstr store id "text") ->
          Option.iter (fun issue -> issues := issue :: !issues)
            (crowded_text ~scale:t.synced_scale store id path corner viewport)
        | _ -> ());
