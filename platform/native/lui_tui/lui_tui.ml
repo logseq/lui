@@ -215,6 +215,7 @@ let handle t app key =
    | (Enter | Text " "), Some item ->
        let id = item.id in
        (match item.action with
+        | Choose -> send (P.Change id)
         | Activate -> send (P.Press id)
         | Toggle_value | Toggle_detail ->
             let property = if S.kind t.store id = "toggle-button" then P.Selected else P.Checked in

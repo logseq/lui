@@ -1,7 +1,7 @@
 open Lui_protocol
 module S = Lui_store
 
-type action = Edit | Activate | Toggle_value | Toggle_detail | Navigate
+type action = Edit | Choose | Activate | Toggle_value | Toggle_detail | Navigate
 type target = {
   id : int;
   action : action;
@@ -39,6 +39,7 @@ let action store id kind =
   if S.is_editable_text_kind (S.kind store id)
      || (kind = Combobox && (has ChangeEnabled || has SubmitEnabled))
   then Some Edit
+  else if kind = Radio && has ChangeEnabled then Some Choose
   else if has ToggleEnabled && accepts (ToggleChanged (id, true)) then Some Toggle_value
   else if has ToggleDetailEnabled && accepts (ToggleChangedDetail (id, true, 0))
   then Some Toggle_detail

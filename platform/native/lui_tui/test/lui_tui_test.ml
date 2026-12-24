@@ -128,6 +128,16 @@ let combobox_input () =
     key Enter;
     equal "submit" "commit" (A.model app))
 
+let radio_change () =
+  let t = create ~cols:32 ~rows:5 () in
+  let view _ _ send =
+    let open Lui_elements in
+    radio_group ~label:"Density" [radio ~text:"Compact" ~on_change:(press send true) []] in
+  let app = A.create (backend t) false (fun _ b -> b) view in
+  with_app t app (fun key ->
+    key (Text " ");
+    Alcotest.(check bool) "choose" true (A.model app))
+
 let clipping () =
   equal "no budget" "" (clip ~cols:0 "abc");
   equal "wide first" "" (clip ~cols:1 "中a");
@@ -147,5 +157,6 @@ let () =
     case "navigation callbacks and focus" navigation;
     case "cell wrapping and scrolling" static_view;
     case "combobox_input" combobox_input;
+    case "radio_change" radio_change;
     case "single-line clipping" clipping;
   ]]

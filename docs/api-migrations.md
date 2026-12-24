@@ -30,6 +30,7 @@ use grapheme boundaries, not byte-sized steps. Ctrl+C exits. Pass
 override defaults. Return false to let the host process the key.
 In editable comboboxes Down opens the picker if wired; Enter submits
 or falls back to pressing the picker.
+Enter or Space dispatches Change on radios with an on_change handler.
 For headless use, start and flush the app, then use `Lui_tui.handle`,
 `Lui_tui.resize` and `Lui_tui.snapshot` instead of `run`.
 Use `Lui_tui.clip ~cols:3 "A中B"` to keep a label on one line. It returns
