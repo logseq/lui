@@ -1515,7 +1515,7 @@ let test_tape_round_trip () =
     |> Tape.record ~at_ms (Text_input "next")
     |> Tape.wait ~ms:2.
   in
-  let restored = Tape.decode (Tape.encode tape) in
+  let restored = Tape.decode (" \t" ^ Tape.encode tape ^ "\r\n") in
   let replay () =
     let frames = ref [] in
     Tape.replay restored ~frame:(fun ~now_ms events ->
@@ -1543,6 +1543,7 @@ let test_tape_invalid_time () =
   reject (fun () -> wait ~ms:Float.min_float tape);
   List.iter (fun trace -> reject (fun () -> decode trace))
     [""; "[2,[]]"; {|[1,[["2",[]],["1",[]]]]|}; {|[1,[["nan",[]]]]|};
+     "[1,[[\"0\",[[\"text\",\"raw\nline\"]]]]]";
      {|[1,[["0",[["unknown"]]]]]|}]
 
 let () =
