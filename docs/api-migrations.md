@@ -1,5 +1,16 @@
 # LUI API migration guide
 
+### Native minimum natural line height
+
+`Lui_text.with_minimum_natural_line_height`,
+`Lui_text_pango.with_minimum_natural_line_height`, and
+`Lui_text_dwrite.with_minimum_natural_line_height` restack an existing
+layout after symmetrically raising short lines to a minimum natural
+height. Horizontal shaping and caret units are preserved, so hosts can
+adjust title/editor line metrics without rebuilding caret units. Existing
+callers compile unchanged; no migration is required unless a host wants
+to replace a manual line-metrics adjustment with this helper.
+
 ### Native text layout cache memory budget
 
 `Lui_text.Cache.create`, `Lui_text_pango.Cache.create`, and

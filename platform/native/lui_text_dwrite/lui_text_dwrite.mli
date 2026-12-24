@@ -311,6 +311,15 @@ val layout_of_lines : ?breaks:int array -> ?width:float -> ?rtl:bool -> ?line_he
 (** [layout_of_lines f s lines] stacks already-shaped [lines] — what
     caches and tests use to reuse a [shape] result. *)
 
+val with_minimum_natural_line_height : float -> layout -> layout
+(** [with_minimum_natural_line_height minimum layout] restacks [layout]
+    after symmetrically increasing the ascent and descent of each line
+    whose natural height is below [minimum]. Horizontal shaping and
+    byte/caret mapping are unchanged, so the existing caret units are
+    reused. The result uses natural metric stacking rather than any
+    prior fixed line-height override. [minimum] must be finite and
+    nonnegative. *)
+
 (** {3 Caret, hit-testing, selection} *)
 
 val hit_test : layout -> float * float -> int

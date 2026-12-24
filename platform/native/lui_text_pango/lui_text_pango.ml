@@ -579,6 +579,34 @@ let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height f s
     lay_lines = lbs; lay_width = !w; lay_height = !y;
     lay_breaks = breaks }
 
+let with_minimum_natural_line_height minimum (layout : layout) =
+  if not (Float.is_finite minimum) || minimum < 0. then
+    invalid_arg "minimum natural line height must be finite and nonnegative";
+  let y = ref 0. and w = ref 0. in
+  let lbs =
+    Array.map
+      (fun lb ->
+         let l = lb.ll_line in
+         let natural = l.ascent +. l.descent +. l.leading in
+         let l =
+           if natural >= minimum then l
+           else begin
+             let half = (minimum -. natural) /. 2. in
+             { l with ascent = l.ascent +. half; descent = l.descent +. half }
+           end
+         in
+         let natural = l.ascent +. l.descent +. l.leading in
+         let out =
+           { ll_line = l; ll_top = !y; ll_height = natural;
+             ll_baseline = !y +. l.ascent; ll_units = lb.ll_units }
+         in
+         if l.width > !w then w := l.width;
+         y := !y +. natural;
+         out)
+      layout.lay_lines
+  in
+  { layout with lay_lines = lbs; lay_width = !w; lay_height = !y }
+
 let layout ?(width = 0.) ?(rtl = false) ?breaks ?line_height f s =
   layout_of_lines ?breaks ~width ~rtl ?line_height f s (shape ~width ~rtl f s)
 
