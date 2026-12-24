@@ -23,7 +23,8 @@ The first enabled control (or autofocus target) receives focus. Tab,
 Shift+Tab and Up/Down traverse controls, Escape releases focus, Page Up/Down
 scroll, Enter/Space press or toggle. Editors consume text and bracketed
 paste, dispatch TextChanged, and submit on Enter (textarea inserts a
-newline unless configured otherwise). Left/Right, Home/End and deletion
+newline unless configured otherwise). Textarea tabs are preserved in the
+model and displayed as one space. Left/Right, Home/End and deletion
 use grapheme boundaries, not byte-sized steps. Ctrl+C exits. Pass
 `~on_key:(function Lui_tui.Ctrl 's' -> save (); true | _ -> false)` to
 override defaults. Return false to let the host process the key.

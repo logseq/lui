@@ -30,11 +30,11 @@ let todos () =
     equal "graphemes" "éx" (A.model app).draft;
     key Enter;
     equal "submit" "" (A.model app).draft;
-    List.iter key [Tab; Tab; Paste "a\r\nb"];
-    equal "textarea" "a\nb" (A.model app).notes;
+    List.iter key [Tab; Tab; Paste "a\tb\r\n"; Text "c"];
+    equal "textarea" "a\tb\nc" (A.model app).notes;
     List.iter key [Escape; Tab; Enter];
     equal "reactive row"
-      "Todos\nWhat needs to be done? [Add]\na\nb\n[x] éx [Undo] [Up] [Delete]\n0 remaining / 1 total"
+      "Todos\nWhat needs to be done? [Add]\na b\nc\n[x] éx [Undo] [Up] [Delete]\n0 remaining / 1 total"
       (snapshot t);
     List.iter key [Tab; Tab; Enter];
     Alcotest.(check int) "remove" 0 (List.length (A.model app).items));

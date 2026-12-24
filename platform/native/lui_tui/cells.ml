@@ -11,7 +11,7 @@ let clean ~multiline s =
       (match Uchar.to_int u with
        | 13 when next < String.length s && s.[next] = '\n' -> ()
        | 10 | 13 -> Buffer.add_char b (if multiline then '\n' else ' ')
-       | 9 -> Buffer.add_char b ' '
+       | 9 -> Buffer.add_char b (if multiline then '\t' else ' ')
        | n when n < 32 || (n >= 127 && n < 160) -> ()
        | _ -> Buffer.add_utf_8_uchar b u);
       loop next

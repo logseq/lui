@@ -63,7 +63,7 @@ let build store ~cols ~editor =
       end
     in
     let bytes = Cells.fold (fun i cluster ->
-      let glyph = if mask then "•" else cluster in
+      let glyph = if mask then "•" else if cluster = "\t" then " " else cluster in
       let w = Cells.width glyph in
       let glyph, w = if w > cols then "�", 1 else glyph, w in
       fit w;
