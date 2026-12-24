@@ -10,6 +10,34 @@ appearance. Existing calls compile unchanged. For example, an Align
 submenu can keep its `~text:"Align"` and omit any manually drawn arrow.
 No event or wire changes are required.
 
+### Native layout audit
+
+Native tests can call `Lui_layout.audit` after `sync`. Existing callers need
+no changes. Only the explicit call walks the layout. Pass the visible frame
+in device pixels, even when `content_extent` has grown to fit the children.
+
+```ocaml
+let check_layout store measure =
+  let layout = Lui_layout.create () in
+  let width = 800. and height = 600. in
+  Lui_layout.sync ~width ~height ~measure layout store;
+  Lui_layout.audit ~width ~height layout store
+  |> List.iter (function
+    | Lui_layout.Trapped_scroller { path; axis; content_extent; _ } ->
+      let ids = String.concat "/" (List.map string_of_int path) in
+      let direction = match axis with X -> "horizontal" | Y -> "vertical" in
+      failwith (Printf.sprintf "%s has %.0f px of trapped %s content"
+        ids content_extent direction)
+    | Lui_layout.Crowded_text { container; _ } ->
+      failwith (Printf.sprintf "Check text padding in node %d" container))
+```
+
+When a scroll viewport grows to the full size of its content, its scroll
+range drops to zero. Inspect `constraint_by` and `clip` to find the frame or
+ancestor that cuts off the content. Bound the viewport along the reported
+axis. `Crowded_text` flags a text content box that crosses a rounded corner.
+The check uses layout geometry and cannot determine which glyph pixels paint.
+
 ### Native minimum natural line height
 
 `Lui_text.with_minimum_natural_line_height`,
@@ -6890,3 +6918,40 @@ The wire property is `interactive-dismiss-disabled` and is admitted only on
 interactive dismissal behavior; applications that previously prevented close
 only in reducer logic can keep that logic as the authoritative state guard and
 use this property to suppress the native gesture itself.
+
+## Native input recording and replay
+
+Native tests can use `Lui_input.Input_tape` to record immutable frames and
+replay them against a fresh host. Existing `Lui_window.Input` constructors
+still work. They now share their types with `Lui_input`, so you can pass a
+recorded event directly to `Lui_window.Ui.handle`.
+
+```ocaml
+module Tape = Lui_input.Input_tape
+
+let trace =
+  Tape.empty
+  |> Tape.record ~at_ms:0. (Lui_input.Move (10., 10.))
+  |> Tape.record ~at_ms:0. (Lui_input.Wheel (0.5, -1.))
+  |> Tape.record ~at_ms:16.25 (Lui_input.Resize (800, 600))
+  |> Tape.wait ~ms:900.
+  |> Tape.encode
+
+let replay host ui dispatch =
+  Tape.replay (Tape.decode trace) ~frame:(fun ~now_ms inputs ->
+    Lui_host.tick host ~now:(now_ms /. 1000.);
+    Lui_window.Ui.tick_scrollbars ui ~now_ms;
+    List.iter dispatch inputs;
+    ignore (Lui_host.repaint host);
+    Lui_window.Ui.frame_done ui)
+```
+
+Supply your driver's dispatch function to apply actions such as
+`Resize_host`. Timestamps start at zero in milliseconds. Equal timestamps
+preserve input order within a frame. Each `wait` starts a new frame, even
+at zero duration. You can record inputs at that time or leave the frame
+empty. Replay visits only recorded frames and never sleeps.
+
+Use `encode` and `decode` to persist versioned compact JSON. Invalid
+timestamps, negative waits, clock overflow, positive waits too small to
+advance the clock, and unsupported trace versions raise `Invalid_argument`.

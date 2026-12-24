@@ -6134,9 +6134,60 @@ let test_nested_split_pointer_resize () =
     (resized 3 acts);
   Alcotest.(check (float 0.00001)) "nested resize leaves the outer split unchanged" 0.25 (split_fraction store 1)
 
+let test_input_tape () =
+  let module Tape = Lui_input.Input_tape in
+  let open Lui_input in
+  let host = host_stub () in
+  let store = Lui_host.store host in
+  let ops =
+    [ CreateNode (1, Root); CreateNode (2, Scroll); CreateNode (3, TextField);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+      SetProp (3, TextValue, StringValue "") ]
+  in
+  Alcotest.(check bool) "mount" true (Lui_host.apply_batch host { generation = 1; ops });
+  let ui = Ui.create () and rects = Rects.create () in
+  Layout.refresh store rects ~width:100 ~height:100 ~scale:1.
+    ~measure:Layout.default_measure;
+  Ui.set_scroll_cap ui 2 100.;
+  Ui.set_scroll_cap_x ui 2 100.;
+  let tape =
+    Tape.empty
+    |> Tape.record ~at_ms:0. (Button_down (10., 10., Left, 1, mods_none))
+    |> Tape.record ~at_ms:0. (Button_up (10., 10., Left, mods_none))
+    |> Tape.record ~at_ms:0. (Text_input "ab")
+    |> Tape.record ~at_ms:0.25 (Key_down (Backspace, mods_none, false))
+    |> Tape.record ~at_ms:0.25 (Move (10., 10.))
+    |> Tape.record ~at_ms:0.25 (Wheel (0.5, -1.))
+    |> Tape.record ~at_ms:0.25 (Resize (123, 87))
+    |> Tape.wait ~ms:900.
+  in
+  let frames = ref [] in
+  Tape.replay tape ~frame:(fun ~now_ms inputs ->
+    Lui_host.tick host ~now:(now_ms /. 1000.);
+    Ui.tick_scrollbars ui ~now_ms;
+    List.iter (fun input ->
+      Ui.handle ui store rects input
+      |> List.iter (function
+        | Resize_host (width, height) -> Lui_host.resize host ~width ~height ~scale:1.
+        | _ -> ())) inputs;
+    ignore (Lui_host.repaint host);
+    Ui.frame_done ui;
+    let scene = Lui_host.scene host in
+    let edit = Ui.focused ui, Ui.shadow ui in
+    let scroll = Ui.scroll_offset_x ui 2, Ui.scroll_offset ui 2, Ui.scrollbar_visible ui 2 in
+    frames := (now_ms, edit, (scroll, (scene.width, scene.height))) :: !frames);
+  let frame = Alcotest.(triple (float 0.) (pair int string)
+    (pair (triple (float 0.) (float 0.) bool) (pair int int))) in
+  Alcotest.(check (list frame)) "focus, edit, scroll, resize and idle timeout"
+    [ (0., (3, "ab"), ((0., 0., false), (100, 100)));
+      (0.25, (3, "a"), ((22., 44., true), (123, 87)));
+      (900.25, (3, "a"), ((22., 44., false), (123, 87))) ]
+    (List.rev !frames)
+
 let () =
   Alcotest.run "lui_window"
-    [ ("config",
+    [ ("tape", [ Alcotest.test_case "native frames" `Quick test_input_tape ]);
+      ("config",
         [ Alcotest.test_case "parse_args" `Quick test_parse_args;
           Alcotest.test_case "fold_wait_ms" `Quick test_fold_wait_ms ]);
       ( "input",

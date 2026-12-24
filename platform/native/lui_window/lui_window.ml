@@ -101,117 +101,12 @@ let fold_wait_ms ~ui_deadline_ms ~clock_delay_ms ~host_wants_frame ~now_ms =
   if host_wants_frame then Float.min wait 0. else wait
 
 module Input = struct
-  type key =
-    | Return
-    | Escape
-    | Backspace
-    | Delete
-    | Tab
-    | Space
-    | Arrow_left
-    | Arrow_right
-    | Arrow_up
-    | Arrow_down
-    | Home
-    | End
-    | Page_up
-    | Page_down
-    | Other of int
+  include Lui_input
 
-  type mouse_button =
-    | Left
-    | Middle
-    | Right
-    | Other of int
-
-  let button_to_int = function
-    | Left -> 0
-    | Middle -> 1
-    | Right -> 2
-    | Other n -> n
-
-  type mods = {
-    ctrl : bool;
-    shift : bool;
-    alt : bool;
-    meta : bool;
-  }
-
-  let mods_none = { ctrl = false; shift = false; alt = false; meta = false }
-
-  (* Same bitmask the web backend emits: 1 ctrl, 2 shift, 4 meta. The
-     secondary-button bit 8 is set by the detail builder on right
-     clicks, matching press_detail's modifiers field. *)
   let mods_to_int m =
     (if m.ctrl then 1 else 0)
     lor (if m.shift then 2 else 0)
     lor (if m.meta then 4 else 0)
-
-  type t =
-    | Move of float * float
-    | Button_down of float * float * mouse_button * int * mods
-    | Button_up of float * float * mouse_button * mods
-    | Text_input of string
-    | Text_editing of string * int * int
-    | Caret of rect
-    | Key_down of key * mods * bool
-    | Paste of string
-        (** clipboard text the driver hands to [Ui.handle] after a
-            [Paste_request] action — keeps clipboard I/O out of this
-            pure module *)
-    | Resize of int * int
-    | Wheel of float * float
-        (** dx dy — SDL convention: +y scrolls content up *)
-    | Wheel_mods of float * float * mods
-        (** wheel deltas with the modifier state at dispatch — Shift
-            turns the vertical delta horizontal *)
-    | Drop_file of string
-        (** OS file drop (SDL_DROPFILE). Lands at the last pointer
-            position — SDL drop events carry no coordinates. The
-            payload offered to matching drop targets is
-            ["file:" ^ path], so [data-drop-accept="file:"] selects
-            it. *)
-    | Drop_text of string
-        (** OS text drop (SDL_DROPTEXT); payload ["text:" ^ s]. *)
-    | Quit_input
-
-  (* SDL_Scancode integer constants, kept in this module (not the
-     driver) so the table is unit-testable without SDL linked. *)
-  let key_of_sdl_scancode = function
-    | 40 | 88 -> Return (* return, keypad-enter *)
-    | 41 -> Escape
-    | 42 -> Backspace
-    | 76 -> Delete
-    | 43 -> Tab
-    | 44 -> Space
-    | 74 -> Home
-    | 75 -> Page_up
-    | 77 -> End
-    | 78 -> Page_down
-    | 80 -> Arrow_left
-    | 79 -> Arrow_right
-    | 81 -> Arrow_down
-    | 82 -> Arrow_up
-    | n -> Other n
-
-  (* Inverse of the letter/digit half of the table above — used by
-     host-side typeahead and the accelerator table, which match on
-     characters rather than named keys. *)
-  let char_of_scancode ?(shift = false) = function
-    | n when n >= 4 && n <= 29 ->
-      let c = Char.chr (Char.code 'a' + n - 4) in
-      Some (if shift then Char.uppercase_ascii c else c)
-    | n when n >= 30 && n <= 38 ->
-      Some (Char.chr (Char.code '1' + n - 30))
-    | 39 -> Some '0'
-    | _ -> None
-
-  (* SDL_BUTTON_* integer constants: 1 left, 2 middle, 3 right. *)
-  let button_of_sdl = function
-    | 1 -> Left
-    | 2 -> Middle
-    | 3 -> Right
-    | n -> Other n
 
   (* Win32 virtual-key codes → the SDL-scancode numbering the rest of
      this module speaks. [Other] must mean the same thing on every
@@ -1199,32 +1094,8 @@ module Ui = struct
       ~reveal_below_sticky:t.reveal_below_sticky
       (senv t) store t.scroll id
 
-  (* The public [Input] vocabulary predates the machines' own event
-     types — identical shapes, so the boundary converts. *)
-  let conv_key : Input.key -> Lui_input.key = function
-    | Input.Return -> Lui_input.Return
-    | Input.Escape -> Lui_input.Escape
-    | Input.Backspace -> Lui_input.Backspace
-    | Input.Delete -> Lui_input.Delete
-    | Input.Tab -> Lui_input.Tab
-    | Input.Space -> Lui_input.Space
-    | Input.Arrow_left -> Lui_input.Arrow_left
-    | Input.Arrow_right -> Lui_input.Arrow_right
-    | Input.Arrow_up -> Lui_input.Arrow_up
-    | Input.Arrow_down -> Lui_input.Arrow_down
-    | Input.Home -> Lui_input.Home
-    | Input.End -> Lui_input.End
-    | Input.Page_up -> Lui_input.Page_up
-    | Input.Page_down -> Lui_input.Page_down
-    | Input.Other n -> Lui_input.Other n
-
-  let conv_mods (m : Input.mods) : Lui_input.mods =
-    { Lui_input.ctrl = m.Input.ctrl; shift = m.Input.shift;
-      alt = m.Input.alt; meta = m.Input.meta }
-
-
   let detail_of store id x y mods button =
-    Lui_query.detail_of store id x y (conv_mods mods) button
+    Lui_query.detail_of store id x y mods button
 
   (* Every focus move flows through here: the focus machine records
      it, the text session re-attaches to the node's prop (its live
@@ -1642,7 +1513,7 @@ module Ui = struct
                 (Lui_gesture.menu_items store scope)) ->
               let gesture, actions = Lui_gesture.menu_key store t.gesture
                 ~menu:scope ~rect_of:t.content_rect ~scale:t.scale
-                ~key:Lui_input.End ~mods:(conv_mods Input.mods_none) in
+                ~key:Lui_input.End ~mods:Input.mods_none in
               t.gesture <- gesture;run actions
           | _ -> ());
          if scope <> 0 then t.pending_picker <- None;
@@ -2011,7 +1882,7 @@ module Ui = struct
              t.drag <- Lui_drag.arm store t.drag ~path;
              let p, m =
                Lui_pointer.down store t.pointer ~path ~x ~y
-                 ~button:Lui_input.Left ~clicks ~mods:(conv_mods mods)
+                 ~button:Lui_input.Left ~clicks ~mods
              in
              t.pointer <- p;
              (* list context: the innermost scrollable ancestor with
@@ -2032,7 +1903,7 @@ module Ui = struct
              let path = List.filter (Lui_overlay.in_modal_scope store modal) path in
              let p, m =
                Lui_pointer.down store t.pointer ~path ~x ~y
-                 ~button:Lui_input.Right ~clicks ~mods:(conv_mods mods)
+                 ~button:Lui_input.Right ~clicks ~mods
              in
              t.pointer <- p;
              run m
@@ -2066,7 +1937,7 @@ module Ui = struct
           t.drag <- Lui_drag.clear_arm t.drag;
           let p, up_acts =
             Lui_pointer.up store t.pointer ~x ~y
-              ~button:Lui_input.Left ~mods:(conv_mods mods)
+              ~button:Lui_input.Left ~mods
           in
           t.pointer <- p;
           emit_all (perform_all t store up_acts);
@@ -2113,7 +1984,7 @@ module Ui = struct
               run m);
              emit_all
                (perform_all t store
-                  (Lui_query.primary_press ~mods:(conv_mods mods) store n));
+                  (Lui_query.primary_press ~mods store n));
              (* a toggle-only container owns the click even when a
                 kind-pressable child was the deepest target — the
                 container bubbles up *)
@@ -2237,7 +2108,7 @@ module Ui = struct
             let g,m = Lui_gesture.menu_key store t.gesture
               ~menu
               ~rect_of:(visible_rect t store) ~scale:t.scale
-              ~key:(conv_key key) ~mods:(conv_mods mods) in
+              ~key ~mods in
             t.gesture <- g;
             run m;
             emit_all (sync_menu_focus t store ~kbd:true))
@@ -2416,7 +2287,7 @@ module Ui = struct
             if Lui_text_input.editable store (focused t) then begin
               let s', m =
                 Lui_text_input.key (hooks t) store rects t.session
-                  ~k:(conv_key key) ~mods:(conv_mods mods) ~prim
+                  ~k:key ~mods ~prim
                   ~cocoa:t.cocoa_text_keys
               in
               if List.exists
@@ -2439,7 +2310,7 @@ module Ui = struct
               let g', m =
                 Lui_gesture.control_key store t.gesture
                   ~node
-                  ~key:(conv_key key) ~mods:(conv_mods mods)
+                  ~key ~mods
               in
               t.gesture <- g';
               if m <> [] then begin
@@ -2457,8 +2328,8 @@ module Ui = struct
               in
               let g', m =
                 Lui_gesture.list_key store t.gesture ~scope
-                  ~content_rect:t.content_rect ~key:(conv_key key)
-                  ~mods:(conv_mods mods)
+                  ~content_rect:t.content_rect ~key
+                  ~mods
               in
               t.gesture <- g';
               if focused_list && g'.hl <> 0 && g'.hl <> focused t then begin
@@ -2481,7 +2352,7 @@ module Ui = struct
        let path = wheel_hit t ?spatial store rects in
        let s', m =
          Lui_scroll.wheel (senv t) store t.scroll ~path
-           ~scale:t.scale ~dx ~dy ~mods:(conv_mods mods)
+           ~scale:t.scale ~dx ~dy ~mods
        in
        set_scroll t s';
        run m
