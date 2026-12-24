@@ -12,6 +12,7 @@ let decode () =
   Alcotest.(check bool) "fragmented keys" true
     (keys = [Text "中"; Backtab; Up; Delete; Ctrl 'c'; Paste "a\r\n\027[A\003"]);
   Alcotest.(check bool) "escape" true (Decoder.timeout d = [Escape]);
+  Alcotest.(check bool) "interrupted CSI" true (feed "\027[1;\003" = [Ctrl 'c']);
   Alcotest.(check bool) "bad UTF-8" true (feed "\240a" = [Text "�"; Text "a"])
 
 let with_app t app f =
@@ -73,6 +74,44 @@ let patches () =
   assert (apply 3 [SetProp (2, Visible, BoolValue false)]);
   equal "hidden" "" (snapshot t)
 
+let navigation () =
+  let t = create ~cols:20 ~rows:2 () in
+  let view _ _ send =
+    let open Lui_elements in
+    column [
+      button ~text:"First" ~on_press:(press send "first") [];
+      button ~text:"Second" ~autofocus:true ~on_press:(press send "second")
+        ~on_navigate:(function
+          | Lui_event_payloads.Key k -> ignore (send k.key)
+          | _ -> assert false) [];
+      button ~text:"Third" ~on_press:(press send "third") [];
+    ] in
+  let app = A.create (backend t) "" (fun _ s -> s) view in
+  with_app t app (fun key ->
+    key Enter;
+    equal "autofocus" "second" (A.model app);
+    key Down;
+    equal "navigation callback" "ArrowDown" (A.model app);
+    key Escape; key Tab; key Enter;
+    equal "resume tab order" "third" (A.model app);
+    resize t ~cols:12 ~rows:1;
+    equal "focus retained" "[Third]" (snapshot t);
+    key Tab; key Enter;
+    equal "wrap" "first" (A.model app))
+
+let static_view () =
+  let t = create ~cols:4 ~rows:2 () in
+  let view _ _ _ = Lui_elements.text ~value:"ab中é👩‍💻!\nend" [] in
+  let app = A.create (backend t) () (fun () () -> ()) view in
+  with_app t app (fun key ->
+    equal "full cells" "ab中\né👩‍💻!" (snapshot t);
+    key Page_down;
+    equal "scroll" "é👩‍💻!\nend" (snapshot t);
+    key Up;
+    equal "back" "ab中\né👩‍💻!" (snapshot t);
+    resize t ~cols:1 ~rows:3;
+    equal "one column" "a\nb\n�" (snapshot t))
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "lui.tui" ["host", [
@@ -80,4 +119,6 @@ let () =
     case "todos" todos;
     case "focus and editing" controls;
     case "patches and resize" patches;
+    case "navigation callbacks and focus" navigation;
+    case "cell wrapping and scrolling" static_view;
   ]]

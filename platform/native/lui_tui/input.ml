@@ -44,8 +44,11 @@ module Decoder = struct
             emit (Paste (finish ()))
           end else t.state <- Pasting n
       | Sequence ->
-          if Buffer.length t.buf < 32 then Buffer.add_char t.buf c;
-          if c >= '@' && c <= '~' then sequence ()
+          if c < ' ' then (ignore (finish ()); byte c)
+          else begin
+            if Buffer.length t.buf < 32 then Buffer.add_char t.buf c;
+            if c >= '@' && c <= '~' then sequence ()
+          end
       | Esc ->
           if c = '[' || c = 'O' then t.state <- Sequence
           else (t.state <- Plain; emit Escape; byte c)

@@ -9,6 +9,7 @@ type t = {
   mutable rows : int;
   mutable layout : Layout.t option;
   mutable focus : int option;
+  mutable autofocus : int option;
   mutable last : int option;
   mutable editor : (int * int) option;
   mutable top : int;
@@ -21,7 +22,7 @@ let check cols rows =
 
 let create ~cols ~rows () =
   check cols rows;
-  {store = S.create (); cols; rows; layout = None; focus = None; last = None;
+  {store = S.create (); cols; rows; layout = None; focus = None; autofocus = None; last = None;
    editor = None; top = 0; dirty = true; stopped = false}
 
 let invalidate t = t.layout <- None; t.dirty <- true
@@ -78,7 +79,10 @@ let layout t =
       let build () = Layout.build t.store ~cols:t.cols ~editor:t.editor in
       let before = t.editor in
       let view = build () in
+      let requested = view.autofocus <> None && view.autofocus <> t.autofocus in
+      t.autofocus <- view.autofocus;
       (match active view t.focus with
+       | _ when requested -> set_focus t (active view view.autofocus)
        | None when t.focus <> None || t.last = None || lookup view t.last = None ->
            let target = match active view view.autofocus with
              | Some _ as found -> found
@@ -88,7 +92,7 @@ let layout t =
        | Some {action = Edit; id; _} ->
            let text = Layout.value t.store id in
            let offset = match t.editor with
-             | Some (old, i) when old = id && i = 0 -> 0
+             | Some (old, 0) when old = id -> 0
              | Some (old, i) when old = id -> Cells.boundary text (i - 1) ~forward:true
              | _ -> String.length text in
            t.editor <- Some (id, offset)
@@ -115,12 +119,16 @@ let frame t =
     if row >= Array.length view.lines then ""
     else
       let line = view.lines.(row) in
-      let style = match focus with
-        | Some item when item.row = row && item.action <> Edit -> "\027[7m"
-        | _ when line.selected -> "\027[7m"
-        | _ when line.strong -> "\027[1m"
-        | _ -> "" in
-      if style = "" then line.text else style ^ line.text ^ "\027[0m")
+      let text = line.text in
+      match focus with
+      | Some item when item.row = row && item.action <> Edit ->
+          let first = item.first_byte and len = String.length text in
+          let last = Option.value ~default:len item.last_byte in
+          String.sub text 0 first ^ "\027[7m" ^ String.sub text first (last - first)
+          ^ "\027[0m" ^ String.sub text last (len - last)
+      | _ when line.selected -> "\027[7m" ^ text ^ "\027[0m"
+      | _ when line.strong -> "\027[1m" ^ text ^ "\027[0m"
+      | _ -> text)
   in
   let cursor = match view.caret, focus with
     | Some _ as c, _ -> c

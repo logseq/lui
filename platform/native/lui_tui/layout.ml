@@ -2,7 +2,14 @@ open Lui_protocol
 module S = Lui_store
 
 type action = Edit | Activate | Toggle_value | Toggle_detail | Navigate
-type target = { id : int; action : action; row : int; col : int }
+type target = {
+  id : int;
+  action : action;
+  row : int;
+  col : int;
+  first_byte : int;
+  mutable last_byte : int option;
+}
 type line = { text : string; strong : bool; selected : bool }
 type t = {
   lines : line array;
@@ -48,9 +55,9 @@ let build store ~cols ~editor =
   in
   let break () = if Buffer.length buf > 0 then newline () in
   let fit w = if !x + w > cols then newline () in
-  let write ?(bold=false) ?(marked=false) ?(mask=false) ?cursor s =
+  let write_clusters ~bold ~marked ~mask ~cursor s =
     let mark i =
-      if cursor = Some i then begin
+      if cursor = i then begin
         fit 1;
         caret := Some (Dynarray.length lines, !x)
       end
@@ -71,6 +78,18 @@ let build store ~cols ~editor =
       i + String.length cluster) 0 s in
     mark bytes
   in
+  let write ?(bold=false) ?(marked=false) ?(mask=false) ?cursor s =
+    (* Most labels fit on the current line. Avoid per-cell segmentation
+       only when each byte is known to occupy exactly one cell. *)
+    if not mask && cursor = None && String.length s <= cols - !x &&
+       String.for_all (fun c -> c >= ' ' && c <= '~') s then begin
+      strong := !strong || bold;
+      selected := !selected || marked;
+      Buffer.add_string buf s;
+      x := !x + String.length s
+    end else
+      write_clusters ~bold ~marked ~mask ~cursor:(Option.value ~default:(-1) cursor) s
+  in
   let rec visit ~inline ~disabled id =
     let get = prop store id and has = flag store id and str = string store id in
     if get Visible <> Some (BoolValue false) && str DisplayValue <> "none" then begin
@@ -79,17 +98,17 @@ let build store ~cols ~editor =
       let target = if disabled then None else Option.bind kind (action store id) in
       if not inline then break ()
       else if !x > 0 then (if !x + 1 >= cols then newline () else write " ");
-      Option.iter (fun action ->
+      let span = Option.map (fun action ->
         if has Autofocus then autofocus := Some id;
         Hashtbl.add index id (Dynarray.length targets);
-        Dynarray.add_last targets {id; action; row = Dynarray.length lines; col = !x})
-        target;
+        let item = {id; action; row = Dynarray.length lines; col = !x;
+                    first_byte = Buffer.length buf; last_byte = None} in
+        Dynarray.add_last targets item;
+        item) target in
       let marked = has Selected in
       let label () =
-        let first = function
-          | [] -> ""
-          | props -> Option.value ~default:"" (List.find_map (fun p ->
-              match str p with "" -> None | s -> Some s) props)
+        let first props = Option.value ~default:"" (List.find_map (fun p ->
+          match str p with "" -> None | s -> Some s) props)
         in
         let s = first [TextValue; TitleValue; AltValue] in
         if s = "" && S.child_count store id = 0
@@ -120,6 +139,9 @@ let build store ~cols ~editor =
            write ~bold:(kind = Some Heading) ~marked (Cells.clean ~multiline:true (label ())));
       List.iter (visit ~inline:horizontal ~disabled) (S.child_ids store id);
       if kind = Some Button then write "]";
+      Option.iter (fun item ->
+        if item.row = Dynarray.length lines then item.last_byte <- Some (Buffer.length buf))
+        span;
       if not inline then break ()
     end
   in
