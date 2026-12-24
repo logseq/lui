@@ -247,6 +247,40 @@ val fit_child_hidden : t -> int -> bool
 
 val take_rect_changes : t -> (int, unit) Hashtbl.t
 
+type audit_axis = X | Y
+type audit_constraint = Frame | Ancestor of int
+
+type audit_issue =
+  | Trapped_scroller of {
+      path : int list;
+      axis : audit_axis;
+      constraint_by : audit_constraint;
+      clip : Lui_scene.rect;
+      viewport : Lui_scene.rect;
+      content_extent : float;
+    }
+  | Crowded_text of {
+      path : int list;
+      container : int;
+      bounds : Lui_scene.rect;
+      radius : float;
+      text_box : Lui_scene.rect;
+    }
+
+(** Inspect the current layout and matching store against the visible frame.
+    Paths run from the store root to the affected node. All distances are
+    in device pixels at zero scroll offset.
+
+    [Trapped_scroller] reports a zero-range axis where content extends
+    beyond the right or bottom edge of [clip] even after accounting for
+    the available travel of enclosing scrollable ancestors.
+    Virtual lists use their full vertical extent and visit mounted rows.
+
+    [Crowded_text] reports a nonempty text content box inside the bounds
+    but outside the nearest explicit uniform corner arc within the same
+    scroll surface. It estimates crowding without measuring glyph ink. *)
+val audit : width:float -> height:float -> t -> Lui_store.t -> audit_issue list
+
 (** [run ?scale store ~measure ~width ~height] is the one-shot hook for
     [Lui_host]: mirror + layout + the placement function. The
     [~measure] here is the id-keyed host form; the mirror picks the

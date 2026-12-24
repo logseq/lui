@@ -45,7 +45,7 @@ val fold_wait_ms :
     these; [Ui.handle] maps them to LUI protocol events. Coordinates
     are in logical (window) pixels. *)
 module Input : sig
-  type key =
+  type key = Lui_input.key =
     | Return
     | Escape
     | Backspace
@@ -62,13 +62,13 @@ module Input : sig
     | Page_down
     | Other of int  (** SDL scancode for keys without special handling. *)
 
-  type mouse_button =
+  type mouse_button = Lui_input.mouse_button =
     | Left
     | Middle
     | Right
     | Other of int
 
-  type mods = {
+  type mods = Lui_input.mods = {
     ctrl : bool;
     shift : bool;
     alt : bool;
@@ -84,7 +84,7 @@ module Input : sig
       button bit (8) is added by the event builder when applicable. *)
   val mods_to_int : mods -> int
 
-  type t =
+  type t = Lui_input.t =
     | Move of float * float
     | Button_down of float * float * mouse_button * int * mods
         (** x y button click-count mods *)
