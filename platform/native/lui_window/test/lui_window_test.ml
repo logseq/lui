@@ -5337,7 +5337,20 @@ let test_submenu_keyboard_highlight () =
   ignore (Assembly.handle asm (key Input.End));
   ignore (Assembly.repaint asm);
   Alcotest.(check bool) "keyboard highlights Copy" true (highlighted 6);
-  Alcotest.(check bool) "keyboard clears Align under the pointer" false (highlighted 3)
+  Alcotest.(check bool) "keyboard clears Align under the pointer" false (highlighted 3);
+  let copy = Rects.get (Assembly.rects asm) 6 in
+  ignore (Assembly.handle asm (Input.Move (copy.x +. 8., copy.y +. 8.)));
+  let press keycode =
+    ignore (Assembly.handle asm (key keycode));
+    ignore (Assembly.store_changed asm);
+    ignore (Assembly.repaint asm) in
+  press Input.Home;
+  press Input.Arrow_right;
+  Alcotest.(check int) "Align is open" 4 (Ui.open_menu ui);
+  Alcotest.(check bool) "Copy stays inactive while Align is open" false (highlighted 6);
+  press Input.Arrow_left;
+  Alcotest.(check bool) "closing restores only Align" true
+    (highlighted 3 && not (highlighted 6))
 
 let test_submenu_keyboard_and_typeahead () =
   let store = store_of [
