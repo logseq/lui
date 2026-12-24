@@ -1836,6 +1836,17 @@ let test_submenu_row () =
   apply t [SetProp (2, TextValue, StringValue "")];
   check (list (float 0.01)) "icon-only trigger stays centered" [41.] (glyphs ())
 
+let test_menu_popover_trigger () =
+  let t = store () in
+  apply t
+    [ Lui_protocol.CreateNode (1, Popover);
+      CreateNode (2, MenuTrigger);
+      SetProp (2, TextValue, StringValue "Group by");
+      InsertChild (1, 2, 0) ];
+  check bool "a plain popover retains its button" false (Lui_paint.menu_row t 2);
+  apply t [SetProp (1, RoleValue, StringValue "menu")];
+  check bool "a menu popover uses a submenu row" true (Lui_paint.menu_row t 2)
+
 let test_menu_trigger_icon_opacity () =
   let t = store () in
   apply t
@@ -2371,6 +2382,7 @@ let () =
          test_case "hover foreground inheritance" `Quick test_hover_foreground;
          test_case "precedence" `Quick test_state_precedence;
          test_case "submenu row" `Quick test_submenu_row;
+         test_case "menu popover trigger" `Quick test_menu_popover_trigger;
          test_case "menu trigger icon opacity" `Quick test_menu_trigger_icon_opacity;
          test_case "selected+hover" `Quick test_selected_shadow;
          test_case "disabled opacity" `Quick test_disabled_opacity ]);

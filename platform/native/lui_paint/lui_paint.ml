@@ -1567,6 +1567,7 @@ let submenu_trigger store id =
      | Some parent ->
          (match Lui_store.kind store parent with
           | "dropdown-menu" | "context-menu" -> true
+          | "popover" -> pstr store parent "role" = Some "menu"
           | _ -> false)
      | None -> false
 
