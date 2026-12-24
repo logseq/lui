@@ -218,7 +218,10 @@ let handle t app key =
         | Choose -> send (P.Change id)
         | Activate -> send (P.Press id)
         | Toggle_value | Toggle_detail ->
-            let property = if S.kind t.store id = "toggle-button" then P.Selected else P.Checked in
+            let property = match S.kind t.store id with
+              | "toggle-button" | "accordion" | "drawer" -> P.Selected
+              | "list-item" -> P.Expanded
+              | _ -> P.Checked in
             let checked = not (Layout.flag t.store id property) in
             S.apply_op t.store (SetProp (id, property, BoolValue checked));
             invalidate t;

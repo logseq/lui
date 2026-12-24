@@ -138,6 +138,23 @@ let radio_change () =
     key (Text " ");
     Alcotest.(check bool) "choose" true (A.model app))
 
+let disclosures () =
+  let t = create ~cols:32 ~rows:5 () in
+  let view _ _ send =
+    let open Lui_elements in
+    column [
+      accordion ~title:"Details" ~selected:true ~on_toggle:(fun b -> ignore (send b))
+        [text ~value:"Inside" []];
+      tree ~label:"Files" [tree_list_item ~role:`treeitem ~tree_level:1 ~text:"Documents" ~expanded:true
+        ~on_toggle:(fun b -> ignore (send b)) []];
+    ] in
+  let app = A.create (backend t) [] (fun events b -> b :: events) view in
+  with_app t app (fun key ->
+    key Enter;
+    equal "collapsed" "Details\nDocuments" (snapshot t);
+    key Tab; key Enter;
+    Alcotest.(check (list bool)) "close both" [false; false] (A.model app))
+
 let clipping () =
   equal "no budget" "" (clip ~cols:0 "abc");
   equal "wide first" "" (clip ~cols:1 "中a");
@@ -158,5 +175,6 @@ let () =
     case "cell wrapping and scrolling" static_view;
     case "combobox_input" combobox_input;
     case "radio_change" radio_change;
+    case "disclosures" disclosures;
     case "single-line clipping" clipping;
   ]]

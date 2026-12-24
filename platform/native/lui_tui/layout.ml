@@ -140,7 +140,8 @@ let build store ~cols ~editor =
             | Some Button -> write "["
             | _ -> ());
            write ~bold:(kind = Some Heading) ~marked (Cells.clean ~multiline:true (label ())));
-      List.iter (visit ~inline:horizontal ~disabled) (S.child_ids store id);
+      if kind <> Some Accordion || marked then
+        List.iter (visit ~inline:horizontal ~disabled) (S.child_ids store id);
       if kind = Some Button then write "]";
       Option.iter (fun item ->
         if item.row = Dynarray.length lines then item.last_byte <- Some (Buffer.length buf))
