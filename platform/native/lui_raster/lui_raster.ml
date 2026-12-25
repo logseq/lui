@@ -1590,14 +1590,25 @@ let draw_ops d dst s ops fxs glyphs area bounds from to_ px b workers =
         renderer_render d.rs.(member) dst s ops fxs glyphs band bounds from to_ px b)
   end
 
+type scene_arrays = {
+  sa_ops : op array;
+  sa_effects : effect_op array;
+  sa_glyphs : glyph array;
+}
+
+let arrays_of_scene s =
+  { sa_ops = Array.of_list s.ops;
+    sa_effects = Array.of_list s.effects;
+    sa_glyphs = Array.of_list s.glyphs }
+
 (* The pixels of s within area: the operations up to each effect drawn
    first, then its backdrop read (an effect reading one sees pixels the
    other bands' operations drew), then the effect and the operations up
    to the next. *)
-let draw d dst s area bounds workers =
-  let ops = Array.of_list s.ops in
-  let fxs = Array.of_list s.effects in
-  let glyphs = Array.of_list s.glyphs in
+let draw_arrays d dst s arrays area bounds workers =
+  let ops = arrays.sa_ops in
+  let fxs = arrays.sa_effects in
+  let glyphs = arrays.sa_glyphs in
   let area = irect_intersect area (irect 0 0 dst.Image.w dst.Image.h) in
   let from = ref 0 and px = ref None and b = ref None in
   for i = 0 to Array.length ops - 1 do
@@ -1619,6 +1630,9 @@ let draw d dst s area bounds workers =
     | _ -> ()
   done;
   draw_ops d dst s ops fxs glyphs area bounds !from (Array.length ops) !px !b workers
+
+let draw d dst s area bounds workers =
+  draw_arrays d dst s (arrays_of_scene s) area bounds workers
 
 (* ---------- op bounds ---------- *)
 
@@ -1929,6 +1943,27 @@ let remember d s ops glyphs effects =
   d.mask_mark <- mark_set s.mask_atlas;
   d.color_mark <- mark_set s.color_atlas
 
+let damage_update_arrays d s arrays =
+  (* Bounds, comparison, and drawing use one snapshot of this frame.
+     Effect parameters remain copied when remembered because they are mutable. *)
+  let ops = arrays.sa_ops and glyphs = arrays.sa_glyphs in
+  let effects = arrays.sa_effects in
+  let partial =
+    if d.valid && s.width = d.dw && s.height = d.dh && s.clear = d.dclear then
+      diff d s ops glyphs effects
+    else None
+  in
+  let whole = match partial with
+    | Some partial -> not partial
+    | None ->
+      d.next <- op_bounds_arrays ~prefix:0 ~previous:[||] s ops glyphs;
+      true
+  in
+  d.is_whole <- whole;
+  if whole then d.damage <- [ irect 0 0 s.width s.height ];
+  remember d s ops glyphs effects;
+  d.damage
+
 module Damage = struct
   type t = damage
 
@@ -1947,31 +1982,10 @@ module Damage = struct
 
   (* s against the last scene: the rectangles of it that changed, a
      full-size one when it must be drawn whole. *)
-  let update d s =
-    (* Bounds, comparison, and drawing use one snapshot of this frame.
-       Effect parameters remain copied when remembered because they are mutable. *)
-    let ops = Array.of_list s.ops and glyphs = Array.of_list s.glyphs in
-    let effects = Array.of_list s.effects in
-    let partial =
-      if d.valid && s.width = d.dw && s.height = d.dh && s.clear = d.dclear then
-        diff d s ops glyphs effects
-      else None
-    in
-    let whole = match partial with
-      | Some partial -> not partial
-      | None ->
-        d.next <- op_bounds_arrays ~prefix:0 ~previous:[||] s ops glyphs;
-        true
-    in
-    d.is_whole <- whole;
-    if whole then d.damage <- [ irect 0 0 s.width s.height ];
-    remember d s ops glyphs effects;
-    d.damage
+  let update d s = damage_update_arrays d s (arrays_of_scene s)
 end
 
 (* ---------- the public entry points ---------- *)
-
-let draw_into ?workers drawer img s area bounds = draw drawer img s area bounds workers
 
 (* The whole scene, into a fresh image. *)
 let render ?workers ~scene () =
@@ -2011,9 +2025,13 @@ module Renderer = struct
 
   (* Draw s, and return the rectangles of the image it changed. *)
   let render ?workers t s =
-    let damage = Damage.update t.dmg s in
+    let arrays = arrays_of_scene s in
+    let damage = damage_update_arrays t.dmg s arrays in
     if t.image.w <> s.width || t.image.h <> s.height then Image.resize t.image ~w:s.width ~h:s.height;
-    List.iter (fun dr -> draw_into ?workers t.drawer t.image s dr (Damage.bounds t.dmg)) damage;
+    List.iter
+      (fun dr ->
+         draw_arrays t.drawer t.image s arrays dr (Damage.bounds t.dmg) workers)
+      damage;
     damage
 end
 

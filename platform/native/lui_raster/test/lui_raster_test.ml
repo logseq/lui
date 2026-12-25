@@ -1307,6 +1307,30 @@ let test_clipped_inset_allocation () =
   Alcotest.(check bool) "Clipped inset coverage stays below 1 MB per frame" true
     (allocated <= 1_000_000.)
 
+let test_renderer_snapshot_allocation () =
+  let body = List.init 1000 (fun i ->
+    ifill (rect (float (i mod 40) *. 10.) (float (i / 40) *. 20.) 8. 16.) black) in
+  let mask, color_atlas = atlases () in
+  let scenes = Array.init 31 (fun n ->
+    scene ~w:512 ~h:640 ~mask ~color_atlas
+      (iclip (rect 0. 0. 512. 640.) :: body @
+        [ifill (rect 450. 8. 20. 16.) (color n 0 0 255); Pop_clip])) in
+  let renderer = Lui_raster.Renderer.create () in
+  ignore (Lui_raster.Renderer.render ~workers:1 renderer scenes.(0));
+  ignore (Lui_raster.Renderer.render ~workers:1 renderer scenes.(1));
+  Gc.full_major ();
+  let before = Gc.allocated_bytes () in
+  for frame = 1 to 100 do
+    ignore
+      (Lui_raster.Renderer.render ~workers:1 renderer
+         scenes.(frame mod Array.length scenes))
+  done;
+  let allocated = (Gc.allocated_bytes () -. before) /. 100. in
+  Printf.printf "Retained renderer snapshot allocated %.0f bytes/frame
+%!" allocated;
+  Alcotest.(check bool) "Damage and drawing share one scene snapshot" true
+    (allocated < 30_000.)
+
 let () =
   Alcotest.run "lui_raster"
     [ ( "goldens", [ Alcotest.test_case "reference scenes" `Slow test_golden ] );
@@ -1336,6 +1360,7 @@ let () =
           Alcotest.test_case "damage bands" `Slow test_damage_bands;
           Alcotest.test_case "glyph allocation" `Quick test_glyph_damage_allocation;
           Alcotest.test_case "prefix bounds allocation" `Quick test_prefix_bounds_allocation;
+          Alcotest.test_case "renderer snapshot allocation" `Quick test_renderer_snapshot_allocation;
           Alcotest.test_case "prefix bounds pixels" `Quick test_prefix_bounds_pixels;
           Alcotest.test_case "mutable scene snapshots" `Quick test_mutable_scene_snapshots;
           Alcotest.test_case "glyph bounds" `Quick test_glyph_damage_bounds;
