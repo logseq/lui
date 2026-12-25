@@ -399,6 +399,41 @@ let test_popup_motion_buffers () =
   check bool "exit releases glyph buffers" true (env.kept.glyphs = []);
   check bool "all popup motion is settled" false (Lui_retained.animating env.rt)
 
+let test_popup_motion_glyph_allocation () =
+  let env = env () in
+  apply env.store
+    [
+      CreateNode (1, Column);
+      CreateNode (60, Dialog);
+      InsertChild (1, 60, 0);
+      CreateNode (61, Text);
+      SetProp (61, TextValue, StringValue (String.make 2000 'x'));
+      InsertChild (60, 61, 0);
+    ];
+  let paint now =
+    ignore (Lui_retained.tick env.rt ~now);
+    Lui_layout.sync ~scale:1. ~measure ~width:200. ~height:200. env.eng
+      env.store;
+    let moved = Lui_layout.take_rect_changes env.eng in
+    let h = { (hooks env) with layout = Lui_layout.layout_hook env.eng } in
+    env.cur := env.kept;
+    Lui_retained.paint_retained env.rt h env.store env.kept ~moved ~width:200
+      ~height:200 ~scale:1. ~clear:(color 0 0 0 0) ()
+  in
+  paint 0.;
+  paint 0.075;
+  if List.length env.kept.glyphs < 1500 then
+    fail "test fixture did not materialize enough surface glyphs";
+  Gc.full_major ();
+  let rounds = 5 in
+  let before = Gc.allocated_bytes () in
+  for i = 1 to rounds do
+    paint (0.080 +. (float_of_int i *. 0.001))
+  done;
+  let allocated = (Gc.allocated_bytes () -. before) /. float_of_int rounds in
+  Printf.printf "Animated surface frame allocated %.0f bytes/frame\n%!" allocated;
+  check bool "animated surface copies each glyph once" true (allocated < 500_000.)
+
 let test_state_hint () =
   let env = env () in
   build_rows env 5;
@@ -935,6 +970,7 @@ let () =
           test_case "popup deferred" `Quick test_popup_deferred;
           test_case "popup surface extraction and fallback" `Quick test_popup_presenter;
           test_case "popup motion buffers" `Quick test_popup_motion_buffers;
+          test_case "popup motion glyph allocation" `Quick test_popup_motion_glyph_allocation;
           test_case "state hint" `Quick test_state_hint;
           test_case "drop subtree" `Quick test_drop_subtree;
           test_case "reparent before owner drop" `Quick

@@ -1339,14 +1339,15 @@ let emit_surface scene m viewport motion alpha zoom_progress =
         glyphs =
           Array.map
             (fun g ->
-              let copy = Lui_scene.copy_glyph g in
-              { copy with
+              {
+                g with
                 gbox = {
                   gx = point_x g.gbox.gx;
                   gy = point_y g.gbox.gy;
                   gw = g.gbox.gw *. zoom;
                   gh = g.gbox.gh *. zoom;
-                } })
+                };
+              })
             snapshot.glyphs;
       }
   in
