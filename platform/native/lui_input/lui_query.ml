@@ -268,7 +268,49 @@ let data_attrs store id =
   | _ -> []
 
 let data_attr store id name =
-  List.assoc_opt name (data_attrs store id)
+  match Lui_store.prop store id "data-attrs" with
+  | Some (StringValue payload) when payload <> "" ->
+      (* Hit testing asks for individual data attributes while walking large
+         trees.  Scan the packed representation directly: decoding every
+         attribute pair first allocates several strings per node even when
+         the requested key is absent.  Keep [data_attrs_decode] semantics:
+         one malformed record invalidates the whole payload. *)
+      let payload_len = String.length payload in
+      let name_len = String.length name in
+      let name_matches start stop =
+        if stop - start <> name_len then false
+        else
+          let rec loop i =
+            i = name_len
+            || (String.unsafe_get payload (start + i) = String.unsafe_get name i
+                && loop (i + 1))
+          in
+          loop 0
+      in
+      let finish record_start sep_pos record_end matched =
+        if sep_pos < 0 then raise_notrace Exit
+        else if Option.is_none matched && name_matches record_start sep_pos then
+          Some
+            (String.sub payload (sep_pos + 1)
+               (record_end - sep_pos - 1))
+        else matched
+      in
+      (try
+         let rec scan i record_start sep_pos matched =
+           if i = payload_len then finish record_start sep_pos payload_len matched
+           else
+             match String.unsafe_get payload i with
+             | '\x1f' ->
+                 if sep_pos >= 0 then raise_notrace Exit
+                 else scan (i + 1) record_start i matched
+             | '\x1e' ->
+                 let matched = finish record_start sep_pos i matched in
+                 scan (i + 1) (i + 1) (-1) matched
+             | _ -> scan (i + 1) record_start sep_pos matched
+         in
+         scan 0 0 (-1) None
+       with Exit -> None)
+  | _ -> None
 
 (* A text node opts into host-side selection via the wire
    "user-select" prop, or — on vocabularies that lack it — the
