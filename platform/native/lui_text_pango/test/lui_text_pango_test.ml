@@ -167,6 +167,19 @@ let test_measure_matches () =
   let sum = Array.fold_left (fun a g -> a +. g.advance) 0. gs in
   checkf ~msg:"w vs advances" ~eps:2.5 w sum
 
+let test_measure_allocation () =
+  let s = String.make 20_000 'A' in
+  ignore (measure sys s);
+  Gc.full_major ();
+  let rounds = 10 in
+  let before = Gc.allocated_bytes () in
+  for _ = 1 to rounds do ignore (measure sys s) done;
+  let allocated = (Gc.allocated_bytes () -. before) /. float rounds in
+  Printf.printf "Long-text measure allocated %.0f bytes/call
+%!" allocated;
+  Alcotest.(check bool) "measurement does not marshal every glyph" true
+    (allocated <= 4096.)
+
 let test_newlines () =
   let lines = shape sys "ab\ncd" in
   Alcotest.(check int) "two lines" 2 (Array.length lines);
@@ -1003,6 +1016,7 @@ let () =
         [ test_case "ascii" `Quick test_shape_ascii;
           test_case "wrap" `Quick test_shape_wrap;
           test_case "measure" `Quick test_measure_matches;
+          test_case "measure allocation" `Quick test_measure_allocation;
           test_case "newlines" `Quick test_newlines;
           test_case "cjk fallback" `Quick test_cjk;
           test_case "cjk space" `Quick test_cjk_space;
