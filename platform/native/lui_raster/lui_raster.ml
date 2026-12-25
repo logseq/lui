@@ -67,7 +67,7 @@ end
 (* ---------- compositing ---------- *)
 
 (* A premultiplied RGBA color with coverage cov over a BGRA pixel. *)
-let[@inline always] blend p i (r_, g_, b_, a_) cov =
+let[@inline always] blend_channels p i r_ g_ b_ a_ cov =
   let a = a_ *. cov in
   if a <= 0. then ()
   else begin
@@ -77,6 +77,9 @@ let[@inline always] blend p i (r_, g_, b_, a_) cov =
     Bytes.set p (i + 2) (Char.chr (to8 (r_ *. cov +. byte_f p (i + 2) *. inv)));
     Bytes.set p (i + 3) (Char.chr (to8 (a +. byte_f p (i + 3) *. inv)))
   end
+
+let[@inline always] blend p i (r_, g_, b_, a_) cov =
+  blend_channels p i r_ g_ b_ a_ cov
 
 (* A straight color over a pixel with a coverage of its own for each
    channel of the destination, times w: subpixel glyphs blend each
@@ -88,6 +91,8 @@ let blend_subpixel p i (cr, cg, cb) (ar, ag, ab) w =
   Bytes.set p (i + 1) (Char.chr (to8 (cg *. wg +. byte_f p (i + 1) *. (1. -. wg))));
   Bytes.set p (i + 2) (Char.chr (to8 (cr *. wr +. byte_f p (i + 2) *. (1. -. wr))));
   Bytes.set p (i + 3) (Char.chr (to8 (wa +. byte_f p (i + 3) *. (1. -. wa))))
+
+let zero_tint = (0., 0., 0., 0.)
 
 (* The straight color of a premultiplied one. *)
 let unpremul (r, g, b, a) = if a <= 0. then (0., 0., 0.) else (r /. a, g /. a, b /. a)
@@ -1126,7 +1131,8 @@ let r_glyphs r (op : glyphs_op) s glyphs =
       if (not g.gcolored) && (not g.gsubpixel) && Option.is_none pt && (not correct) then
         mask_solid r atlas g opacity gx gy x0 y0 x1 y1
       else begin
-        let tint0 = premul g.gcolor opacity in
+        (* Colored glyphs sample atlas channels directly and never read tint0. *)
+        let tint0 = if g.gcolored then zero_tint else premul g.gcolor opacity in
         let alpha = float g.gcolor.a /. 255. *. opacity in
         for y = y0 to y1 - 1 do
           let row = (y - r.origin_y) * r.dst.Image.stride in
@@ -1140,9 +1146,15 @@ let r_glyphs r (op : glyphs_op) s glyphs =
               let p = row + 4 * x in
               if g.gcolored then begin
                 let so = (ay * atlas.Atlas.w + ax) * 4 in
-                let ch_ i = byte_f atlas.Atlas.pix (so + i) in
-                blend r.dst.Image.pix p
-                  (ch_ 0 *. alpha, ch_ 1 *. alpha, ch_ 2 *. alpha, ch_ 3 *. alpha) cov
+                (* Keep the per-pixel channel math scalar. A closure plus a
+                   float tuple here allocates hundreds of bytes for every
+                   colored glyph pixel. *)
+                blend_channels r.dst.Image.pix p
+                  (byte_f atlas.Atlas.pix so *. alpha)
+                  (byte_f atlas.Atlas.pix (so + 1) *. alpha)
+                  (byte_f atlas.Atlas.pix (so + 2) *. alpha)
+                  (byte_f atlas.Atlas.pix (so + 3) *. alpha)
+                  cov
               end
               else if g.gsubpixel then begin
                 let so = (ay * atlas.Atlas.w + ax) * 4 in
