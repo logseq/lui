@@ -181,6 +181,13 @@ type retained = {
      window re-derives that container's kids. *)
   vwin : (int, int list) Hashtbl.t;
   mutable mounted : int -> int list option;
+  (* Previous frame's concatenated glyph display list and the fragment
+     arrays it came from. Glyph arrays are fragment-owned append snapshots:
+     paint may mutate glyph coordinates in place, but never replaces or
+     permutes array elements, so array identity proves the list cells can
+     be reused. *)
+  mutable glyph_cache_sources : glyph array list;
+  mutable glyph_cache_list : glyph list;
 }
 
 let create () =
@@ -191,7 +198,8 @@ let create () =
     rev = -1; vp = rect 0. 0. 0. 0.; scale = 1.;
     dirty = false; resync = false; mgen = 0; stat_repaints = 0; stat_visits = 0;
     stat_fast = 0;
-    vwin = Hashtbl.create 4; mounted = (fun _ -> None) }
+    vwin = Hashtbl.create 4; mounted = (fun _ -> None);
+    glyph_cache_sources = []; glyph_cache_list = [] }
 
 let surface_easing value =
   let invalid () = invalid_arg ("Invalid native transition easing: " ^ value) in
@@ -1035,6 +1043,12 @@ and ensure_painted rt store ctx scene vp (f : frag) : bool =
   end
   else f.born
 
+let rec same_glyph_sources xs ys =
+  match xs, ys with
+  | [], [] -> true
+  | x :: xs', y :: ys' -> x == y && same_glyph_sources xs' ys'
+  | _ -> false
+
 (* Materialize-threaded state: running buffer bases plus the frame
    generation that makes each fragment's buffers append once. *)
 type mat = {
@@ -1592,14 +1606,24 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
     while not (Queue.is_empty m.m_ctx.Lui_paint.deferred) do
       (Queue.pop m.m_ctx.Lui_paint.deferred) ()
     done;
-    if m.m_collect_glyphs then
-      List.iter
-        (fun glyphs ->
-          for i = Array.length glyphs - 1 downto 0 do
-            scene.glyphs <- glyphs.(i) :: scene.glyphs
-          done)
-        m.glyph_sources
-    else scene.glyphs <- List.rev scene.glyphs;
+    if m.m_collect_glyphs then begin
+      if same_glyph_sources m.glyph_sources rt.glyph_cache_sources then
+        scene.glyphs <- rt.glyph_cache_list
+      else begin
+        List.iter
+          (fun glyphs ->
+            for i = Array.length glyphs - 1 downto 0 do
+              scene.glyphs <- glyphs.(i) :: scene.glyphs
+            done)
+          m.glyph_sources;
+        rt.glyph_cache_sources <- m.glyph_sources;
+        rt.glyph_cache_list <- scene.glyphs
+      end
+    end else begin
+      scene.glyphs <- List.rev scene.glyphs;
+      rt.glyph_cache_sources <- [];
+      rt.glyph_cache_list <- []
+    end;
     scene.ops <- List.rev scene.ops;
     scene.wide <- List.rev scene.wide;
     scene.effects <- List.rev m.fx_rev;
