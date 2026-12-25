@@ -2414,18 +2414,16 @@ let commit_rect_scratch (t : t) id =
       { Lui_scene.x = scratch.rs_x; y = scratch.rs_y;
         w = scratch.rs_w; h = scratch.rs_h }
 
-let update_rect (t : t) id (r : Lui_flex.rect) =
+let update_rect_values (t : t) id x y w h =
   (* Compare snapped edges through reusable scratch storage before
      allocating the exported rect. Most refreshed nodes keep their
      geometry across input frames; allocating a candidate rect for each
      of them dominated layout allocation on large virtualized pages. *)
   let scratch = t.rect_scratch in
-  scratch.rs_x <- Float.round r.Lui_flex.x;
-  scratch.rs_y <- Float.round r.Lui_flex.y;
-  scratch.rs_w <- Float.max 0.
-    (Float.round (r.Lui_flex.x +. r.Lui_flex.w) -. scratch.rs_x);
-  scratch.rs_h <- Float.max 0.
-    (Float.round (r.Lui_flex.y +. r.Lui_flex.h) -. scratch.rs_y);
+  scratch.rs_x <- Float.round x;
+  scratch.rs_y <- Float.round y;
+  scratch.rs_w <- Float.max 0. (Float.round (x +. w) -. scratch.rs_x);
+  scratch.rs_h <- Float.max 0. (Float.round (y +. h) -. scratch.rs_y);
   commit_rect_scratch t id
 
 let update_absolute_geom (t : t) id (g : absolute_geom) =
@@ -2514,8 +2512,9 @@ let collect_text_flow ctx root mark =
       let flow = Option.get (ctx.text_flow root parent.Lui_scene.w) in
       List.iter (fun (id,(local:Lui_scene.rect)) ->
         mark id;
-        update_rect ctx.eng id {Lui_flex.x=parent.x+.local.x;
-          y=parent.y+.local.y;w=local.w;h=local.h}) flow.flow_rects
+        update_rect_values ctx.eng id
+          (parent.x +. local.x) (parent.y +. local.y) local.w local.h)
+        flow.flow_rects
 
 let collect_text_flows ctx =
   let live = Hashtbl.create (Hashtbl.length ctx.eng.flow_owners) in
