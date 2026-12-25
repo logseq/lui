@@ -168,7 +168,7 @@ let test_measure_matches () =
   checkf ~msg:"w vs advances" ~eps:2.5 w sum
 
 let test_measure_allocation () =
-  let s = String.make 20_000 'A' in
+  let s = String.concat "\n" (List.init 1000 (fun _ -> String.make 20 'A')) in
   ignore (measure sys s);
   Gc.full_major ();
   let rounds = 10 in

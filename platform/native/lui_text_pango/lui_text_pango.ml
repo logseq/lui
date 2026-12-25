@@ -64,6 +64,8 @@ external c_shape : font -> string -> float -> bool -> int -> line array
   = "lui_pango_shape"
 external c_measure : font -> string -> float -> bool -> float * float
   = "lui_pango_measure"
+external c_measure_multiline : font -> string -> float -> bool -> float * float
+  = "lui_pango_measure_multiline"
 external c_rasterize : font -> int -> float -> float -> float ->
   bitmap option
   = "lui_pango_rasterize"
@@ -191,24 +193,10 @@ let measure ?(width = 0.) ?(rtl = false) f s =
     if s = "" then (0., empty_height)
     else c_measure f s width rtl
   else
-    (* Split exactly like [shape], but keep only aggregate dimensions.
-       The native entry point does not marshal every positioned glyph
-       into OCaml just to discard it here. *)
-    let rec measure_lines i (mw, h) =
-      let next =
-        match String.index_from_opt s i '\n' with
-        | Some n -> n
-        | None -> String.length s
-      in
-      let sw, sh =
-        if next = i then (0., empty_height)
-        else c_measure f (String.sub s i (next - i)) width rtl
-      in
-      let acc = (max mw sw, h +. sh) in
-      if next >= String.length s then acc
-      else measure_lines (next + 1) acc
-    in
-    measure_lines 0 (0., 0.)
+    (* Split exactly like [shape] in the native entry point. Keeping the
+       paragraph walk there avoids one OCaml tuple/accumulator pair per
+       input line as well as the positioned glyphs measurement discards. *)
+    c_measure_multiline f s width rtl
 
 let rasterize ?(scale = 1.) ?(dx = 0.) ?(shade = 1.) f id =
   if scale <= 0. || dx < 0. || dx >= 1. then
