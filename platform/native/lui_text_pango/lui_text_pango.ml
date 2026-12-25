@@ -62,6 +62,8 @@ external c_is_color : font -> bool = "lui_pango_is_color"
 external c_family : font -> string = "lui_pango_family"
 external c_shape : font -> string -> float -> bool -> int -> line array
   = "lui_pango_shape"
+external c_shape_sub : font -> string -> int -> int -> float -> bool -> line array
+  = "lui_pango_shape_sub_byte" "lui_pango_shape_sub"
 external c_rasterize : font -> int -> float -> float -> float ->
   bitmap option
   = "lui_pango_rasterize"
@@ -167,24 +169,22 @@ let shape ?(width = 0.) ?(rtl = false) f s =
     let rec lines_of base acc i =
       (* Split on '\n': each piece is shaped as its own paragraph, and an
          empty piece still occupies a line, like the empty last line of a
-         trailing newline. *)
+         trailing newline. Shape the byte range in place: copying every
+         paragraph first makes long multiline text allocation-dominated. *)
       let next =
         match String.index_from_opt s i '\n' with
         | Some n -> n
         | None -> String.length s
       in
-      let seg = String.sub s i (next - i) in
-      let acc =
-        if seg = "" then empty_line base :: acc
-        else
-          List.rev_append
-            (Array.to_list (c_shape f seg width rtl base))
-            acc
+      let lines =
+        if next = i then [| empty_line base |]
+        else c_shape_sub f s i next width rtl
       in
-      if next >= String.length s then List.rev acc
+      let acc = lines :: acc in
+      if next >= String.length s then acc
       else lines_of (next + 1) acc (next + 1)
     in
-    Array.of_list (lines_of 0 [] 0)
+    Array.concat (List.rev (lines_of 0 [] 0))
 
 let measure ?(width = 0.) ?(rtl = false) f s =
   Array.fold_left
@@ -259,6 +259,9 @@ type span_attr =
 external c_shape_spans : font -> string -> float -> bool -> int ->
   span_attr array -> line array
   = "lui_pango_shape_spans_byte" "lui_pango_shape_spans"
+external c_shape_spans_sub : font -> string -> int -> int -> float -> bool ->
+  span_attr array -> line array
+  = "lui_pango_shape_spans_sub_byte" "lui_pango_shape_spans_sub"
 
 external c_graphemes : string -> int array = "lui_pango_graphemes"
 
@@ -303,27 +306,24 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
       else c_shape_spans f s width rtl 0 (Array.of_list (attrs_of 0 (String.length s)))
     else
       let rec lines_of base acc i =
-        (* Same '\n' split as [shape]: paragraphs are shaped one by one
-           and each span is clipped to the segment it intersects. *)
+        (* Same '\n' split as [shape]: paragraphs are shaped in place one
+           by one and each span is clipped to the segment it intersects. *)
         let next =
           match String.index_from_opt s i '\n' with
           | Some n -> n
           | None -> String.length s
         in
-        let seg = String.sub s i (next - i) in
-        let acc =
-          if seg = "" then empty_line base :: acc
+        let lines =
+          if next = i then [| empty_line base |]
           else
-            List.rev_append
-              (Array.to_list
-                 (c_shape_spans f seg width rtl base
-                    (Array.of_list (attrs_of i next))))
-              acc
+            c_shape_spans_sub f s i next width rtl
+              (Array.of_list (attrs_of i next))
         in
-        if next >= String.length s then List.rev acc
+        let acc = lines :: acc in
+        if next >= String.length s then acc
         else lines_of (next + 1) acc (next + 1)
       in
-      Array.of_list (lines_of 0 [] 0)
+      Array.concat (List.rev (lines_of 0 [] 0))
 
 (* ---- grapheme clusters ---- *)
 
