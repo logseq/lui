@@ -914,6 +914,21 @@ let test_cache_total_byte_budget () =
     [ "aaaaaa"; "bbbbbb"; "cccccc"; "dddddd"; "eeeeee" ];
   Alcotest.(check int) "aggregate budgeted" 4 (Cache.length c)
 
+let test_cache_total_cost_budget () =
+  let cost_bytes layout =
+    Obj.reachable_words (Obj.repr layout) * (Sys.word_size / 8)
+  in
+  let first_cost = cost_bytes (layout sys "alpha") in
+  let second_cost = cost_bytes (layout sys "beta") in
+  let c = Cache.create ~max_total_layout_bytes:(first_cost + second_cost - 1) 8 in
+  ignore (Cache.layout c sys "alpha");
+  ignore (Cache.layout c sys "beta");
+  Alcotest.(check int) "cost budget keeps only one" 1 (Cache.length c);
+  let _, misses = Cache.stats c in
+  ignore (Cache.layout c sys "alpha");
+  let _, misses' = Cache.stats c in
+  Alcotest.(check int) "evicted alpha missed" (misses + 1) misses'
+
 let test_cache_span_keys () =
   let c = Cache.create 4 in
   let s = "abc" in
@@ -1073,4 +1088,5 @@ let () =
           test_case "version" `Quick test_cache_version;
           test_case "oversized" `Quick test_cache_oversized;
           test_case "total byte budget" `Quick test_cache_total_byte_budget;
+          test_case "total layout memory budget" `Quick test_cache_total_cost_budget;
           test_case "span keys" `Quick test_cache_span_keys ] ) ]

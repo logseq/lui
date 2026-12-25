@@ -62,6 +62,19 @@ budget only when rare layouts are acceptable, because every miss shapes
 again. Existing callers compile unchanged but cold large-caption caches
 are evicted sooner; no wire or persistence migration is required.
 
+### Native text layout cache reachable-memory budget
+
+`Lui_text.Cache.create`, `Lui_text_pango.Cache.create`, and
+`Lui_text_dwrite.Cache.create` now accept optional
+`~max_total_layout_bytes`. When present, this supersedes
+`~max_total_bytes` and evicts by the measured reachable byte cost of each
+retained layout instead of using source-text length as the aggregate
+proxy. `~max_bytes` still excludes individual oversized source strings.
+Existing callers compile unchanged. Hosts retaining long or hostile text
+should pass an explicit layout-memory budget, for example
+`Cache.create ~max_total_layout_bytes:(64 * 1024 * 1024) 512`, accepting
+more cache misses once that memory budget is full.
+
 ### Native scrollbar thickness
 
 `Lui_paint.hooks.scrollbar_width` selects thumb thickness in logical pixels
