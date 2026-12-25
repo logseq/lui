@@ -1300,6 +1300,8 @@ CAMLprim value lui_pango_family(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_pango_shape(value a, value b, value c, value d, value e) {
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
+CAMLprim value lui_pango_measure(value a, value b, value c, value d) {
+  (void)a; (void)b; (void)c; (void)d; return unsupported(); }
 CAMLprim value lui_pango_rasterize(value a, value b, value c, value d,
                                    value e) {
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
