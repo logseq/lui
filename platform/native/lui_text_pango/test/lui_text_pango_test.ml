@@ -929,6 +929,15 @@ let test_cache_total_cost_budget () =
   let _, misses' = Cache.stats c in
   Alcotest.(check int) "evicted alpha missed" (misses + 1) misses'
 
+let test_cache_layout_budget_admits_long_source () =
+  let cost_bytes layout =
+    Obj.reachable_words (Obj.repr layout) * (Sys.word_size / 8)
+  in
+  let text = "this source string is deliberately long" in
+  let c = Cache.create ~max_bytes:8 ~max_total_layout_bytes:(cost_bytes (layout sys text)) 4 in
+  ignore (Cache.layout c sys text);
+  Alcotest.(check int) "long source kept" 1 (Cache.length c)
+
 let test_cache_span_keys () =
   let c = Cache.create 4 in
   let s = "abc" in
@@ -1089,4 +1098,5 @@ let () =
           test_case "oversized" `Quick test_cache_oversized;
           test_case "total byte budget" `Quick test_cache_total_byte_budget;
           test_case "total layout memory budget" `Quick test_cache_total_cost_budget;
+          test_case "layout memory budget admits long source" `Quick test_cache_layout_budget_admits_long_source;
           test_case "span keys" `Quick test_cache_span_keys ] ) ]

@@ -69,8 +69,11 @@ are evicted sooner; no wire or persistence migration is required.
 `~max_total_layout_bytes`. When present, this supersedes
 `~max_total_bytes` and evicts by the measured reachable byte cost of each
 retained layout instead of using source-text length as the aggregate
-proxy. `~max_bytes` still excludes individual oversized source strings.
-Existing callers compile unchanged. Hosts retaining long or hostile text
+proxy. In that mode `~max_bytes` no longer excludes individual oversized
+source strings, because a large layout can be retained safely when its
+measured cost fits the aggregate memory budget. Callers that use only the
+legacy source-length budgets keep the previous `~max_bytes` admission
+behavior. Existing callers compile unchanged. Hosts retaining long or hostile text
 should pass an explicit layout-memory budget, for example
 `Cache.create ~max_total_layout_bytes:(64 * 1024 * 1024) 512`, accepting
 more cache misses once that memory budget is full.

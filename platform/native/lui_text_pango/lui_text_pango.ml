@@ -1026,7 +1026,12 @@ module Cache = struct
         | Some budget -> layout_cost_bytes v, budget
         | None -> text_len, t.maxt
       in
-      if text_len <= t.maxb && nbytes <= total_budget then begin
+      let source_allowed =
+        match t.maxlayout with
+        | Some _ -> true
+        | None -> text_len <= t.maxb
+      in
+      if source_allowed && nbytes <= total_budget then begin
         let evict_lru () =
           let lru = t.head.nprev in
           if lru != t.head then begin
