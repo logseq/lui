@@ -284,18 +284,49 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
   | [] -> shape ~width ~rtl f ""
   | { text = s; _ } :: _ ->
     let m = metrics f in
-    let attrs_of i next =
-      List.filter_map
-        (fun sp ->
-           let a, b = sp.range in
-           let lo = max a i and hi = min b next in
-           if hi <= lo then None
-           else
-             Some
-               ( lo - i, hi - i, sp.style.sfont,
-                 sp.style.scolor, sp.style.skern,
-                 sp.style.sunder,sp.style.sobject ))
-        spans
+    let attrs_array i next =
+      let count = ref 0 in
+      let first = ref None in
+      let rec scan = function
+        | [] -> ()
+        | sp :: rest ->
+            let a, b = sp.range in
+            let lo = max a i and hi = min b next in
+            if hi > lo then begin
+              let attr =
+                ( lo - i, hi - i, sp.style.sfont,
+                  sp.style.scolor, sp.style.skern,
+                  sp.style.sunder, sp.style.sobject )
+              in
+              incr count;
+              (match !first with
+               | None -> first := Some attr
+               | Some _ -> ())
+            end;
+            scan rest
+      in
+      scan spans;
+      match !first with
+      | None -> [||]
+      | Some first_attr ->
+          let attrs = Array.make !count first_attr in
+          let pos = ref 0 in
+          let rec fill = function
+            | [] -> ()
+            | sp :: rest ->
+                let a, b = sp.range in
+                let lo = max a i and hi = min b next in
+                if hi > lo then begin
+                  attrs.(!pos) <-
+                    ( lo - i, hi - i, sp.style.sfont,
+                      sp.style.scolor, sp.style.skern,
+                      sp.style.sunder, sp.style.sobject );
+                  incr pos
+                end;
+                fill rest
+          in
+          fill spans;
+          attrs
     in
     let empty_line base =
       { start = base; stop = base; width = 0.; ascent = m.ascent;
@@ -303,7 +334,7 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
     in
     if String.index_from_opt s 0 '\n' = None then
       if s = "" then [| empty_line 0 |]
-      else c_shape_spans f s width rtl 0 (Array.of_list (attrs_of 0 (String.length s)))
+      else c_shape_spans f s width rtl 0 (attrs_array 0 (String.length s))
     else
       let rec lines_of base acc i =
         (* Same '\n' split as [shape]: paragraphs are shaped in place one
@@ -317,7 +348,7 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
           if next = i then [| empty_line base |]
           else
             c_shape_spans_sub f s i next width rtl
-              (Array.of_list (attrs_of i next))
+              (attrs_array i next)
         in
         let acc = lines :: acc in
         if next >= String.length s then acc
