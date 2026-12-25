@@ -62,6 +62,8 @@ external c_is_color : font -> bool = "lui_pango_is_color"
 external c_family : font -> string = "lui_pango_family"
 external c_shape : font -> string -> float -> bool -> int -> line array
   = "lui_pango_shape"
+external c_measure : font -> string -> float -> bool -> float * float
+  = "lui_pango_measure"
 external c_rasterize : font -> int -> float -> float -> float ->
   bitmap option
   = "lui_pango_rasterize"
@@ -157,36 +159,64 @@ let is_color = c_is_color
 
 let shape ?(width = 0.) ?(rtl = false) f s =
   let m = metrics f in
-  let rec lines_of base acc i =
-    (* Split on '\n': each piece is shaped as its own paragraph, and an
-       empty piece still occupies a line, like the empty last line of a
-       trailing newline. *)
-    let next =
-      match String.index_from_opt s i '\n' with
-      | Some n -> n
-      | None -> String.length s
-    in
-    let seg = String.sub s i (next - i) in
-    let acc =
-      if seg = "" then
-        { start = base; stop = base; width = 0.; ascent = m.ascent;
-          descent = m.descent; leading = m.leading; runs = [||] }
-        :: acc
-      else
-        List.rev_append
-          (Array.to_list (c_shape f seg width rtl base))
-          acc
-    in
-    if next >= String.length s then List.rev acc
-    else lines_of (next + 1) acc (next + 1)
+  let empty_line base =
+    { start = base; stop = base; width = 0.; ascent = m.ascent;
+      descent = m.descent; leading = m.leading; runs = [||] }
   in
-  Array.of_list (lines_of 0 [] 0)
+  if String.index_from_opt s 0 '\n' = None then
+    (* The common single-paragraph case can use the input and result
+       arrays directly; copying both costs allocation proportional to
+       the text and line count on every editing pass. *)
+    if s = "" then [| empty_line 0 |]
+    else c_shape f s width rtl 0
+  else
+    let rec lines_of base acc i =
+      (* Split on '\n': each piece is shaped as its own paragraph, and an
+         empty piece still occupies a line, like the empty last line of a
+         trailing newline. *)
+      let next =
+        match String.index_from_opt s i '\n' with
+        | Some n -> n
+        | None -> String.length s
+      in
+      let seg = String.sub s i (next - i) in
+      let acc =
+        if seg = "" then empty_line base :: acc
+        else
+          List.rev_append
+            (Array.to_list (c_shape f seg width rtl base))
+            acc
+      in
+      if next >= String.length s then List.rev acc
+      else lines_of (next + 1) acc (next + 1)
+    in
+    Array.of_list (lines_of 0 [] 0)
 
 let measure ?(width = 0.) ?(rtl = false) f s =
-  Array.fold_left
-    (fun (mw, h) l ->
-       (max mw l.width, h +. l.ascent +. l.descent +. l.leading))
-    (0., 0.) (shape ~width ~rtl f s)
+  let m = metrics f in
+  let empty_height = m.ascent +. m.descent +. m.leading in
+  if String.index_from_opt s 0 '\n' = None then
+    if s = "" then (0., empty_height)
+    else c_measure f s width rtl
+  else
+    (* Split exactly like [shape], but keep only aggregate dimensions.
+       The native entry point does not marshal every positioned glyph
+       into OCaml just to discard it here. *)
+    let rec measure_lines i (mw, h) =
+      let next =
+        match String.index_from_opt s i '\n' with
+        | Some n -> n
+        | None -> String.length s
+      in
+      let sw, sh =
+        if next = i then (0., empty_height)
+        else c_measure f (String.sub s i (next - i)) width rtl
+      in
+      let acc = (max mw sw, h +. sh) in
+      if next >= String.length s then acc
+      else measure_lines (next + 1) acc
+    in
+    measure_lines 0 (0., 0.)
 
 let rasterize ?(scale = 1.) ?(dx = 0.) ?(shade = 1.) f id =
   if scale <= 0. || dx < 0. || dx >= 1. then

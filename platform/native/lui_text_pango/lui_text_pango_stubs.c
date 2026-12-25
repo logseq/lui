@@ -798,6 +798,49 @@ CAMLprim value lui_pango_shape(value vfont, value vstr, value vwidth,
   CAMLreturn(vempty);
 }
 
+/* measure : font -> utf8 -> width -> rtl -> (width, height). This is
+   the same line walk as [shape], without allocating OCaml run and
+   glyph records that measurement-only callers immediately discard. */
+CAMLprim value lui_pango_measure(value vfont, value vstr, value vwidth,
+                                 value vrtl)
+{
+  CAMLparam4(vfont, vstr, vwidth, vrtl);
+  CAMLlocal1(out);
+  struct lui_font *h = Lui_font_val(vfont);
+  double width = Double_val(vwidth);
+  int rtl = Bool_val(vrtl);
+  const char *text = (const char *)Bytes_val(vstr);
+  int len = (int)caml_string_length(vstr);
+  double max_width = 0., height = 0.;
+
+  lui_ensure();
+  PangoLayout *layout = lui_layout_of(h, text, len, width, rtl);
+  int n = pango_layout_get_line_count(layout);
+  for (int i = 0; i < n; i++) {
+    PangoLayoutLine *ll = pango_layout_get_line_readonly(layout, i);
+    if (ll == NULL) continue;
+
+    PangoRectangle logical;
+    pango_layout_line_get_extents(ll, NULL, &logical);
+    gint line_height = 0;
+    pango_layout_line_get_height(ll, &line_height);
+    double asc, desc;
+    lui_line_height(ll, h, &asc, &desc);
+    double leading =
+      (double)line_height / PANGO_SCALE - asc - desc;
+    if (leading < 0.) leading = 0.;
+    double line_width = (double)logical.width / PANGO_SCALE;
+    if (line_width > max_width) max_width = line_width;
+    height += asc + desc + leading;
+  }
+  g_object_unref(layout);
+
+  out = caml_alloc_tuple(2);
+  Store_field(out, 0, caml_copy_double(max_width));
+  Store_field(out, 1, caml_copy_double(height));
+  CAMLreturn(out);
+}
+
 /* shape_spans : font -> utf8 -> width -> rtl -> base -> span_attr array
    -> line array. A span_attr is
    (start_byte, stop_byte, font option, color option, kern, under, object option);
