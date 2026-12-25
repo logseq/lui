@@ -432,6 +432,12 @@ CAMLprim value lui_pango_fallback(value vfont, value vstr)
   CAMLreturn(vopt);
 }
 
+CAMLprim value lui_pango_size(value vfont)
+{
+  struct lui_font *h = Lui_font_val(vfont);
+  return caml_copy_double(h->size);
+}
+
 /* metrics : font -> (size, ascent, descent, leading)
    A float tuple is a tag-0 block of boxed doubles. */
 CAMLprim value lui_pango_metrics(value vfont)
@@ -1250,6 +1256,8 @@ CAMLprim value lui_pango_cascade(value a, value b, value c, value d) {
 CAMLprim value lui_pango_fallback(value a, value b) {
   (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_pango_metrics(value a) {
+  (void)a; return unsupported(); }
+CAMLprim value lui_pango_size(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_pango_is_color(value a) {
   (void)a; return unsupported(); }

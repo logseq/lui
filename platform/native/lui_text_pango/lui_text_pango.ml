@@ -58,6 +58,7 @@ external c_fallback : font -> string -> font option
   = "lui_pango_fallback"
 external c_metrics : font -> float * float * float * float
   = "lui_pango_metrics"
+external c_size : font -> float = "lui_pango_size"
 external c_is_color : font -> bool = "lui_pango_is_color"
 external c_family : font -> string = "lui_pango_family"
 external c_shape : font -> string -> float -> bool -> int -> line array
@@ -148,9 +149,7 @@ let metrics f =
   { size; ascent; descent; leading;
     line_height = ascent +. descent +. leading }
 
-let size f =
-  let s, _, _, _ = c_metrics f in
-  s
+let size = c_size
 
 let family = c_family
 let is_color = c_is_color
