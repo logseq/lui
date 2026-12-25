@@ -485,6 +485,7 @@ type layout = {
   lay_width : float;
   lay_height : float;
   lay_breaks : int array;
+  lay_caret_units : bool;
 }
 
 (* Visual edge helpers: a unit's leading edge is the caret spot before
@@ -571,13 +572,16 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
   end
   else base_arr
 
-let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height f s
-    (lines : line array) =
+let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height
+    ?(caret_units = true) f s (lines : line array) =
   Option.iter (fun value ->
     if not (Float.is_finite value) || value < 0. then
       invalid_arg "line_height must be finite and nonnegative") line_height;
+  if not caret_units && Option.is_some breaks then
+    invalid_arg "explicit breaks require caret units";
   let breaks =
-    match breaks with
+    if not caret_units then [||]
+    else match breaks with
     | Some b -> b
     | None -> graphemes s
   in
@@ -593,8 +597,11 @@ let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height f s
          let next_start =
            if i + 1 < n then lines.(i + 1).start else -1
          in
-         let units = units_of_line ~em ~wrap:width ~rtl ~next_start
-           ~breaks l in
+         let units =
+           if caret_units then
+             units_of_line ~em ~wrap:width ~rtl ~next_start ~breaks l
+           else [||]
+         in
          let lb =
            { ll_line = l; ll_top = !y; ll_height = h;
              ll_baseline = !y +. (h -. natural) /. 2. +. l.ascent;
@@ -606,7 +613,7 @@ let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height f s
   in
   { lay_text = s; lay_wrap = width; lay_rtl = rtl; lay_base = f;
     lay_lines = lbs; lay_width = !w; lay_height = !y;
-    lay_breaks = breaks }
+    lay_breaks = breaks; lay_caret_units = caret_units }
 
 let with_minimum_natural_line_height minimum (layout : layout) =
   if not (Float.is_finite minimum) || minimum < 0. then
@@ -636,12 +643,20 @@ let with_minimum_natural_line_height minimum (layout : layout) =
   in
   { layout with lay_lines = lbs; lay_width = !w; lay_height = !y }
 
-let layout ?(width = 0.) ?(rtl = false) ?breaks ?line_height f s =
-  layout_of_lines ?breaks ~width ~rtl ?line_height f s (shape ~width ~rtl f s)
+let layout ?(width = 0.) ?(rtl = false) ?breaks ?line_height
+    ?(caret_units = true) f s =
+  layout_of_lines ?breaks ~width ~rtl ?line_height ~caret_units f s
+    (shape ~width ~rtl f s)
 
-let layout_spans ?(width = 0.) ?(rtl = false) ?breaks ?line_height f spans =
-  layout_of_lines ?breaks ~width ~rtl ?line_height f (span_text spans)
-    (shape_spans ~width ~rtl f spans)
+let layout_spans ?(width = 0.) ?(rtl = false) ?breaks ?line_height
+    ?(caret_units = true) f spans =
+  layout_of_lines ?breaks ~width ~rtl ?line_height ~caret_units f
+    (span_text spans) (shape_spans ~width ~rtl f spans)
+
+let require_caret_units (lay : layout) =
+  if not lay.lay_caret_units then
+    invalid_arg "layout built without caret units"
+
 (* ---- caret, hit-testing, selection ---- *)
 (* The line owning byte [i]: the last line starting at or before it.
    An index shared by a wrapped line's end and the next line's start
@@ -663,6 +678,7 @@ let line_index_of (lay : layout) i =
   !best
 
 let caret_rect (lay : layout) i =
+  require_caret_units lay;
   let len = String.length lay.lay_text in
   let i = min (max i 0) len in
   let lb = line_of_index lay i in
@@ -732,6 +748,7 @@ let hit_x (lb : line_layout) px =
 
 let hit_test (lay : layout)
 (px, py) =
+  require_caret_units lay;
   let lines = lay.lay_lines in
   let n = Array.length lines in
   if n = 0 then 0
@@ -746,6 +763,7 @@ let hit_test (lay : layout)
 
 let selection_rects (lay : layout)
 (a, b) =
+  require_caret_units lay;
   let len = String.length lay.lay_text in
   let lo = min (max (min a b) 0) len
   and hi = min (max (max a b) 0) len in
@@ -791,6 +809,7 @@ let selection_rects (lay : layout)
 (* Every caret position of the layout, sorted: unit edges plus the
    text's own ends (a trailing empty line contributes none). *)
 let caret_positions (lay : layout) =
+  require_caret_units lay;
   let acc = ref [ 0; String.length lay.lay_text ] in
   Array.iter
     (fun (lb : line_layout) ->
@@ -815,6 +834,7 @@ let caret_after (lay : layout) i =
 (* Vertical movement keeps the caret's x and hit-tests the next line.
    At the document edges it clamps to the string's ends. *)
 let caret_vert ~dir (lay : layout) i =
+  require_caret_units lay;
   let n = Array.length lay.lay_lines in
   if n <= 1 then if dir < 0 then 0 else String.length lay.lay_text
   else begin
@@ -1006,12 +1026,14 @@ let truncate ?(mode = `End) ?(rtl = false) ~width f s =
    line limit) live in an LRU;
    an entry whose text exceeds [max_bytes] is built but not kept, so a
    giant paragraph can't evict everything else. *)
-let clamp_spans ~max_lines ~width ~rtl ?line_height font spans layout =
+let clamp_spans ~max_lines ~width ~rtl ?line_height ~caret_units font spans layout =
   if max_lines <= 0 then invalid_arg "line clamp must be positive";
   if Array.length layout.lay_lines <= max_lines then layout else
   let text = layout.lay_text in
   let last = layout.lay_lines.(max_lines - 1).ll_line in
-  let cuts = Array.to_list layout.lay_breaks
+  let cuts =
+    Array.to_list
+      (if caret_units then layout.lay_breaks else graphemes text)
     |> List.filter (fun index -> index >= last.start && index <= last.stop)
     |> Array.of_list in
   let candidate stop =
@@ -1026,7 +1048,7 @@ let clamp_spans ~max_lines ~width ~rtl ?line_height font spans layout =
       default_style spans in
     let ellipsis = { text = source; range = stop, String.length source;
                      style = { style with sobject = None } } in
-    layout_spans ~width ~rtl ?line_height font (prefix @ [ellipsis])
+    layout_spans ~width ~rtl ?line_height ~caret_units font (prefix @ [ellipsis])
   in
   (* Moving across a span boundary can make the ellipsis narrower.
      Try longer prefixes first without assuming their widths are ordered. *)
@@ -1052,7 +1074,7 @@ module Cache = struct
 
   type key =
     | K_sentinel
-    | K of string * float * bool * float option * font_key * span_sig * int option
+    | K of string * float * bool * float option * font_key * span_sig * int option * bool
 
   (* Intrusive doubly-linked list behind the table: head.next is the
      hottest entry, head.prev the eviction candidate. *)
@@ -1145,13 +1167,15 @@ module Cache = struct
       end;
       v
 
-  let layout t ?(rtl = false) ?(width = 0.) ?line_height f s =
-    get t ~key:(K (s, width, rtl, line_height, font_key f, [], None))
+  let layout t ?(rtl = false) ?(width = 0.) ?line_height
+      ?(caret_units = true) f s =
+    get t ~key:(K (s, width, rtl, line_height, font_key f, [], None, caret_units))
       ~text_len:(String.length s)
-      (fun () -> layout ~width ~rtl ?line_height f s)
+      (fun () -> layout ~width ~rtl ?line_height ~caret_units f s)
 
-  let measure t ?(rtl = false) ?(width = 0.) ?line_height f s =
-    let l = layout t ~rtl ~width ?line_height f s in
+  let measure t ?(rtl = false) ?(width = 0.) ?line_height
+      ?(caret_units = true) f s =
+    let l = layout t ~rtl ~width ?line_height ~caret_units f s in
     (l.lay_width, l.lay_height)
 
   let sig_of_spans spans =
@@ -1162,13 +1186,14 @@ module Cache = struct
           int_of_float (sp.style.skern *. 1024.), sp.style.sunder, sp.style.sobject))
       spans
 
-  let layout_spans t ?(rtl = false) ?(width = 0.) ?line_height ?max_lines f spans =
+  let layout_spans t ?(rtl = false) ?(width = 0.) ?line_height ?max_lines
+      ?(caret_units = true) f spans =
     let s = span_text spans in
-    get t ~key:(K (s, width, rtl, line_height, font_key f, sig_of_spans spans, max_lines))
+    get t ~key:(K (s, width, rtl, line_height, font_key f, sig_of_spans spans, max_lines, caret_units))
       ~text_len:(String.length s)
       (fun () ->
-        let layout = layout_spans ~width ~rtl ?line_height f spans in
+        let layout = layout_spans ~width ~rtl ?line_height ~caret_units f spans in
         match max_lines with
         | None -> layout
-        | Some max_lines -> clamp_spans ~max_lines ~width ~rtl ?line_height f spans layout)
+        | Some max_lines -> clamp_spans ~max_lines ~width ~rtl ?line_height ~caret_units f spans layout)
 end

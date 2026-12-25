@@ -928,6 +928,52 @@ let test_cache_span_keys () =
   let _, misses = Cache.stats c in
   Alcotest.(check int) "both missed" 2 misses
 
+let test_paint_layout_can_skip_caret_units () =
+  let text = String.make 20_000 'A' in
+  let measure_alloc build =
+    ignore (build ());
+    Gc.full_major ();
+    let before = Gc.allocated_bytes () in
+    for _ = 1 to 5 do ignore (build ()) done;
+    (Gc.allocated_bytes () -. before) /. 5.
+  in
+  let full_alloc = measure_alloc (fun () -> layout sys text) in
+  let paint_alloc =
+    measure_alloc (fun () -> layout ~caret_units:false sys text)
+  in
+  let paint = layout ~caret_units:false sys text in
+  let full = layout sys text in
+  checkf ~msg:"paint width unchanged" ~eps paint.lay_width full.lay_width;
+  checkf ~msg:"paint height unchanged" ~eps paint.lay_height full.lay_height;
+  Array.iter
+    (fun line -> Alcotest.(check int) "no caret units" 0 (Array.length line.ll_units))
+    paint.lay_lines;
+  Alcotest.(check bool) "paint layout marked" false paint.lay_caret_units;
+  Alcotest.(check bool) "editing layout marked" true full.lay_caret_units;
+  let expect_caret_error name operation =
+    Alcotest.check_raises name
+      (Invalid_argument "layout built without caret units")
+      operation
+  in
+  expect_caret_error "caret fails fast" (fun () -> ignore (caret_rect paint 0));
+  expect_caret_error "hit test fails fast" (fun () -> ignore (hit_test paint (0., 0.)));
+  expect_caret_error "selection fails fast" (fun () -> ignore (selection_rects paint (0, 1)));
+  Alcotest.check_raises "explicit breaks require caret units"
+    (Invalid_argument "explicit breaks require caret units")
+    (fun () -> ignore (layout ~caret_units:false ~breaks:[|0|] sys text));
+  let cache = Cache.create 4 in
+  ignore (Cache.measure cache ~caret_units:false sys text);
+  ignore (Cache.layout cache ~caret_units:false sys text);
+  Alcotest.(check (pair int int)) "paint measure/layout cache hit" (1, 1)
+    (Cache.stats cache);
+  ignore (Cache.layout cache sys text);
+  Alcotest.(check (pair int int)) "editing layout uses a distinct entry" (1, 2)
+    (Cache.stats cache);
+  Printf.printf "Caret-unit opt-out allocated %.0f vs %.0f bytes/layout\n%!"
+    paint_alloc full_alloc;
+  Alcotest.(check bool) "caret-unit-free layout much cheaper" true
+    (paint_alloc <= full_alloc *. 0.65)
+
 let test_explicit_line_height () =
   let text = "a\na" in
   let natural = layout sys text in
@@ -1073,4 +1119,5 @@ let () =
           test_case "version" `Quick test_cache_version;
           test_case "oversized" `Quick test_cache_oversized;
           test_case "total byte budget" `Quick test_cache_total_byte_budget;
-          test_case "span keys" `Quick test_cache_span_keys ] ) ]
+          test_case "span keys" `Quick test_cache_span_keys;
+          test_case "paint layout skips caret units" `Quick test_paint_layout_can_skip_caret_units ] ) ]

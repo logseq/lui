@@ -258,7 +258,9 @@ type layout = private {
   lay_width : float;    (** widest line width *)
   lay_height : float;   (** total of the lines' heights *)
   lay_breaks : int array;  (** the grapheme boundaries the units were
-                               built against *)
+                               built against; empty when [caret_units] is false *)
+  lay_caret_units : bool;  (** whether caret, hit-testing and selection
+                                 operations are available *)
 }
 (** A string laid out for editing: the shaped lines stacked with
     vertical positions, plus the caret units hit-testing and
@@ -266,21 +268,29 @@ type layout = private {
     top-left; they stay fractional so subpixel glyph positions drive
     hit-testing exactly. *)
 
-val layout : ?width:float -> ?rtl:bool -> ?breaks:int array -> ?line_height:float -> font ->
-  string -> layout
+val layout : ?width:float -> ?rtl:bool -> ?breaks:int array -> ?line_height:float ->
+  ?caret_units:bool -> font -> string -> layout
 (** [layout f s] shapes [s] ({!width}/{!rtl} as in {!shape}) and stacks
     its lines. [breaks] overrides the cluster table (tests and
     foreign segmenters); default is {!graphemes}. [line_height] overrides
     the line box pitch with signed half-leading around the font metrics;
     it must be finite and nonnegative. Carets, hit testing, and selection
-    share those line boxes. *)
+    share those line boxes.
+
+    [caret_units] defaults to true. Pass false only for paint/measurement
+    layouts that never use caret, hit-testing, selection, or caret-movement
+    operations: the layout then keeps empty unit arrays and no grapheme
+    table, substantially reducing memory for long static text. Caret,
+    hit-testing, selection, and caret-movement operations fail fast on
+    such layouts. It is a
+    programmer error to pass both explicit [breaks] and [caret_units:false]. *)
 
 val layout_spans : ?width:float -> ?rtl:bool -> ?breaks:int array -> ?line_height:float ->
-  font -> span list -> layout
+  ?caret_units:bool -> font -> span list -> layout
 (** [layout_spans f spans] is {!layout} over {!shape_spans}. *)
 
 val layout_of_lines : ?breaks:int array -> ?width:float -> ?rtl:bool -> ?line_height:float ->
-  font -> string -> line array -> layout
+  ?caret_units:bool -> font -> string -> line array -> layout
 (** [layout_of_lines f s lines] stacks already-shaped [lines] — what
     caches and tests use to reuse a [shape] result. *)
 
@@ -373,15 +383,15 @@ module Cache : sig
       length as a portable proxy for shaped-layout memory, which grows
       with the retained text. *)
 
-  val layout : t -> ?rtl:bool -> ?width:float -> ?line_height:float -> font -> string ->
-    layout
-  val layout_spans : t -> ?rtl:bool -> ?width:float -> ?line_height:float -> ?max_lines:int -> font ->
-    span list -> layout
+  val layout : t -> ?rtl:bool -> ?width:float -> ?line_height:float -> ?caret_units:bool ->
+    font -> string -> layout
+  val layout_spans : t -> ?rtl:bool -> ?width:float -> ?line_height:float -> ?max_lines:int ->
+    ?caret_units:bool -> font -> span list -> layout
   (** The cached builders; on a miss they shape like the top-level
       functions. *)
 
-  val measure : t -> ?rtl:bool -> ?width:float -> ?line_height:float -> font -> string ->
-    float * float
+  val measure : t -> ?rtl:bool -> ?width:float -> ?line_height:float -> ?caret_units:bool ->
+    font -> string -> float * float
   (** [measure] is the entry's extent — a hit costs no shaping. *)
 
   val set_version : t -> int -> unit
