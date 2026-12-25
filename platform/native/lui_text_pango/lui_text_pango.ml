@@ -159,38 +159,30 @@ let is_color = c_is_color
 
 let shape ?(width = 0.) ?(rtl = false) f s =
   let m = metrics f in
-  let empty_line base =
-    { start = base; stop = base; width = 0.; ascent = m.ascent;
-      descent = m.descent; leading = m.leading; runs = [||] }
-  in
-  if String.index_from_opt s 0 '\n' = None then
-    (* The common single-paragraph case can use the input and result
-       arrays directly; copying both costs allocation proportional to
-       the text and line count on every editing pass. *)
-    if s = "" then [| empty_line 0 |]
-    else c_shape f s width rtl 0
-  else
-    let rec lines_of base acc i =
-      (* Split on '\n': each piece is shaped as its own paragraph, and an
-         empty piece still occupies a line, like the empty last line of a
-         trailing newline. *)
-      let next =
-        match String.index_from_opt s i '\n' with
-        | Some n -> n
-        | None -> String.length s
-      in
-      let seg = String.sub s i (next - i) in
-      let acc =
-        if seg = "" then empty_line base :: acc
-        else
-          List.rev_append
-            (Array.to_list (c_shape f seg width rtl base))
-            acc
-      in
-      if next >= String.length s then List.rev acc
-      else lines_of (next + 1) acc (next + 1)
+  let rec lines_of base acc i =
+    (* Split on '\n': each piece is shaped as its own paragraph, and an
+       empty piece still occupies a line, like the empty last line of a
+       trailing newline. *)
+    let next =
+      match String.index_from_opt s i '\n' with
+      | Some n -> n
+      | None -> String.length s
     in
-    Array.of_list (lines_of 0 [] 0)
+    let seg = String.sub s i (next - i) in
+    let acc =
+      if seg = "" then
+        { start = base; stop = base; width = 0.; ascent = m.ascent;
+          descent = m.descent; leading = m.leading; runs = [||] }
+        :: acc
+      else
+        List.rev_append
+          (Array.to_list (c_shape f seg width rtl base))
+          acc
+    in
+    if next >= String.length s then List.rev acc
+    else lines_of (next + 1) acc (next + 1)
+  in
+  Array.of_list (lines_of 0 [] 0)
 
 let measure ?(width = 0.) ?(rtl = false) f s =
   let m = metrics f in
