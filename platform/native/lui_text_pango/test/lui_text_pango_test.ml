@@ -934,9 +934,21 @@ let test_cache_layout_budget_admits_long_source () =
     Obj.reachable_words (Obj.repr layout) * (Sys.word_size / 8)
   in
   let text = "this source string is deliberately long" in
-  let c = Cache.create ~max_bytes:8 ~max_total_layout_bytes:(cost_bytes (layout sys text)) 4 in
+  let c = Cache.create ~max_bytes:8 ~max_total_layout_bytes:(2 * cost_bytes (layout sys text)) 4 in
   ignore (Cache.layout c sys text);
   Alcotest.(check int) "long source kept" 1 (Cache.length c)
+
+let test_cache_layout_budget_counts_clamped_source_key () =
+  let cost_bytes layout =
+    Obj.reachable_words (Obj.repr layout) * (Sys.word_size / 8)
+  in
+  let text = String.make 4096 'a' in
+  let spans = [ { text; style = default_style; range = (0, String.length text) } ] in
+  let probe = Cache.create 4 in
+  let clamped = Cache.layout_spans probe ~width:100. ~max_lines:1 sys spans in
+  let c = Cache.create ~max_total_layout_bytes:(cost_bytes clamped + 1024) 4 in
+  ignore (Cache.layout_spans c ~width:100. ~max_lines:1 sys spans);
+  Alcotest.(check int) "oversized key not kept" 0 (Cache.length c)
 
 let test_cache_span_keys () =
   let c = Cache.create 4 in
@@ -1099,4 +1111,5 @@ let () =
           test_case "total byte budget" `Quick test_cache_total_byte_budget;
           test_case "total layout memory budget" `Quick test_cache_total_cost_budget;
           test_case "layout memory budget admits long source" `Quick test_cache_layout_budget_admits_long_source;
+          test_case "layout memory budget counts clamped source key" `Quick test_cache_layout_budget_counts_clamped_source_key;
           test_case "span keys" `Quick test_cache_span_keys ] ) ]

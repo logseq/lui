@@ -953,8 +953,8 @@ module Cache = struct
   let stats t = (t.hits, t.misses)
   let length t = Hashtbl.length t.tbl
 
-  let layout_cost_bytes layout =
-    Obj.reachable_words (Obj.repr layout) * (Sys.word_size / 8)
+  let entry_cost_bytes key layout =
+    Obj.reachable_words (Obj.repr (key, layout)) * (Sys.word_size / 8)
 
   let get t ~key ~text_len build =
     match Hashtbl.find_opt t.tbl key with
@@ -968,7 +968,7 @@ module Cache = struct
       let v = build () in
       let nbytes, total_budget =
         match t.maxlayout with
-        | Some budget -> layout_cost_bytes v, budget
+        | Some budget -> entry_cost_bytes key v, budget
         | None -> text_len, t.maxt
       in
       let source_allowed =
