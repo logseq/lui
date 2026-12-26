@@ -59,7 +59,18 @@ let test_insert_order () =
     [ CreateNode (1, Column); CreateNode (10, Text); CreateNode (11, Text);
       CreateNode (12, Text);
       InsertChild (1, 10, 0); InsertChild (1, 11, 1); InsertChild (1, 12, 1) ];
-  check (list int) "middle insert" [10; 12; 11] (Lui_store.child_ids t 1)
+  check (list int) "middle insert" [10; 12; 11] (Lui_store.child_ids t 1);
+  let visited = ref [] in
+  let found = Lui_store.exists_child t 1 (fun id ->
+      visited := id :: !visited;
+      id = 12)
+  in
+  check bool "middle child matches" true found;
+  check (list int) "stop in sibling order" [10; 12] (List.rev !visited);
+  List.iter (fun id ->
+      check bool "missing or empty parent" false
+        (Lui_store.exists_child t id (fun _ -> failwith "unexpected child")))
+    [10; 99]
 
 let test_move_child () =
   let t = Lui_store.create () in
