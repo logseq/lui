@@ -868,19 +868,25 @@ let alignment_supported value =
    it lands via setAttribute on web and rides the attrs record on
    native hosts. It is a web DOM contract: native hosts parse-ignore
    the rest. *)
+let rec data_attr_value_matches text start value i =
+  i = String.length value
+  || (text.[start + i] = value.[i]
+      && data_attr_value_matches text start value (i + 1))
+
+let data_attr_value_exact text start length value =
+  length = String.length value && data_attr_value_matches text start value 0
+
+let data_attr_value_prefix text start length value =
+  length > String.length value && data_attr_value_matches text start value 0
+
 let data_attr_name_range_ok text start stop =
-  let rec matches text start value i =
-    i = String.length value
-    || (text.[start + i] = value.[i] && matches text start value (i + 1))
-  in
-  let exact text start length value =
-    length = String.length value && matches text start value 0 in
-  let prefix text start length value =
-    length > String.length value && matches text start value 0 in
   let length = stop - start in
-  exact text start length "role" || exact text start length "tabindex"
-  || exact text start length "draggable" || exact text start length "style"
-  || prefix text start length "data-" || prefix text start length "aria-"
+  data_attr_value_exact text start length "role"
+  || data_attr_value_exact text start length "tabindex"
+  || data_attr_value_exact text start length "draggable"
+  || data_attr_value_exact text start length "style"
+  || data_attr_value_prefix text start length "data-"
+  || data_attr_value_prefix text start length "aria-"
 
 let data_attr_name_ok name =
   data_attr_name_range_ok name 0 (String.length name)
@@ -889,15 +895,22 @@ let data_attr_name_ok name =
    and unwinds an exception, and data-attrs validation runs it 4x per
    pair on every element mount. A plain byte scan keeps misses
    allocation-free *)
-let has_ctrl_char s =
-  let len = String.length s in
-  let rec go i =
-    if i >= len then false
-    else
-      let c = String.unsafe_get s i in
-      c = '\x1e' || c = '\x1f' || go (i + 1)
-  in
-  go 0
+let rec scan_ctrl_char s len i =
+  if i >= len then false
+  else
+    let c = String.unsafe_get s i in
+    c = '\x1e' || c = '\x1f' || scan_ctrl_char s len (i + 1)
+
+let has_ctrl_char s = scan_ctrl_char s (String.length s) 0
+
+let rec data_attrs_encode_emit b first = function
+  | [] -> ()
+  | (name, value) :: rest ->
+      if not first then Buffer.add_char b '\x1e';
+      Buffer.add_string b name;
+      Buffer.add_char b '\x1f';
+      Buffer.add_string b value;
+      data_attrs_encode_emit b false rest
 
 let data_attrs_encode pairs =
   List.iter
@@ -907,18 +920,42 @@ let data_attrs_encode pairs =
        if has_ctrl_char name || has_ctrl_char value then
          invalid_arg "data-attrs: control character in name or value")
     pairs;
-  String.concat "\x1e"
-    (List.map (fun (name, value) -> name ^ "\x1f" ^ value) pairs)
+  let pair_bytes =
+    List.fold_left
+      (fun total (name, value) ->
+         total + String.length name + String.length value + 1)
+      0 pairs
+  in
+  let size = pair_bytes + max 0 (List.length pairs - 1) in
+  let b = Buffer.create size in
+  data_attrs_encode_emit b true pairs;
+  Buffer.contents b
+
+let rec data_attrs_find_unit_sep payload i stop sep =
+  if i = stop then sep
+  else if String.unsafe_get payload i = '\x1f' then begin
+    if sep >= 0 then invalid_arg "data-attrs: malformed payload"
+    else data_attrs_find_unit_sep payload (i + 1) stop i
+  end
+  else data_attrs_find_unit_sep payload (i + 1) stop sep
+
+let data_attrs_parse_record payload start stop =
+  let sep = data_attrs_find_unit_sep payload start stop (-1) in
+  if sep < 0 then invalid_arg "data-attrs: malformed payload";
+  ( String.sub payload start (sep - start),
+    String.sub payload (sep + 1) (stop - sep - 1) )
+
+let rec data_attrs_scan payload len record_start acc i =
+  if i = len then
+    List.rev (data_attrs_parse_record payload record_start len :: acc)
+  else if String.unsafe_get payload i = '\x1e' then
+    data_attrs_scan payload len (i + 1)
+      (data_attrs_parse_record payload record_start i :: acc) (i + 1)
+  else data_attrs_scan payload len record_start acc (i + 1)
 
 let data_attrs_decode payload =
   if payload = "" then []
-  else
-    List.map
-      (fun record ->
-         match String.split_on_char '\x1f' record with
-         | [ name; value ] -> (name, value)
-         | _ -> invalid_arg "data-attrs: malformed payload")
-      (String.split_on_char '\x1e' payload)
+  else data_attrs_scan payload (String.length payload) 0 [] 0
 
 (* Validation runs before both reconciliation and DOM application. Check
    the wire format without materializing the attribute pairs each time. *)
