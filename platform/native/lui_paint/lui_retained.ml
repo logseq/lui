@@ -188,6 +188,11 @@ type retained = {
      be reused. *)
   mutable glyph_cache_sources : glyph array list;
   mutable glyph_cache_list : glyph list;
+  (* Per-source suffix checkpoints in emission order (the reverse of
+     [glyph_cache_sources]). They share the same list cells as
+     [glyph_cache_list], so retaining them costs only one small list cell per
+     fragment while allowing partial reuse. *)
+  mutable glyph_cache_parts : glyph list list;
 }
 
 let create () =
@@ -199,7 +204,7 @@ let create () =
     dirty = false; resync = false; mgen = 0; stat_repaints = 0; stat_visits = 0;
     stat_fast = 0;
     vwin = Hashtbl.create 4; mounted = (fun _ -> None);
-    glyph_cache_sources = []; glyph_cache_list = [] }
+    glyph_cache_sources = []; glyph_cache_list = []; glyph_cache_parts = [] }
 
 let surface_easing value =
   let invalid () = invalid_arg ("Invalid native transition easing: " ^ value) in
@@ -1049,6 +1054,38 @@ let rec same_glyph_sources xs ys =
   | x :: xs', y :: ys' -> x == y && same_glyph_sources xs' ys'
   | _ -> false
 
+let rec drop_list n xs =
+  if n <= 0 then xs
+  else match xs with
+    | [] -> []
+    | _ :: rest -> drop_list (n - 1) rest
+
+(* [sources] are in reverse emission order. A matching prefix therefore
+   covers the later-painted glyphs that form the reusable tail of the final
+   display list. Immutable list cells can only be shared as a tail, so a
+   changed last-painted fragment still requires rebuilding the preceding
+   display prefix. *)
+let rec common_glyph_prefix_length current previous =
+  match current, previous with
+  | x :: current_rest, y :: previous_rest when x == y ->
+      1 + common_glyph_prefix_length current_rest previous_rest
+  | _ -> 0
+
+let rec prepend_glyph_array source i acc =
+  if i < 0 then acc
+  else prepend_glyph_array source (i - 1) (source.(i) :: acc)
+
+let rec concat_glyph_sources remaining sources glyphs parts_rev =
+  if remaining = 0 then glyphs, parts_rev
+  else
+    match sources with
+    | source :: rest ->
+        let glyphs =
+          prepend_glyph_array source (Array.length source - 1) glyphs
+        in
+        concat_glyph_sources (remaining - 1) rest glyphs (glyphs :: parts_rev)
+    | [] -> invalid_arg "glyph cache source list changed while rebuilding"
+
 (* Materialize-threaded state: running buffer bases plus the frame
    generation that makes each fragment's buffers append once. *)
 type mat = {
@@ -1362,14 +1399,15 @@ let emit_surface scene m viewport motion alpha zoom_progress =
         glyphs =
           Array.map
             (fun g ->
-              let copy = Lui_scene.copy_glyph g in
-              { copy with
+              {
+                g with
                 gbox = {
                   gx = point_x g.gbox.gx;
                   gy = point_y g.gbox.gy;
                   gw = g.gbox.gw *. zoom;
                   gh = g.gbox.gh *. zoom;
-                } })
+                };
+              })
             snapshot.glyphs;
       }
   in
@@ -1623,19 +1661,35 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
       if same_glyph_sources m.glyph_sources rt.glyph_cache_sources then
         scene.glyphs <- rt.glyph_cache_list
       else begin
-        List.iter
-          (fun glyphs ->
-            for i = Array.length glyphs - 1 downto 0 do
-              scene.glyphs <- glyphs.(i) :: scene.glyphs
-            done)
-          m.glyph_sources;
+        let matching_prefix =
+          common_glyph_prefix_length m.glyph_sources rt.glyph_cache_sources
+        in
+        let current_length = List.length m.glyph_sources in
+        let previous_length = List.length rt.glyph_cache_sources in
+        let reused_parts_rev =
+          if matching_prefix = 0 then []
+          else drop_list (previous_length - matching_prefix) rt.glyph_cache_parts
+        in
+        let initial =
+          match reused_parts_rev with
+          | checkpoint :: _ -> checkpoint
+          | [] -> []
+        in
+        let remaining = current_length - matching_prefix in
+        let new_sources = drop_list matching_prefix m.glyph_sources in
+        let glyphs, parts_rev =
+          concat_glyph_sources remaining new_sources initial []
+        in
+        scene.glyphs <- glyphs;
         rt.glyph_cache_sources <- m.glyph_sources;
-        rt.glyph_cache_list <- scene.glyphs
+        rt.glyph_cache_list <- glyphs;
+        rt.glyph_cache_parts <- parts_rev @ reused_parts_rev
       end
     end else begin
       scene.glyphs <- List.rev scene.glyphs;
       rt.glyph_cache_sources <- [];
-      rt.glyph_cache_list <- []
+      rt.glyph_cache_list <- [];
+      rt.glyph_cache_parts <- []
     end;
     scene.ops <- List.rev scene.ops;
     scene.wide <- List.rev scene.wide;

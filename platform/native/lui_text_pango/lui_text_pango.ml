@@ -58,10 +58,13 @@ external c_fallback : font -> string -> font option
   = "lui_pango_fallback"
 external c_metrics : font -> float * float * float * float
   = "lui_pango_metrics"
+external c_size : font -> float = "lui_pango_size"
 external c_is_color : font -> bool = "lui_pango_is_color"
 external c_family : font -> string = "lui_pango_family"
 external c_shape : font -> string -> float -> bool -> int -> line array
   = "lui_pango_shape"
+external c_shape_sub : font -> string -> int -> int -> float -> bool -> line array
+  = "lui_pango_shape_sub_byte" "lui_pango_shape_sub"
 external c_measure : font -> string -> float -> bool -> float * float
   = "lui_pango_measure"
 external c_measure_multiline : font -> string -> float -> bool -> float * float
@@ -152,39 +155,39 @@ let metrics f =
   { size; ascent; descent; leading;
     line_height = ascent +. descent +. leading }
 
-let size f =
-  let s, _, _, _ = c_metrics f in
-  s
+let size = c_size
 
 let family = c_family
 let is_color = c_is_color
 
 let shape ?(width = 0.) ?(rtl = false) f s =
   let m = metrics f in
-  let rec lines_of base acc i =
-    (* Split on '\n': each piece is shaped as its own paragraph, and an
-       empty piece still occupies a line, like the empty last line of a
-       trailing newline. *)
-    let next =
-      match String.index_from_opt s i '\n' with
-      | Some n -> n
-      | None -> String.length s
-    in
-    let seg = String.sub s i (next - i) in
-    let acc =
-      if seg = "" then
-        { start = base; stop = base; width = 0.; ascent = m.ascent;
-          descent = m.descent; leading = m.leading; runs = [||] }
-        :: acc
-      else
-        List.rev_append
-          (Array.to_list (c_shape f seg width rtl base))
-          acc
-    in
-    if next >= String.length s then List.rev acc
-    else lines_of (next + 1) acc (next + 1)
+  let empty_line base =
+    { start = base; stop = base; width = 0.; ascent = m.ascent;
+      descent = m.descent; leading = m.leading; runs = [||] }
   in
-  Array.of_list (lines_of 0 [] 0)
+  if String.index_from_opt s 0 '\n' = None then
+    if s = "" then [| empty_line 0 |] else c_shape f s width rtl 0
+  else
+    let rec lines_of base acc i =
+      (* Split on '\n': each piece is shaped as its own paragraph, and an
+         empty piece still occupies a line, like the empty last line of a
+         trailing newline. Shape the byte range in place: copying every
+         paragraph first makes long multiline text allocation-dominated. *)
+      let next =
+        match String.index_from_opt s i '\n' with
+        | Some n -> n
+        | None -> String.length s
+      in
+      let lines =
+        if next = i then [| empty_line base |]
+        else c_shape_sub f s i next width rtl
+      in
+      let acc = lines :: acc in
+      if next >= String.length s then acc
+      else lines_of (next + 1) acc (next + 1)
+    in
+    Array.concat (List.rev (lines_of 0 [] 0))
 
 let measure ?(width = 0.) ?(rtl = false) f s =
   let m = metrics f in
@@ -262,9 +265,15 @@ let span_text = function
 type span_attr =
   int * int * font option * int option * float * int * inline_object option
 
+let empty_span_attr : span_attr =
+  (0, 0, None, None, 0., 0, None)
+
 external c_shape_spans : font -> string -> float -> bool -> int ->
   span_attr array -> line array
   = "lui_pango_shape_spans_byte" "lui_pango_shape_spans"
+external c_shape_spans_sub : font -> string -> int -> int -> float -> bool ->
+  span_attr array -> line array
+  = "lui_pango_shape_spans_sub_byte" "lui_pango_shape_spans_sub"
 
 external c_graphemes : string -> int array = "lui_pango_graphemes"
 
@@ -287,18 +296,38 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
   | [] -> shape ~width ~rtl f ""
   | { text = s; _ } :: _ ->
     let m = metrics f in
-    let attrs_of i next =
-      List.filter_map
-        (fun sp ->
-           let a, b = sp.range in
-           let lo = max a i and hi = min b next in
-           if hi <= lo then None
-           else
-             Some
-               ( lo - i, hi - i, sp.style.sfont,
-                 sp.style.scolor, sp.style.skern,
-                 sp.style.sunder,sp.style.sobject ))
-        spans
+    let attrs_array i next =
+      let count = ref 0 in
+      let rec scan = function
+        | [] -> ()
+        | sp :: rest ->
+            let a, b = sp.range in
+            let lo = max a i and hi = min b next in
+            if hi > lo then incr count;
+            scan rest
+      in
+      scan spans;
+      match !count with
+      | 0 -> [||]
+      | count ->
+          let attrs = Array.make count empty_span_attr in
+          let pos = ref 0 in
+          let rec fill = function
+            | [] -> ()
+            | sp :: rest ->
+                let a, b = sp.range in
+                let lo = max a i and hi = min b next in
+                if hi > lo then begin
+                  attrs.(!pos) <-
+                    ( lo - i, hi - i, sp.style.sfont,
+                      sp.style.scolor, sp.style.skern,
+                      sp.style.sunder, sp.style.sobject );
+                  incr pos
+                end;
+                fill rest
+          in
+          fill spans;
+          attrs
     in
     let empty_line base =
       { start = base; stop = base; width = 0.; ascent = m.ascent;
@@ -306,30 +335,27 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
     in
     if String.index_from_opt s 0 '\n' = None then
       if s = "" then [| empty_line 0 |]
-      else c_shape_spans f s width rtl 0 (Array.of_list (attrs_of 0 (String.length s)))
+      else c_shape_spans f s width rtl 0 (attrs_array 0 (String.length s))
     else
       let rec lines_of base acc i =
-        (* Same '\n' split as [shape]: paragraphs are shaped one by one
-           and each span is clipped to the segment it intersects. *)
+        (* Same '\n' split as [shape]: paragraphs are shaped in place one
+           by one and each span is clipped to the segment it intersects. *)
         let next =
           match String.index_from_opt s i '\n' with
           | Some n -> n
           | None -> String.length s
         in
-        let seg = String.sub s i (next - i) in
-        let acc =
-          if seg = "" then empty_line base :: acc
+        let lines =
+          if next = i then [| empty_line base |]
           else
-            List.rev_append
-              (Array.to_list
-                 (c_shape_spans f seg width rtl base
-                    (Array.of_list (attrs_of i next))))
-              acc
+            c_shape_spans_sub f s i next width rtl
+              (attrs_array i next)
         in
-        if next >= String.length s then List.rev acc
+        let acc = lines :: acc in
+        if next >= String.length s then acc
         else lines_of (next + 1) acc (next + 1)
       in
-      Array.of_list (lines_of 0 [] 0)
+      Array.concat (List.rev (lines_of 0 [] 0))
 
 (* ---- grapheme clusters ---- *)
 

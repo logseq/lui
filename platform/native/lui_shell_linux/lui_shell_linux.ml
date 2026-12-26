@@ -13,6 +13,8 @@ external c_probe : string -> int = "lui_shx_probe"
 external c_gui : unit -> bool = "lui_shx_gui"
 external c_indicator : unit -> bool = "lui_shx_indicator"
 external c_pump : int -> (int * int * string) array = "lui_shx_pump"
+external c_test_push_event : int -> int -> string -> unit =
+  "lui_shx_test_push_event"
 external c_unix_fd : unit -> int = "lui_shx_unix_fd"
 
 external scope_gtk_accessibility_to_dialogs : unit -> bool
@@ -393,6 +395,8 @@ let clipboard_change_count () =
 external c_can_present : unit -> bool = "lui_shx_can_present"
 external c_open_panel : bool -> bool -> bool -> string array -> (unit -> bool) option ->
   string array option = "lui_shx_open_panel"
+external c_open_panel_async : bool -> bool -> bool -> string array -> int -> bool =
+  "lui_shx_open_panel_async"
 external c_save_panel : string -> (unit -> bool) option -> string option =
   "lui_shx_save_panel"
 
@@ -400,20 +404,69 @@ let can_present_dialogs () =
   probe ();
   c_can_present ()
 
+let dialog_filter_extensions filters =
+  filters
+  |> List.map (fun f ->
+         (* Extensions, not "*.ext" patterns. *)
+         if String.length f > 0 && f.[0] = '.' then
+           String.sub f 1 (String.length f - 1)
+         else f)
+  |> List.filter (fun f -> f <> "")
+
 let open_dialog ?(dirs = false) ?(files = true) ?(multi = false)
     ?(filters = []) ?should_cancel () =
-  let filters =
-    filters
-    |> List.map (fun f ->
-           (* Extensions, not "*.ext" patterns. *)
-           if String.length f > 0 && f.[0] = '.' then
-             String.sub f 1 (String.length f - 1)
-           else f)
-    |> List.filter (fun f -> f <> "")
-  in
+  let filters = dialog_filter_extensions filters in
   match c_open_panel files dirs multi (Array.of_list filters) should_cancel with
   | Some paths -> Some (Array.to_list paths)
   | None -> None
+
+let async_open_callbacks : (int, string list option -> unit) Hashtbl.t =
+  Hashtbl.create 4
+
+let async_open_request = ref 0
+
+(* Async results are length-prefixed so filenames may contain arbitrary
+   punctuation: "C" is cancellation, otherwise "S" is followed by
+   repeated <decimal byte length>:<path> fields. *)
+let decode_open_dialog_payload payload =
+  if payload = "C" then None
+  else if String.length payload = 0 || payload.[0] <> 'S' then
+    invalid_arg "lui_shell_linux: malformed async open-dialog payload"
+  else begin
+    let stop = String.length payload in
+    let rec parse_paths index acc =
+      if index = stop then Some (List.rev acc)
+      else begin
+        let rec digit_end i =
+          if i < stop && payload.[i] >= '0' && payload.[i] <= '9' then digit_end (i + 1)
+          else i
+        in
+        let digits_stop = digit_end index in
+        if digits_stop = index || digits_stop >= stop || payload.[digits_stop] <> ':' then
+          invalid_arg "lui_shell_linux: malformed async open-dialog payload";
+        let length = int_of_string (String.sub payload index (digits_stop - index)) in
+        let path_start = digits_stop + 1 in
+        if length < 0 || path_start + length > stop then
+          invalid_arg "lui_shell_linux: truncated async open-dialog payload";
+        parse_paths (path_start + length)
+          (String.sub payload path_start length :: acc)
+      end
+    in
+    parse_paths 1 []
+  end
+
+let open_dialog_async ?(dirs = false) ?(files = true) ?(multi = false)
+    ?(filters = []) callback =
+  probe ();
+  incr async_open_request;
+  let id = !async_open_request in
+  let filters = dialog_filter_extensions filters in
+  Hashtbl.replace async_open_callbacks id callback;
+  if c_open_panel_async files dirs multi (Array.of_list filters) id then true
+  else begin
+    Hashtbl.remove async_open_callbacks id;
+    false
+  end
 
 let save_dialog ?(default_name = "") ?should_cancel () =
   c_save_panel default_name should_cancel
@@ -748,6 +801,7 @@ let ev_notify_closed = 1
 let ev_open_url = 2
 let ev_menu_select = 3
 let ev_status_click = 4
+let ev_open_dialog_result = 5
 
 (* One queued event, translated — the wire (kind, int, string) triple
    the stubs deliver. *)
@@ -764,11 +818,31 @@ let dispatch_event (kind, iarg, sarg) =
     !menu_handler iarg
   else if kind = ev_status_click then
     !status_handler iarg
+  else if kind = ev_open_dialog_result then
+    match Hashtbl.find_opt async_open_callbacks iarg with
+    | Some callback ->
+        Hashtbl.remove async_open_callbacks iarg;
+        callback (decode_open_dialog_payload sarg)
+    | None -> ()
+
+let dispatch_events events =
+  let first_error = ref None in
+  Array.iter
+    (fun event ->
+       try dispatch_event event with exn ->
+         let backtrace = Printexc.get_raw_backtrace () in
+         match !first_error with
+         | None -> first_error := Some (exn, backtrace)
+         | Some _ -> ())
+    events;
+  match !first_error with
+  | None -> ()
+  | Some (exn, backtrace) -> Printexc.raise_with_backtrace exn backtrace
 
 let pump ?(timeout_ms = 0) () =
   probe ();
   let events = c_pump (max 0 timeout_ms) in
-  Array.iter dispatch_event events;
+  dispatch_events events;
   Array.length events
 
 (* ------------------------------------------------------ for tests *)
@@ -791,5 +865,10 @@ module Private = struct
   let session_bus_address = session_bus_address
   let desktop_entry_id = desktop_entry_id
   let dispatch_event = dispatch_event
+  let dispatch_events = dispatch_events
+  let inject_event = c_test_push_event
+  let register_async_open_callback id callback =
+    Hashtbl.replace async_open_callbacks id callback
+  let decode_open_dialog_payload = decode_open_dialog_payload
   let window_title = window_title
 end

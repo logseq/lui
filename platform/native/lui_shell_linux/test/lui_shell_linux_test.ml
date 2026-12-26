@@ -233,6 +233,48 @@ let test_dispatch () =
   | [ ("status", "5"); ("menu", "17"); ("url", "demo://x") ] -> ()
   | _ -> Alcotest.fail "wrong dispatch order"
 
+let test_dispatch_drains_after_failure () =
+  let exception First in
+  let exception Second in
+  let calls = ref [] in
+  Fun.protect
+    (fun () ->
+       set_menu_handler
+         (Some (fun id ->
+              calls := id :: !calls;
+              if id = 1 then raise First;
+              if id = 2 then raise Second));
+       let outcome =
+         try
+           P.dispatch_events
+             [| (3, 1, ""); (3, 2, ""); (3, 3, "") |];
+           `none
+         with
+         | First -> `first
+         | Second -> `second
+       in
+       check "first failure" true (outcome = `first);
+       Alcotest.(check (list int)) "all events dispatched"
+         [ 3; 2; 1 ] !calls)
+    ~finally:(fun () -> set_menu_handler None)
+
+
+(* Async dialog payload decoding — the C/OCaml wire contract is stable even
+   though presenting a real chooser needs a GUI session. *)
+
+let test_async_dialog_payload () =
+  let file = "/tmp/a file:uno\230\159\135" in
+  let encoded =
+    Printf.sprintf "S%d:%s%d:%s" (String.length file) file
+      (String.length "/x:y") "/x:y"
+  in
+  Alcotest.(check (option (list string))) "paths"
+    (Some [ file; "/x:y" ]) (P.decode_open_dialog_payload encoded);
+  Alcotest.(check (option (list string))) "cancel"
+    None (P.decode_open_dialog_payload "C");
+  Alcotest.check_raises "truncated payload rejected" (Invalid_argument "lui_shell_linux: truncated async open-dialog payload")
+    (fun () -> ignore (P.decode_open_dialog_payload "S9:/short"))
+
 (* ------------------------------------------------------------------ *)
 
 let () =
@@ -258,4 +300,7 @@ let () =
                Alcotest.test_case "addr" `Quick test_bus_addr ];
       "model", [ Alcotest.test_case "app-menu" `Quick test_app_menu;
                  Alcotest.test_case "identity" `Quick test_identity ];
-      "events", [ Alcotest.test_case "dispatch" `Quick test_dispatch ] ]
+      "events", [ Alcotest.test_case "dispatch" `Quick test_dispatch;
+                  Alcotest.test_case "raise drains" `Quick
+                    test_dispatch_drains_after_failure ];
+      "dialogs", [ Alcotest.test_case "async payload" `Quick test_async_dialog_payload ] ]

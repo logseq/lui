@@ -6988,3 +6988,26 @@ List.exists needs_attention (Lui_store.child_ids store parent)
 (* After *)
 Lui_store.exists_child store parent needs_attention
 ```
+
+## Linux asynchronous file dialogs
+
+`Lui_shell_linux.open_dialog_async` presents the same native file/directory
+picker without blocking the caller's event loop. It returns `true` when the
+picker was shown and invokes its callback from a later `pump` with `Some paths`
+on confirmation or `None` on cancellation. It returns `false` when no GUI
+session can present the picker, leaving the callback unregistered so callers
+can keep the existing synchronous fallback:
+
+```ocaml
+let open_paths complete =
+  if not (Lui_shell_linux.open_dialog_async complete) then
+    complete (Lui_shell_linux.open_dialog ())
+```
+
+Existing synchronous `open_dialog` and `save_dialog` callers do not need a
+source migration. Applications that dispatch shell events must continue to
+call `pump` on their UI/event thread; asynchronous picker callbacks run there.
+Completed picker results survive saturation of the ordinary event queue.
+If a handler raises, the pump dispatches the rest of the batch before
+reraising the first exception. A caller catching that exception should
+continue with the next pump and avoid replaying the batch.
