@@ -2047,6 +2047,43 @@ let test_disappearing_row_flow () =
   check (float eps) "row child top" (Option.get (Lui_layout.rect ordinary 201)).y rect.y;
   check bool "previous row unmounted" true (Lui_layout.rect layout 10 = None)
 
+let sync_declined_row store layout y =
+  let text_flow id width =
+    if id = 200 && Float.is_nan width then
+      Some { Lui_paint.flow_width = 30.; flow_height = 10.; flow_rects = [] }
+    else None in
+  Lui_layout.sync ~text_flow ~width:100. ~height:800.
+    ~vport:(vport y 200.) layout store
+
+let test_flow_retry_preserves_anchor () =
+  let store = vlist_store ~n:100 () and layout = Lui_layout.create () in
+  apply store
+    [ SetProp (56,HeightValue,IntValue 60);
+      CreateNode (200,Column); InsertChild (60,200,0) ];
+  sync_declined_row store layout 0.;
+  (* Item 46 is measured above the anchor before item 50 declines shaping. *)
+  sync_declined_row store layout 1000.;
+  check (float eps) "keep the anchor" 40. (Lui_layout.virtual_take_drift layout 2);
+  check (float eps) "only once" 0. (Lui_layout.virtual_take_drift layout 2);
+  check_some_rect "anchor row" 0. 1040. 100. 20.
+    (Lui_layout.virtual_item_rect layout 2 ~index:50)
+
+let test_flow_retry_preserves_row_heights () =
+  let store = vlist_store ~n:100 () and layout = Lui_layout.create () in
+  apply store
+    [ SetProp (12,HeightValue,IntValue 60);
+      CreateNode (200,Column); InsertChild (60,200,0) ];
+  sync_declined_row store layout 0.;
+  sync_declined_row store layout 1000.;
+  apply store
+    [ CreateNode (201,ListItem); SetProp (201,HeightValue,IntValue 20);
+      InsertChild (2,201,2) ];
+  sync_declined_row store layout 1000.;
+  check_some_rect "new offscreen row" 0. 40. 100. 20.
+    (Lui_layout.virtual_item_rect layout 2 ~index:2);
+  check_some_rect "shifted measured row" 0. 60. 100. 60.
+    (Lui_layout.virtual_item_rect layout 2 ~index:3)
+
 let test_move_child_into_revealed_parent () =
   let store = Lui_store.create () and layout = Lui_layout.create () in
   apply store
@@ -3188,6 +3225,8 @@ let () =
          test_case "disappearing text flow falls back" `Quick
            test_disappearing_text_flow_falls_back;
          test_case "width-dependent text flow" `Quick test_width_dependent_text_flow;
+         test_case "flow retry preserves anchor" `Quick test_flow_retry_preserves_anchor;
+         test_case "flow retry preserves row heights" `Quick test_flow_retry_preserves_row_heights;
          test_case "disappearing row flow" `Quick test_disappearing_row_flow;
          test_case "move child into revealed parent" `Quick test_move_child_into_revealed_parent;
          test_case "retained child through disposed parent" `Quick test_retained_child_through_disposed_parent;

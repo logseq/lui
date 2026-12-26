@@ -59,7 +59,7 @@ type vlist = {
   mutable origin_main : float;  (* border-box main origin, frame px *)
   mutable origin_cross : float; (* content-box cross origin *)
   mutable cross_size : float;   (* content-box cross size: row width *)
-  measured : (int, float) Hashtbl.t; (* index → measured main extent *)
+  measured : (int, float) Hashtbl.t; (* child id → measured main extent *)
   mutable bit : float array;   (* Fenwick tree over stride = ext + gap *)
   mutable total : float;       (* padding-box content span *)
   mutable first : int;         (* mounted window [first, last) *)
@@ -961,7 +961,7 @@ type ctx = {
    the content-space offset of item i inside the padding box. *)
 
 let vlist_ext (v : vlist) i =
-  match Hashtbl.find_opt v.measured i with
+  match Hashtbl.find_opt v.measured v.kids.(i) with
   | Some h -> h
   | None -> v.estimate
 
@@ -1022,7 +1022,7 @@ let vlist_rebuild_bit (v : vlist) =
 let vlist_measure (v : vlist) i h =
   let old = vlist_ext v i in
   if Float.abs (h -. old) > 0.01 then begin
-    Hashtbl.replace v.measured i h;
+    Hashtbl.replace v.measured v.kids.(i) h;
     bit_add v.bit i (h -. old);
     v.total <- v.total +. (h -. old)
   end
@@ -1118,7 +1118,14 @@ let vlist_configure ctx store (v : vlist) (style : Lui_flex.style) =
      so the window machinery reads this array instead. One O(count)
      materialization per structural sync — the same order the mirror
      build already pays. *)
-  v.kids <- Array.of_list (Lui_store.child_ids store v.vid);
+  let kids = Array.of_list (Lui_store.child_ids store v.vid) in
+  let kids_changed = kids <> v.kids in
+  v.kids <- kids;
+  (* Heights follow children across both full and incremental rebuilds. *)
+  if kids_changed then
+    Hashtbl.filter_map_inplace (fun cid h ->
+      if Lui_store.parent store cid = Some v.vid then Some h else None)
+      v.measured;
   let count = Lui_store.child_count store v.vid in
   let gap = len_px ~owner:ctx.vh style.row_gap in
   let estimate =
@@ -1157,7 +1164,7 @@ let vlist_configure ctx store (v : vlist) (style : Lui_flex.style) =
   v.key_index <- None;
   v.id_index <- None;
   let shape_changed =
-    count <> v.count || estimate <> v.estimate || gap <> v.gap
+    kids_changed || estimate <> v.estimate || gap <> v.gap
   in
   v.count <- count;
   v.estimate <- estimate;
@@ -1175,12 +1182,7 @@ let vlist_configure ctx store (v : vlist) (style : Lui_flex.style) =
   v.bor1 <-
     edge_px ~owner:ctx.vh style.border.bottom style.border.vertical
       style.border;
-  if shape_changed then begin
-    Hashtbl.filter_map_inplace
-      (fun i h -> if i < count then Some h else None)
-      v.measured;
-    vlist_rebuild_bit v
-  end
+  if shape_changed then vlist_rebuild_bit v
   else v.total <- vlist_total v
 
 (* The leaf patch: a self-sizing virtual list claims the virtual
@@ -2668,7 +2670,7 @@ let drop_vrow ctx (v : vlist) i (row : vrow) =
 (* Build one mounted row. A row is a standalone flex tree measured
    against the list's content width; its laid-out main extent refines
    the model ([vlist_measure]). *)
-let build_vrow ctx store (v : vlist) i =
+let build_vrow ctx store (v : vlist) i ~measure =
   let cid = if i < Array.length v.kids then v.kids.(i) else -1 in
   if cid >= 0 then begin
     (* Row-local context: registrations land in the list's own node
@@ -2702,7 +2704,7 @@ let build_vrow ctx store (v : vlist) i =
     (if fixed <> [] || !(rctx.grids) <> [] || !(rctx.popups) <> [] then
        Lui_flex.compute_layout root ~width:v.cross_size
          ~height:Lui_flex.undefined ());
-    vlist_measure v i (Lui_flex.absolute_layout root).h;
+    measure i (Lui_flex.absolute_layout root).h;
     Hashtbl.replace v.rows i
       { rf = root; rids = Lui_store.preorder ~root:cid store }
   end
@@ -2721,9 +2723,14 @@ let build_vrows _t ctx store (v : vlist) ~first ~last =
        | None -> ())
     !stale;
   v.built_cross <- v.cross_size;
+  (* A later row can decline shaping. Keep the original anchor prefix
+     intact until the entire window is ready to publish. *)
+  let pending = ref [] in
+  let measure i h = pending := (i, h) :: !pending in
   for i = first to last - 1 do
-    if not (Hashtbl.mem v.rows i) then build_vrow ctx store v i
-  done
+    if not (Hashtbl.mem v.rows i) then build_vrow ctx store v i ~measure
+  done;
+  List.iter (fun (i, h) -> vlist_measure v i h) !pending
 
 let vrow_index_containing (v : vlist) id =
   Hashtbl.fold
@@ -2737,7 +2744,7 @@ let rebuild_vrow ctx store (v : vlist) i =
   match Hashtbl.find_opt v.rows i with
   | Some row ->
     drop_vrow ctx v i row;
-    build_vrow ctx store v i
+    build_vrow ctx store v i ~measure:(vlist_measure v)
   | None -> ()
 
 (* Feed the viewport accessor and remount any list whose window moved.
@@ -2929,7 +2936,9 @@ let vlists_pass (t : t) ctx ~vport ~width ~height ~reset =
             let idx =
               Hashtbl.fold (fun i row acc -> (i, row) :: acc) v.rows []
             in
-            List.iter (fun (i, row) -> drop_vrow ctx v i row) idx)
+            List.iter (fun (i, row) -> drop_vrow ctx v i row) idx;
+            (* A failed row may have registered nodes before joining v.rows. *)
+            Hashtbl.reset v.nodes)
          t.vlists);
     Hashtbl.iter (fun _ v -> vlist_geometry ctx v) t.vlists;
     ignore (vlists_mount t ctx ctx.store ~vport);
@@ -3385,14 +3394,6 @@ let resync_vlist ctx (v : vlist) =
       | None -> drop_vrow ctx v i row)
     v.rows;
   let old_kids = v.kids in
-  (* Measurements belong to logical children, not row indices. Remap
-     every measured index through the previous child array so offscreen
-     rows keep their measured extent across insertions and reorders. *)
-  let measured = Hashtbl.create (Hashtbl.length v.measured) in
-  Hashtbl.iter
-    (fun i h ->
-       if i < Array.length old_kids then Hashtbl.replace measured old_kids.(i) h)
-    v.measured;
   let result =
     match
       (Hashtbl.find_opt ctx.nodes v.vid, Hashtbl.find_opt ctx.owner v.vid)
@@ -3426,15 +3427,7 @@ let resync_vlist ctx (v : vlist) =
         match Hashtbl.find_opt positions cid with
         | Some i -> Hashtbl.replace v.rows i row
         | None -> ())
-      reused;
-    Hashtbl.reset v.measured;
-    Hashtbl.iter
-      (fun cid h ->
-        match Hashtbl.find_opt positions cid with
-        | Some i -> Hashtbl.replace v.measured i h
-        | None -> ())
-      measured;
-    vlist_rebuild_bit v
+      reused
   end
 
 let move_overlay_origin ctx id =
