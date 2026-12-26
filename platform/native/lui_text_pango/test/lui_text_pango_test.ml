@@ -1082,6 +1082,29 @@ let test_paint_layout_can_skip_caret_units () =
   Alcotest.(check bool) "caret-unit-free layout much cheaper" true
     (paint_alloc <= full_alloc *. 0.65)
 
+let test_minimum_natural_line_height_allocation () =
+  let text =
+    String.concat "\n"
+      (List.init 200 (fun i -> Printf.sprintf "natural line %03d" i))
+  in
+  let natural = layout sys text in
+  ignore (with_minimum_natural_line_height 1. natural);
+  Gc.full_major ();
+  let before = Gc.allocated_bytes () in
+  for _ = 1 to 5 do
+    ignore (with_minimum_natural_line_height 1. natural)
+  done;
+  let allocated = (Gc.allocated_bytes () -. before) /. 5. in
+  let restacked = with_minimum_natural_line_height 1. natural in
+  checkf ~msg:"width unchanged" ~eps restacked.lay_width natural.lay_width;
+  checkf ~msg:"height unchanged" ~eps restacked.lay_height natural.lay_height;
+  let explicit = layout ~line_height:40. sys text in
+  let restacked_explicit = with_minimum_natural_line_height 1. explicit in
+  checkf ~msg:"explicit pitch restacks naturally" ~eps
+    restacked_explicit.lay_height natural.lay_height;
+  Printf.printf "Natural minimum line-height restack allocated %.0f bytes/call\n%!" allocated;
+  Alcotest.(check bool) "already natural stack is reused" true (allocated < 2_000.)
+
 let test_explicit_line_height () =
   let text = "a\na" in
   let natural = layout sys text in
@@ -1183,7 +1206,9 @@ let () =
           test_case "positions" `Quick test_subpixel_positions;
           test_case "baseline" `Quick test_baseline ] );
       ( "editing",
-        [ test_case "explicit line height" `Quick test_explicit_line_height;
+        [ test_case "minimum natural line height allocation" `Quick
+            test_minimum_natural_line_height_allocation;
+          test_case "explicit line height" `Quick test_explicit_line_height;
           test_case "caret edges" `Quick test_caret_edges;
           test_case "hit edges" `Quick test_hit_edges;
           test_case "ligature" `Quick test_ligature;

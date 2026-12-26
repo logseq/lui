@@ -652,30 +652,50 @@ let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height
 let with_minimum_natural_line_height minimum (layout : layout) =
   if not (Float.is_finite minimum) || minimum < 0. then
     invalid_arg "minimum natural line height must be finite and nonnegative";
-  let y = ref 0. and w = ref 0. in
-  let lbs =
-    Array.map
-      (fun lb ->
-         let l = lb.ll_line in
-         let natural = l.ascent +. l.descent +. l.leading in
-         let l =
-           if natural >= minimum then l
-           else begin
-             let half = (minimum -. natural) /. 2. in
-             { l with ascent = l.ascent +. half; descent = l.descent +. half }
-           end
-         in
-         let natural = l.ascent +. l.descent +. l.leading in
-         let out =
-           { ll_line = l; ll_top = !y; ll_height = natural;
-             ll_baseline = !y +. l.ascent; ll_units = lb.ll_units }
-         in
-         if l.width > !w then w := l.width;
-         y := !y +. natural;
-         out)
-      layout.lay_lines
-  in
-  { layout with lay_lines = lbs; lay_width = !w; lay_height = !y }
+  let scan = [| 0.; 0. |] and already_stacked = ref true in
+  Array.iter
+    (fun lb ->
+       let l = lb.ll_line in
+       let natural = l.ascent +. l.descent +. l.leading in
+       let half = (minimum -. natural) /. 2. in
+       let adjust = natural < minimum in
+       let out_ascent = if adjust then l.ascent +. half else l.ascent in
+       let out_descent = if adjust then l.descent +. half else l.descent in
+       let out_height = out_ascent +. out_descent +. l.leading in
+       if lb.ll_top <> scan.(0) || lb.ll_height <> out_height
+          || lb.ll_baseline <> scan.(0) +. out_ascent
+          || l.ascent <> out_ascent || l.descent <> out_descent
+       then already_stacked := false;
+       if l.width > scan.(1) then scan.(1) <- l.width;
+       scan.(0) <- scan.(0) +. out_height)
+    layout.lay_lines;
+  if !already_stacked && layout.lay_width = scan.(1) && layout.lay_height = scan.(0) then layout
+  else begin
+    let y = ref 0. and w = ref 0. in
+    let lbs =
+      Array.map
+        (fun lb ->
+           let l = lb.ll_line in
+           let natural = l.ascent +. l.descent +. l.leading in
+           let l =
+             if natural >= minimum then l
+             else begin
+               let half = (minimum -. natural) /. 2. in
+               { l with ascent = l.ascent +. half; descent = l.descent +. half }
+             end
+           in
+           let natural = l.ascent +. l.descent +. l.leading in
+           let out =
+             { ll_line = l; ll_top = !y; ll_height = natural;
+               ll_baseline = !y +. l.ascent; ll_units = lb.ll_units }
+           in
+           if l.width > !w then w := l.width;
+           y := !y +. natural;
+           out)
+        layout.lay_lines
+    in
+    { layout with lay_lines = lbs; lay_width = !w; lay_height = !y }
+  end
 
 let layout ?(width = 0.) ?(rtl = false) ?breaks ?line_height
     ?(caret_units = true) f s =
