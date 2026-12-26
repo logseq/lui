@@ -907,18 +907,52 @@ let data_attrs_encode pairs =
        if has_ctrl_char name || has_ctrl_char value then
          invalid_arg "data-attrs: control character in name or value")
     pairs;
-  String.concat "\x1e"
-    (List.map (fun (name, value) -> name ^ "\x1f" ^ value) pairs)
+  let pair_bytes =
+    List.fold_left
+      (fun total (name, value) ->
+         total + String.length name + String.length value + 1)
+      0 pairs
+  in
+  let size = pair_bytes + max 0 (List.length pairs - 1) in
+  let b = Buffer.create size in
+  let rec emit first = function
+    | [] -> ()
+    | (name, value) :: rest ->
+        if not first then Buffer.add_char b '\x1e';
+        Buffer.add_string b name;
+        Buffer.add_char b '\x1f';
+        Buffer.add_string b value;
+        emit false rest
+  in
+  emit true pairs;
+  Buffer.contents b
 
 let data_attrs_decode payload =
   if payload = "" then []
-  else
-    List.map
-      (fun record ->
-         match String.split_on_char '\x1f' record with
-         | [ name; value ] -> (name, value)
-         | _ -> invalid_arg "data-attrs: malformed payload")
-      (String.split_on_char '\x1e' payload)
+  else begin
+    let len = String.length payload in
+    let parse_record start stop =
+      let rec find_unit_sep i sep =
+        if i = stop then sep
+        else if String.unsafe_get payload i = '\x1f' then begin
+          if sep >= 0 then invalid_arg "data-attrs: malformed payload"
+          else find_unit_sep (i + 1) i
+        end
+        else find_unit_sep (i + 1) sep
+      in
+      let sep = find_unit_sep start (-1) in
+      if sep < 0 then invalid_arg "data-attrs: malformed payload";
+      ( String.sub payload start (sep - start),
+        String.sub payload (sep + 1) (stop - sep - 1) )
+    in
+    let rec scan record_start acc i =
+      if i = len then List.rev (parse_record record_start len :: acc)
+      else if String.unsafe_get payload i = '\x1e' then
+        scan (i + 1) (parse_record record_start i :: acc) (i + 1)
+      else scan record_start acc (i + 1)
+    in
+    scan 0 [] 0
+  end
 
 (* Validation runs before both reconciliation and DOM application. Check
    the wire format without materializing the attribute pairs each time. *)
