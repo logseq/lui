@@ -60,25 +60,26 @@ let build store ~cols ~editor =
   let fit w = if !x + w > cols then newline () in
   let write_clusters ~bold ~marked ~mask ~cursor s =
     let mark i =
-      if cursor = i then begin
-        fit 1;
-        caret := Some (Dynarray.length lines, !x)
-      end
+      if cursor = i then
+        caret := Some (Dynarray.length lines, min !x (cols - 1))
     in
     let bytes = Cells.fold (fun i cluster ->
       let glyph = if mask then "•" else if cluster = "\t" then " " else cluster in
       let w = Cells.width glyph in
       let glyph, w = if w > cols then "�", 1 else glyph, w in
-      fit w;
-      mark i;
-      if glyph = "\n" then newline ()
-      else begin
+      if glyph = "\n" then begin
+        mark i;
+        newline ()
+      end else begin
+        fit w;
+        mark i;
         strong := !strong || bold;
         selected := !selected || marked;
         Buffer.add_string buf glyph;
         x := !x + w
       end;
       i + String.length cluster) 0 s in
+    if cursor = bytes then fit 1;
     mark bytes
   in
   let write ?(bold=false) ?(marked=false) ?(mask=false) ?cursor s =

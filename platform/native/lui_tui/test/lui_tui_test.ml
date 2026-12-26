@@ -40,6 +40,20 @@ let todos () =
     Alcotest.(check int) "remove" 0 (List.length (A.model app).items));
   equal "disposed" "" (snapshot t)
 
+let full_line_newline () =
+  List.iter (fun text ->
+    let t = create ~cols:4 ~rows:4 () in
+    let view _ _ send =
+      Lui_elements.textarea ~text ~on_input:(fun s -> ignore (send s)) [] in
+    let app = A.create (backend t) text (fun _ s -> s) view in
+    with_app t app (fun key ->
+      equal "at end" text (snapshot t);
+      List.iter key [Left; Left];
+      equal "before newline" text (snapshot t);
+      key Right;
+      equal "after newline" text (snapshot t)))
+    ["abcd\nx"; "中中\nx"; "abc\nx"]
+
 let controls () =
   let t = create ~cols:32 ~rows:2 () in
   let view _ _ send =
@@ -170,6 +184,7 @@ let () =
   Alcotest.run "lui.tui" ["host", [
     case "decoder" decode;
     case "todos" todos;
+    case "caret at a hard break" full_line_newline;
     case "focus and editing" controls;
     case "patches and resize" patches;
     case "navigation callbacks and focus" navigation;
