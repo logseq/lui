@@ -1088,9 +1088,9 @@ module Cache = struct
 
   let font_key font = font, c_cascade_id font
 
-  (* Keep the full object metrics and quantize kern to thousandths of a point. *)
+  (* Keep the full object metrics in each span key. *)
   type span_sig =
-    (int * int * font_key option * int option * int * int * inline_object option) list
+    (int * int * font_key option * int option * float * int * inline_object option) list
 
   type key =
     | K_sentinel
@@ -1218,7 +1218,7 @@ module Cache = struct
       (fun sp ->
          let a, b = sp.range in
          (a, b, Option.map font_key sp.style.sfont, sp.style.scolor,
-          int_of_float (sp.style.skern *. 1024.), sp.style.sunder, sp.style.sobject))
+          sp.style.skern, sp.style.sunder, sp.style.sobject))
       spans
 
   let layout_spans t ?(rtl = false) ?(width = 0.) ?line_height ?max_lines

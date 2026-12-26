@@ -1034,7 +1034,17 @@ let test_cache_span_keys () =
   (* Styled and unstyled are different entries. *)
   Alcotest.(check int) "two entries" 2 (Cache.length c);
   let _, misses = Cache.stats c in
-  Alcotest.(check int) "both missed" 2 misses
+  Alcotest.(check int) "both missed" 2 misses;
+  let spaced skern =
+    Cache.layout_spans c sys
+      [ { text = s; style = { default_style with skern }; range = (0, 3) } ]
+  in
+  let normal = spaced 0. in
+  let fractional = spaced 0.0008 in
+  Alcotest.(check bool) "fractional spacing has a distinct layout" true
+    (normal != fractional);
+  Alcotest.(check bool) "same spacing reuses the layout" true
+    (fractional == spaced 0.0008)
 
 let test_paint_layout_can_skip_caret_units () =
   let text = String.make 20_000 'A' in
