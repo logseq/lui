@@ -259,9 +259,10 @@ let span_text = function
   | s :: _ -> s.text
 
 (* What the C stub consumes per span: the styled byte range relative
-   to the segment being shaped, with resolved attributes. A tuple, not
-   a record — the C side reads the fields positionally and OCaml never
-   does, so record labels would warn as unused. *)
+   to the whole string, with resolved attributes. The subrange stub clips
+   those ranges to the paragraph it shapes. A tuple, not a record — the
+   C side reads the fields positionally and OCaml never does, so record
+   labels would warn as unused. *)
 type span_attr =
   int * int * font option * int option * float * int * inline_object option
 
@@ -296,37 +297,28 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
   | [] -> shape ~width ~rtl f ""
   | { text = s; _ } :: _ ->
     let m = metrics f in
-    let attrs_array i next =
+    (* Build the resolved attribute table once for the whole string.
+       The C subrange entry clips those absolute byte ranges to each
+       newline-delimited paragraph; rebuilding and clipping the table for
+       every paragraph makes long multiline rich text allocation-bound. *)
+    let attrs =
       let count = ref 0 in
-      let rec scan = function
-        | [] -> ()
-        | sp :: rest ->
-            let a, b = sp.range in
-            let lo = max a i and hi = min b next in
-            if hi > lo then incr count;
-            scan rest
-      in
-      scan spans;
+      List.iter (fun sp ->
+        let a, b = sp.range in
+        if b > a then incr count) spans;
       match !count with
       | 0 -> [||]
       | count ->
           let attrs = Array.make count empty_span_attr in
           let pos = ref 0 in
-          let rec fill = function
-            | [] -> ()
-            | sp :: rest ->
-                let a, b = sp.range in
-                let lo = max a i and hi = min b next in
-                if hi > lo then begin
-                  attrs.(!pos) <-
-                    ( lo - i, hi - i, sp.style.sfont,
-                      sp.style.scolor, sp.style.skern,
-                      sp.style.sunder, sp.style.sobject );
-                  incr pos
-                end;
-                fill rest
-          in
-          fill spans;
+          List.iter (fun sp ->
+            let a, b = sp.range in
+            if b > a then begin
+              attrs.(!pos) <-
+                ( a, b, sp.style.sfont, sp.style.scolor, sp.style.skern,
+                  sp.style.sunder, sp.style.sobject );
+              incr pos
+            end) spans;
           attrs
     in
     let empty_line base =
@@ -335,11 +327,12 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
     in
     if String.index_from_opt s 0 '\n' = None then
       if s = "" then [| empty_line 0 |]
-      else c_shape_spans f s width rtl 0 (attrs_array 0 (String.length s))
+      else c_shape_spans f s width rtl 0 attrs
     else
       let rec lines_of base acc i =
         (* Same '\n' split as [shape]: paragraphs are shaped in place one
-           by one and each span is clipped to the segment it intersects. *)
+           by one; the stub clips the shared absolute span table to each
+           segment it intersects. *)
         let next =
           match String.index_from_opt s i '\n' with
           | Some n -> n
@@ -348,8 +341,7 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
         let lines =
           if next = i then [| empty_line base |]
           else
-            c_shape_spans_sub f s i next width rtl
-              (attrs_array i next)
+            c_shape_spans_sub f s i next width rtl attrs
         in
         let acc = lines :: acc in
         if next >= String.length s then acc
@@ -454,8 +446,7 @@ let rec sift_down_ints a start stop =
    order of equal integers is unobservable here. An in-place heap sort
    keeps the same O(n log n) worst case as [Array.sort] without the
    stdlib implementation's temporary allocations. *)
-let sort_ints_in_place a =
-  let len = Array.length a in
+let sort_ints_in_place a len =
   for start = (len / 2) - 1 downto 0 do
     sift_down_ints a start (len - 1)
   done;
@@ -466,16 +457,35 @@ let sort_ints_in_place a =
     sift_down_ints a 0 (stop - 1)
   done
 
+type caret_unit_scratch = {
+  mutable scratch_raw_bounds : int array;
+  mutable scratch_x0s : float array;
+  mutable scratch_x1s : float array;
+  mutable scratch_dirs : int array;
+}
+
+let create_caret_unit_scratch () =
+  { scratch_raw_bounds = [||]; scratch_x0s = [||];
+    scratch_x1s = [||]; scratch_dirs = [||] }
+
+let ensure_int_array array size =
+  if Array.length array >= size then array else Array.make size 0
+
+let ensure_float_array array size =
+  if Array.length array >= size then array else Array.make size 0.
+
 (* A line's caret units: grapheme ∩ cluster boundaries tile the line's
    bytes; each unit's interval is the union of the glyphs whose cluster
    starts inside it. [next_start] is the following line's [start] (-1
    for none); when it exceeds [stop] the gap is the line's newline and
    gets a half-em pseudo-unit so selections can light it up. *)
-let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
+let units_of_line ~scratch ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
   let glyph_count =
     Array.fold_left (fun n (r : run) -> n + Array.length r.glyphs) 0 l.runs
   in
-  let raw_bounds = Array.make (glyph_count + 2) 0 in
+  let raw_len = glyph_count + 2 in
+  let raw_bounds = ensure_int_array scratch.scratch_raw_bounds raw_len in
+  scratch.scratch_raw_bounds <- raw_bounds;
   raw_bounds.(0) <- l.start;
   raw_bounds.(1) <- l.stop;
   let next_bound = ref 2 in
@@ -487,9 +497,9 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
             incr next_bound)
          r.glyphs)
     l.runs;
-  sort_ints_in_place raw_bounds;
+  sort_ints_in_place raw_bounds raw_len;
   let unique_count = ref 1 in
-  for read = 1 to Array.length raw_bounds - 1 do
+  for read = 1 to raw_len - 1 do
     if raw_bounds.(read) <> raw_bounds.(!unique_count - 1) then begin
       raw_bounds.(!unique_count) <- raw_bounds.(read);
       incr unique_count
@@ -510,10 +520,18 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
     end
   done;
   let count = max 0 (!caret_count - 1) in
-  let x0s = Array.make count Float.max_float in
-  let x1s = Array.make count (-.Float.max_float) in
-  (* 0 = no glyph yet, 1 = first glyph ltr, 2 = first glyph rtl. *)
-  let dirs = Array.make count 0 in
+  let x0s = ensure_float_array scratch.scratch_x0s count in
+  let x1s = ensure_float_array scratch.scratch_x1s count in
+  let dirs = ensure_int_array scratch.scratch_dirs count in
+  scratch.scratch_x0s <- x0s;
+  scratch.scratch_x1s <- x1s;
+  scratch.scratch_dirs <- dirs;
+  for k = 0 to count - 1 do
+    x0s.(k) <- Float.max_float;
+    x1s.(k) <- -.Float.max_float;
+    (* 0 = no glyph yet, 1 = first glyph ltr, 2 = first glyph rtl. *)
+    dirs.(k) <- 0
+  done;
   let unit_index cluster =
     if count = 0 then -1
     else begin
@@ -555,14 +573,18 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
     (* A bound with no glyph is a degenerate cluster start; give the
        unit a zero-width interval at the following unit's trailing edge
        rather than dropping its bytes from caret coverage. *)
-    let x0, x1 =
-      if dirs.(k) <> 0 then (x0s.(k), x1s.(k))
-      else (!next_x1, !next_x1)
-    in
-    base_arr.(k) <-
-      { cs; ce; cx0 = x0; cx1 = x1;
-        crtl = (dirs.(k) = 2 || (dirs.(k) = 0 && rtl)); cnl = false };
-    next_x1 := x1
+    if dirs.(k) <> 0 then begin
+      let x1 = x1s.(k) in
+      base_arr.(k) <-
+        { cs; ce; cx0 = x0s.(k); cx1 = x1;
+          crtl = (dirs.(k) = 2); cnl = false };
+      next_x1 := x1
+    end else begin
+      let x = !next_x1 in
+      base_arr.(k) <-
+        { cs; ce; cx0 = x; cx1 = x; crtl = rtl; cnl = false };
+      next_x1 := x
+    end
   done;
   if has_newline then begin
     (* The [\n] sits past the last unit's trailing edge: right of it
@@ -599,6 +621,7 @@ let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height
   let em = max 1. (size f) in
   let n = Array.length lines in
   let y = ref 0. and w = ref 0. in
+  let unit_scratch = create_caret_unit_scratch () in
   let lbs =
     Array.init n
       (fun i ->
@@ -610,7 +633,8 @@ let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height
          in
          let units =
            if caret_units then
-             units_of_line ~em ~wrap:width ~rtl ~next_start ~breaks l
+             units_of_line ~scratch:unit_scratch ~em ~wrap:width ~rtl
+               ~next_start ~breaks l
            else [||]
          in
          let lb =
@@ -628,30 +652,50 @@ let layout_of_lines ?breaks ?(width = 0.) ?(rtl = false) ?line_height
 let with_minimum_natural_line_height minimum (layout : layout) =
   if not (Float.is_finite minimum) || minimum < 0. then
     invalid_arg "minimum natural line height must be finite and nonnegative";
-  let y = ref 0. and w = ref 0. in
-  let lbs =
-    Array.map
-      (fun lb ->
-         let l = lb.ll_line in
-         let natural = l.ascent +. l.descent +. l.leading in
-         let l =
-           if natural >= minimum then l
-           else begin
-             let half = (minimum -. natural) /. 2. in
-             { l with ascent = l.ascent +. half; descent = l.descent +. half }
-           end
-         in
-         let natural = l.ascent +. l.descent +. l.leading in
-         let out =
-           { ll_line = l; ll_top = !y; ll_height = natural;
-             ll_baseline = !y +. l.ascent; ll_units = lb.ll_units }
-         in
-         if l.width > !w then w := l.width;
-         y := !y +. natural;
-         out)
-      layout.lay_lines
-  in
-  { layout with lay_lines = lbs; lay_width = !w; lay_height = !y }
+  let scan = [| 0.; 0. |] and already_stacked = ref true in
+  Array.iter
+    (fun lb ->
+       let l = lb.ll_line in
+       let natural = l.ascent +. l.descent +. l.leading in
+       let half = (minimum -. natural) /. 2. in
+       let adjust = natural < minimum in
+       let out_ascent = if adjust then l.ascent +. half else l.ascent in
+       let out_descent = if adjust then l.descent +. half else l.descent in
+       let out_height = out_ascent +. out_descent +. l.leading in
+       if lb.ll_top <> scan.(0) || lb.ll_height <> out_height
+          || lb.ll_baseline <> scan.(0) +. out_ascent
+          || l.ascent <> out_ascent || l.descent <> out_descent
+       then already_stacked := false;
+       if l.width > scan.(1) then scan.(1) <- l.width;
+       scan.(0) <- scan.(0) +. out_height)
+    layout.lay_lines;
+  if !already_stacked && layout.lay_width = scan.(1) && layout.lay_height = scan.(0) then layout
+  else begin
+    let y = ref 0. and w = ref 0. in
+    let lbs =
+      Array.map
+        (fun lb ->
+           let l = lb.ll_line in
+           let natural = l.ascent +. l.descent +. l.leading in
+           let l =
+             if natural >= minimum then l
+             else begin
+               let half = (minimum -. natural) /. 2. in
+               { l with ascent = l.ascent +. half; descent = l.descent +. half }
+             end
+           in
+           let natural = l.ascent +. l.descent +. l.leading in
+           let out =
+             { ll_line = l; ll_top = !y; ll_height = natural;
+               ll_baseline = !y +. l.ascent; ll_units = lb.ll_units }
+           in
+           if l.width > !w then w := l.width;
+           y := !y +. natural;
+           out)
+        layout.lay_lines
+    in
+    { layout with lay_lines = lbs; lay_width = !w; lay_height = !y }
+  end
 
 let layout ?(width = 0.) ?(rtl = false) ?breaks ?line_height
     ?(caret_units = true) f s =

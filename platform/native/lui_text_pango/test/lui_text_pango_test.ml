@@ -800,6 +800,29 @@ let test_spans_many_ordered_across_paragraph () =
     [ (0, 2); (1, 3); (2, 4); (3, 5); (4, 6); (5, 30);
       (7, 30); (8, 10); (9, 11); (10, 12); (11, 13); (12, 14) ]
 
+let test_multiline_span_attrs_allocation () =
+  let line_count = 80 in
+  let paragraph_count = 40 in
+  let text =
+    String.concat "\n"
+      (List.init line_count (fun i -> Printf.sprintf "rich paragraph %04d abcdefabcdefabcdef" i))
+  in
+  let len = String.length text in
+  let spans =
+    List.init paragraph_count (fun i ->
+      { text;
+        style = { default_style with scolor = Some (0x200000 + i) };
+        range = (0, len) })
+  in
+  ignore (shape_spans sys spans);
+  Gc.full_major ();
+  let before = Gc.allocated_bytes () in
+  for _ = 1 to 3 do ignore (shape_spans sys spans) done;
+  let allocated = (Gc.allocated_bytes () -. before) /. 3. in
+  Printf.printf "Multiline rich-span shaping allocated %.0f bytes/call\n%!" allocated;
+  Alcotest.(check bool) "span attributes shared across paragraphs" true
+    (allocated < 500_000.)
+
 let test_layout_spans_api () =
   let s = "abcdef" in
   let spans =
@@ -1059,6 +1082,29 @@ let test_paint_layout_can_skip_caret_units () =
   Alcotest.(check bool) "caret-unit-free layout much cheaper" true
     (paint_alloc <= full_alloc *. 0.65)
 
+let test_minimum_natural_line_height_allocation () =
+  let text =
+    String.concat "\n"
+      (List.init 200 (fun i -> Printf.sprintf "natural line %03d" i))
+  in
+  let natural = layout sys text in
+  ignore (with_minimum_natural_line_height 1. natural);
+  Gc.full_major ();
+  let before = Gc.allocated_bytes () in
+  for _ = 1 to 5 do
+    ignore (with_minimum_natural_line_height 1. natural)
+  done;
+  let allocated = (Gc.allocated_bytes () -. before) /. 5. in
+  let restacked = with_minimum_natural_line_height 1. natural in
+  checkf ~msg:"width unchanged" ~eps restacked.lay_width natural.lay_width;
+  checkf ~msg:"height unchanged" ~eps restacked.lay_height natural.lay_height;
+  let explicit = layout ~line_height:40. sys text in
+  let restacked_explicit = with_minimum_natural_line_height 1. explicit in
+  checkf ~msg:"explicit pitch restacks naturally" ~eps
+    restacked_explicit.lay_height natural.lay_height;
+  Printf.printf "Natural minimum line-height restack allocated %.0f bytes/call\n%!" allocated;
+  Alcotest.(check bool) "already natural stack is reused" true (allocated < 2_000.)
+
 let test_explicit_line_height () =
   let text = "a\na" in
   let natural = layout sys text in
@@ -1160,7 +1206,9 @@ let () =
           test_case "positions" `Quick test_subpixel_positions;
           test_case "baseline" `Quick test_baseline ] );
       ( "editing",
-        [ test_case "explicit line height" `Quick test_explicit_line_height;
+        [ test_case "minimum natural line height allocation" `Quick
+            test_minimum_natural_line_height_allocation;
+          test_case "explicit line height" `Quick test_explicit_line_height;
           test_case "caret edges" `Quick test_caret_edges;
           test_case "hit edges" `Quick test_hit_edges;
           test_case "ligature" `Quick test_ligature;
@@ -1190,6 +1238,8 @@ let () =
           test_case "across paragraph" `Quick test_spans_across_paragraph;
           test_case "many ordered across paragraph" `Quick
             test_spans_many_ordered_across_paragraph;
+          test_case "multiline attributes allocation" `Quick
+            test_multiline_span_attrs_allocation;
           test_case "layout_spans" `Quick test_layout_spans_api;
           test_case "inline object metrics" `Quick test_inline_object_metrics;
           test_case "inline object wrap" `Quick test_inline_object_wrap;
