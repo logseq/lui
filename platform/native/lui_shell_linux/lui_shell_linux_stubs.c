@@ -353,12 +353,42 @@ typedef struct {
 static ev_t ev_queue[EV_MAX];
 static int ev_head = 0, ev_len = 0;
 
+typedef struct pending_ev {
+  ev_t event;
+  struct pending_ev *next;
+} pending_ev_t;
+
+static pending_ev_t *ev_pending_head = 0, *ev_pending_tail = 0;
+static int ev_pending_len = 0;
+
+static int ev_move_pending(ev_t *e)
+{
+  pending_ev_t *pending = (pending_ev_t *) malloc(sizeof(*pending));
+  if (pending == 0) return 0;
+  pending->event = *e;
+  pending->next = 0;
+  if (ev_pending_tail != 0)
+    ev_pending_tail->next = pending;
+  else
+    ev_pending_head = pending;
+  ev_pending_tail = pending;
+  ev_pending_len++;
+  e->sarg = 0;
+  return 1;
+}
+
 static void ev_push(int kind, int iarg, const char *sarg)
 {
   ev_t *e;
   if (ev_len == EV_MAX) {
-    /* Queue full: drop the oldest so newer events still land. */
-    free(ev_queue[ev_head].sarg);
+    ev_t *oldest = &ev_queue[ev_head];
+    if (oldest->kind == EV_OPEN_DIALOG_RESULT) {
+      if (!ev_move_pending(oldest)) return;
+    } else {
+      /* Queue full: drop the oldest so newer events still land. */
+      free(oldest->sarg);
+    }
+    oldest->sarg = 0;
     ev_head = (ev_head + 1) % EV_MAX;
     ev_len--;
   }
@@ -1899,6 +1929,13 @@ CAMLprim value lui_shx_openurl_bus(value vname, value vpath)
   CAMLreturn(Val_bool(ok));
 }
 
+CAMLprim value lui_shx_test_push_event(value vkind, value viarg, value vsarg)
+{
+  CAMLparam3(vkind, viarg, vsarg);
+  ev_push(Int_val(vkind), Int_val(viarg), String_val(vsarg));
+  CAMLreturn(Val_unit);
+}
+
 /* ---- Pump ---- */
 
 CAMLprim value lui_shx_unix_fd(value unit)
@@ -1914,8 +1951,8 @@ CAMLprim value lui_shx_unix_fd(value unit)
 CAMLprim value lui_shx_pump(value vtimeout)
 {
   CAMLparam1(vtimeout);
-  CAMLlocal4(vout, vev, vs, vtmp);
-  int n = 0, i;
+  CAMLlocal3(vout, vev, vs);
+  int n = 0, i, ring_len;
   if (session != 0) {
     p_dbus_connection_read_write_dispatch(session,
                                           Int_val(vtimeout));
@@ -1927,20 +1964,35 @@ CAMLprim value lui_shx_pump(value vtimeout)
            && p_g_main_context_iteration(0, 0)) {
     }
   }
-  n = ev_len;
+  ring_len = ev_len;
+  n = ev_pending_len + ring_len;
   vout = caml_alloc((mlsize_t) n, 0);
+  pending_ev_t *pending = ev_pending_head;
   for (i = 0; i < n; i++) {
-    ev_t *e = &ev_queue[(ev_head + i) % EV_MAX];
+    ev_t *e;
+    if (pending != 0) {
+      e = &pending->event;
+      pending = pending->next;
+    } else {
+      e = &ev_queue[(ev_head + i - ev_pending_len) % EV_MAX];
+    }
     vs = caml_copy_string(e->sarg != 0 ? e->sarg : "");
     vev = caml_alloc(3, 0);
-    vtmp = vs;
     Store_field(vev, 0, Val_int(e->kind));
     Store_field(vev, 1, Val_int(e->iarg));
-    Store_field(vev, 2, vtmp);
+    Store_field(vev, 2, vs);
     Store_field(vout, i, vev);
   }
   /* Drop everything returned. */
-  for (i = 0; i < n; i++) {
+  while (ev_pending_head != 0) {
+    pending_ev_t *pending = ev_pending_head;
+    ev_pending_head = pending->next;
+    free(pending->event.sarg);
+    free(pending);
+  }
+  ev_pending_tail = 0;
+  ev_pending_len = 0;
+  for (i = 0; i < ring_len; i++) {
     ev_t *e = &ev_queue[ev_head];
     free(e->sarg);
     e->sarg = 0;
@@ -2019,6 +2071,8 @@ CAMLprim value lui_shx_openurl_bus(value a, value b) {
   (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_shx_unix_fd(value a) {
   (void)a; return Val_int(-1); }
+CAMLprim value lui_shx_test_push_event(value a, value b, value c) {
+  (void)a; (void)b; (void)c; return unsupported(); }
 CAMLprim value lui_shx_pump(value a) {
   (void)a; return unsupported(); }
 

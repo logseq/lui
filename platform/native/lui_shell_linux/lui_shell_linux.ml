@@ -13,6 +13,8 @@ external c_probe : string -> int = "lui_shx_probe"
 external c_gui : unit -> bool = "lui_shx_gui"
 external c_indicator : unit -> bool = "lui_shx_indicator"
 external c_pump : int -> (int * int * string) array = "lui_shx_pump"
+external c_test_push_event : int -> int -> string -> unit =
+  "lui_shx_test_push_event"
 external c_unix_fd : unit -> int = "lui_shx_unix_fd"
 
 external scope_gtk_accessibility_to_dialogs : unit -> bool
@@ -823,10 +825,24 @@ let dispatch_event (kind, iarg, sarg) =
         callback (decode_open_dialog_payload sarg)
     | None -> ()
 
+let dispatch_events events =
+  let first_error = ref None in
+  Array.iter
+    (fun event ->
+       try dispatch_event event with exn ->
+         let backtrace = Printexc.get_raw_backtrace () in
+         match !first_error with
+         | None -> first_error := Some (exn, backtrace)
+         | Some _ -> ())
+    events;
+  match !first_error with
+  | None -> ()
+  | Some (exn, backtrace) -> Printexc.raise_with_backtrace exn backtrace
+
 let pump ?(timeout_ms = 0) () =
   probe ();
   let events = c_pump (max 0 timeout_ms) in
-  Array.iter dispatch_event events;
+  dispatch_events events;
   Array.length events
 
 (* ------------------------------------------------------ for tests *)
@@ -849,6 +865,10 @@ module Private = struct
   let session_bus_address = session_bus_address
   let desktop_entry_id = desktop_entry_id
   let dispatch_event = dispatch_event
+  let dispatch_events = dispatch_events
+  let inject_event = c_test_push_event
+  let register_async_open_callback id callback =
+    Hashtbl.replace async_open_callbacks id callback
   let decode_open_dialog_payload = decode_open_dialog_payload
   let window_title = window_title
 end

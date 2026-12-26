@@ -6974,3 +6974,7 @@ let open_paths complete =
 Existing synchronous `open_dialog` and `save_dialog` callers do not need a
 source migration. Applications that dispatch shell events must continue to
 call `pump` on their UI/event thread; asynchronous picker callbacks run there.
+Completed picker results survive saturation of the ordinary event queue.
+If a handler raises, the pump dispatches the rest of the batch before
+reraising the first exception. A caller catching that exception should
+continue with the next pump and avoid replaying the batch.
