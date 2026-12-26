@@ -213,7 +213,12 @@ let cont_extent = 1.528665
    the corner, blended toward a quarter circle by cx along its horizontal
    edge and cy along its vertical one; eff is where the curve's box ends
    as clamped. *)
-type cont_corner = { cr : float; ce : float; ceff : float; ccx : float; ccy : float }
+type cont_corner = {
+  cr : float; ce : float; ceff : float; ccx : float; ccy : float;
+  (* Solver scratch is safe because each renderer constructs its own corners. *)
+  cwork : float array;
+  mutable cside : int;
+}
 
 (* The corner of radius r of a rectangle w*h whose horizontal edge it
    shares with a corner of radius rh, and its vertical one with one of
@@ -222,7 +227,8 @@ let new_cont_corner r rh rv w h =
   let cl side ra rb = clamp01 ((cont_extent -. side /. (ra +. rb)) /. (cont_extent -. 1.)) in
   let cx = cl w r rh and cy = cl h r rv in
   let e = cont_extent *. r in
-  { cr = r; ce = e; ceff = e +. (r -. e) *. fmax cx cy; ccx = cx; ccy = cy }
+  { cr = r; ce = e; ceff = e +. (r -. e) *. fmax cx cy; ccx = cx; ccy = cy;
+    cwork = Array.make 4 0.; cside = 0 }
 
 (* The corner's value at the point u inside its vertical edge and v
    inside its horizontal one: about the signed distance to its edge near
@@ -253,30 +259,41 @@ let[@inline always] corner_dist c u v =
 let corner_inset c v =
   if v >= c.ce || c.cr <= 0. then (0., 0.)
   else begin
-    let circle r = if v >= r then 0. else r -. sqrt (v *. (2. *. r -. v)) in
-    let lo = ref (circle c.cr) and hi = ref (circle c.ce) in
-    let dlo = ref (corner_dist c !lo v) and dhi = ref (corner_dist c !hi v) in
-    if !dlo <= 0. then (!lo, !lo)
-    else if !dhi >= 0. then (!hi, !hi)
+    let lo =
+      if v >= c.cr then 0. else c.cr -. sqrt (v *. (2. *. c.cr -. v))
+    in
+    let hi =
+      if v >= c.ce then 0. else c.ce -. sqrt (v *. (2. *. c.ce -. v))
+    in
+    let dlo = corner_dist c lo v and dhi = corner_dist c hi v in
+    if dlo <= 0. then (lo, lo)
+    else if dhi >= 0. then (hi, hi)
     else begin
-      let side = ref 0 in
+      let work = c.cwork in
+      work.(0) <- lo;
+      work.(1) <- hi;
+      work.(2) <- dlo;
+      work.(3) <- dhi;
+      c.cside <- 0;
       for _ = 1 to 5 do
-        let m = (!lo *. !dhi -. !hi *. !dlo) /. (!dhi -. !dlo) in
+        let lo = work.(0) and hi = work.(1) in
+        let dlo = work.(2) and dhi = work.(3) in
+        let m = (lo *. dhi -. hi *. dlo) /. (dhi -. dlo) in
         let dm = corner_dist c m v in
         if dm > 0. then begin
-          lo := m;
-          dlo := dm;
-          if !side = 1 then dhi := !dhi /. 2.;
-          side := 1
+          work.(0) <- m;
+          work.(2) <- dm;
+          if c.cside = 1 then work.(3) <- work.(3) /. 2.;
+          c.cside <- 1
         end
         else begin
-          hi := m;
-          dhi := dm;
-          if !side = -1 then dlo := !dlo /. 2.;
-          side := -1
+          work.(1) <- m;
+          work.(3) <- dm;
+          if c.cside = -1 then work.(2) <- work.(2) /. 2.;
+          c.cside <- -1
         end
       done;
-      ((!lo *. !dhi -. !hi *. !dlo) /. (!dhi -. !dlo), !hi)
+      ((work.(0) *. work.(3) -. work.(1) *. work.(2)) /. (work.(3) -. work.(2)), work.(1))
     end
   end
 
@@ -295,6 +312,9 @@ type shape = {
   scont : bool;
   scorners : cont_corner array;
 }
+
+let empty_shape =
+  { sr = rect 0. 0. 0. 0.; sradii = (0., 0., 0., 0.); scont = false; scorners = [||] }
 
 let new_shape rc (r0, r1, r2, r3) =
   if r0 >= 0. && r1 >= 0. && r2 >= 0. && r3 >= 0. then
@@ -601,6 +621,8 @@ type renderer = {
   mutable ry1 : int;
   mutable rclips : clip list; (* innermost last *)
   mutable profile : float array;
+  shadow_weight : float array;
+  shadow_half : float array;
   mutable span_buf : int array; (* lo,hi pairs, no_span until found *)
   mutable span_len : int;
   image_sample : float array;
@@ -612,7 +634,9 @@ let new_renderer () = {
   dst = Image.create ~w:0 ~h:0; origin_y = 0;
   rarea = irect 0 0 0 0;
   rx0 = 0; ry0 = 0; rx1 = 0; ry1 = 0;
-  rclips = []; profile = [||]; span_buf = [||]; span_len = 0;
+  rclips = []; profile = [||];
+  shadow_weight = Array.make 4 0.; shadow_half = Array.make 4 0.;
+  span_buf = [||]; span_len = 0;
   image_sample = Array.make 4 0.;
   clip_epoch = 0; clip_rows = [||];
 }
@@ -876,15 +900,17 @@ let r_shadow r (op : shadow_op) =
     let c = premul op.scolor opacity in
     let radii = corners op.srect op.sradii op.scontinuous in
     let shadow_box = new_shape op.srect radii in
-    let caster = new_shape op.scast (corners op.scast op.scast_radii op.scontinuous) in
-    (* How much of pixel (x, y) the box casting the shadow leaves to it. *)
-    let outside x y = 1. -. coverage caster (float x +. 0.5) (float y +. 0.5) in
+    let caster =
+      if cast then new_shape op.scast (corners op.scast op.scast_radii op.scontinuous)
+      else empty_shape
+    in
     if sigma < 0.5 then begin
       (* The box itself, outside the box casting it. *)
       let x0, y0, x1, y1 = pixel_bounds r op.srect in
       for y = y0 to y1 - 1 do
         for x = x0 to x1 - 1 do
-          let v = coverage shadow_box (float x +. 0.5) (float y +. 0.5) *. outside x y in
+          let v = coverage shadow_box (float x +. 0.5) (float y +. 0.5) in
+          let v = if cast then v *. (1. -. coverage caster (float x +. 0.5) (float y +. 0.5)) else v in
           if v > 0. then blend_at r x y c (v *. clip_coverage r x y)
         done
       done
@@ -925,7 +951,7 @@ let r_shadow r (op : shadow_op) =
              iceil (op.scast.x +. op.scast.w), iceil (op.scast.y +. op.scast.h))
           else (0, 0, 0, 0)
         in
-        let weight = Array.make 4 0. and half = Array.make 4 0. in
+        let weight = r.shadow_weight and half = r.shadow_half in
         for y = y0 to y1 - 1 do
           let py = float y +. 0.5 -. cy in
           let low = py -. hy and high = py +. hy in
@@ -991,7 +1017,11 @@ let r_shadow r (op : shadow_op) =
                     !v
                   end
                 in
-                let v = if !x >= kl && !x < kh then v *. outside !x y else v in
+                let v =
+                  if !x >= kl && !x < kh then
+                    v *. (1. -. coverage caster (float !x +. 0.5) (float y +. 0.5))
+                  else v
+                in
                 if v > 0.002 then begin
                   let v = if !x < cl || !x >= ch then v *. clip_coverage r !x y else v in
                   blend_at r !x y c v
@@ -1061,7 +1091,7 @@ let r_inset_shadow r (op : shadow_op) =
       let hx = op.srect.w /. 2. and hy = op.srect.h /. 2. in
       let k = sqrt 0.5 /. sigma in
       let far = 2.6 /. k in (* where erf passes 0.9997 *)
-      let weight = Array.make 4 0. and half = Array.make 4 0. in
+      let weight = r.shadow_weight and half = r.shadow_half in
       for y = y0 to y1 - 1 do
         let py = float y +. 0.5 -. cy in
         let low = py -. hy and high = py +. hy in
