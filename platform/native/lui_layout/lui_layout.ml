@@ -59,7 +59,7 @@ type vlist = {
   mutable origin_main : float;  (* border-box main origin, frame px *)
   mutable origin_cross : float; (* content-box cross origin *)
   mutable cross_size : float;   (* content-box cross size: row width *)
-  measured : (int, float) Hashtbl.t; (* index → measured main extent *)
+  measured : (int, float) Hashtbl.t; (* child id → measured main extent *)
   mutable bit : float array;   (* Fenwick tree over stride = ext + gap *)
   mutable total : float;       (* padding-box content span *)
   mutable first : int;         (* mounted window [first, last) *)
@@ -195,6 +195,7 @@ type t = {
   mutable synced_anchor : (float * float) option;
   mutable synced_measure : text_measure;
   mutable synced_text_flow : text_flow;
+  mutable flow_fallback : bool;
   mutable synced_image_measure : image_measure;
   mutable synced_hidden : int -> bool;
   (* Instrumentation: [stat_syncs] counts syncs that rebuilt the mirror
@@ -237,6 +238,7 @@ let create () =
     synced_anchor = None;
     synced_measure = no_measure;
     synced_text_flow = no_text_flow;
+    flow_fallback = false;
     synced_image_measure = no_image_measure;
     synced_hidden = show_all;
     stat_syncs = 0;
@@ -959,7 +961,7 @@ type ctx = {
    the content-space offset of item i inside the padding box. *)
 
 let vlist_ext (v : vlist) i =
-  match Hashtbl.find_opt v.measured i with
+  match Hashtbl.find_opt v.measured v.kids.(i) with
   | Some h -> h
   | None -> v.estimate
 
@@ -1020,7 +1022,7 @@ let vlist_rebuild_bit (v : vlist) =
 let vlist_measure (v : vlist) i h =
   let old = vlist_ext v i in
   if Float.abs (h -. old) > 0.01 then begin
-    Hashtbl.replace v.measured i h;
+    Hashtbl.replace v.measured v.kids.(i) h;
     bit_add v.bit i (h -. old);
     v.total <- v.total +. (h -. old)
   end
@@ -1116,7 +1118,14 @@ let vlist_configure ctx store (v : vlist) (style : Lui_flex.style) =
      so the window machinery reads this array instead. One O(count)
      materialization per structural sync — the same order the mirror
      build already pays. *)
-  v.kids <- Array.of_list (Lui_store.child_ids store v.vid);
+  let kids = Array.of_list (Lui_store.child_ids store v.vid) in
+  let kids_changed = kids <> v.kids in
+  v.kids <- kids;
+  (* Heights follow children across both full and incremental rebuilds. *)
+  if kids_changed then
+    Hashtbl.filter_map_inplace (fun cid h ->
+      if Lui_store.parent store cid = Some v.vid then Some h else None)
+      v.measured;
   let count = Lui_store.child_count store v.vid in
   let gap = len_px ~owner:ctx.vh style.row_gap in
   let estimate =
@@ -1155,7 +1164,7 @@ let vlist_configure ctx store (v : vlist) (style : Lui_flex.style) =
   v.key_index <- None;
   v.id_index <- None;
   let shape_changed =
-    count <> v.count || estimate <> v.estimate || gap <> v.gap
+    kids_changed || estimate <> v.estimate || gap <> v.gap
   in
   v.count <- count;
   v.estimate <- estimate;
@@ -1173,12 +1182,7 @@ let vlist_configure ctx store (v : vlist) (style : Lui_flex.style) =
   v.bor1 <-
     edge_px ~owner:ctx.vh style.border.bottom style.border.vertical
       style.border;
-  if shape_changed then begin
-    Hashtbl.filter_map_inplace
-      (fun i h -> if i < count then Some h else None)
-      v.measured;
-    vlist_rebuild_bit v
-  end
+  if shape_changed then vlist_rebuild_bit v
   else v.total <- vlist_total v
 
 (* The leaf patch: a self-sizing virtual list claims the virtual
@@ -1381,12 +1385,19 @@ let rec index_flow_children ctx root parent =
     Hashtbl.replace ctx.eng.flow_owners child root;
     index_flow_children ctx root child) children
 
+exception Missing_text_flow of int
+
+let retained_flow ctx id width =
+  match ctx.text_flow id width with
+  | Some flow -> flow
+  | None -> raise (Missing_text_flow id)
+
 let flow_measure ctx id _node ~width ~width_mode ~height:_ ~height_mode:_ =
   let width = match width_mode with
     | Lui_flex.Measure_undefined -> Float.nan
     | Measure_exactly | Measure_at_most -> width
     | Measure_invalid -> invalid_arg "Invalid text-flow measure mode" in
-  let flow = Option.get (ctx.text_flow id width) in
+  let flow = retained_flow ctx id width in
   {Lui_flex.width=flow.Lui_paint.flow_width;height=flow.flow_height}
 
 (* [build] expands a store node into (flex node, generator store id)
@@ -2509,7 +2520,7 @@ let collect_text_flow ctx root mark =
     | None -> ()
     | Some parent ->
       let parent=Lui_paint.text_flow_content_rect ~scale:ctx.scale ctx.store root parent in
-      let flow = Option.get (ctx.text_flow root parent.Lui_scene.w) in
+      let flow = retained_flow ctx root parent.Lui_scene.w in
       List.iter (fun (id,(local:Lui_scene.rect)) ->
         mark id;
         update_rect_values ctx.eng id
@@ -2659,7 +2670,7 @@ let drop_vrow ctx (v : vlist) i (row : vrow) =
 (* Build one mounted row. A row is a standalone flex tree measured
    against the list's content width; its laid-out main extent refines
    the model ([vlist_measure]). *)
-let build_vrow ctx store (v : vlist) i =
+let build_vrow ctx store (v : vlist) i ~measure =
   let cid = if i < Array.length v.kids then v.kids.(i) else -1 in
   if cid >= 0 then begin
     (* Row-local context: registrations land in the list's own node
@@ -2693,7 +2704,7 @@ let build_vrow ctx store (v : vlist) i =
     (if fixed <> [] || !(rctx.grids) <> [] || !(rctx.popups) <> [] then
        Lui_flex.compute_layout root ~width:v.cross_size
          ~height:Lui_flex.undefined ());
-    vlist_measure v i (Lui_flex.absolute_layout root).h;
+    measure i (Lui_flex.absolute_layout root).h;
     Hashtbl.replace v.rows i
       { rf = root; rids = Lui_store.preorder ~root:cid store }
   end
@@ -2712,9 +2723,14 @@ let build_vrows _t ctx store (v : vlist) ~first ~last =
        | None -> ())
     !stale;
   v.built_cross <- v.cross_size;
+  (* A later row can decline shaping. Keep the original anchor prefix
+     intact until the entire window is ready to publish. *)
+  let pending = ref [] in
+  let measure i h = pending := (i, h) :: !pending in
   for i = first to last - 1 do
-    if not (Hashtbl.mem v.rows i) then build_vrow ctx store v i
-  done
+    if not (Hashtbl.mem v.rows i) then build_vrow ctx store v i ~measure
+  done;
+  List.iter (fun (i, h) -> vlist_measure v i h) !pending
 
 let vrow_index_containing (v : vlist) id =
   Hashtbl.fold
@@ -2728,7 +2744,7 @@ let rebuild_vrow ctx store (v : vlist) i =
   match Hashtbl.find_opt v.rows i with
   | Some row ->
     drop_vrow ctx v i row;
-    build_vrow ctx store v i
+    build_vrow ctx store v i ~measure:(vlist_measure v)
   | None -> ()
 
 (* Feed the viewport accessor and remount any list whose window moved.
@@ -2920,7 +2936,9 @@ let vlists_pass (t : t) ctx ~vport ~width ~height ~reset =
             let idx =
               Hashtbl.fold (fun i row acc -> (i, row) :: acc) v.rows []
             in
-            List.iter (fun (i, row) -> drop_vrow ctx v i row) idx)
+            List.iter (fun (i, row) -> drop_vrow ctx v i row) idx;
+            (* A failed row may have registered nodes before joining v.rows. *)
+            Hashtbl.reset v.nodes)
          t.vlists);
     Hashtbl.iter (fun _ v -> vlist_geometry ctx v) t.vlists;
     ignore (vlists_mount t ctx ctx.store ~vport);
@@ -3376,14 +3394,6 @@ let resync_vlist ctx (v : vlist) =
       | None -> drop_vrow ctx v i row)
     v.rows;
   let old_kids = v.kids in
-  (* Measurements belong to logical children, not row indices. Remap
-     every measured index through the previous child array so offscreen
-     rows keep their measured extent across insertions and reorders. *)
-  let measured = Hashtbl.create (Hashtbl.length v.measured) in
-  Hashtbl.iter
-    (fun i h ->
-       if i < Array.length old_kids then Hashtbl.replace measured old_kids.(i) h)
-    v.measured;
   let result =
     match
       (Hashtbl.find_opt ctx.nodes v.vid, Hashtbl.find_opt ctx.owner v.vid)
@@ -3417,15 +3427,7 @@ let resync_vlist ctx (v : vlist) =
         match Hashtbl.find_opt positions cid with
         | Some i -> Hashtbl.replace v.rows i row
         | None -> ())
-      reused;
-    Hashtbl.reset v.measured;
-    Hashtbl.iter
-      (fun cid h ->
-        match Hashtbl.find_opt positions cid with
-        | Some i -> Hashtbl.replace v.measured i h
-        | None -> ())
-      measured;
-    vlist_rebuild_bit v
+      reused
   end
 
 let move_overlay_origin ctx id =
@@ -3625,7 +3627,7 @@ let finish ctx (t : t) ~width ~height ~vport ~full =
     vlists_collect t ctx;
     collect_text_flows ctx
 
-let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(image_measure = no_image_measure) ?(hidden = show_all)
+let sync_once ?ordinary ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(image_measure = no_image_measure) ?(hidden = show_all)
     ?ctx_anchor ?(vport = no_vport) ?(anchor_shift = fun _ -> (0.,0.)) ~width ~height (t : t) store =
   t.anchor_shift <- anchor_shift;
   let shifts = ref [] in
@@ -3664,10 +3666,15 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
   end
   else begin
     t.stat_syncs <- t.stat_syncs + 1;
-    let ctx = ctx_of t store ~scale ~measure ~text_flow ~image_measure ~hidden ctx_anchor ~width ~height in
+    let shape = match ordinary with
+      | None -> text_flow
+      | Some roots -> fun id width ->
+          if Hashtbl.mem roots id then None else text_flow id width in
+    let ctx = ctx_of t store ~scale ~measure ~text_flow:shape ~image_measure ~hidden ctx_anchor ~width ~height in
     let only_origins = ref false in
     let full =
-      if mirror_inputs_changed || t.synced_rev < 0 || t.root = None then true
+      (* Retry declined flows when geometry can change, never on idle frames. *)
+      if t.flow_fallback || mirror_inputs_changed || t.synced_rev < 0 || t.root = None then true
       else
         match Lui_store.changes_since store t.synced_rev with
         | None -> true
@@ -3874,6 +3881,7 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
     t.synced_anchor <- ctx_anchor;
     t.synced_measure <- measure;
     t.synced_text_flow <- text_flow;
+    t.flow_fallback <- Option.is_some ordinary;
     t.synced_image_measure <- image_measure;
     t.synced_hidden <- hidden;
     t.vctx <-
@@ -3883,6 +3891,27 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
           sc_image_measure = image_measure; sc_hidden = hidden; sc_anchor = ctx_anchor;
           sc_store = store }
   end
+
+(* The host can stop shaping a retained paragraph even when the only
+   change is a popup move or a list scroll. Recover at the point of use
+   instead of probing every paragraph on each incremental sync. A host
+   can accept an unconstrained probe but decline the actual width, so
+   exclude each failed root from shaping for the rest of this sync. *)
+let sync ?scale ?measure ?(text_flow = no_text_flow) ?image_measure ?hidden
+    ?ctx_anchor ?vport ?anchor_shift ~width ~height t store =
+  try
+    sync_once ?scale ?measure ~text_flow ?image_measure ?hidden ?ctx_anchor ?vport
+      ?anchor_shift ~width ~height t store
+  with Missing_text_flow root ->
+    let ordinary = Hashtbl.create 4 in
+    let rec rebuild_without id =
+      Hashtbl.replace ordinary id ();
+      invalidate t;
+      try
+        sync_once ~ordinary ?scale ?measure ~text_flow ?image_measure ?hidden
+          ?ctx_anchor ?vport ?anchor_shift ~width ~height t store
+      with Missing_text_flow next -> rebuild_without next in
+    rebuild_without root
 
 (* ---------- virtual-list queries ---------- *)
 

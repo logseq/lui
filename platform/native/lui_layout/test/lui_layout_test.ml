@@ -1974,6 +1974,116 @@ let test_dispose_hidden_text_flow () =
   check (option reject) "disposed text flow has no geometry" None
     (Lui_layout.rect layout 6)
 
+let test_disappearing_text_flow_falls_back () =
+  let run overlay =
+    let store = Lui_store.create () and layout = Lui_layout.create () in
+    let flow_available = ref true in
+    let text_flow id _width =
+      if id = 2 && !flow_available then
+        Some { Lui_paint.flow_width = 30.; flow_height = 10.; flow_rects = [] }
+      else None
+    in
+    let sync () = Lui_layout.sync ~text_flow ~width:200. ~height:100. layout store in
+    apply store
+      [ CreateNode (1,Overlay); CreateNode (4,Box); CreateNode (2,Column); CreateNode (3,Text);
+        InsertChild (1,4,0); InsertChild (4,2,0); InsertChild (2,3,0);
+        SetProp (4,WidthValue,IntValue 80); SetProp (4,HeightValue,IntValue 50);
+        SetProp (4,PopupX,FloatValue 0.);
+        SetProp (3,HeightValue,IntValue 10) ];
+    sync ();
+    check (option reject) "flow descendants have no independent rect" None
+      (Lui_layout.rect layout 3);
+    flow_available := false;
+    apply store [ if overlay then SetProp (4,PopupX,FloatValue 20.)
+                  else SetProp (1,WidthValue,IntValue 100) ];
+    sync ();
+    match Lui_layout.rect layout 3 with
+    | Some rect -> check (float eps) "ordinary child height" 10. rect.h
+    | None -> fail "disappeared text flow did not fall back to ordinary layout"
+  in
+  run false;
+  run true
+
+let test_width_dependent_text_flow () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  let text_flow id width =
+    if id = 2 && (Float.is_nan width || width >= 300.) then
+      Some { Lui_paint.flow_width = 30.; flow_height = 10.; flow_rects = [] }
+    else None in
+  apply store
+    [ CreateNode (1,Column); CreateNode (2,Column); CreateNode (3,Text);
+      InsertChild (1,2,0); InsertChild (2,3,0);
+      SetProp (3,HeightValue,IntValue 10) ];
+  Lui_layout.sync ~text_flow ~width:200. ~height:100. layout store;
+  check_some_rect "ordinary child" 0. 0. 200. 10. (Lui_layout.rect layout 3);
+  let syncs = Lui_layout.stat_syncs layout in
+  Lui_layout.sync ~text_flow ~width:200. ~height:100. layout store;
+  check int "idle frame stays memoized" syncs (Lui_layout.stat_syncs layout);
+  Lui_layout.sync ~text_flow ~width:400. ~height:100. layout store;
+  check (option reject) "shaping resumes at a supported width" None
+    (Lui_layout.rect layout 3)
+
+let test_disappearing_row_flow () =
+  let store = vlist_store ~n:100 () and layout = Lui_layout.create () in
+  let available = ref true in
+  let text_flow id _ =
+    if id = 200 && !available then
+      Some { Lui_paint.flow_width = 30.; flow_height = 10.; flow_rects = [] }
+    else None in
+  apply store
+    [ CreateNode (200,Column); CreateNode (201,Text);
+      InsertChild (16,200,0); InsertChild (200,201,0);
+      SetProp (201,HeightValue,IntValue 10) ];
+  let sync y = Lui_layout.sync ~text_flow ~width:100. ~height:800.
+      ~vport:(vport y 200.) layout store in
+  sync 0.;
+  check (option reject) "shaped child" None (Lui_layout.rect layout 201);
+  available := false;
+  sync 100.;
+  let rect = Option.get (Lui_layout.rect layout 201) in
+  check (float eps) "row child height" 10. rect.h;
+  let ordinary = Lui_layout.create () in
+  Lui_layout.sync ~width:100. ~height:800. ~vport:(vport 100. 200.) ordinary store;
+  check (float eps) "row child top" (Option.get (Lui_layout.rect ordinary 201)).y rect.y;
+  check bool "previous row unmounted" true (Lui_layout.rect layout 10 = None)
+
+let sync_declined_row store layout y =
+  let text_flow id width =
+    if id = 200 && Float.is_nan width then
+      Some { Lui_paint.flow_width = 30.; flow_height = 10.; flow_rects = [] }
+    else None in
+  Lui_layout.sync ~text_flow ~width:100. ~height:800.
+    ~vport:(vport y 200.) layout store
+
+let test_flow_retry_preserves_anchor () =
+  let store = vlist_store ~n:100 () and layout = Lui_layout.create () in
+  apply store
+    [ SetProp (56,HeightValue,IntValue 60);
+      CreateNode (200,Column); InsertChild (60,200,0) ];
+  sync_declined_row store layout 0.;
+  (* Item 46 is measured above the anchor before item 50 declines shaping. *)
+  sync_declined_row store layout 1000.;
+  check (float eps) "keep the anchor" 40. (Lui_layout.virtual_take_drift layout 2);
+  check (float eps) "only once" 0. (Lui_layout.virtual_take_drift layout 2);
+  check_some_rect "anchor row" 0. 1040. 100. 20.
+    (Lui_layout.virtual_item_rect layout 2 ~index:50)
+
+let test_flow_retry_preserves_row_heights () =
+  let store = vlist_store ~n:100 () and layout = Lui_layout.create () in
+  apply store
+    [ SetProp (12,HeightValue,IntValue 60);
+      CreateNode (200,Column); InsertChild (60,200,0) ];
+  sync_declined_row store layout 0.;
+  sync_declined_row store layout 1000.;
+  apply store
+    [ CreateNode (201,ListItem); SetProp (201,HeightValue,IntValue 20);
+      InsertChild (2,201,2) ];
+  sync_declined_row store layout 1000.;
+  check_some_rect "new offscreen row" 0. 40. 100. 20.
+    (Lui_layout.virtual_item_rect layout 2 ~index:2);
+  check_some_rect "shifted measured row" 0. 60. 100. 60.
+    (Lui_layout.virtual_item_rect layout 2 ~index:3)
+
 let test_move_child_into_revealed_parent () =
   let store = Lui_store.create () and layout = Lui_layout.create () in
   apply store
@@ -3112,6 +3222,12 @@ let () =
          test_case "transient links before disposal" `Quick test_transient_links_before_disposal;
          test_case "nested disposal purges geometry" `Quick test_nested_disposal_purges_geometry;
          test_case "dispose hidden text flow" `Quick test_dispose_hidden_text_flow;
+         test_case "disappearing text flow falls back" `Quick
+           test_disappearing_text_flow_falls_back;
+         test_case "width-dependent text flow" `Quick test_width_dependent_text_flow;
+         test_case "flow retry preserves anchor" `Quick test_flow_retry_preserves_anchor;
+         test_case "flow retry preserves row heights" `Quick test_flow_retry_preserves_row_heights;
+         test_case "disappearing row flow" `Quick test_disappearing_row_flow;
          test_case "move child into revealed parent" `Quick test_move_child_into_revealed_parent;
          test_case "retained child through disposed parent" `Quick test_retained_child_through_disposed_parent;
          test_case "fractional ancestor offsets" `Quick test_fractional_ancestor_offsets;
