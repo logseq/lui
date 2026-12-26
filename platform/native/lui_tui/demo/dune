@@ -1,0 +1,3 @@
+(executable
+ (name todos)
+ (libraries lui_tui lui todos_app))

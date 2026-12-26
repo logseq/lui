@@ -38,6 +38,45 @@ ancestor that cuts off the content. Bound the viewport along the reported
 axis. `Crowded_text` flags a text content box that crosses a rounded corner.
 The check uses layout geometry and cannot determine which glyph pixels paint.
 
+### Terminal backend (opt-in)
+
+Add `lui.tui` to the host executable's libraries. No view, schema, wire
+or existing backend changes are required. For the same model and view:
+
+```ocaml
+let terminal = Lui_tui.create ~cols:80 ~rows:24 () in
+let app = Lui_app.create (Lui_tui.backend terminal) model update view in
+Fun.protect ~finally:(fun () -> ignore (Lui_app.dispose app))
+  (fun () -> Lui_tui.run terminal app)
+```
+
+Run `dune exec platform/native/lui_tui/demo/todos.exe` in a UTF-8 POSIX
+terminal to try the existing Todos example. The generic profile receives
+standard patch batches. Rows flow inline, columns stack, and text wraps
+by grapheme in terminal cells. Other containers fall back to document
+order. This is not a pixel layout: no graphics, pointer input, native
+extensions, overlay positioning or virtual row requests.
+
+The first enabled control (or autofocus target) receives focus. Tab,
+Shift+Tab and Up/Down traverse controls, Escape releases focus, Page Up/Down
+scroll, Enter/Space press or toggle. Editors consume text and bracketed
+paste, dispatch TextChanged, and submit on Enter (textarea inserts a
+newline unless configured otherwise). Textarea tabs are preserved in the
+model and displayed as one space. Left/Right, Home/End and deletion
+use grapheme boundaries, not byte-sized steps. Ctrl+C exits. Pass
+`~on_key:(function Lui_tui.Ctrl 's' -> save (); true | _ -> false)` to
+override defaults. Return false to let the host process the key.
+In editable comboboxes Down opens the picker if wired; Enter submits
+or falls back to pressing the picker.
+Enter or Space dispatches Change on radios with an on_change handler.
+Tree rows toggle Expanded; accordions and drawers toggle Selected.
+Collapsed accordion contents are skipped during traversal. An accordion
+without either selected or on_toggle displays its contents as static text.
+For headless use, start and flush the app, then use `Lui_tui.handle`,
+`Lui_tui.resize` and `Lui_tui.snapshot` instead of `run`.
+Use `Lui_tui.clip ~cols:3 "A中B"` to keep a label on one line. It returns
+`"A中"` without splitting a grapheme or adding an ellipsis.
+
 ### Native minimum natural line height
 
 `Lui_text.with_minimum_natural_line_height`,

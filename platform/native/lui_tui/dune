@@ -1,0 +1,7 @@
+(copy_files ../lui_plugin_terminal/terminal_wcwidth.ml)
+
+(library
+ (name lui_tui)
+ (public_name lui.tui)
+ (libraries lui lui_store unix uuseg)
+ (foreign_stubs (language c) (names tui_size)))
