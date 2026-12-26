@@ -1203,6 +1203,19 @@ let test_translucent_glyph_allocation () =
   Printf.printf "Translucent glyph redraw allocated %.0f bytes/frame\n%!" allocated;
   Alcotest.(check bool) "Faded mask text stays below 32 KiB per frame" true (allocated<=32_768.)
 
+let test_colored_glyph_allocation () =
+  let color_atlas = Atlas.create ~bpp:4 ~w:1 ~h:1 in
+  Atlas.put color_atlas ~x:0 ~y:0 ~w:1 ~h:1 ~src:(Bytes.make 4 '\200') ~stride:4;
+  let glyphs = List.init 1000 (fun i ->
+    glyph ~colored:true ~x:(float (i mod 40) *. 2.) ~y:(float (i / 40) *. 2.)
+      ~w:1. ~h:1. ~u:0 ~v:0 ~uw:1 ~vh:1 (color 37 99 235 255)) in
+  let s = scene ~w:80 ~h:50 ~color_atlas ~glyphs [iglyphs 0 1000] in
+  let allocated = redraw_allocation s in
+  Printf.printf "Colored glyph redraw allocated %.0f bytes/frame
+%!" allocated;
+  Alcotest.(check bool) "Colored glyphs stay below 32 KiB per frame" true
+    (allocated <= 32_768.)
+
 let test_shared_clip_rows_allocation () =
   let mask=Atlas.create ~bpp:1 ~w:8 ~h:16 in
   Atlas.put mask ~x:0 ~y:0 ~w:8 ~h:16 ~src:(Bytes.make 128 '\128') ~stride:8;
@@ -1374,6 +1387,7 @@ let () =
           Alcotest.test_case "opaque span edges" `Quick test_opaque_span_edges;
           Alcotest.test_case "opaque glyph allocation" `Quick test_opaque_glyph_allocation;
           Alcotest.test_case "translucent glyph allocation" `Quick test_translucent_glyph_allocation;
+          Alcotest.test_case "colored glyph allocation" `Quick test_colored_glyph_allocation;
           Alcotest.test_case "glyph run opacity" `Quick test_glyph_run_opacity;
           Alcotest.test_case "translucent span channels" `Quick test_translucent_span_channels;
           Alcotest.test_case "image sampling allocation" `Quick test_image_sampling_allocation;
