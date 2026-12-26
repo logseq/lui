@@ -307,6 +307,15 @@ val open_dialog : ?dirs:bool -> ?files:bool -> ?multi:bool ->
     requires GTK 3.24.39 or a build with its portal Close fix. The callback
     must not open another chooser. *)
 
+val open_dialog_async : ?dirs:bool -> ?files:bool -> ?multi:bool ->
+  ?filters:string list -> (string list option -> unit) -> bool
+(** Non-blocking file/directory picker. Returns [true] when the picker
+    was presented; the callback runs from a later {!pump} with [Some paths]
+    on confirmation or [None] on cancellation. Returns [false] when no GUI
+    session can present the picker, leaving the callback unregistered.
+    Unlike {!open_dialog}, the host event loop keeps running while the
+    system picker is visible. *)
+
 val save_dialog : ?default_name:string -> ?should_cancel:(unit -> bool) ->
   unit -> string option
 (** Save-as dialog. [Some path] on confirm, [None] on cancel or when
@@ -362,5 +371,6 @@ module Private : sig
   val session_bus_address : unit -> string
   val desktop_entry_id : unit -> string
   val dispatch_event : int * int * string -> unit
+  val decode_open_dialog_payload : string -> string list option
   val window_title : unit -> string
 end

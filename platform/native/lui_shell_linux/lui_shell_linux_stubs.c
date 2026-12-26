@@ -276,6 +276,7 @@ static void *(*p_gtk_file_chooser_native_new)(const char *, void *,
                                               int, const char *,
                                               const char *) = 0;
 static int (*p_gtk_native_dialog_run)(void *) = 0;
+static void (*p_gtk_native_dialog_show)(void *) = 0;
 static void (*p_gtk_native_dialog_hide)(void *) = 0;
 static void (*p_gtk_native_dialog_destroy)(void *) = 0;
 static void (*p_gtk_file_chooser_set_select_multiple)(void *, int) = 0;
@@ -339,6 +340,7 @@ static char openurl_path[256];
 #define EV_OPEN_URL       2
 #define EV_MENU_SELECT    3
 #define EV_STATUS_CLICK   4
+#define EV_OPEN_DIALOG_RESULT 5
 
 #define EV_MAX 256
 
@@ -817,6 +819,8 @@ static int probe_gtk(void)
             (void **) &p_gtk_file_chooser_native_new);
   ok &= sym(h, "gtk_native_dialog_run",
             (void **) &p_gtk_native_dialog_run);
+  ok &= sym(h, "gtk_native_dialog_show",
+            (void **) &p_gtk_native_dialog_show);
   ok &= sym(h, "gtk_native_dialog_hide",
             (void **) &p_gtk_native_dialog_hide);
   ok &= sym(h, "gtk_native_dialog_destroy",
@@ -1471,6 +1475,8 @@ static int chooser_bus_address(DBusConnection *bus, DBusMessage *msg, void *data
   return sent ? DBUS_HANDLER_RESULT_HANDLED : DBUS_HANDLER_RESULT_NEED_MEMORY;
 }
 
+static unsigned int file_dialog_bridge_users = 0;
+
 struct file_dialog {
   void *native;
   void *chooser;
@@ -1498,7 +1504,7 @@ static int file_dialog_mapped(GSignalInvocationHint *hint, unsigned int count,
   }
   if (!p_g_type_check_instance_is_a(widget, p_gtk_file_chooser_dialog_get_type()))
     return 1;
-  if (!dialog->chooser && Is_block(*dialog->predicate))
+  if (!dialog->chooser && dialog->predicate && Is_block(*dialog->predicate))
     dialog->chooser = p_g_object_ref(widget);
   if (!dialog->bridge_enabled || dialog->bridge_bus) return 1;
 
@@ -1506,16 +1512,36 @@ static int file_dialog_mapped(GSignalInvocationHint *hint, unsigned int count,
   if (no_bridge && atoi(no_bridge) == 1) return 1;
 
   DBusConnection *bus = p_atspi_get_a11y_bus();
-  if (bus && p_dbus_connection_add_filter(bus, chooser_bus_address, 0, 0)) {
-    p_dbus_connection_ref(bus);
-    if (p_atk_bridge_adaptor_init(0, 0) == 0)
+  if (bus) {
+    if (file_dialog_bridge_users > 0) {
+      p_dbus_connection_ref(bus);
       dialog->bridge_bus = bus;
-    else {
-      p_dbus_connection_remove_filter(bus, chooser_bus_address, 0);
-      p_dbus_connection_unref(bus);
+      file_dialog_bridge_users++;
+    } else if (p_dbus_connection_add_filter(bus, chooser_bus_address, 0, 0)) {
+      p_dbus_connection_ref(bus);
+      if (p_atk_bridge_adaptor_init(0, 0) == 0) {
+        dialog->bridge_bus = bus;
+        file_dialog_bridge_users = 1;
+      } else {
+        p_dbus_connection_remove_filter(bus, chooser_bus_address, 0);
+        p_dbus_connection_unref(bus);
+      }
     }
   }
   return 1;
+}
+
+static void file_dialog_release_bridge(struct file_dialog *dialog)
+{
+  if (!dialog->bridge_bus) return;
+  if (file_dialog_bridge_users > 0)
+    file_dialog_bridge_users--;
+  if (file_dialog_bridge_users == 0) {
+    p_dbus_connection_remove_filter(dialog->bridge_bus, chooser_bus_address, 0);
+    p_atk_bridge_adaptor_cleanup();
+  }
+  p_dbus_connection_unref(dialog->bridge_bus);
+  dialog->bridge_bus = 0;
 }
 
 static int check_dialog_cancel(void *data)
@@ -1534,6 +1560,88 @@ static int check_dialog_cancel(void *data)
   if (dialog->prompt) p_gtk_widget_hide(dialog->prompt);
   p_gtk_native_dialog_hide(dialog->native);
   return 1;
+}
+
+
+/* Asynchronous open panels use the same GTK native dialog, but return to
+   the host event loop immediately. The response is serialized into the
+   ordinary shell event queue and dispatched by pump. */
+struct async_open_dialog {
+  struct file_dialog dialog;
+  int id;
+  unsigned int map_signal;
+  unsigned long hook;
+  struct async_open_dialog *next;
+};
+
+static struct async_open_dialog *async_open_dialogs = 0;
+
+static void async_open_cleanup(struct async_open_dialog *asyncd)
+{
+  struct file_dialog *dialog = &asyncd->dialog;
+  if (asyncd->hook)
+    p_g_signal_remove_emission_hook(asyncd->map_signal, asyncd->hook);
+  if (dialog->prompt) p_g_object_unref(dialog->prompt);
+  if (dialog->chooser) p_g_object_unref(dialog->chooser);
+  file_dialog_release_bridge(dialog);
+}
+
+static void async_open_unlink(struct async_open_dialog *asyncd)
+{
+  struct async_open_dialog **link = &async_open_dialogs;
+  while (*link) {
+    if (*link == asyncd) {
+      *link = asyncd->next;
+      return;
+    }
+    link = &(*link)->next;
+  }
+}
+
+static char *encode_async_paths(GSList *paths)
+{
+  size_t needed = 2;
+  GSList *node;
+  for (node = paths; node != 0; node = node->next)
+    needed += strlen((const char *) node->data) + 32;
+  char *out = (char *) malloc(needed);
+  if (out == 0) return strdup("C");
+  char *at = out;
+  *at++ = 'S';
+  for (node = paths; node != 0; node = node->next) {
+    const char *path = (const char *) node->data;
+    size_t len = strlen(path);
+    int n = snprintf(at, (size_t) (out + needed - at), "%lu:", (unsigned long) len);
+    if (n < 0) break;
+    at += n;
+    memcpy(at, path, len);
+    at += len;
+  }
+  *at = 0;
+  return out;
+}
+
+static void async_open_response(void *native, int response, void *data)
+{
+  (void) native;
+  struct async_open_dialog *asyncd = (struct async_open_dialog *) data;
+  char *payload = 0;
+  if (response == -3 || response == -5) {
+    GSList *paths = p_gtk_file_chooser_get_filenames(asyncd->dialog.native);
+    payload = encode_async_paths(paths);
+    GSList *node;
+    for (node = paths; node != 0; node = node->next) p_g_free(node->data);
+    p_g_slist_free(paths);
+  } else {
+    payload = strdup("C");
+  }
+  ev_push(EV_OPEN_DIALOG_RESULT, asyncd->id, payload != 0 ? payload : "C");
+  free(payload);
+  async_open_unlink(asyncd);
+  async_open_cleanup(asyncd);
+  p_gtk_native_dialog_destroy(asyncd->dialog.native);
+  p_g_object_unref(asyncd->dialog.native);
+  free(asyncd);
 }
 
 static int run_file_dialog(void *native, value *predicate, value *error)
@@ -1564,11 +1672,7 @@ static int run_file_dialog(void *native, value *predicate, value *error)
   if (hook) p_g_signal_remove_emission_hook(map_signal, hook);
   if (dialog.prompt) p_g_object_unref(dialog.prompt);
   if (dialog.chooser) p_g_object_unref(dialog.chooser);
-  if (dialog.bridge_bus) {
-    p_dbus_connection_remove_filter(dialog.bridge_bus, chooser_bus_address, 0);
-    p_atk_bridge_adaptor_cleanup();
-    p_dbus_connection_unref(dialog.bridge_bus);
-  }
+  file_dialog_release_bridge(&dialog);
   return response;
 }
 
@@ -1632,6 +1736,74 @@ CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
     }
   }
   CAMLreturn(vopt);
+}
+
+CAMLprim value lui_shx_open_panel_async(value vfiles, value vdirs,
+                                        value vmulti, value vfilters, value vid)
+{
+  CAMLparam5(vfiles, vdirs, vmulti, vfilters, vid);
+  void *dlg = 0;
+  struct async_open_dialog *asyncd = 0;
+  int ok = 0;
+  if (gtk_ready) {
+    int action = Bool_val(vdirs) ? 2 /* SELECT_FOLDER */ : 0 /* OPEN */;
+    dlg = p_gtk_file_chooser_native_new("Open", 0, action, "_Open",
+                                        "_Cancel");
+    if (dlg != 0) {
+      mlsize_t nf = Wosize_val(vfilters);
+      (void) vfiles;
+      if (Bool_val(vmulti))
+        p_gtk_file_chooser_set_select_multiple(dlg, 1);
+      if (nf > 0) {
+        void *filter = p_gtk_file_filter_new();
+        mlsize_t i;
+        p_gtk_file_filter_set_name(filter, "Files");
+        for (i = 0; i < nf; i++) {
+          char pat[300];
+          const char *ext = String_val(Field(vfilters, i));
+          snprintf(pat, sizeof(pat), "*.%s", ext);
+          p_gtk_file_filter_add_pattern(filter, pat);
+        }
+        p_gtk_file_chooser_add_filter(dlg, filter);
+      }
+      asyncd = (struct async_open_dialog *) calloc(1, sizeof(*asyncd));
+      if (asyncd != 0) {
+        asyncd->dialog.native = dlg;
+        asyncd->id = Int_val(vid);
+        asyncd->dialog.bridge_enabled =
+          p_atk_bridge_adaptor_init && p_atk_bridge_adaptor_cleanup
+          && p_atspi_get_a11y_bus
+          && p_dbus_connection_add_filter && p_dbus_connection_remove_filter
+          && p_dbus_connection_ref && p_dbus_connection_unref
+          && p_dbus_message_is_method_call && p_dbus_message_has_path
+          && p_dbus_message_new_method_return && p_dbus_message_iter_init_append
+          && p_dbus_message_iter_append_basic && p_dbus_connection_send
+          && p_dbus_message_unref;
+        if (asyncd->dialog.bridge_enabled) {
+          asyncd->map_signal = p_g_signal_lookup("map", p_gtk_widget_get_type());
+          if (asyncd->map_signal)
+            asyncd->hook = p_g_signal_add_emission_hook(
+              asyncd->map_signal, 0, file_dialog_mapped, &asyncd->dialog, 0);
+        }
+        if (p_g_signal_connect_data(dlg, "response",
+                                    (void *) async_open_response, asyncd, 0, 0)) {
+          asyncd->next = async_open_dialogs;
+          async_open_dialogs = asyncd;
+          p_gtk_native_dialog_show(dlg);
+          ok = 1;
+        }
+      }
+      if (!ok) {
+        if (asyncd != 0) {
+          async_open_cleanup(asyncd);
+          free(asyncd);
+        }
+        p_gtk_native_dialog_destroy(dlg);
+        p_g_object_unref(dlg);
+      }
+    }
+  }
+  CAMLreturn(Val_bool(ok));
 }
 
 CAMLprim value lui_shx_save_panel(value vname, value vcancel)
@@ -1836,6 +2008,8 @@ CAMLprim value lui_shx_clip_count(value a) {
 CAMLprim value lui_shx_can_present(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_open_panel(value a, value b, value c, value d, value e) {
+  (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
+CAMLprim value lui_shx_open_panel_async(value a, value b, value c, value d, value e) {
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
 CAMLprim value lui_shx_save_panel(value a, value b) {
   (void)a; (void)b; return unsupported(); }
