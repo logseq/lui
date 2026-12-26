@@ -195,6 +195,7 @@ type t = {
   mutable synced_anchor : (float * float) option;
   mutable synced_measure : text_measure;
   mutable synced_text_flow : text_flow;
+  mutable flow_fallback : bool;
   mutable synced_image_measure : image_measure;
   mutable synced_hidden : int -> bool;
   (* Instrumentation: [stat_syncs] counts syncs that rebuilt the mirror
@@ -237,6 +238,7 @@ let create () =
     synced_anchor = None;
     synced_measure = no_measure;
     synced_text_flow = no_text_flow;
+    flow_fallback = false;
     synced_image_measure = no_image_measure;
     synced_hidden = show_all;
     stat_syncs = 0;
@@ -1381,12 +1383,19 @@ let rec index_flow_children ctx root parent =
     Hashtbl.replace ctx.eng.flow_owners child root;
     index_flow_children ctx root child) children
 
+exception Missing_text_flow of int
+
+let retained_flow ctx id width =
+  match ctx.text_flow id width with
+  | Some flow -> flow
+  | None -> raise (Missing_text_flow id)
+
 let flow_measure ctx id _node ~width ~width_mode ~height:_ ~height_mode:_ =
   let width = match width_mode with
     | Lui_flex.Measure_undefined -> Float.nan
     | Measure_exactly | Measure_at_most -> width
     | Measure_invalid -> invalid_arg "Invalid text-flow measure mode" in
-  let flow = Option.get (ctx.text_flow id width) in
+  let flow = retained_flow ctx id width in
   {Lui_flex.width=flow.Lui_paint.flow_width;height=flow.flow_height}
 
 (* [build] expands a store node into (flex node, generator store id)
@@ -2509,7 +2518,7 @@ let collect_text_flow ctx root mark =
     | None -> ()
     | Some parent ->
       let parent=Lui_paint.text_flow_content_rect ~scale:ctx.scale ctx.store root parent in
-      let flow = Option.get (ctx.text_flow root parent.Lui_scene.w) in
+      let flow = retained_flow ctx root parent.Lui_scene.w in
       List.iter (fun (id,(local:Lui_scene.rect)) ->
         mark id;
         update_rect_values ctx.eng id
@@ -3625,7 +3634,7 @@ let finish ctx (t : t) ~width ~height ~vport ~full =
     vlists_collect t ctx;
     collect_text_flows ctx
 
-let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(image_measure = no_image_measure) ?(hidden = show_all)
+let sync_once ?ordinary ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(image_measure = no_image_measure) ?(hidden = show_all)
     ?ctx_anchor ?(vport = no_vport) ?(anchor_shift = fun _ -> (0.,0.)) ~width ~height (t : t) store =
   t.anchor_shift <- anchor_shift;
   let shifts = ref [] in
@@ -3664,10 +3673,15 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
   end
   else begin
     t.stat_syncs <- t.stat_syncs + 1;
-    let ctx = ctx_of t store ~scale ~measure ~text_flow ~image_measure ~hidden ctx_anchor ~width ~height in
+    let shape = match ordinary with
+      | None -> text_flow
+      | Some roots -> fun id width ->
+          if Hashtbl.mem roots id then None else text_flow id width in
+    let ctx = ctx_of t store ~scale ~measure ~text_flow:shape ~image_measure ~hidden ctx_anchor ~width ~height in
     let only_origins = ref false in
     let full =
-      if mirror_inputs_changed || t.synced_rev < 0 || t.root = None then true
+      (* Retry declined flows when geometry can change, never on idle frames. *)
+      if t.flow_fallback || mirror_inputs_changed || t.synced_rev < 0 || t.root = None then true
       else
         match Lui_store.changes_since store t.synced_rev with
         | None -> true
@@ -3764,21 +3778,6 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
             | op -> apply op) ops;
           Hashtbl.iter (fun root () ->
             if Lui_store.mem store root then reexpand ctx root) flow_dirty;
-          (* Text-flow ownership is opaque to the layout mirror and can depend
-             on the composed subtree. Validate the retained roots after the
-             batch so a root whose flow disappeared is rebuilt as ordinary
-             content instead of keeping a measure/collect path that cannot
-             produce a flow. *)
-          let stale_flow_roots =
-            Hashtbl.fold (fun root () acc ->
-              if (not (Lui_store.mem store root))
-                 || Option.is_none (text_flow root Float.nan)
-              then root :: acc else acc) t.flow_roots []
-          in
-          List.iter (fun root ->
-            if not (Lui_store.mem store root) then purge ctx root
-            else if not (rebuild_row_containing root) then reexpand ctx root)
-            stale_flow_roots;
           (* Retained anchor references cross raw-parent boundaries. Reconcile
              their availability after the complete target batch is applied. *)
           Lui_store.iter_anchor_targets store (fun id ->
@@ -3889,6 +3888,7 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
     t.synced_anchor <- ctx_anchor;
     t.synced_measure <- measure;
     t.synced_text_flow <- text_flow;
+    t.flow_fallback <- Option.is_some ordinary;
     t.synced_image_measure <- image_measure;
     t.synced_hidden <- hidden;
     t.vctx <-
@@ -3898,6 +3898,27 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
           sc_image_measure = image_measure; sc_hidden = hidden; sc_anchor = ctx_anchor;
           sc_store = store }
   end
+
+(* The host can stop shaping a retained paragraph even when the only
+   change is a popup move or a list scroll. Recover at the point of use
+   instead of probing every paragraph on each incremental sync. A host
+   can accept an unconstrained probe but decline the actual width, so
+   exclude each failed root from shaping for the rest of this sync. *)
+let sync ?scale ?measure ?(text_flow = no_text_flow) ?image_measure ?hidden
+    ?ctx_anchor ?vport ?anchor_shift ~width ~height t store =
+  try
+    sync_once ?scale ?measure ~text_flow ?image_measure ?hidden ?ctx_anchor ?vport
+      ?anchor_shift ~width ~height t store
+  with Missing_text_flow root ->
+    let ordinary = Hashtbl.create 4 in
+    let rec rebuild_without id =
+      Hashtbl.replace ordinary id ();
+      invalidate t;
+      try
+        sync_once ~ordinary ?scale ?measure ~text_flow ?image_measure ?hidden
+          ?ctx_anchor ?vport ?anchor_shift ~width ~height t store
+      with Missing_text_flow next -> rebuild_without next in
+    rebuild_without root
 
 (* ---------- virtual-list queries ---------- *)
 
