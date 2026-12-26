@@ -49,6 +49,27 @@ adjust title/editor line metrics without rebuilding caret units. Existing
 callers compile unchanged; no migration is required unless a host wants
 to replace a manual line-metrics adjustment with this helper.
 
+### Native paint-only text caret units
+
+`Lui_text.layout`, `Lui_text_pango.layout`, and
+`Lui_text_dwrite.layout` — together with their `layout_spans`,
+`layout_of_lines`, cache builder variants, and `Cache.measure` — now
+accept optional `~caret_units:false` for static paint/measurement
+layouts. The default `true` preserves the existing editing behavior.
+Opting out keeps empty caret-unit arrays and no grapheme table,
+reducing long-layout allocation and retained memory by more than half
+in the Pango regression. Width, height, lines, glyph runs, and paint
+behavior are unchanged.
+
+Use the flag only when the host never calls caret, hit-testing,
+selection, or caret-movement operations for that layout. Those operations
+fail fast with `Invalid_argument` for a paint-only layout, so callers
+cannot silently use approximate positions. Pass `~caret_units:true` (or
+omit the option) for editable and selectable text. It is a programmer
+error to combine explicit `~breaks` with `~caret_units:false`. Cache keys
+include the flag, so a node that becomes editable shapes a separate
+editing-capable entry instead of reusing the paint-only one.
+
 ### Native text layout cache memory budget
 
 `Lui_text.Cache.create`, `Lui_text_pango.Cache.create`, and
