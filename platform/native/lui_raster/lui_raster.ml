@@ -293,6 +293,9 @@ type shape = {
   scorners : cont_corner array;
 }
 
+let empty_shape =
+  { sr = rect 0. 0. 0. 0.; sradii = (0., 0., 0., 0.); scont = false; scorners = [||] }
+
 let new_shape rc (r0, r1, r2, r3) =
   if r0 >= 0. && r1 >= 0. && r2 >= 0. && r3 >= 0. then
     { sr = rc; sradii = (r0, r1, r2, r3); scont = false; scorners = [||] }
@@ -809,15 +812,17 @@ let r_shadow r (op : shadow_op) =
     let c = premul op.scolor opacity in
     let radii = corners op.srect op.sradii op.scontinuous in
     let shadow_box = new_shape op.srect radii in
-    let caster = new_shape op.scast (corners op.scast op.scast_radii op.scontinuous) in
-    (* How much of pixel (x, y) the box casting the shadow leaves to it. *)
-    let outside x y = 1. -. coverage caster (float x +. 0.5) (float y +. 0.5) in
+    let caster =
+      if cast then new_shape op.scast (corners op.scast op.scast_radii op.scontinuous)
+      else empty_shape
+    in
     if sigma < 0.5 then begin
       (* The box itself, outside the box casting it. *)
       let x0, y0, x1, y1 = pixel_bounds r op.srect in
       for y = y0 to y1 - 1 do
         for x = x0 to x1 - 1 do
-          let v = coverage shadow_box (float x +. 0.5) (float y +. 0.5) *. outside x y in
+          let v = coverage shadow_box (float x +. 0.5) (float y +. 0.5) in
+          let v = if cast then v *. (1. -. coverage caster (float x +. 0.5) (float y +. 0.5)) else v in
           if v > 0. then blend_at r x y c (v *. clip_coverage r x y)
         done
       done
@@ -924,7 +929,11 @@ let r_shadow r (op : shadow_op) =
                     !v
                   end
                 in
-                let v = if !x >= kl && !x < kh then v *. outside !x y else v in
+                let v =
+                  if !x >= kl && !x < kh then
+                    v *. (1. -. coverage caster (float !x +. 0.5) (float y +. 0.5))
+                  else v
+                in
                 if v > 0.002 then begin
                   let v = if !x < cl || !x >= ch then v *. clip_coverage r !x y else v in
                   blend_at r !x y c v
