@@ -1744,7 +1744,9 @@ type damage = {
   mutable dh : int;
   mutable dclear : color;
   mutable prev_ops : op array;
+  mutable prev_op_list : op list;
   mutable prev_glyphs : glyph array;
+  mutable prev_glyph_list : glyph list;
   mutable prev_gx : float array;
   mutable prev_gy : float array;
   mutable prev_effects : effect_op array;
@@ -1919,7 +1921,9 @@ let remember d s ops glyphs effects =
   d.dh <- s.height;
   d.dclear <- s.clear;
   d.prev_ops <- ops;
+  d.prev_op_list <- s.ops;
   d.prev_glyphs <- glyphs;
+  d.prev_glyph_list <- s.glyphs;
   (* Retained paint owns mutable glyph positions. Keep the previous
      positions in reusable flat arrays: copying whole glyph records every
      frame would dominate CPU-renderer damage allocation, while sharing
@@ -1942,6 +1946,15 @@ let remember d s ops glyphs effects =
     Array.map (function Image im -> im.iimage.iversion | _ -> 0) d.prev_ops;
   d.mask_mark <- mark_set s.mask_atlas;
   d.color_mark <- mark_set s.color_atlas
+
+let arrays_of_scene_reusing d s =
+  (* Array conversion only reorders immutable list links. When retained
+     painting reuses a display list, the previous array is therefore the
+     same snapshot; effect arrays are rebuilt because their parameter
+     snapshots are copied separately in remember. *)
+  { sa_ops = (if s.ops == d.prev_op_list then d.prev_ops else Array.of_list s.ops);
+    sa_effects = Array.of_list s.effects;
+    sa_glyphs = (if s.glyphs == d.prev_glyph_list then d.prev_glyphs else Array.of_list s.glyphs) }
 
 let damage_update_arrays d s arrays =
   (* Bounds, comparison, and drawing use one snapshot of this frame.
@@ -1969,7 +1982,8 @@ module Damage = struct
 
   let create () = {
     valid = false; dw = 0; dh = 0; dclear = color 0 0 0 0;
-    prev_ops = [||]; prev_glyphs = [||]; prev_gx = [||]; prev_gy = [||];
+    prev_ops = [||]; prev_op_list = []; prev_glyphs = [||]; prev_glyph_list = [];
+    prev_gx = [||]; prev_gy = [||];
     prev_effects = [||];
     bounds = [||]; next = [||]; versions = [||];
     mask_mark = None; color_mark = None; damage = []; is_whole = true;
@@ -1982,7 +1996,7 @@ module Damage = struct
 
   (* s against the last scene: the rectangles of it that changed, a
      full-size one when it must be drawn whole. *)
-  let update d s = damage_update_arrays d s (arrays_of_scene s)
+  let update d s = damage_update_arrays d s (arrays_of_scene_reusing d s)
 end
 
 (* ---------- the public entry points ---------- *)
@@ -2025,7 +2039,7 @@ module Renderer = struct
 
   (* Draw s, and return the rectangles of the image it changed. *)
   let render ?workers t s =
-    let arrays = arrays_of_scene s in
+    let arrays = arrays_of_scene_reusing t.dmg s in
     let damage = damage_update_arrays t.dmg s arrays in
     if t.image.w <> s.width || t.image.h <> s.height then Image.resize t.image ~w:s.width ~h:s.height;
     List.iter
