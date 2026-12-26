@@ -52,6 +52,13 @@ let format_name = function
 (* Premultiply one 8-bit channel by 8-bit alpha, rounding half-up. *)
 let premul8 c a = (c * a + 127) / 255
 
+(* [Image.Pixmap.get] is a currying match: every pixel otherwise
+   allocates the partial application before reaching the bigarray. *)
+let pixmap_get (p : Image.Pixmap.t) =
+  match p with
+  | Image.Pixmap.Pix8 pixels -> (fun x y -> Array2.unsafe_get pixels x y)
+  | Image.Pixmap.Pix16 pixels -> (fun x y -> Array2.unsafe_get pixels x y)
+
 (* Convert a decoded imagelib image into premultiplied RGBA8. Values
    are normalized to 8 bits via max_val (255 for Pix8, 65535 for Pix16
    PNGs, arbitrary for PNM). *)
@@ -63,40 +70,45 @@ let of_imagelib ~digest ~iformat (im : Image.image) : image =
   let set k v = Array1.unsafe_set px k v in
   (match im.Image.pixels with
    | Image.RGB (r, g, b) ->
+     let get_r = pixmap_get r and get_g = pixmap_get g and get_b = pixmap_get b in
      for y = 0 to h - 1 do
        for x = 0 to w - 1 do
          let k = 4 * (y * w + x) in
-         set k (scale (Image.Pixmap.get r x y));
-         set (k + 1) (scale (Image.Pixmap.get g x y));
-         set (k + 2) (scale (Image.Pixmap.get b x y));
+         set k (scale (get_r x y));
+         set (k + 1) (scale (get_g x y));
+         set (k + 2) (scale (get_b x y));
          set (k + 3) 255
        done
      done
    | Image.RGBA (r, g, b, a) ->
+     let get_r = pixmap_get r and get_g = pixmap_get g
+     and get_b = pixmap_get b and get_a = pixmap_get a in
      for y = 0 to h - 1 do
        for x = 0 to w - 1 do
          let k = 4 * (y * w + x) in
-         let av = scale (Image.Pixmap.get a x y) in
-         set k (premul8 (scale (Image.Pixmap.get r x y)) av);
-         set (k + 1) (premul8 (scale (Image.Pixmap.get g x y)) av);
-         set (k + 2) (premul8 (scale (Image.Pixmap.get b x y)) av);
+         let av = scale (get_a x y) in
+         set k (premul8 (scale (get_r x y)) av);
+         set (k + 1) (premul8 (scale (get_g x y)) av);
+         set (k + 2) (premul8 (scale (get_b x y)) av);
          set (k + 3) av
        done
      done
    | Image.Grey g ->
+     let get_g = pixmap_get g in
      for y = 0 to h - 1 do
        for x = 0 to w - 1 do
          let k = 4 * (y * w + x) in
-         let v = scale (Image.Pixmap.get g x y) in
+         let v = scale (get_g x y) in
          set k v; set (k + 1) v; set (k + 2) v; set (k + 3) 255
        done
      done
    | Image.GreyA (g, a) ->
+     let get_g = pixmap_get g and get_a = pixmap_get a in
      for y = 0 to h - 1 do
        for x = 0 to w - 1 do
          let k = 4 * (y * w + x) in
-         let av = scale (Image.Pixmap.get a x y) in
-         let v = premul8 (scale (Image.Pixmap.get g x y)) av in
+         let av = scale (get_a x y) in
+         let v = premul8 (scale (get_g x y)) av in
          set k v; set (k + 1) v; set (k + 2) v; set (k + 3) av
        done
      done);
