@@ -764,6 +764,42 @@ let test_spans_across_paragraph () =
             (Array.to_list l.runs)))
     lines
 
+let test_spans_many_ordered_across_paragraph () =
+  let s = "abcdef\nghijkl" in
+  let len = String.length s in
+  let newline = String.index s '\n' in
+  let color n = (n lsl 24) lor 0xFF in
+  let span color_index first last =
+    { text = s;
+      style = { default_style with scolor = Some (color color_index) };
+      range = (first, last) }
+  in
+  let positions = [ 0; 1; 2; 3; 4; 5; 7; 8; 9; 10; 11; 12 ] in
+  let overlays =
+    List.map (fun i -> span (i + 2) i (min len (i + 2))) positions
+  in
+  let spans =
+    (span 1 0 len :: overlays)
+    @ [ span 30 (newline - 1) (newline + 2) ]
+  in
+  let actual = Array.make len None in
+  Array.iter
+    (fun (l : line) ->
+       Array.iter
+         (fun (r : run) ->
+            for byte = r.start to r.stop - 1 do
+              actual.(byte) <- r.rcolor
+            done)
+         l.runs)
+    (shape_spans sys spans);
+  List.iter
+    (fun (byte, color_index) ->
+       Alcotest.(check (option int))
+         (Printf.sprintf "byte %d color" byte)
+         (Some (color color_index)) actual.(byte))
+    [ (0, 2); (1, 3); (2, 4); (3, 5); (4, 6); (5, 30);
+      (7, 30); (8, 10); (9, 11); (10, 12); (11, 13); (12, 14) ]
+
 let test_layout_spans_api () =
   let s = "abcdef" in
   let spans =
@@ -1106,6 +1142,8 @@ let () =
           test_case "kern" `Quick test_spans_kern;
           test_case "under" `Quick test_spans_under;
           test_case "across paragraph" `Quick test_spans_across_paragraph;
+          test_case "many ordered across paragraph" `Quick
+            test_spans_many_ordered_across_paragraph;
           test_case "layout_spans" `Quick test_layout_spans_api;
           test_case "inline object metrics" `Quick test_inline_object_metrics;
           test_case "inline object wrap" `Quick test_inline_object_wrap;

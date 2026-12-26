@@ -266,6 +266,9 @@ let span_text = function
 type span_attr =
   int * int * font option * int option * float * int * inline_object option
 
+let empty_span_attr : span_attr =
+  (0, 0, None, None, 0., 0, None)
+
 external c_shape_spans : font -> string -> float -> bool -> int ->
   span_attr array -> line array
   = "lui_pango_shape_spans_byte" "lui_pango_shape_spans"
@@ -296,30 +299,19 @@ let shape_spans ?(width = 0.) ?(rtl = false) f spans =
     let m = metrics f in
     let attrs_array i next =
       let count = ref 0 in
-      let first = ref None in
       let rec scan = function
         | [] -> ()
         | sp :: rest ->
             let a, b = sp.range in
             let lo = max a i and hi = min b next in
-            if hi > lo then begin
-              let attr =
-                ( lo - i, hi - i, sp.style.sfont,
-                  sp.style.scolor, sp.style.skern,
-                  sp.style.sunder, sp.style.sobject )
-              in
-              incr count;
-              (match !first with
-               | None -> first := Some attr
-               | Some _ -> ())
-            end;
+            if hi > lo then incr count;
             scan rest
       in
       scan spans;
-      match !first with
-      | None -> [||]
-      | Some first_attr ->
-          let attrs = Array.make !count first_attr in
+      match !count with
+      | 0 -> [||]
+      | count ->
+          let attrs = Array.make count empty_span_attr in
           let pos = ref 0 in
           let rec fill = function
             | [] -> ()
