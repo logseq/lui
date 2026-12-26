@@ -940,17 +940,25 @@ static value lui_shape_spans_range(struct lui_font *h, const char *text,
 
   PangoLayout *layout = lui_layout_of(h, text, len, width, rtl);
 
-  /* Per-range attributes: the byte ranges index the segment's UTF-8
-     directly, which is what Pango attributes consume. */
+  /* Span ranges are absolute UTF-8 byte offsets in the whole input.
+     Clip them to this newline-delimited segment, then shift them into
+     the segment-relative coordinates Pango attributes consume. Keeping
+     clipping here lets the OCaml side reuse one attribute table for every
+     paragraph instead of copying it per line. */
+  int segment_stop = base + len;
   PangoAttrList *layout_attrs = pango_layout_get_attributes(layout);
   PangoAttrList *attrs = layout_attrs != NULL
     ? pango_attr_list_copy(layout_attrs) : pango_attr_list_new();
   mlsize_t nspans = Wosize_val(vspans);
   for (mlsize_t i = 0; i < nspans; i++) {
     value vspan = Field(vspans, i);
-    guint a = (guint)Long_val(Field(vspan, 0));
-    guint b = (guint)Long_val(Field(vspan, 1));
-    if (b <= a) continue;
+    int absolute_a = (int)Long_val(Field(vspan, 0));
+    int absolute_b = (int)Long_val(Field(vspan, 1));
+    int clipped_a = absolute_a < base ? base : absolute_a;
+    int clipped_b = absolute_b > segment_stop ? segment_stop : absolute_b;
+    if (clipped_b <= clipped_a) continue;
+    guint a = (guint)(clipped_a - base);
+    guint b = (guint)(clipped_b - base);
 
     value vf = Field(vspan, 2);
     if (vf != Val_int(0)) {
@@ -1036,8 +1044,8 @@ CAMLprim value lui_pango_shape_spans(value vfont, value vstr,
 }
 
 /* shape_spans_sub : font -> utf8 -> start byte -> stop byte -> width ->
-   rtl -> span_attr array -> line array. Span byte ranges stay relative to
-   the segment, as in shape_spans. */
+   rtl -> span_attr array -> line array. Span byte ranges stay relative
+   to the whole string and are clipped to [start, stop). */
 CAMLprim value lui_pango_shape_spans_sub(value vfont, value vstr,
                                          value vstart, value vstop,
                                          value vwidth, value vrtl,

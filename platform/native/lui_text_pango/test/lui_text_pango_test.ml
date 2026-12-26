@@ -800,6 +800,29 @@ let test_spans_many_ordered_across_paragraph () =
     [ (0, 2); (1, 3); (2, 4); (3, 5); (4, 6); (5, 30);
       (7, 30); (8, 10); (9, 11); (10, 12); (11, 13); (12, 14) ]
 
+let test_multiline_span_attrs_allocation () =
+  let line_count = 80 in
+  let paragraph_count = 40 in
+  let text =
+    String.concat "\n"
+      (List.init line_count (fun i -> Printf.sprintf "rich paragraph %04d abcdefabcdefabcdef" i))
+  in
+  let len = String.length text in
+  let spans =
+    List.init paragraph_count (fun i ->
+      { text;
+        style = { default_style with scolor = Some (0x200000 + i) };
+        range = (0, len) })
+  in
+  ignore (shape_spans sys spans);
+  Gc.full_major ();
+  let before = Gc.allocated_bytes () in
+  for _ = 1 to 3 do ignore (shape_spans sys spans) done;
+  let allocated = (Gc.allocated_bytes () -. before) /. 3. in
+  Printf.printf "Multiline rich-span shaping allocated %.0f bytes/call\n%!" allocated;
+  Alcotest.(check bool) "span attributes shared across paragraphs" true
+    (allocated < 500_000.)
+
 let test_layout_spans_api () =
   let s = "abcdef" in
   let spans =
@@ -1190,6 +1213,8 @@ let () =
           test_case "across paragraph" `Quick test_spans_across_paragraph;
           test_case "many ordered across paragraph" `Quick
             test_spans_many_ordered_across_paragraph;
+          test_case "multiline attributes allocation" `Quick
+            test_multiline_span_attrs_allocation;
           test_case "layout_spans" `Quick test_layout_spans_api;
           test_case "inline object metrics" `Quick test_inline_object_metrics;
           test_case "inline object wrap" `Quick test_inline_object_wrap;
