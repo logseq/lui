@@ -9,8 +9,8 @@ input layer already tracked alt internally; it was simply never encoded
 onto the wire. Readers that masked the modifier bits are unaffected —
 bit 16 was always zero before, so existing bit tests keep their meaning.
 Applications wanting alt-click gestures can now test `modifiers land 16`.
-The Apple, Android and web backends emit their platform alt state through
-the same bit when they populate modifier details.
+On web, change any Alt check on toggle details from `modifiers land 8`
+to `modifiers land 16`. Bit 8 is reserved for the secondary button.
 
 ### Point popovers with explicit owners
 

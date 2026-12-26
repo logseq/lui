@@ -433,6 +433,44 @@ let test_host_flags_and_resize () =
   check int "scene width" 64 (E2e_harness.scene h).width;
   check (float 0.001) "scene scale" 2. (E2e_harness.scene h).scale
 
+let moving_tab () =
+  let host = Lui_host.create ~hooks:Lui_paint.default_hooks ~layout:(module Lui_layout)
+      ~renderer:{name="tab-test";render=(fun _ -> Bytes.empty)}
+      ~width:320 ~height:64 ~scale:1. () in
+  let apply ops =
+    check bool "apply tab layout" true (Lui_host.apply_batch host {generation=1;ops}) in
+  apply [CreateNode (1,Root); CreateNode (2,Row); InsertChild (1,2,0);
+         CreateNode (3,Box); SetProp (3,WidthValue,IntValue 120);
+         SetProp (3,HeightValue,IntValue 40);
+         SetProp (3,BackgroundValue,StringValue "#ff0000");
+         SetProp (3,Transition,StringValue "layout 1s linear");
+         InsertChild (2,3,0); CreateNode (4,Box);
+         SetProp (4,WidthValue,IntValue 120); InsertChild (2,4,1)];
+  let frame now =
+    Lui_host.tick host ~now;
+    ignore (Lui_host.repaint host);
+    List.find_map (function
+        | Fill f when f.fcolor.r=255 && f.fcolor.g=0 -> Some f.frect.x
+        | _ -> None) (Lui_host.scene host).ops |> Option.get in
+  ignore (frame 0.);
+  apply [MoveChild (2,3,1)];
+  ignore (frame 0.);
+  host, frame, (fun () -> apply [MoveChild (2,3,0)])
+
+let test_tab_reorder () =
+  let _, frame, _ = moving_tab () in
+  check (float 0.01) "moving" 60. (frame 0.5);
+  check (float 0.01) "final painted position" 120. (frame 1.);
+  let _, frame, reverse = moving_tab () in
+  ignore (frame 0.5);
+  reverse ();
+  check (float 0.01) "retarget starts at visible position" 60. (frame 0.5);
+  check (float 0.01) "retarget restarts the clock" 45. (frame 0.75);
+  let host, frame, _ = moving_tab () in
+  ignore (frame 0.5);
+  Lui_host.set_reduced_motion host true;
+  check (float 0.01) "reduced motion snaps to target" 120. (frame 0.6)
+
 let image_host scale bitmap =
   let hooks={Lui_paint.default_hooks with image_of=(fun id -> if id=3 then !bitmap else None)} in
   let host=Lui_host.create ~hooks ~layout:(module Lui_layout)
@@ -513,7 +551,8 @@ let () =
          test_case "echo suppressed" `Quick test_echo_suppressed;
          test_case "dispose" `Quick test_dispose ]);
       ("store+scene",
-       [ test_case "scene ops" `Quick test_scene_ops;
+       [ test_case "tab reorder" `Quick test_tab_reorder;
+         test_case "scene ops" `Quick test_scene_ops;
          test_case "real layout positions" `Quick test_real_layout_positions;
          test_case "move/remove/drop" `Quick test_move_remove_drop;
          test_case "invalid ops" `Quick test_invalid_ops_ignored;

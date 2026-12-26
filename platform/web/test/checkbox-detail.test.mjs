@@ -50,6 +50,10 @@ test('checkbox detail capability survives DOM apply and obeys opt-out and remova
     button: 0, clientX: 0, clientY: 0, target: {className: ''}})
   assert.deepEqual(change(), [{tag: schema.events.findIndex(e => e.lg === 'ToggleChangedDetail'),
     checked: true, modifiers: 2}])
+  listeners.get('click')({ctrlKey: false, shiftKey: true, metaKey: false, altKey: true,
+    button: 0, clientX: 0, clientY: 0, target: {className: ''}})
+  assert.deepEqual(change(), [{tag: schema.events.findIndex(e => e.lg === 'ToggleChangedDetail'),
+    checked: true, modifiers: 18}])
   set('toggle-detail-enabled', false)
   assert.deepEqual(change(), [])
   set('toggle-detail-enabled', true)

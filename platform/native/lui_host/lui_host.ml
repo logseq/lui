@@ -892,13 +892,18 @@ let tick h ~now =
           Some fa
         end
       end) h.flip_anims;
-    if Hashtbl.length h.flip_anims > 0 || !completed then h.dirty <- true
+    if !completed then Lui_retained.invalidate h.retained;
+    h.dirty <- true
   end
 
 let set_reduced_motion h enabled =
   if h.reduced_motion <> enabled then h.dirty <- true;
   Lui_retained.set_reduced_motion h.retained enabled;
   h.reduced_motion <- enabled;
+  if enabled && Hashtbl.length h.flip_anims > 0 then begin
+    Hashtbl.clear h.flip_anims;
+    Lui_retained.invalidate h.retained
+  end;
   if enabled && Hashtbl.length h.transitions > 0 then begin
     Hashtbl.iter (fun (id, _) motion ->
       if Lui_store.mem h.store id then set_transition_value h id motion.property motion.target) h.transitions;
@@ -1164,17 +1169,13 @@ let detect_flips h l =
                && (oldr.x <> newr.x || oldr.y <> newr.y) then begin
             (match h.animation_time, layout_channel_of h.store id with
              | Some started, Some (duration, easing) when not h.reduced_motion ->
-               (* Retarget from the visual position. An in-flight anim
-                  keeps its original start time so noise-level layout
-                  jitter cannot reset the clock forever — the decay
-                  completes on the original schedule. *)
-               let ox, oy, fstarted =
+               let ox, oy =
                  match Hashtbl.find_opt h.flip_anims id with
-                 | Some fa -> fa.fdx, fa.fdy, fa.fstarted
-                 | None -> 0., 0., started in
+                 | Some fa -> fa.fdx, fa.fdy
+                 | None -> 0., 0. in
                let fx0 = oldr.x +. ox -. newr.x and fy0 = oldr.y +. oy -. newr.y in
                Hashtbl.replace h.flip_anims id
-                 { fx0; fy0; fstarted; fduration = duration;
+                 { fx0; fy0; fstarted = started; fduration = duration;
                    feasing = easing; fdx = fx0; fdy = fy0 };
                h.dirty <- true
              | _ -> ())

@@ -164,10 +164,7 @@ let attach_toggle_event renderer node _kind dom_node =
     (fun event ->
        if not (enabled_node renderer node) then W.Event.preventDefault event
        else
-         let mouse = Util.pointer_mouse_event event in
-         modifiers :=
-           ((Util.pointer_detail_of event).modifiers land 7)
-           lor (if W.MouseEvent.altKey mouse then 8 else 0))
+         modifiers := (Util.pointer_detail_of event).modifiers)
     control;
   W.Element.addEventListener "change"
     (fun _event ->

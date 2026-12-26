@@ -381,7 +381,8 @@ let pointer_detail_of event : Lui_protocol.pointer_detail =
       (if W.MouseEvent.ctrlKey mouse then 1 else 0)
       lor (if W.MouseEvent.shiftKey mouse then 2 else 0)
       lor (if W.MouseEvent.metaKey mouse then 4 else 0)
-      lor (if button = 2 then 8 else 0);
+      lor (if button = 2 then 8 else 0)
+      lor (if W.MouseEvent.altKey mouse then 16 else 0);
     button;
     target_class = event_target_class_name event }
 
