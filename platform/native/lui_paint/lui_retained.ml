@@ -1418,7 +1418,10 @@ let present_surfaces rt scene m viewport store ~refresh live =
   Hashtbl.filter_map_inplace
     (fun id motion ->
       if (not (Hashtbl.mem seen id)) && motion.opacity.target_value <> 0. then begin
-        freeze_motion_snapshot motion;
+        (* A removed surface cannot receive further live geometry updates, so
+           its shared glyph snapshot is already frozen. Hidden surfaces still
+           need a copy because their nodes may continue to move or repaint. *)
+        if Lui_store.mem store id then freeze_motion_snapshot motion;
         let opacity_timing, zoom_timing = motion.timings in
         motion.opacity <-
           surface_track ~now ~from_value:(surface_alpha now motion)
