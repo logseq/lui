@@ -945,17 +945,17 @@ static value lui_shape_spans_range(struct lui_font *h, const char *text,
      the segment-relative coordinates Pango attributes consume. Keeping
      clipping here lets the OCaml side reuse one attribute table for every
      paragraph instead of copying it per line. */
-  int segment_stop = base + len;
+  intnat segment_stop = (intnat)base + len;
   PangoAttrList *layout_attrs = pango_layout_get_attributes(layout);
   PangoAttrList *attrs = layout_attrs != NULL
     ? pango_attr_list_copy(layout_attrs) : pango_attr_list_new();
   mlsize_t nspans = Wosize_val(vspans);
   for (mlsize_t i = 0; i < nspans; i++) {
     value vspan = Field(vspans, i);
-    int absolute_a = (int)Long_val(Field(vspan, 0));
-    int absolute_b = (int)Long_val(Field(vspan, 1));
-    int clipped_a = absolute_a < base ? base : absolute_a;
-    int clipped_b = absolute_b > segment_stop ? segment_stop : absolute_b;
+    intnat absolute_a = Long_val(Field(vspan, 0));
+    intnat absolute_b = Long_val(Field(vspan, 1));
+    intnat clipped_a = absolute_a < base ? base : absolute_a;
+    intnat clipped_b = absolute_b > segment_stop ? segment_stop : absolute_b;
     if (clipped_b <= clipped_a) continue;
     guint a = (guint)(clipped_a - base);
     guint b = (guint)(clipped_b - base);
