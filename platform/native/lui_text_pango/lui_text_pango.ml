@@ -508,10 +508,13 @@ let units_of_line ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
             let k = unit_index g.cluster in
             if k >= 0 then begin
               if dirs.(k) = 0 then dirs.(k) <- (if r.rtl then 2 else 1);
-              let a = min g.x (g.x +. g.advance) in
-              let b = max g.x (g.x +. g.advance) in
-              if a < x0s.(k) then x0s.(k) <- a;
-              if b > x1s.(k) then x1s.(k) <- b
+              if g.advance >= 0. then begin
+                if g.x < x0s.(k) then x0s.(k) <- g.x;
+                if g.x +. g.advance > x1s.(k) then x1s.(k) <- g.x +. g.advance
+              end else begin
+                if g.x +. g.advance < x0s.(k) then x0s.(k) <- g.x +. g.advance;
+                if g.x > x1s.(k) then x1s.(k) <- g.x
+              end
             end)
          r.glyphs)
     l.runs;
