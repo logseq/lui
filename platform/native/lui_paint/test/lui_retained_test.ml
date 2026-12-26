@@ -206,6 +206,53 @@ let test_small_damage_glyph_allocation () =
   check bool "small damage does not rebuild every glyph list cell" true
     (allocated < 350_000.)
 
+let test_changed_leading_glyph_source_allocation () =
+  let env = env () in
+  let rows = 200 in
+  let text = String.make 1000 'x' in
+  let ops =
+    CreateNode (1, Column)
+    :: List.concat_map
+         (fun i ->
+           let id = i + 2 in
+           [ CreateNode (id, Button);
+             SetProp (id, TextValue, StringValue text);
+             InsertChild (1, id, i) ])
+         (List.init rows Fun.id)
+  in
+  apply env.store ops;
+  frame env ~height:20000 ();
+  let paint_retained_only () =
+    Lui_layout.sync ~scale:1. ~measure ~width:200. ~height:20000. env.eng env.store;
+    let moved = Lui_layout.take_rect_changes env.eng in
+    let h = { (hooks env) with layout = Lui_layout.layout_hook env.eng } in
+    env.cur := env.kept;
+    Lui_retained.paint_retained env.rt h env.store env.kept ~moved ~width:200
+      ~height:20000 ~scale:1. ~clear:(color 0 0 0 0) ()
+  in
+  if List.length env.kept.glyphs < rows * 100 then
+    fail "test fixture did not materialize enough glyphs";
+  Gc.full_major ();
+  let rounds = 6 in
+  let before = Gc.allocated_bytes () in
+  for i = 1 to rounds do
+    apply env.store
+      [ SetProp
+          (2, TextValue,
+           StringValue (String.make 1000 (if i mod 2 = 0 then 'x' else 'y'))) ];
+    paint_retained_only ()
+  done;
+  let allocated = (Gc.allocated_bytes () -. before) /. float_of_int rounds in
+  Printf.printf "Changed-leading glyph frame allocated %.0f bytes/frame\n%!" allocated;
+  check bool "one changed leading fragment reuses unchanged glyph suffixes" true
+    (allocated < 1_000_000.);
+  let h = { (hooks env) with layout = Lui_layout.layout_hook env.eng } in
+  let full = scene () in
+  env.cur := full;
+  Lui_paint.paint h env.store full ~width:200 ~height:20000 ~scale:1.
+    ~clear:(color 0 0 0 0);
+  check_scene full env.kept
+
 let test_static_frame () =
   let env = env () in
   build_rows env 10;
@@ -1021,6 +1068,7 @@ let () =
           test_case "scroll surface shadow clip" `Quick test_scroll_surface_shadow_clip;
           test_case "fragment lookup allocation" `Quick test_fragment_lookup_allocation;
           test_case "small damage glyph allocation" `Quick test_small_damage_glyph_allocation;
+          test_case "changed leading glyph source allocation" `Quick test_changed_leading_glyph_source_allocation;
           test_case "static frame" `Quick test_static_frame;
           test_case "single paint update" `Quick test_single_paint_update;
           test_case "geom shift translates" `Quick test_geom_shift_translates;
