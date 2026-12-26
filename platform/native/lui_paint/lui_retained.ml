@@ -1223,7 +1223,7 @@ let capture_surface rt scene m surface =
   rt.mgen <- rt.mgen + 1;
   let local =
     { m with m_gen = rt.mgen; gcount = 0; wcount = 0; ecount = 0; fx_rev = [];
-             glyph_sources = []; m_collect_glyphs = false }
+             glyph_sources = []; m_collect_glyphs = true }
   in
   emit_seg capture local surface;
   let snapshot = fresh_frag surface.self in
@@ -1233,8 +1233,9 @@ let capture_surface rt scene m surface =
      correctly without copying every glyph whenever the surface is
      refreshed. [freeze_motion_snapshot] copies them once when the
      surface starts exiting, after which the ghost must not follow any
-     remaining live-node mutation. *)
-  snapshot.glyphs <- Array.of_list (List.rev capture.glyphs);
+     remaining live-node mutation. Capture concatenates fragment arrays
+     directly instead of paying for a temporary scene glyph list. *)
+  snapshot.glyphs <- Array.concat (List.rev local.glyph_sources);
   snapshot.wide <- Array.of_list (List.rev capture.wide);
   snapshot.fx <- Array.of_list (List.rev local.fx_rev);
   snapshot
