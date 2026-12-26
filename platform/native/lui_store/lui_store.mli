@@ -104,6 +104,12 @@ val parent : t -> int -> int option
 val parent_id : t -> int -> int
 val children : t -> int -> node list
 val child_ids : t -> int -> int list
+
+(** [exists_child t id f] is true when [f] returns true for any direct child
+    id of [id]. It walks the intrusive child links without materializing the
+    child list or allocating the missing-node option. [f] must not apply a
+    store patch or otherwise mutate the child links while the walk is active. *)
+val exists_child : t -> int -> (int -> bool) -> bool
 val child_count : t -> int -> int
 
 (** [child_id_at t id i] is the [i]-th child id of [id], or [-1] when

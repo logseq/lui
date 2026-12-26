@@ -802,14 +802,27 @@ let parent_id t id =
   | exception Not_found -> 0
 
 let children t id =
-  match find_opt t id with
-  | Some n -> node_children_list n
-  | None -> []
+  match Hashtbl.find t.nodes id with
+  | n -> node_children_list n
+  | exception Not_found -> []
 
 let child_ids t id =
-  match find_opt t id with
-  | Some n -> node_children n
-  | None -> []
+  match Hashtbl.find t.nodes id with
+  | n -> node_children n
+  | exception Not_found -> []
+
+let exists_child t id f =
+  match Hashtbl.find t.nodes id with
+  | exception Not_found -> false
+  | n ->
+      let found = ref false in
+      let current = ref n.first_child in
+      while (not !found) && !current <> None do
+        let child = Option.get !current in
+        if f child.id then found := true
+        else current := child.next_sib
+      done;
+      !found
 
 (* Indexed access for virtualized containers: walks the intrusive
    list from the nearer end — O(min(i, count-i)). Meant for one-shot

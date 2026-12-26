@@ -6971,3 +6971,20 @@ empty. Replay visits only recorded frames and never sleeps.
 Use `encode` and `decode` to persist versioned compact JSON. Invalid
 timestamps, negative waits, clock overflow, positive waits too small to
 advance the clock, and unsupported trace versions raise `Invalid_argument`.
+
+## Allocation-free direct-child predicates
+
+`Lui_store.exists_child` walks direct child links with short-circuiting and
+without materializing a temporary child list. Use it for read-only frame-hot
+predicates that previously wrapped `child_ids` in `List.exists` or
+`List.for_all`. The callback must not mutate store structure while the walk is
+active; use the copying `children`/`child_ids` accessors when mutation or
+retention is required.
+
+```ocaml
+(* Before *)
+List.exists needs_attention (Lui_store.child_ids store parent)
+
+(* After *)
+Lui_store.exists_child store parent needs_attention
+```
