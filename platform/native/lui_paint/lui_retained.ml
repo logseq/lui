@@ -188,9 +188,10 @@ type retained = {
      be reused. *)
   mutable glyph_cache_sources : glyph array list;
   mutable glyph_cache_list : glyph list;
-  (* Per-source suffix checkpoints in reverse [glyph_cache_sources] order.
-     They share the same list cells as [glyph_cache_list], so retaining them
-     costs only one small list cell per fragment while allowing partial reuse. *)
+  (* Per-source suffix checkpoints in emission order (the reverse of
+     [glyph_cache_sources]). They share the same list cells as
+     [glyph_cache_list], so retaining them costs only one small list cell per
+     fragment while allowing partial reuse. *)
   mutable glyph_cache_parts : glyph list list;
 }
 
