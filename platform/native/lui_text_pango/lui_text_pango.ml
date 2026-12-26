@@ -64,6 +64,10 @@ external c_shape : font -> string -> float -> bool -> int -> line array
   = "lui_pango_shape"
 external c_shape_sub : font -> string -> int -> int -> float -> bool -> line array
   = "lui_pango_shape_sub_byte" "lui_pango_shape_sub"
+external c_measure : font -> string -> float -> bool -> float * float
+  = "lui_pango_measure"
+external c_measure_multiline : font -> string -> float -> bool -> float * float
+  = "lui_pango_measure_multiline"
 external c_rasterize : font -> int -> float -> float -> float ->
   bitmap option
   = "lui_pango_rasterize"
@@ -187,10 +191,16 @@ let shape ?(width = 0.) ?(rtl = false) f s =
     Array.concat (List.rev (lines_of 0 [] 0))
 
 let measure ?(width = 0.) ?(rtl = false) f s =
-  Array.fold_left
-    (fun (mw, h) l ->
-       (max mw l.width, h +. l.ascent +. l.descent +. l.leading))
-    (0., 0.) (shape ~width ~rtl f s)
+  let m = metrics f in
+  let empty_height = m.ascent +. m.descent +. m.leading in
+  if String.index_from_opt s 0 '\n' = None then
+    if s = "" then (0., empty_height)
+    else c_measure f s width rtl
+  else
+    (* Split exactly like [shape] in the native entry point. Keeping the
+       paragraph walk there avoids one OCaml tuple/accumulator pair per
+       input line as well as the positioned glyphs measurement discards. *)
+    c_measure_multiline f s width rtl
 
 let rasterize ?(scale = 1.) ?(dx = 0.) ?(shade = 1.) f id =
   if scale <= 0. || dx < 0. || dx >= 1. then
@@ -998,6 +1008,7 @@ module Cache = struct
     cap : int;
     maxb : int;
     maxt : int;
+    maxlayout : int option;
     tbl : (key, node) Hashtbl.t;
     head : node;
     mutable total : int;
@@ -1006,11 +1017,12 @@ module Cache = struct
     mutable ver : int;
   }
 
-  let create ?(max_bytes = 65536) ?(max_total_bytes = 65536) cap =
+  let create ?(max_bytes = 65536) ?(max_total_bytes = 65536) ?max_total_layout_bytes cap =
     let rec head =
       { nkey = K_sentinel; nlay = None; nbytes = 0; nprev = head; nnext = head }
     in
     { cap = max 1 cap; maxb = max_bytes; maxt = max_total_bytes;
+      maxlayout = max_total_layout_bytes;
       tbl = Hashtbl.create 64; head; total = 0; hits = 0; misses = 0; ver = 0 }
 
   let detach n =
@@ -1041,6 +1053,9 @@ module Cache = struct
   let stats t = (t.hits, t.misses)
   let length t = Hashtbl.length t.tbl
 
+  let entry_cost_bytes key layout =
+    Obj.reachable_words (Obj.repr (key, layout)) * (Sys.word_size / 8)
+
   let get t ~key ~text_len build =
     match Hashtbl.find_opt t.tbl key with
     | Some n ->
@@ -1051,7 +1066,17 @@ module Cache = struct
     | None ->
       t.misses <- t.misses + 1;
       let v = build () in
-      if text_len <= t.maxb && text_len <= t.maxt then begin
+      let nbytes, total_budget =
+        match t.maxlayout with
+        | Some budget -> entry_cost_bytes key v, budget
+        | None -> text_len, t.maxt
+      in
+      let source_allowed =
+        match t.maxlayout with
+        | Some _ -> true
+        | None -> text_len <= t.maxb
+      in
+      if source_allowed && nbytes <= total_budget then begin
         let evict_lru () =
           let lru = t.head.nprev in
           if lru != t.head then begin
@@ -1060,16 +1085,16 @@ module Cache = struct
             t.total <- t.total - lru.nbytes
           end
         in
-        while t.total + text_len > t.maxt && t.head.nprev != t.head do
+        while t.total + nbytes > total_budget && t.head.nprev != t.head do
           evict_lru ()
         done;
-        if t.total + text_len <= t.maxt then begin
+        if t.total + nbytes <= total_budget then begin
           let n =
-            { nkey = key; nlay = Some v; nbytes = text_len; nprev = t.head; nnext = t.head }
+            { nkey = key; nlay = Some v; nbytes; nprev = t.head; nnext = t.head }
           in
           push_front t n;
           Hashtbl.replace t.tbl key n;
-          t.total <- t.total + text_len;
+          t.total <- t.total + nbytes;
           if Hashtbl.length t.tbl > t.cap then evict_lru ()
         end
       end;

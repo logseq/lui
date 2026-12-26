@@ -822,6 +822,109 @@ CAMLprim value lui_pango_shape_sub_byte(value *argv, int argn)
                              argv[5]);
 }
 
+/* The line walk shared by the measure entry points: the same layout
+   as [shape], without allocating OCaml run and glyph records that
+   measurement-only callers immediately discard. */
+static void lui_measure_range(struct lui_font *h, const char *text,
+                              int len, double width, int rtl,
+                              double *max_width, double *height)
+{
+  lui_ensure();
+  PangoLayout *layout = lui_layout_of(h, text, len, width, rtl);
+  int n = pango_layout_get_line_count(layout);
+  for (int i = 0; i < n; i++) {
+    PangoLayoutLine *ll = pango_layout_get_line_readonly(layout, i);
+    if (ll == NULL) continue;
+
+    PangoRectangle logical;
+    pango_layout_line_get_extents(ll, NULL, &logical);
+    gint line_height = 0;
+    pango_layout_line_get_height(ll, &line_height);
+    double asc, desc;
+    lui_line_height(ll, h, &asc, &desc);
+    double leading =
+      (double)line_height / PANGO_SCALE - asc - desc;
+    if (leading < 0.) leading = 0.;
+    double line_width = (double)logical.width / PANGO_SCALE;
+    if (line_width > *max_width) *max_width = line_width;
+    *height += asc + desc + leading;
+  }
+  g_object_unref(layout);
+}
+
+static value lui_measure_result(double max_width, double height)
+{
+  CAMLparam0();
+  CAMLlocal1(out);
+  out = caml_alloc_tuple(2);
+  Store_field(out, 0, caml_copy_double(max_width));
+  Store_field(out, 1, caml_copy_double(height));
+  CAMLreturn(out);
+}
+
+/* measure : font -> utf8 -> width -> rtl -> (width, height) */
+CAMLprim value lui_pango_measure(value vfont, value vstr, value vwidth,
+                                 value vrtl)
+{
+  CAMLparam4(vfont, vstr, vwidth, vrtl);
+  struct lui_font *h = Lui_font_val(vfont);
+  const char *text = (const char *)Bytes_val(vstr);
+  int len = (int)caml_string_length(vstr);
+  double max_width = 0., height = 0.;
+  lui_measure_range(h, text, len, Double_val(vwidth), Bool_val(vrtl),
+                    &max_width, &height);
+  CAMLreturn(lui_measure_result(max_width, height));
+}
+
+static double lui_empty_line_height(struct lui_font *h)
+{
+  double ascent = 0., descent = 0., leading = 0.;
+  PangoFontMetrics *m = pango_font_get_metrics(h->font, NULL);
+  if (m != NULL) {
+    ascent = (double)pango_font_metrics_get_ascent(m) / PANGO_SCALE;
+    descent = (double)pango_font_metrics_get_descent(m) / PANGO_SCALE;
+    double total = (double)pango_font_metrics_get_height(m) / PANGO_SCALE;
+    leading = total - ascent - descent;
+    if (leading < 0.) leading = 0.;
+    pango_font_metrics_unref(m);
+  }
+  return ascent + descent + leading;
+}
+
+/* measure_multiline : font -> utf8 -> width -> rtl -> (width, height).
+   Newlines split paragraphs exactly like the OCaml caller did, but the
+   paragraph walk stays in C: measuring each range through an OCaml tuple
+   and accumulator allocates once per line of input. */
+CAMLprim value lui_pango_measure_multiline(value vfont, value vstr,
+                                           value vwidth, value vrtl)
+{
+  CAMLparam4(vfont, vstr, vwidth, vrtl);
+  struct lui_font *h = Lui_font_val(vfont);
+  const char *text = (const char *)Bytes_val(vstr);
+  int len = (int)caml_string_length(vstr);
+  double width = Double_val(vwidth);
+  int rtl = Bool_val(vrtl);
+  double max_width = 0., height = 0.;
+  double empty_height = 0.;
+  int start = 0;
+
+  lui_ensure();
+  for (int i = 0; i <= len; i++) {
+    if (i == len || text[i] == '\n') {
+      int stop = i;
+      if (stop == start) {
+        if (empty_height == 0.) empty_height = lui_empty_line_height(h);
+        height += empty_height;
+      } else {
+        lui_measure_range(h, text + start, stop - start, width, rtl,
+                          &max_width, &height);
+      }
+      start = i + 1;
+    }
+  }
+  CAMLreturn(lui_measure_result(max_width, height));
+}
+
 static value lui_shape_spans_range(struct lui_font *h, const char *text,
                                    int len, double width, int rtl, int base,
                                    value vspans)
@@ -1316,6 +1419,11 @@ CAMLprim value lui_pango_shape_sub(value a, value b, value c, value d,
   return unsupported(); }
 CAMLprim value lui_pango_shape_sub_byte(value *argv, int argn) {
   (void)argv; (void)argn; return unsupported(); }
+CAMLprim value lui_pango_measure(value a, value b, value c, value d) {
+  (void)a; (void)b; (void)c; (void)d; return unsupported(); }
+CAMLprim value lui_pango_measure_multiline(value a, value b, value c,
+                                           value d) {
+  (void)a; (void)b; (void)c; (void)d; return unsupported(); }
 CAMLprim value lui_pango_rasterize(value a, value b, value c, value d,
                                    value e) {
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }

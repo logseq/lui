@@ -1275,6 +1275,20 @@ let test_scanline_allocation () =
       (allocated <= 131_072.)
   ) [768; 3072]
 
+let test_gradient_painter_allocation () =
+  List.iter
+    (fun (label, paint) ->
+      let gradient =
+        scene ~w:512 ~h:256
+          [ ifill ~paint ~c2:(color 250 204 21 255) ~g:(0., 0., 512., 128.)
+              (rect 0. 0. 512. 256.) (color 37 99 235 255) ]
+      in
+      let allocated = redraw_allocation gradient in
+      Printf.printf "%s gradient redraw allocated %.0f bytes/frame\n%!" label allocated;
+      Alcotest.(check bool) (label ^ " gradient fill does not allocate per pixel") true
+        (allocated <= 65_536.))
+    [ "linear", Linear; "oklab", Oklab ]
+
 let test_empty_inset_allocation () =
   let s=scene ~w:512 ~h:128
     [ishadow ~inset:true ~cast:(rect 0. 0. 512. 128.) ~blur:8.
@@ -1367,6 +1381,7 @@ let () =
           Alcotest.test_case "shared clip rows allocation" `Quick test_shared_clip_rows_allocation;
           Alcotest.test_case "shadow sampling allocation" `Quick test_shadow_sampling_allocation;
           Alcotest.test_case "scanline allocation" `Quick test_scanline_allocation;
+          Alcotest.test_case "gradient painter allocation" `Quick test_gradient_painter_allocation;
           Alcotest.test_case "continuous border allocation" `Quick test_continuous_border_allocation;
           Alcotest.test_case "clipped inset allocation" `Quick test_clipped_inset_allocation])
       ; ("native replay", match Sys.getenv_opt "LUI_RASTER_SCROLL_SCENE" with
