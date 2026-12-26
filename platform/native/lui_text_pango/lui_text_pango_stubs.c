@@ -773,29 +773,53 @@ static PangoLayout *lui_layout_of(struct lui_font *h, const char *text,
   return layout;
 }
 
+static value lui_shape_range(struct lui_font *h, const char *text, int len,
+                             double width, int rtl, int base)
+{
+  if (len == 0) return caml_alloc(0, 0);
+  lui_ensure();
+  PangoLayout *layout = lui_layout_of(h, text, len, width, rtl);
+  value lines = lui_emit_lines(layout, base, -1, h);
+  g_object_unref(layout);
+  return lines;
+}
+
 /* shape : font -> utf8 -> width -> rtl -> base -> line array */
 CAMLprim value lui_pango_shape(value vfont, value vstr, value vwidth,
                                value vrtl, value vbase)
 {
   CAMLparam5(vfont, vstr, vwidth, vrtl, vbase);
-  CAMLlocal1(vempty);
   struct lui_font *h = Lui_font_val(vfont);
-  int base = Int_val(vbase);
-  double width = Double_val(vwidth);
-  int rtl = Bool_val(vrtl);
   const char *text = (const char *)Bytes_val(vstr);
   int len = (int)caml_string_length(vstr);
+  CAMLreturn(lui_shape_range(h, text, len, Double_val(vwidth),
+                             Bool_val(vrtl), Int_val(vbase)));
+}
 
-  if (len == 0) {
-    vempty = caml_alloc(0, 0);
-    CAMLreturn(vempty);
-  }
-  lui_ensure();
+/* shape_sub : font -> utf8 -> start byte -> stop byte -> width -> rtl
+   -> line array. The byte range is shaped in place; returned offsets are
+   relative to the original string because the segment base is its start. */
+CAMLprim value lui_pango_shape_sub(value vfont, value vstr, value vstart,
+                                   value vstop, value vwidth, value vrtl)
+{
+  CAMLparam5(vfont, vstr, vstart, vstop, vwidth);
+  CAMLxparam1(vrtl);
+  struct lui_font *h = Lui_font_val(vfont);
+  const char *text = (const char *)Bytes_val(vstr);
+  int len = (int)caml_string_length(vstr);
+  int start = Int_val(vstart);
+  int stop = Int_val(vstop);
+  if (start < 0 || stop < start || stop > len)
+    caml_invalid_argument("Lui_text_pango.shape_sub");
+  CAMLreturn(lui_shape_range(h, text + start, stop - start,
+                             Double_val(vwidth), Bool_val(vrtl), start));
+}
 
-  PangoLayout *layout = lui_layout_of(h, text, len, width, rtl);
-  vempty = lui_emit_lines(layout, base, -1, h);
-  g_object_unref(layout);
-  CAMLreturn(vempty);
+CAMLprim value lui_pango_shape_sub_byte(value *argv, int argn)
+{
+  (void)argn;
+  return lui_pango_shape_sub(argv[0], argv[1], argv[2], argv[3], argv[4],
+                             argv[5]);
 }
 
 /* The line walk shared by the measure entry points: the same layout
@@ -901,30 +925,11 @@ CAMLprim value lui_pango_measure_multiline(value vfont, value vstr,
   CAMLreturn(lui_measure_result(max_width, height));
 }
 
-/* shape_spans : font -> utf8 -> width -> rtl -> base -> span_attr array
-   -> line array. A span_attr is
-   (start_byte, stop_byte, font option, color option, kern, under, object option);
-   ranges are byte offsets into the segment string. The layout's own
-   font description is the base; each span's attributes go on its
-   range in the attr list. */
-CAMLprim value lui_pango_shape_spans(value vfont, value vstr,
-                                     value vwidth, value vrtl,
-                                     value vbase, value vspans)
+static value lui_shape_spans_range(struct lui_font *h, const char *text,
+                                   int len, double width, int rtl, int base,
+                                   value vspans)
 {
-  CAMLparam5(vfont, vstr, vwidth, vrtl, vbase);
-  CAMLxparam1(vspans);
-  CAMLlocal1(vempty);
-  struct lui_font *h = Lui_font_val(vfont);
-  int base = Int_val(vbase);
-  double width = Double_val(vwidth);
-  int rtl = Bool_val(vrtl);
-  const char *text = (const char *)Bytes_val(vstr);
-  int len = (int)caml_string_length(vstr);
-
-  if (len == 0) {
-    vempty = caml_alloc(0, 0);
-    CAMLreturn(vempty);
-  }
+  if (len == 0) return caml_alloc(0, 0);
   lui_ensure();
 
   PangoLayout *layout = lui_layout_of(h, text, len, width, rtl);
@@ -1000,9 +1005,57 @@ CAMLprim value lui_pango_shape_spans(value vfont, value vstr,
   pango_layout_set_attributes(layout, attrs);
   pango_attr_list_unref(attrs);
 
-  vempty = lui_emit_lines(layout, base, -1, h);
+  value lines = lui_emit_lines(layout, base, -1, h);
   g_object_unref(layout);
-  CAMLreturn(vempty);
+  return lines;
+}
+
+/* shape_spans : font -> utf8 -> width -> rtl -> base -> span_attr array
+   -> line array. A span_attr is
+   (start_byte, stop_byte, font option, color option, kern, under, object option);
+   ranges are byte offsets into the segment string. The layout's own
+   font description is the base; each span's attributes go on its
+   range in the attr list. */
+CAMLprim value lui_pango_shape_spans(value vfont, value vstr,
+                                     value vwidth, value vrtl,
+                                     value vbase, value vspans)
+{
+  CAMLparam5(vfont, vstr, vwidth, vrtl, vbase);
+  CAMLxparam1(vspans);
+  struct lui_font *h = Lui_font_val(vfont);
+  const char *text = (const char *)Bytes_val(vstr);
+  int len = (int)caml_string_length(vstr);
+  CAMLreturn(lui_shape_spans_range(h, text, len, Double_val(vwidth),
+                                   Bool_val(vrtl), Int_val(vbase), vspans));
+}
+
+/* shape_spans_sub : font -> utf8 -> start byte -> stop byte -> width ->
+   rtl -> span_attr array -> line array. Span byte ranges stay relative to
+   the segment, as in shape_spans. */
+CAMLprim value lui_pango_shape_spans_sub(value vfont, value vstr,
+                                         value vstart, value vstop,
+                                         value vwidth, value vrtl,
+                                         value vspans)
+{
+  CAMLparam5(vfont, vstr, vstart, vstop, vwidth);
+  CAMLxparam2(vrtl, vspans);
+  struct lui_font *h = Lui_font_val(vfont);
+  const char *text = (const char *)Bytes_val(vstr);
+  int len = (int)caml_string_length(vstr);
+  int start = Int_val(vstart);
+  int stop = Int_val(vstop);
+  if (start < 0 || stop < start || stop > len)
+    caml_invalid_argument("Lui_text_pango.shape_spans_sub");
+  CAMLreturn(lui_shape_spans_range(h, text + start, stop - start,
+                                   Double_val(vwidth), Bool_val(vrtl), start,
+                                   vspans));
+}
+
+CAMLprim value lui_pango_shape_spans_sub_byte(value *argv, int argn)
+{
+  (void)argn;
+  return lui_pango_shape_spans_sub(argv[0], argv[1], argv[2], argv[3],
+                                   argv[4], argv[5], argv[6]);
 }
 
 CAMLprim value lui_pango_shape_spans_byte(value *argv, int argn)
@@ -1360,6 +1413,12 @@ CAMLprim value lui_pango_family(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_pango_shape(value a, value b, value c, value d, value e) {
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
+CAMLprim value lui_pango_shape_sub(value a, value b, value c, value d,
+                                   value e, value f) {
+  (void)a; (void)b; (void)c; (void)d; (void)e; (void)f;
+  return unsupported(); }
+CAMLprim value lui_pango_shape_sub_byte(value *argv, int argn) {
+  (void)argv; (void)argn; return unsupported(); }
 CAMLprim value lui_pango_measure(value a, value b, value c, value d) {
   (void)a; (void)b; (void)c; (void)d; return unsupported(); }
 CAMLprim value lui_pango_measure_multiline(value a, value b, value c,
@@ -1373,6 +1432,12 @@ CAMLprim value lui_pango_shape_spans(value a, value b, value c,
   (void)a; (void)b; (void)c; (void)d; (void)e; (void)f;
   return unsupported(); }
 CAMLprim value lui_pango_shape_spans_byte(value *argv, int argn) {
+  (void)argv; (void)argn; return unsupported(); }
+CAMLprim value lui_pango_shape_spans_sub(value a, value b, value c,
+                                       value d, value e, value f, value g) {
+  (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g;
+  return unsupported(); }
+CAMLprim value lui_pango_shape_spans_sub_byte(value *argv, int argn) {
   (void)argv; (void)argn; return unsupported(); }
 CAMLprim value lui_pango_graphemes(value a) {
   (void)a; return unsupported(); }
