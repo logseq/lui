@@ -70,13 +70,18 @@ let initial =
 let scrollable store id =
   Lui_paint.scrollable (Lui_store.kind store id) store id
 
+let find_zero id t =
+  match IdMap.find id t with
+  | value -> value
+  | exception Not_found -> 0.
+
 let offset st axis id =
   let t = match axis with Y -> st.off | X -> st.off_x in
-  Option.value ~default:0. (IdMap.find_opt id t)
+  find_zero id t
 
 let cap st axis id =
   let t = match axis with Y -> st.cap | X -> st.cap_x in
-  Option.value ~default:0. (IdMap.find_opt id t)
+  find_zero id t
 
 let epoch st = st.epoch
 

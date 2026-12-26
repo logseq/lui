@@ -181,6 +181,13 @@ type retained = {
      window re-derives that container's kids. *)
   vwin : (int, int list) Hashtbl.t;
   mutable mounted : int -> int list option;
+  (* Previous frame's concatenated glyph display list and the fragment
+     arrays it came from. Glyph arrays are fragment-owned append snapshots:
+     paint may mutate glyph coordinates in place, but never replaces or
+     permutes array elements, so array identity proves the list cells can
+     be reused. *)
+  mutable glyph_cache_sources : glyph array list;
+  mutable glyph_cache_list : glyph list;
 }
 
 let create () =
@@ -191,7 +198,8 @@ let create () =
     rev = -1; vp = rect 0. 0. 0. 0.; scale = 1.;
     dirty = false; resync = false; mgen = 0; stat_repaints = 0; stat_visits = 0;
     stat_fast = 0;
-    vwin = Hashtbl.create 4; mounted = (fun _ -> None) }
+    vwin = Hashtbl.create 4; mounted = (fun _ -> None);
+    glyph_cache_sources = []; glyph_cache_list = [] }
 
 let surface_easing value =
   let invalid () = invalid_arg ("Invalid native transition easing: " ^ value) in
@@ -1035,6 +1043,12 @@ and ensure_painted rt store ctx scene vp (f : frag) : bool =
   end
   else f.born
 
+let rec same_glyph_sources xs ys =
+  match xs, ys with
+  | [], [] -> true
+  | x :: xs', y :: ys' -> x == y && same_glyph_sources xs' ys'
+  | _ -> false
+
 (* Materialize-threaded state: running buffer bases plus the frame
    generation that makes each fragment's buffers append once. *)
 type mat = {
@@ -1223,17 +1237,26 @@ let capture_surface rt scene m surface =
   rt.mgen <- rt.mgen + 1;
   let local =
     { m with m_gen = rt.mgen; gcount = 0; wcount = 0; ecount = 0; fx_rev = [];
-             glyph_sources = []; m_collect_glyphs = false }
+             glyph_sources = []; m_collect_glyphs = true }
   in
   emit_seg capture local surface;
   let snapshot = fresh_frag surface.self in
   snapshot.pre <- List.rev capture.ops;
-  snapshot.glyphs <-
-    Array.map Lui_scene.copy_glyph
-      (Array.of_list (List.rev capture.glyphs));
+  (* Live snapshots share glyph records with their source fragments.
+     Geometry-only updates therefore keep the overlay positioned
+     correctly without copying every glyph whenever the surface is
+     refreshed. [freeze_motion_snapshot] copies them once when the
+     surface starts exiting, after which the ghost must not follow any
+     remaining live-node mutation. Capture concatenates fragment arrays
+     directly instead of paying for a temporary scene glyph list. *)
+  snapshot.glyphs <- Array.concat (List.rev local.glyph_sources);
   snapshot.wide <- Array.of_list (List.rev capture.wide);
   snapshot.fx <- Array.of_list (List.rev local.fx_rev);
   snapshot
+
+let freeze_motion_snapshot motion =
+  let snapshot = motion.snapshot in
+  snapshot.glyphs <- Array.map Lui_scene.copy_glyph snapshot.glyphs
 
 let popup_scene rt parent material surface =
   let part = capture_surface rt parent material surface in
@@ -1411,6 +1434,10 @@ let present_surfaces rt scene m viewport store ~refresh live =
   Hashtbl.filter_map_inplace
     (fun id motion ->
       if (not (Hashtbl.mem seen id)) && motion.opacity.target_value <> 0. then begin
+        (* A removed surface cannot receive further live geometry updates, so
+           its shared glyph snapshot is already frozen. Hidden surfaces still
+           need a copy because their nodes may continue to move or repaint. *)
+        if Lui_store.mem store id then freeze_motion_snapshot motion;
         let opacity_timing, zoom_timing = motion.timings in
         motion.opacity <-
           surface_track ~now ~from_value:(surface_alpha now motion)
@@ -1593,14 +1620,24 @@ let paint_retained rt hooks store (scene : Lui_scene.t) ?moved ?hints ?vlists
     while not (Queue.is_empty m.m_ctx.Lui_paint.deferred) do
       (Queue.pop m.m_ctx.Lui_paint.deferred) ()
     done;
-    if m.m_collect_glyphs then
-      List.iter
-        (fun glyphs ->
-          for i = Array.length glyphs - 1 downto 0 do
-            scene.glyphs <- glyphs.(i) :: scene.glyphs
-          done)
-        m.glyph_sources
-    else scene.glyphs <- List.rev scene.glyphs;
+    if m.m_collect_glyphs then begin
+      if same_glyph_sources m.glyph_sources rt.glyph_cache_sources then
+        scene.glyphs <- rt.glyph_cache_list
+      else begin
+        List.iter
+          (fun glyphs ->
+            for i = Array.length glyphs - 1 downto 0 do
+              scene.glyphs <- glyphs.(i) :: scene.glyphs
+            done)
+          m.glyph_sources;
+        rt.glyph_cache_sources <- m.glyph_sources;
+        rt.glyph_cache_list <- scene.glyphs
+      end
+    end else begin
+      scene.glyphs <- List.rev scene.glyphs;
+      rt.glyph_cache_sources <- [];
+      rt.glyph_cache_list <- []
+    end;
     scene.ops <- List.rev scene.ops;
     scene.wide <- List.rev scene.wide;
     scene.effects <- List.rev m.fx_rev;

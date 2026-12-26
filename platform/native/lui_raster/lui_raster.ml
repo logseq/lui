@@ -67,7 +67,7 @@ end
 (* ---------- compositing ---------- *)
 
 (* A premultiplied RGBA color with coverage cov over a BGRA pixel. *)
-let[@inline always] blend p i (r_, g_, b_, a_) cov =
+let[@inline always] blend_channels p i r_ g_ b_ a_ cov =
   let a = a_ *. cov in
   if a <= 0. then ()
   else begin
@@ -77,6 +77,9 @@ let[@inline always] blend p i (r_, g_, b_, a_) cov =
     Bytes.set p (i + 2) (Char.chr (to8 (r_ *. cov +. byte_f p (i + 2) *. inv)));
     Bytes.set p (i + 3) (Char.chr (to8 (a +. byte_f p (i + 3) *. inv)))
   end
+
+let[@inline always] blend p i (r_, g_, b_, a_) cov =
+  blend_channels p i r_ g_ b_ a_ cov
 
 (* A straight color over a pixel with a coverage of its own for each
    channel of the destination, times w: subpixel glyphs blend each
@@ -406,8 +409,8 @@ let[@inline always] solid_edge s y0 y1 ~right =
 
 (* ---------- colors ---------- *)
 
-let to_linear c = if c <= 0.04045 then c /. 12.92 else ((c +. 0.055) /. 1.055) ** 2.4
-let to_srgb c = if c <= 0.0031308 then c *. 12.92 else 1.055 *. (fmax c 0.) ** (1. /. 2.4) -. 0.055
+let[@inline always] to_linear c = if c <= 0.04045 then c /. 12.92 else ((c +. 0.055) /. 1.055) ** 2.4
+let[@inline always] to_srgb c = if c <= 0.0031308 then c *. 12.92 else 1.055 *. (fmax c 0.) ** (1. /. 2.4) -. 0.055
 
 (* An sRGB color to Oklab, as the shader does. *)
 let oklab c =
@@ -495,6 +498,63 @@ let painter_at p px py =
       in
       let (r, g, b) = from_oklab lab in
       (clamp01 r *. a, clamp01 g *. a, clamp01 b *. a, a)
+    end
+
+(* Fill hot paths evaluate one pixel and composite it immediately. Keep
+   that value in per-renderer scratch rather than allocating a color tuple
+   for every pixel; inlining also lets the pixel coordinates and float
+   intermediates stay unboxed. The arithmetic is exactly painter_at's. *)
+let[@inline always] painter_at_into out p px py =
+  match p.ppaint with
+  | Solid ->
+    let (r, g, b, a) = p.pc1 in
+    out.(0) <- r; out.(1) <- g; out.(2) <- b; out.(3) <- a
+  | Stripes ->
+    let (g0, g1, g2, g3) = p.pg in
+    let s = (px -. p.pox) *. g0 +. (py -. p.poy) *. g1 in
+    let period = g3 in
+    let phase = s -. period *. Float.floor (s /. period) in
+    let cov = clamp01 (0.5 -. fmin (fmax (-.phase) (phase -. g2)) (period -. phase)) in
+    let (r1, g1_, b1, a1) = p.pc1 and (r2, g2_, b2, a2) = p.pc2 in
+    out.(0) <- r1 *. cov +. r2 *. (1. -. cov);
+    out.(1) <- g1_ *. cov +. g2_ *. (1. -. cov);
+    out.(2) <- b1 *. cov +. b2 *. (1. -. cov);
+    out.(3) <- a1 *. cov +. a2 *. (1. -. cov)
+  | Linear | Oklab ->
+    let (g0, g1, g2, g3) = p.pg in
+    let dx = g2 -. g0 and dy = g3 -. g1 in
+    let l = dx *. dx +. dy *. dy in
+    let t =
+      if l > 0. then clamp01 (((px -. g0) *. dx +. (py -. g1) *. dy) /. fmax l 0.0001)
+      else 0.
+    in
+    let (r1, g1_, b1, a1) = p.pc1 and (r2, g2_, b2, a2) = p.pc2 in
+    let a = a1 *. (1. -. t) +. a2 *. t in
+    if p.ppaint = Linear then begin
+      out.(0) <- r1 *. (1. -. t) +. r2 *. t;
+      out.(1) <- g1_ *. (1. -. t) +. g2_ *. t;
+      out.(2) <- b1 *. (1. -. t) +. b2 *. t;
+      out.(3) <- a
+    end
+    else if a <= 0. then begin
+      out.(0) <- 0.; out.(1) <- 0.; out.(2) <- 0.; out.(3) <- 0.
+    end
+    else begin
+      let (l1, aa1, ab1) = p.plab1 and (l2, aa2, ab2) = p.plab2 in
+      let la = (l1 *. (1. -. t) +. l2 *. t) /. a in
+      let aa = (aa1 *. (1. -. t) +. aa2 *. t) /. a in
+      let ab = (ab1 *. (1. -. t) +. ab2 *. t) /. a in
+      let l = la +. 0.3963377774 *. aa +. 0.2158037573 *. ab in
+      let m = la -. 0.1055613458 *. aa -. 0.0638541728 *. ab in
+      let s = la -. 0.0894841775 *. aa -. 1.2914855480 *. ab in
+      let l = l *. l *. l and m = m *. m *. m and s = s *. s *. s in
+      let r = to_srgb (4.0767416621 *. l -. 3.3077115913 *. m +. 0.2309699292 *. s) in
+      let g = to_srgb (-1.2684380046 *. l +. 2.6097574011 *. m -. 0.3413193965 *. s) in
+      let b = to_srgb (-0.0041960863 *. l -. 0.7034186147 *. m +. 1.7076147010 *. s) in
+      out.(0) <- clamp01 r *. a;
+      out.(1) <- clamp01 g *. a;
+      out.(2) <- clamp01 b *. a;
+      out.(3) <- a
     end
 
 (* ---------- dashed borders ---------- *)
@@ -635,6 +695,13 @@ let clip_row r y =
 
 let[@inline always] blend_at r x y c cov = blend r.dst.Image.pix ((y - r.origin_y) * r.dst.Image.stride + 4 * x) c cov
 
+let[@inline always] blend_at_channels r x y cr cg cb ca cov =
+  blend_channels r.dst.Image.pix ((y - r.origin_y) * r.dst.Image.stride + 4 * x) cr cg cb ca cov
+
+let[@inline always] blend_painter_at r pt x y px py cov =
+  painter_at_into r.image_sample pt px py;
+  blend_at_channels r x y r.image_sample.(0) r.image_sample.(1) r.image_sample.(2) r.image_sample.(3) cov
+
 (* A rounded rectangle filled with the op's paint, with a border of
    widths around its inner edge, dashed or not. *)
 let r_fill r (op : fill_op) =
@@ -690,7 +757,7 @@ let r_fill r (op : fill_op) =
       while !x < x1 do
         if !x >= sl && !x < sh then begin
           if (not has_fill) || solid then x := sh - 1 (* past the run, which is done *)
-          else blend_at r !x y (painter_at pt (float !x +. 0.5) py) 1.
+          else blend_painter_at r pt !x y (float !x +. 0.5) py 1.
         end
         else begin
           let px = float !x +. 0.5 in
@@ -698,7 +765,7 @@ let r_fill r (op : fill_op) =
           if clip_cov <> 0. then begin
             let oc = if !x < ol || !x >= oh then coverage outer px py else 1. in
             if oc <> 0. then begin
-              if has_fill then blend_at r !x y (painter_at pt px py) (oc *. clip_cov);
+              if has_fill then blend_painter_at r pt !x y px py (oc *. clip_cov);
               if has_border then begin
                 let ic = if rect_empty inner.sr then 0. else coverage inner px py in
                 let bc = oc -. ic in
