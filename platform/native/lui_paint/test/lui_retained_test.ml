@@ -175,6 +175,37 @@ let test_fragment_lookup_allocation () =
   Printf.printf "Retained 1000-fragment lookup allocated %.0f bytes/pass\n%!" allocated;
   check bool "Looking up live paint fragments allocates wrappers" true (allocated < 4096.)
 
+let test_small_damage_glyph_allocation () =
+  let env = env () in
+  build_rows env 1000;
+  frame env ();
+  let paint_retained_only () =
+    Lui_layout.sync ~scale:1. ~measure ~width:200. ~height:20000. env.eng env.store;
+    let moved = Lui_layout.take_rect_changes env.eng in
+    let h = { (hooks env) with layout = Lui_layout.layout_hook env.eng } in
+    env.cur := env.kept;
+    Lui_retained.paint_retained env.rt h env.store env.kept ~moved ~width:200
+      ~height:20000 ~scale:1. ~clear:(color 0 0 0 0) ()
+  in
+  apply env.store [ SetProp (1, BackgroundValue, StringValue "#ff0000") ];
+  paint_retained_only ();
+  if List.length env.kept.glyphs < 5000 then
+    fail "test fixture did not materialize enough glyphs";
+  Gc.full_major ();
+  let rounds = 10 in
+  let before = Gc.allocated_bytes () in
+  for i = 1 to rounds do
+    apply env.store
+      [ SetProp
+          (1, BackgroundValue,
+           StringValue (if i mod 2 = 0 then "#ff0000" else "#00ff00")) ];
+    paint_retained_only ()
+  done;
+  let allocated = (Gc.allocated_bytes () -. before) /. float_of_int rounds in
+  Printf.printf "Small-damage retained frame allocated %.0f bytes/frame\n%!" allocated;
+  check bool "small damage does not rebuild every glyph list cell" true
+    (allocated < 350_000.)
+
 let test_static_frame () =
   let env = env () in
   build_rows env 10;
@@ -398,6 +429,39 @@ let test_popup_motion_buffers () =
   frame env ();
   check bool "exit releases glyph buffers" true (env.kept.glyphs = []);
   check bool "all popup motion is settled" false (Lui_retained.animating env.rt)
+
+let test_popup_exit_glyph_allocation () =
+  let env = env () in
+  apply env.store
+    [
+      CreateNode (1, Column);
+      CreateNode (60, Dialog);
+      InsertChild (1, 60, 0);
+      CreateNode (61, Text);
+      SetProp (61, TextValue, StringValue (String.make 2000 'x'));
+      InsertChild (60, 61, 0);
+    ];
+  let paint now =
+    ignore (Lui_retained.tick env.rt ~now);
+    Lui_layout.sync ~scale:1. ~measure ~width:200. ~height:200. env.eng
+      env.store;
+    let moved = Lui_layout.take_rect_changes env.eng in
+    let h = { (hooks env) with layout = Lui_layout.layout_hook env.eng } in
+    env.cur := env.kept;
+    Lui_retained.paint_retained env.rt h env.store env.kept ~moved ~width:200
+      ~height:200 ~scale:1. ~clear:(color 0 0 0 0) ()
+  in
+  paint 0.;
+  paint 0.075;
+  if List.length env.kept.glyphs < 1500 then
+    fail "test fixture did not materialize enough surface glyphs";
+  apply env.store [ DetachSubtree 60 ];
+  Gc.full_major ();
+  let before = Gc.allocated_bytes () in
+  paint 0.080;
+  let allocated = Gc.allocated_bytes () -. before in
+  Printf.printf "Removed surface exit allocated %.0f bytes/frame\n%!" allocated;
+  check bool "removed surface exits do not copy live glyphs" true (allocated < 750_000.)
 
 let test_state_hint () =
   let env = env () in
@@ -921,6 +985,7 @@ let () =
         [ test_case "composed text flow" `Quick test_composed_text_flow;
           test_case "scroll surface shadow clip" `Quick test_scroll_surface_shadow_clip;
           test_case "fragment lookup allocation" `Quick test_fragment_lookup_allocation;
+          test_case "small damage glyph allocation" `Quick test_small_damage_glyph_allocation;
           test_case "static frame" `Quick test_static_frame;
           test_case "single paint update" `Quick test_single_paint_update;
           test_case "geom shift translates" `Quick test_geom_shift_translates;
@@ -935,6 +1000,7 @@ let () =
           test_case "popup deferred" `Quick test_popup_deferred;
           test_case "popup surface extraction and fallback" `Quick test_popup_presenter;
           test_case "popup motion buffers" `Quick test_popup_motion_buffers;
+          test_case "popup exit glyph allocation" `Quick test_popup_exit_glyph_allocation;
           test_case "state hint" `Quick test_state_hint;
           test_case "drop subtree" `Quick test_drop_subtree;
           test_case "reparent before owner drop" `Quick

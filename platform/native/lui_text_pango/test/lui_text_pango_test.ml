@@ -167,6 +167,19 @@ let test_measure_matches () =
   let sum = Array.fold_left (fun a g -> a +. g.advance) 0. gs in
   checkf ~msg:"w vs advances" ~eps:2.5 w sum
 
+let test_measure_allocation () =
+  let s = String.concat "\n" (List.init 1000 (fun _ -> String.make 20 'A')) in
+  ignore (measure sys s);
+  Gc.full_major ();
+  let rounds = 10 in
+  let before = Gc.allocated_bytes () in
+  for _ = 1 to rounds do ignore (measure sys s) done;
+  let allocated = (Gc.allocated_bytes () -. before) /. float rounds in
+  Printf.printf "Long-text measure allocated %.0f bytes/call
+%!" allocated;
+  Alcotest.(check bool) "measurement does not marshal every glyph" true
+    (allocated <= 4096.)
+
 let test_newlines () =
   let lines = shape sys "ab\ncd" in
   Alcotest.(check int) "two lines" 2 (Array.length lines);
@@ -914,6 +927,42 @@ let test_cache_total_byte_budget () =
     [ "aaaaaa"; "bbbbbb"; "cccccc"; "dddddd"; "eeeeee" ];
   Alcotest.(check int) "aggregate budgeted" 4 (Cache.length c)
 
+let test_cache_total_cost_budget () =
+  let cost_bytes layout =
+    Obj.reachable_words (Obj.repr layout) * (Sys.word_size / 8)
+  in
+  let first_cost = cost_bytes (layout sys "alpha") in
+  let second_cost = cost_bytes (layout sys "beta") in
+  let c = Cache.create ~max_total_layout_bytes:(first_cost + second_cost - 1) 8 in
+  ignore (Cache.layout c sys "alpha");
+  ignore (Cache.layout c sys "beta");
+  Alcotest.(check int) "cost budget keeps only one" 1 (Cache.length c);
+  let _, misses = Cache.stats c in
+  ignore (Cache.layout c sys "alpha");
+  let _, misses' = Cache.stats c in
+  Alcotest.(check int) "evicted alpha missed" (misses + 1) misses'
+
+let test_cache_layout_budget_admits_long_source () =
+  let cost_bytes layout =
+    Obj.reachable_words (Obj.repr layout) * (Sys.word_size / 8)
+  in
+  let text = "this source string is deliberately long" in
+  let c = Cache.create ~max_bytes:8 ~max_total_layout_bytes:(2 * cost_bytes (layout sys text)) 4 in
+  ignore (Cache.layout c sys text);
+  Alcotest.(check int) "long source kept" 1 (Cache.length c)
+
+let test_cache_layout_budget_counts_clamped_source_key () =
+  let cost_bytes layout =
+    Obj.reachable_words (Obj.repr layout) * (Sys.word_size / 8)
+  in
+  let text = String.make 4096 'a' in
+  let spans = [ { text; style = default_style; range = (0, String.length text) } ] in
+  let probe = Cache.create 4 in
+  let clamped = Cache.layout_spans probe ~width:100. ~max_lines:1 sys spans in
+  let c = Cache.create ~max_total_layout_bytes:(cost_bytes clamped + 1024) 4 in
+  ignore (Cache.layout_spans c ~width:100. ~max_lines:1 sys spans);
+  Alcotest.(check int) "oversized key not kept" 0 (Cache.length c)
+
 let test_cache_span_keys () =
   let c = Cache.create 4 in
   let s = "abc" in
@@ -1049,6 +1098,7 @@ let () =
         [ test_case "ascii" `Quick test_shape_ascii;
           test_case "wrap" `Quick test_shape_wrap;
           test_case "measure" `Quick test_measure_matches;
+          test_case "measure allocation" `Quick test_measure_allocation;
           test_case "newlines" `Quick test_newlines;
           test_case "cjk fallback" `Quick test_cjk;
           test_case "cjk space" `Quick test_cjk_space;
@@ -1119,5 +1169,8 @@ let () =
           test_case "version" `Quick test_cache_version;
           test_case "oversized" `Quick test_cache_oversized;
           test_case "total byte budget" `Quick test_cache_total_byte_budget;
+          test_case "total layout memory budget" `Quick test_cache_total_cost_budget;
+          test_case "layout memory budget admits long source" `Quick test_cache_layout_budget_admits_long_source;
+          test_case "layout memory budget counts clamped source key" `Quick test_cache_layout_budget_counts_clamped_source_key;
           test_case "span keys" `Quick test_cache_span_keys;
           test_case "paint layout skips caret units" `Quick test_paint_layout_can_skip_caret_units ] ) ]

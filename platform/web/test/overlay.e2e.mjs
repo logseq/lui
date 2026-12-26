@@ -733,6 +733,11 @@ test("Dialog is a portaled modal with model-owned dismissal and focus restoratio
 test("Sheet uses the same modal lifecycle with its own native surface", async () => {
   await openGalleryPage("Sheet")
   await clickButton("Open sheet")
+  await browser(
+    "wait",
+    "--fn",
+    "document.activeElement?.getAttribute('placeholder') === 'Share link'",
+  )
 
   assert.deepEqual(
     await state(`(() => {
@@ -750,6 +755,7 @@ test("Sheet uses the same modal lifecycle with its own native surface", async ()
   )
 
   await browser("press", "Escape")
+  await browser("wait", "--fn", "document.querySelector('.lui-modal-layer[data-ending-style]')")
   assert.deepEqual(
     await state(`(() => {
       const layer = document.querySelector('.lui-modal-layer[data-ending-style]')
