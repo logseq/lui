@@ -1044,10 +1044,9 @@ let clamp_spans ~max_lines ~width ~rtl ?line_height ~caret_units font spans layo
   !best
 
 module Cache = struct
-  (* Include object metrics in each span key; kern is quantized to
-     thousandths of a point. *)
+  (* Include object metrics in each span key. *)
   type span_sig =
-    (int * int * font option * int option * int * int * inline_object option) list
+    (int * int * font option * int option * float * int * inline_object option) list
 
   type key =
     | K_sentinel
@@ -1175,7 +1174,7 @@ module Cache = struct
       (fun sp ->
          let a, b = sp.range in
          (a, b, sp.style.sfont, sp.style.scolor,
-          int_of_float (sp.style.skern *. 1024.), sp.style.sunder,sp.style.sobject))
+          sp.style.skern, sp.style.sunder,sp.style.sobject))
       spans
 
   let layout_spans t ?(rtl = false) ?(width = 0.) ?line_height ?max_lines
