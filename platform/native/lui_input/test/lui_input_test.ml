@@ -842,6 +842,28 @@ let scroll_env () =
     rects_epoch = 1;
     vlist = None }
 
+let test_repeated_scroll_caps () =
+  let open Lui_scroll in
+  List.iter (fun axis ->
+      let zero, _ = set_cap initial axis 5 0. in
+      let caps = match axis with X -> zero.cap_x | Y -> zero.cap in
+      Alcotest.(check bool) "zero cap recorded" true (IdMap.mem 5 caps);
+      let check_unchanged st value =
+        let next, actions = set_cap st axis 5 value in
+        Alcotest.(check bool) "reuses state" true (next == st);
+        Alcotest.(check bool) "no repaint" true (actions = [])
+      in
+      check_unchanged zero 0.;
+      let st, _ = set_cap zero axis 5 80. in
+      let st, _ = set_offset (scroll_env ()) (store_of base_ops) st axis 5 50. in
+      check_unchanged st 80.;
+      let clamped, actions = set_cap st axis 5 30. in
+      Alcotest.(check (float 0.001)) "clamped offset" 30. (offset clamped axis 5);
+      Alcotest.(check int) "clamp advances epoch" (epoch st + 1) (epoch clamped);
+      Alcotest.(check bool) "clamp repaints" true (actions = [ `Repaint ]);
+      check_unchanged clamped 30.)
+    [ X; Y ]
+
 let test_scroll_offsets () =
   let store = store_of base_ops in
   let env = scroll_env () in
@@ -1607,6 +1629,7 @@ let () =
         [ Alcotest.test_case "static" `Quick test_static_selection ] );
       ( "scroll",
         [ Alcotest.test_case "anchor alignment" `Quick test_scroll_anchor_alignment;
+          Alcotest.test_case "repeated caps" `Quick test_repeated_scroll_caps;
           Alcotest.test_case "offsets" `Quick test_scroll_offsets;
           Alcotest.test_case "wheel" `Quick test_wheel;
           Alcotest.test_case "boundary chaining" `Quick test_wheel_boundary_chaining;
