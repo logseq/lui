@@ -3764,6 +3764,21 @@ let sync ?(scale = 1.) ?(measure = no_measure) ?(text_flow = no_text_flow) ?(ima
             | op -> apply op) ops;
           Hashtbl.iter (fun root () ->
             if Lui_store.mem store root then reexpand ctx root) flow_dirty;
+          (* Text-flow ownership is opaque to the layout mirror and can depend
+             on the composed subtree. Validate the retained roots after the
+             batch so a root whose flow disappeared is rebuilt as ordinary
+             content instead of keeping a measure/collect path that cannot
+             produce a flow. *)
+          let stale_flow_roots =
+            Hashtbl.fold (fun root () acc ->
+              if (not (Lui_store.mem store root))
+                 || Option.is_none (text_flow root Float.nan)
+              then root :: acc else acc) t.flow_roots []
+          in
+          List.iter (fun root ->
+            if not (Lui_store.mem store root) then purge ctx root
+            else if not (rebuild_row_containing root) then reexpand ctx root)
+            stale_flow_roots;
           (* Retained anchor references cross raw-parent boundaries. Reconcile
              their availability after the complete target batch is applied. *)
           Lui_store.iter_anchor_targets store (fun id ->
