@@ -84,6 +84,25 @@ let test_dialogs () =
     check "save-none" true (save_dialog () = None)
   end
 
+let test_async_completion_survives_busy_queue () =
+  let id = -42042 in
+  let calls = ref 0 in
+  let result = ref None in
+  Lui_shell_linux.Private.register_async_open_callback id (fun paths ->
+      incr calls;
+      result := Some paths);
+  Lui_shell_linux.Private.inject_event 5 id "C";
+  for i = 1 to 1024 do
+    Lui_shell_linux.Private.inject_event 3 i ""
+  done;
+  let pumped = pump () in
+  check "events pumped" true (pumped > 0);
+  check "completion once" true (!calls = 1);
+  check "cancel delivered" true
+    (match !result with
+     | Some None -> true
+     | Some (Some _) | None -> false)
+
 exception Cancel_probe
 
 let test_dialog_cancellation () =
@@ -148,6 +167,8 @@ let () =
       [ Alcotest.test_case "roundtrip" `Quick test_clipboard ];
       "dialogs",
       [ Alcotest.test_case "headless" `Quick test_dialogs;
+        Alcotest.test_case "async completion saturation" `Quick
+          test_async_completion_survives_busy_queue;
         Alcotest.test_case "cancellation" `Quick test_dialog_cancellation ];
       "url",
       [ Alcotest.test_case "open" `Quick test_open_url;
