@@ -573,14 +573,18 @@ let units_of_line ~scratch ~em ~wrap ~rtl ~next_start ~breaks (l : line) =
     (* A bound with no glyph is a degenerate cluster start; give the
        unit a zero-width interval at the following unit's trailing edge
        rather than dropping its bytes from caret coverage. *)
-    let x0, x1 =
-      if dirs.(k) <> 0 then (x0s.(k), x1s.(k))
-      else (!next_x1, !next_x1)
-    in
-    base_arr.(k) <-
-      { cs; ce; cx0 = x0; cx1 = x1;
-        crtl = (dirs.(k) = 2 || (dirs.(k) = 0 && rtl)); cnl = false };
-    next_x1 := x1
+    if dirs.(k) <> 0 then begin
+      let x1 = x1s.(k) in
+      base_arr.(k) <-
+        { cs; ce; cx0 = x0s.(k); cx1 = x1;
+          crtl = (dirs.(k) = 2); cnl = false };
+      next_x1 := x1
+    end else begin
+      let x = !next_x1 in
+      base_arr.(k) <-
+        { cs; ce; cx0 = x; cx1 = x; crtl = rtl; cnl = false };
+      next_x1 := x
+    end
   done;
   if has_newline then begin
     (* The [\n] sits past the last unit's trailing edge: right of it
