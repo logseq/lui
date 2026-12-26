@@ -365,14 +365,18 @@ module Cache : sig
       later {!layout} reuses, so the common editing path
       (measure on every frame, layout when painted) pays one shape. *)
 
-  val create : ?max_bytes:int -> ?max_total_bytes:int -> int -> t
+  val create : ?max_bytes:int -> ?max_total_bytes:int -> ?max_total_layout_bytes:int -> int -> t
   (** [create cap] bounds the cache to [cap] entries and to
       [max_total_bytes] source-text bytes across live entries (default
       64 KiB). Entries whose text exceeds [max_bytes] (default 64 KiB)
       or the aggregate budget are built but not kept: a giant paragraph
       can't evict everything else. The aggregate budget uses source text
-      length as a portable proxy for shaped-layout memory, which grows
-      with the retained text. *)
+      length as a portable proxy for shaped-layout memory.
+
+      [max_total_layout_bytes], when present, supersedes
+      [max_total_bytes] and budgets the measured reachable byte cost of
+      each retained layout instead. Use it when memory safety matters:
+      glyph and caret arrays can be much larger than their source text. *)
 
   val layout : t -> ?rtl:bool -> ?width:float -> ?line_height:float -> font -> string ->
     layout
