@@ -86,15 +86,19 @@ let cap st axis id =
 let epoch st = st.epoch
 
 let set_cap st axis id c =
+  let caps = match axis with Y -> st.cap | X -> st.cap_x in
+  let unchanged = try IdMap.find id caps = c with Not_found -> false in
   let st =
-    match axis with
-    | Y -> { st with cap = IdMap.add id c st.cap }
-    | X -> { st with cap_x = IdMap.add id c st.cap_x }
+    if unchanged then st
+    else
+      let caps = IdMap.add id c caps in
+      match axis with
+      | Y -> { st with cap = caps }
+      | X -> { st with cap_x = caps }
   in
   (* A shrinking cap (content removed, window grown) clamps any
      offset it left dangling past the new range. *)
-  let off = offset st axis id in
-  if off > c then
+  if offset st axis id > c then
     let st =
       match axis with
       | Y -> { st with off = IdMap.add id c st.off }

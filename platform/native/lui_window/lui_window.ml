@@ -1057,7 +1057,7 @@ module Ui = struct
        scroll range. *)
     let cap = Float.max 0. (Lui_scene.snap cap) in
     let s', m = Lui_scroll.set_cap t.scroll axis id cap in
-    set_scroll t s';
+    if s' != t.scroll then set_scroll t s';
     (* a clamped offset repaints — the intent can only be Repaint *)
     if m <> [] then t.dirty <- true
 
