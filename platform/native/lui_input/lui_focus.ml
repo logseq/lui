@@ -34,15 +34,20 @@ let set st ~id ~kbd =
   if id = st.focused && kbd = st.kbd_visible then st
   else { st with focused = id; kbd_visible = kbd }
 
-(* Hidden ancestors exclude controls from initial focus and Tab order. *)
-let rec chain_visible ?(hidden = fun _ -> false) store id =
+(* Hidden ancestors exclude controls from initial focus and Tab order.
+   Keep the ancestor walk in a positional helper: forwarding the optional
+   [~hidden] argument at every parent allocates a closure for each step. *)
+let rec chain_visible_loop hidden store id =
   if Lui_store.prop store id "visible" = Some (BoolValue false)
      || Lui_store.string_prop store id "display" = Some "none"
      || not (Lui_store.anchor_available store id) || hidden id then false
   else
     match Lui_store.parent store id with
-    | Some parent -> chain_visible ~hidden store parent
+    | Some parent -> chain_visible_loop hidden store parent
     | None -> true
+
+let chain_visible ?(hidden = fun _ -> false) store id =
+  chain_visible_loop hidden store id
 
 let focusables ?hidden store ~scope =
   List.filter
