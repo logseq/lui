@@ -62,6 +62,10 @@ external c_is_color : font -> bool = "lui_pango_is_color"
 external c_family : font -> string = "lui_pango_family"
 external c_shape : font -> string -> float -> bool -> int -> line array
   = "lui_pango_shape"
+external c_measure : font -> string -> float -> bool -> float * float
+  = "lui_pango_measure"
+external c_measure_multiline : font -> string -> float -> bool -> float * float
+  = "lui_pango_measure_multiline"
 external c_rasterize : font -> int -> float -> float -> float ->
   bitmap option
   = "lui_pango_rasterize"
@@ -183,10 +187,16 @@ let shape ?(width = 0.) ?(rtl = false) f s =
   Array.of_list (lines_of 0 [] 0)
 
 let measure ?(width = 0.) ?(rtl = false) f s =
-  Array.fold_left
-    (fun (mw, h) l ->
-       (max mw l.width, h +. l.ascent +. l.descent +. l.leading))
-    (0., 0.) (shape ~width ~rtl f s)
+  let m = metrics f in
+  let empty_height = m.ascent +. m.descent +. m.leading in
+  if String.index_from_opt s 0 '\n' = None then
+    if s = "" then (0., empty_height)
+    else c_measure f s width rtl
+  else
+    (* Split exactly like [shape] in the native entry point. Keeping the
+       paragraph walk there avoids one OCaml tuple/accumulator pair per
+       input line as well as the positioned glyphs measurement discards. *)
+    c_measure_multiline f s width rtl
 
 let rasterize ?(scale = 1.) ?(dx = 0.) ?(shade = 1.) f id =
   if scale <= 0. || dx < 0. || dx >= 1. then
