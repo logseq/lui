@@ -1974,6 +1974,29 @@ let test_dispose_hidden_text_flow () =
   check (option reject) "disposed text flow has no geometry" None
     (Lui_layout.rect layout 6)
 
+let test_disappearing_text_flow_falls_back () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  let flow_available = ref true in
+  let text_flow id _width =
+    if id = 2 && !flow_available then
+      Some { Lui_paint.flow_width = 30.; flow_height = 10.; flow_rects = [] }
+    else None
+  in
+  let sync () = Lui_layout.sync ~text_flow ~width:200. ~height:100. layout store in
+  apply store
+    [ CreateNode (1,Column); CreateNode (2,Column); CreateNode (3,Text);
+      InsertChild (1,2,0); InsertChild (2,3,0);
+      SetProp (3,HeightValue,IntValue 10) ];
+  sync ();
+  check (option reject) "flow descendants have no independent rect" None
+    (Lui_layout.rect layout 3);
+  flow_available := false;
+  apply store [ SetProp (1,WidthValue,IntValue 100) ];
+  sync ();
+  match Lui_layout.rect layout 3 with
+  | Some rect -> check (float eps) "ordinary child height" 10. rect.h
+  | None -> fail "disappeared text flow did not fall back to ordinary layout"
+
 let test_move_child_into_revealed_parent () =
   let store = Lui_store.create () and layout = Lui_layout.create () in
   apply store
@@ -3112,6 +3135,8 @@ let () =
          test_case "transient links before disposal" `Quick test_transient_links_before_disposal;
          test_case "nested disposal purges geometry" `Quick test_nested_disposal_purges_geometry;
          test_case "dispose hidden text flow" `Quick test_dispose_hidden_text_flow;
+         test_case "disappearing text flow falls back" `Quick
+           test_disappearing_text_flow_falls_back;
          test_case "move child into revealed parent" `Quick test_move_child_into_revealed_parent;
          test_case "retained child through disposed parent" `Quick test_retained_child_through_disposed_parent;
          test_case "fractional ancestor offsets" `Quick test_fractional_ancestor_offsets;
