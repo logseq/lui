@@ -81,22 +81,33 @@ let cap st axis id =
 let epoch st = st.epoch
 
 let set_cap st axis id c =
-  let st =
+  let unchanged =
     match axis with
-    | Y -> { st with cap = IdMap.add id c st.cap }
-    | X -> { st with cap_x = IdMap.add id c st.cap_x }
+    | Y -> (try IdMap.find id st.cap = c with Not_found -> false)
+    | X -> (try IdMap.find id st.cap_x = c with Not_found -> false)
   in
   (* A shrinking cap (content removed, window grown) clamps any
      offset it left dangling past the new range. *)
   let off = offset st axis id in
-  if off > c then
+  let needs_clamp = off > c in
+  if unchanged && not needs_clamp then (st, [])
+  else begin
     let st =
-      match axis with
-      | Y -> { st with off = IdMap.add id c st.off }
-      | X -> { st with off_x = IdMap.add id c st.off_x }
+      if unchanged then st
+      else
+        match axis with
+        | Y -> { st with cap = IdMap.add id c st.cap }
+        | X -> { st with cap_x = IdMap.add id c st.cap_x }
     in
-    ({ st with epoch = st.epoch + 1 }, [ `Repaint ])
-  else (st, [])
+    if needs_clamp then
+      let st =
+        match axis with
+        | Y -> { st with off = IdMap.add id c st.off }
+        | X -> { st with off_x = IdMap.add id c st.off_x }
+      in
+      ({ st with epoch = st.epoch + 1 }, [ `Repaint ])
+    else (st, [])
+  end
 
 (* Recompute the visible list-item range of a tracked container and
    emit VisibleRange when it changed. *)
