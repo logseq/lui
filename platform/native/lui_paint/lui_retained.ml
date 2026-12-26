@@ -1223,17 +1223,26 @@ let capture_surface rt scene m surface =
   rt.mgen <- rt.mgen + 1;
   let local =
     { m with m_gen = rt.mgen; gcount = 0; wcount = 0; ecount = 0; fx_rev = [];
-             glyph_sources = []; m_collect_glyphs = false }
+             glyph_sources = []; m_collect_glyphs = true }
   in
   emit_seg capture local surface;
   let snapshot = fresh_frag surface.self in
   snapshot.pre <- List.rev capture.ops;
-  snapshot.glyphs <-
-    Array.map Lui_scene.copy_glyph
-      (Array.of_list (List.rev capture.glyphs));
+  (* Live snapshots share glyph records with their source fragments.
+     Geometry-only updates therefore keep the overlay positioned
+     correctly without copying every glyph whenever the surface is
+     refreshed. [freeze_motion_snapshot] copies them once when the
+     surface starts exiting, after which the ghost must not follow any
+     remaining live-node mutation. Capture concatenates fragment arrays
+     directly instead of paying for a temporary scene glyph list. *)
+  snapshot.glyphs <- Array.concat (List.rev local.glyph_sources);
   snapshot.wide <- Array.of_list (List.rev capture.wide);
   snapshot.fx <- Array.of_list (List.rev local.fx_rev);
   snapshot
+
+let freeze_motion_snapshot motion =
+  let snapshot = motion.snapshot in
+  snapshot.glyphs <- Array.map Lui_scene.copy_glyph snapshot.glyphs
 
 let popup_scene rt parent material surface =
   let part = capture_surface rt parent material surface in
@@ -1410,6 +1419,10 @@ let present_surfaces rt scene m viewport store ~refresh live =
   Hashtbl.filter_map_inplace
     (fun id motion ->
       if (not (Hashtbl.mem seen id)) && motion.opacity.target_value <> 0. then begin
+        (* A removed surface cannot receive further live geometry updates, so
+           its shared glyph snapshot is already frozen. Hidden surfaces still
+           need a copy because their nodes may continue to move or repaint. *)
+        if Lui_store.mem store id then freeze_motion_snapshot motion;
         let opacity_timing, zoom_timing = motion.timings in
         motion.opacity <-
           surface_track ~now ~from_value:(surface_alpha now motion)
