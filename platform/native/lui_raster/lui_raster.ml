@@ -1696,14 +1696,25 @@ let draw_ops d dst s ops fxs glyphs area bounds from to_ px b workers =
         renderer_render d.rs.(member) dst s ops fxs glyphs band bounds from to_ px b)
   end
 
+type scene_arrays = {
+  sa_ops : op array;
+  sa_effects : effect_op array;
+  sa_glyphs : glyph array;
+}
+
+let arrays_of_scene s =
+  { sa_ops = Array.of_list s.ops;
+    sa_effects = Array.of_list s.effects;
+    sa_glyphs = Array.of_list s.glyphs }
+
 (* The pixels of s within area: the operations up to each effect drawn
    first, then its backdrop read (an effect reading one sees pixels the
    other bands' operations drew), then the effect and the operations up
    to the next. *)
-let draw d dst s area bounds workers =
-  let ops = Array.of_list s.ops in
-  let fxs = Array.of_list s.effects in
-  let glyphs = Array.of_list s.glyphs in
+let draw_arrays d dst s arrays area bounds workers =
+  let ops = arrays.sa_ops in
+  let fxs = arrays.sa_effects in
+  let glyphs = arrays.sa_glyphs in
   let area = irect_intersect area (irect 0 0 dst.Image.w dst.Image.h) in
   let from = ref 0 and px = ref None and b = ref None in
   for i = 0 to Array.length ops - 1 do
@@ -1725,6 +1736,9 @@ let draw d dst s area bounds workers =
     | _ -> ()
   done;
   draw_ops d dst s ops fxs glyphs area bounds !from (Array.length ops) !px !b workers
+
+let draw d dst s area bounds workers =
+  draw_arrays d dst s (arrays_of_scene s) area bounds workers
 
 (* ---------- op bounds ---------- *)
 
@@ -1836,7 +1850,9 @@ type damage = {
   mutable dh : int;
   mutable dclear : color;
   mutable prev_ops : op array;
+  mutable prev_op_list : op list;
   mutable prev_glyphs : glyph array;
+  mutable prev_glyph_list : glyph list;
   mutable prev_gx : float array;
   mutable prev_gy : float array;
   mutable prev_effects : effect_op array;
@@ -2011,7 +2027,9 @@ let remember d s ops glyphs effects =
   d.dh <- s.height;
   d.dclear <- s.clear;
   d.prev_ops <- ops;
+  d.prev_op_list <- s.ops;
   d.prev_glyphs <- glyphs;
+  d.prev_glyph_list <- s.glyphs;
   (* Retained paint owns mutable glyph positions. Keep the previous
      positions in reusable flat arrays: copying whole glyph records every
      frame would dominate CPU-renderer damage allocation, while sharing
@@ -2035,12 +2053,43 @@ let remember d s ops glyphs effects =
   d.mask_mark <- mark_set s.mask_atlas;
   d.color_mark <- mark_set s.color_atlas
 
+let arrays_of_scene_reusing d s =
+  (* Array conversion only reorders immutable list links. When retained
+     painting reuses a display list, the previous array is therefore the
+     same snapshot; effect arrays are rebuilt because their parameter
+     snapshots are copied separately in remember. *)
+  { sa_ops = (if s.ops == d.prev_op_list then d.prev_ops else Array.of_list s.ops);
+    sa_effects = Array.of_list s.effects;
+    sa_glyphs = (if s.glyphs == d.prev_glyph_list then d.prev_glyphs else Array.of_list s.glyphs) }
+
+let damage_update_arrays d s arrays =
+  (* Bounds, comparison, and drawing use one snapshot of this frame.
+     Effect parameters remain copied when remembered because they are mutable. *)
+  let ops = arrays.sa_ops and glyphs = arrays.sa_glyphs in
+  let effects = arrays.sa_effects in
+  let partial =
+    if d.valid && s.width = d.dw && s.height = d.dh && s.clear = d.dclear then
+      diff d s ops glyphs effects
+    else None
+  in
+  let whole = match partial with
+    | Some partial -> not partial
+    | None ->
+      d.next <- op_bounds_arrays ~prefix:0 ~previous:[||] s ops glyphs;
+      true
+  in
+  d.is_whole <- whole;
+  if whole then d.damage <- [ irect 0 0 s.width s.height ];
+  remember d s ops glyphs effects;
+  d.damage
+
 module Damage = struct
   type t = damage
 
   let create () = {
     valid = false; dw = 0; dh = 0; dclear = color 0 0 0 0;
-    prev_ops = [||]; prev_glyphs = [||]; prev_gx = [||]; prev_gy = [||];
+    prev_ops = [||]; prev_op_list = []; prev_glyphs = [||]; prev_glyph_list = [];
+    prev_gx = [||]; prev_gy = [||];
     prev_effects = [||];
     bounds = [||]; next = [||]; versions = [||];
     mask_mark = None; color_mark = None; damage = []; is_whole = true;
@@ -2053,31 +2102,10 @@ module Damage = struct
 
   (* s against the last scene: the rectangles of it that changed, a
      full-size one when it must be drawn whole. *)
-  let update d s =
-    (* Bounds, comparison, and drawing use one snapshot of this frame.
-       Effect parameters remain copied when remembered because they are mutable. *)
-    let ops = Array.of_list s.ops and glyphs = Array.of_list s.glyphs in
-    let effects = Array.of_list s.effects in
-    let partial =
-      if d.valid && s.width = d.dw && s.height = d.dh && s.clear = d.dclear then
-        diff d s ops glyphs effects
-      else None
-    in
-    let whole = match partial with
-      | Some partial -> not partial
-      | None ->
-        d.next <- op_bounds_arrays ~prefix:0 ~previous:[||] s ops glyphs;
-        true
-    in
-    d.is_whole <- whole;
-    if whole then d.damage <- [ irect 0 0 s.width s.height ];
-    remember d s ops glyphs effects;
-    d.damage
+  let update d s = damage_update_arrays d s (arrays_of_scene_reusing d s)
 end
 
 (* ---------- the public entry points ---------- *)
-
-let draw_into ?workers drawer img s area bounds = draw drawer img s area bounds workers
 
 (* The whole scene, into a fresh image. *)
 let render ?workers ~scene () =
@@ -2117,9 +2145,13 @@ module Renderer = struct
 
   (* Draw s, and return the rectangles of the image it changed. *)
   let render ?workers t s =
-    let damage = Damage.update t.dmg s in
+    let arrays = arrays_of_scene_reusing t.dmg s in
+    let damage = damage_update_arrays t.dmg s arrays in
     if t.image.w <> s.width || t.image.h <> s.height then Image.resize t.image ~w:s.width ~h:s.height;
-    List.iter (fun dr -> draw_into ?workers t.drawer t.image s dr (Damage.bounds t.dmg)) damage;
+    List.iter
+      (fun dr ->
+         draw_arrays t.drawer t.image s arrays dr (Damage.bounds t.dmg) workers)
+      damage;
     damage
 end
 
