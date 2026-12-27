@@ -146,6 +146,9 @@ CAMLprim value lui_term_pty_spawn(value vargv, value venv, value vcwd,
 
   memset(&si, 0, sizeof(si));
   si.StartupInfo.cb = sizeof(si);
+  /* Leave the three handles NULL so ConPTY supplies the shell's streams
+     even when the parent has redirected its own to pipes or NUL. */
+  si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
   InitializeProcThreadAttributeList(NULL, 1, 0, &alen);
   si.lpAttributeList = (PPROC_THREAD_ATTRIBUTE_LIST)malloc(alen);
   if (!si.lpAttributeList) goto fail;
