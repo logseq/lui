@@ -247,7 +247,9 @@ let test_conpty_shell () =
       Unix.sleepf 0.02;
       wait ()
   in
-  wait ()
+  wait ();
+  P.close p;
+  Alcotest.(check bool) "poll after close" true (P.poll p <> None)
 
 (* ------------------------------------------------------------ render *)
 
