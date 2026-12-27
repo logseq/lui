@@ -112,6 +112,12 @@ val take_rgba_frame : t -> (int * int * bytes) option
 val set_focus : t -> bool -> unit
 (** Notify a composited view that the host transferred keyboard focus. *)
 
+val move_focus : t -> [ `Page | `Host ] -> bool
+(** Request an explicit keyboard transfer to the visible webview or back to
+    its host. Returns whether the native overlay accepted the request.
+    Composited views return [false]. For those, the host selects the keyboard
+    target, calls {!set_focus} and routes input via {!dispatch_sdl_event}. *)
+
 type zoom_shortcut = [ `In | `Out | `Reset ]
 
 val set_on_zoom_shortcut : t -> (zoom_shortcut -> unit) option -> bool

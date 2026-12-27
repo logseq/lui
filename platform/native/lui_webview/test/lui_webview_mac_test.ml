@@ -73,6 +73,18 @@ let test_load_finish () =
   Alcotest.(check bool) "not loading" false (Lui_webview.is_loading t);
   Lui_webview.destroy t
 
+let test_keyboard_focus () =
+  let t = create_view (Lui_webview.Html (html, "")) (Lui_webview.rect 10. 10. 300. 200.) in
+  Fun.protect ~finally:(fun () -> Lui_webview.destroy t) (fun () ->
+    let evs = ref [] in
+    spin ~secs:8.0 t evs (fun () -> has_finish !evs);
+    Lui_webview.set_visible t false;
+    Alcotest.(check bool) "hidden view refuses focus" false (Lui_webview.move_focus t `Page);
+    Lui_webview.set_visible t true;
+    Alcotest.(check bool) "page takes focus" true (Lui_webview.move_focus t `Page);
+    Alcotest.(check bool) "host takes focus back" true (Lui_webview.move_focus t `Host);
+    Alcotest.(check bool) "no second release" false (Lui_webview.move_focus t `Host))
+
 let test_eval_roundtrip () =
   let t =
     create_view (Lui_webview.Html (html, ""))
@@ -174,6 +186,7 @@ let () =
       [ ( "wkwebview",
           [ Alcotest.test_case "load -> did_finish" `Quick
               test_load_finish;
+            Alcotest.test_case "keyboard focus" `Quick test_keyboard_focus;
             Alcotest.test_case "eval round-trip" `Quick
               test_eval_roundtrip;
             Alcotest.test_case "set_frame readback" `Quick test_frame;

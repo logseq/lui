@@ -95,6 +95,7 @@ typedef struct LuiWv {
 #elif defined(_WIN32)
   void *ctl, *wv;         /* COM interface pointers */
   void *hwnd;
+  bool has_focus;
   int com_initialized;
   int zoom_shortcuts_enabled;
   int zoom_shortcuts_registered;
@@ -590,6 +591,8 @@ typedef struct {
   void (*gtk_window_resize)(void *, int, int);
   void (*gtk_container_add)(void *, void *);
   void (*gtk_widget_show_all)(void *);
+  void (*gtk_widget_grab_focus)(void *);
+  int (*gtk_widget_is_focus)(void *);
   void (*gtk_widget_show)(void *);
   void (*gtk_widget_hide)(void *);
   void (*gtk_widget_realize)(void *);
@@ -597,6 +600,9 @@ typedef struct {
   void (*gtk_widget_set_size_request)(void *, int, int);
   void (*gtk_widget_queue_draw)(void *);
   void (*gtk_widget_destroy)(void *);
+  void *(*gdk_display_get_default)(void);
+  void (*gdk_x11_display_error_trap_push)(void *);
+  int (*gdk_x11_display_error_trap_pop)(void *);
   void *(*gdk_x11_get_default_xdisplay)(void);
   unsigned long (*gdk_x11_window_get_xid)(void *);
   void (*g_object_unref)(void *);
@@ -649,6 +655,8 @@ typedef struct {
                            unsigned, unsigned);
   int (*XMapWindow)(void *, unsigned long);
   int (*XUnmapWindow)(void *, unsigned long);
+  int (*XGetInputFocus)(void *, unsigned long *, int *);
+  int (*XSetInputFocus)(void *, unsigned long, int, unsigned long);
   int (*XFlush)(void *);
   int (*XSync)(void *, int);
   int (*XShapeQueryExtension)(void *, int *, int *);
@@ -1003,6 +1011,8 @@ static int lui_gtk_init(void)
     BIND(G.gtk, gtk_window_resize);
     BIND(G.gtk, gtk_container_add);
     BIND(G.gtk, gtk_widget_show_all);
+    BIND(G.gtk, gtk_widget_grab_focus);
+    BIND(G.gtk, gtk_widget_is_focus);
     BIND(G.gtk, gtk_widget_show);
     BIND(G.gtk, gtk_widget_hide);
     BIND(G.gtk, gtk_widget_realize);
@@ -1010,6 +1020,9 @@ static int lui_gtk_init(void)
     BIND(G.gtk, gtk_widget_set_size_request);
     BIND(G.gtk, gtk_widget_queue_draw);
     BIND(G.gtk, gtk_widget_destroy);
+    BIND(G.gdk, gdk_display_get_default);
+    BIND(G.gdk, gdk_x11_display_error_trap_push);
+    BIND(G.gdk, gdk_x11_display_error_trap_pop);
     BIND(G.gdk, gdk_x11_get_default_xdisplay);
     BIND(G.gdk, gdk_x11_window_get_xid);
     BIND(G.webkit, webkit_web_view_new);
@@ -1019,6 +1032,8 @@ static int lui_gtk_init(void)
     BIND(G.x11, XMoveResizeWindow);
     BIND(G.x11, XMapWindow);
     BIND(G.x11, XUnmapWindow);
+    BIND(G.x11, XGetInputFocus);
+    BIND(G.x11, XSetInputFocus);
     BIND(G.x11, XFlush);
     BIND(G.x11, XSync);
     G.xext = dlopen("libXext.so.6", RTLD_NOW | RTLD_LOCAL);
@@ -1722,11 +1737,15 @@ typedef struct { void **vt; } lui_obj_t;
 
 /* vtbl indices (ICoreWebView2* family, SDK-stable). */
 #define LUI_ENV_CREATE_CONTROLLER 3
+#define LUI_CTL_GET_VISIBLE 3
 #define LUI_CTL_PUT_VISIBLE 4
 #define LUI_CTL_GET_BOUNDS 5
 #define LUI_CTL_PUT_BOUNDS 6
 #define LUI_CTL_GET_ZOOM 7
 #define LUI_CTL_PUT_ZOOM 8
+#define LUI_CTL_MOVE_FOCUS 12
+#define LUI_CTL_ADD_GOT_FOCUS 15
+#define LUI_CTL_ADD_LOST_FOCUS 17
 #define LUI_CTL_ADD_ACCELERATOR 19
 #define LUI_CTL_CLOSE 24
 #define LUI_CTL_GET_WEBVIEW2 25
@@ -1824,7 +1843,7 @@ static lui_h_t *lui_h_new(const lui_h_class *cls, LuiWv *w, int tok)
 }
 
 static const lui_h_class lui_h_env, lui_h_ctl, lui_h_nav_start,
-  lui_h_nav_done, lui_h_msg, lui_h_script, lui_h_capture,
+  lui_h_nav_done, lui_h_msg, lui_h_script, lui_h_capture, lui_h_focus,
   lui_h_network_enabled, lui_h_cache_disabled;
 
 static wchar_t *lui_u16(const char *utf8)
@@ -1870,13 +1889,13 @@ static void lui_win_pump(void)
   }
 }
 
-static lui_hresult lui_win_register(LuiWv *w, int method,
+static lui_hresult lui_win_register(LuiWv *w, lui_com source, int method,
                                     const lui_h_class *cls)
 {
-  lui_h_t *h = lui_h_new(cls, w, 0);
+  lui_h_t *h = lui_h_new(cls, w, method);
   if (h == NULL) return E_OUTOFMEMORY;
   int64_t token;
-  lui_hresult hr = LUI_CALL2(w->wv, method, lui_hresult,
+  lui_hresult hr = LUI_CALL2(source, method, lui_hresult,
                              void *, h, int64_t *, &token);
   lui_h_release(h);
   return hr;
@@ -1893,12 +1912,16 @@ static lui_hresult LUI_STDCALL lui_on_ctl(void *self, lui_hresult hr,
   w->ctl = ctl;
   hr = LUI_CALL1(ctl, LUI_CTL_GET_WEBVIEW2, lui_hresult, void **, &w->wv);
   if (SUCCEEDED(hr) && w->wv != NULL)
-    hr = lui_win_register(w, LUI_WV_ADD_NAV_STARTING, &lui_h_nav_start);
+    hr = lui_win_register(w, w->wv, LUI_WV_ADD_NAV_STARTING, &lui_h_nav_start);
   else hr = E_FAIL;
   if (SUCCEEDED(hr))
-    hr = lui_win_register(w, LUI_WV_ADD_NAV_COMPLETED, &lui_h_nav_done);
+    hr = lui_win_register(w, w->wv, LUI_WV_ADD_NAV_COMPLETED, &lui_h_nav_done);
   if (SUCCEEDED(hr))
-    hr = lui_win_register(w, LUI_WV_ADD_WEB_MESSAGE, &lui_h_msg);
+    hr = lui_win_register(w, w->wv, LUI_WV_ADD_WEB_MESSAGE, &lui_h_msg);
+  if (SUCCEEDED(hr))
+    hr = lui_win_register(w, ctl, LUI_CTL_ADD_GOT_FOCUS, &lui_h_focus);
+  if (SUCCEEDED(hr))
+    hr = lui_win_register(w, ctl, LUI_CTL_ADD_LOST_FOCUS, &lui_h_focus);
   core->failed = FAILED(hr);
   core->ready = SUCCEEDED(hr);
   return S_OK;
@@ -2078,6 +2101,17 @@ static const char *lui_win_zoom_shortcut(UINT key, UINT scancode)
   return NULL;
 }
 
+/* A pointer press can focus the controller without a MoveFocus call.
+   Track ownership per controller because several views share one HWND. */
+static lui_hresult LUI_STDCALL lui_on_focus(void *self, lui_com ctl, lui_com args)
+{
+  (void)ctl;
+  (void)args;
+  lui_h_t *h = self;
+  if (!h->core->dead) h->w->has_focus = h->tok == LUI_CTL_ADD_GOT_FOCUS;
+  return S_OK;
+}
+
 static lui_hresult LUI_STDCALL lui_on_accelerator(void *self, lui_com ctl,
                                                  lui_com args)
 {
@@ -2127,6 +2161,8 @@ LUI_HANDLER(lui_h_network_enabled, lui_on_network_enabled, 0x5c4889f0, 0x5ef6,
             0x4c5a, 0x95, 0x2c, 0xd8, 0xf1, 0xb9, 0x2d, 0x05, 0x74);
 LUI_HANDLER(lui_h_cache_disabled, lui_on_cache_disabled, 0x5c4889f0, 0x5ef6,
             0x4c5a, 0x95, 0x2c, 0xd8, 0xf1, 0xb9, 0x2d, 0x05, 0x74);
+LUI_HANDLER(lui_h_focus, lui_on_focus, 0x05ea24bd, 0x6452, 0x4926,
+            0x90, 0x14, 0x4b, 0x82, 0xb4, 0x98, 0x13, 0x5d);
 LUI_HANDLER(lui_h_accelerator, lui_on_accelerator, 0xb29c7e28, 0xfa79,
             0x41a8, 0x8e, 0x44, 0x65, 0x81, 0x1c, 0x76, 0xdc, 0xb2);
 #undef LUI_HANDLER
@@ -2614,6 +2650,63 @@ CAMLprim value lui_wv_set_focus(value v, value focused)
   }
 #endif
   CAMLreturn(Val_unit);
+}
+
+/* Only explicit transfers should replace the first responder. Ordinary
+   window activation and pointer input preserve the page's own selection. */
+CAMLprim value lui_wv_move_focus(value v, value page)
+{
+  CAMLparam2(v, page);
+  LuiWv *w = lui_wv_wv(v);
+  bool to_page = Bool_val(page);
+  bool accepted = false;
+#if defined(__APPLE__)
+  WKWebView *web = WV_WEB(w);
+  NSWindow *window = web.window;
+  if (to_page) {
+    if (window && !web.isHiddenOrHasHiddenAncestor)
+      accepted = [window makeFirstResponder:web];
+  } else if ([window.firstResponder isKindOfClass:NSView.class] &&
+             [(NSView *)window.firstResponder isDescendantOf:web]) {
+    accepted = [window makeFirstResponder:window.contentView];
+  }
+#elif defined(__linux__)
+  if (!w->wpe && w->dpy && w->xid && w->host_xid && w->visible) {
+    /* The GTK toplevel is reparented under SDL. Select the widget inside
+       GTK as well as the X input window. Unmapping can race this request. */
+    unsigned long focus, target = to_page ? w->xid : w->host_xid;
+    int revert;
+    G.XGetInputFocus(w->dpy, &focus, &revert);
+    if (focus == w->xid || (to_page && focus == w->host_xid)) {
+      void *display = G.gdk_display_get_default();
+      G.gdk_x11_display_error_trap_push(display);
+      if (to_page) G.gtk_widget_grab_focus(w->web);
+      if (!to_page || G.gtk_widget_is_focus(w->web)) {
+        G.XSetInputFocus(w->dpy, target, 2 /* RevertToParent */, 0 /* CurrentTime */);
+        G.XGetInputFocus(w->dpy, &focus, &revert);
+        accepted = focus == target;
+      }
+      if (G.gdk_x11_display_error_trap_pop(display)) accepted = false;
+    }
+  }
+#elif defined(_WIN32)
+  HWND host = (HWND)w->hwnd;
+  if (to_page) {
+    int visible = 0;
+    if (SUCCEEDED(LUI_CALL1(w->ctl, LUI_CTL_GET_VISIBLE, lui_hresult, int *, &visible)) &&
+        visible && IsWindowVisible(host) && GetActiveWindow() == host) {
+      accepted = LUI_CALL1(w->ctl, LUI_CTL_MOVE_FOCUS, lui_hresult,
+                           int, 0 /* COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC */) == S_OK;
+    }
+  } else if (w->has_focus && GetActiveWindow() == host) {
+    SetFocus(host);
+    accepted = GetFocus() == host;
+  }
+#else
+  (void)w;
+  (void)to_page;
+#endif
+  CAMLreturn(Val_bool(accepted));
 }
 
 CAMLprim value lui_wv_enable_zoom_shortcuts(value v, value enabled)

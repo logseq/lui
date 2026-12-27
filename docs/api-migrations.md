@@ -1,5 +1,26 @@
 # LUI API migration guide
 
+### Explicit native webview focus
+
+After submitting a web address, transfer focus once the view is visible.
+For a native overlay, clear the field only when the backend accepts the
+request. For a composited Wayland view, the host owns input routing.
+
+```ocaml
+if Lui_webview.is_composited view then begin
+  clear_address_focus ();
+  set_keyboard_target (Some view);
+  Lui_webview.set_focus view true
+end else if Lui_webview.move_focus view `Page then
+  clear_address_focus ()
+```
+
+Use ``Lui_webview.move_focus view `Host`` to leave a native overlay.
+For composited views, `move_focus` returns false. Forward key events to
+the selected target with `Lui_webview.dispatch_sdl_event`. On blur, clear
+the target and call `Lui_webview.set_focus view false`. Existing callers of
+`set_focus` keep their behavior. No wire or navigation events change.
+
 ### Native submenu rows
 
 A labeled menu trigger directly inside a dropdown menu, context menu,
