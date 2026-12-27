@@ -227,6 +227,28 @@ let test_pty_cat () =
   P.close p;
   Alcotest.(check bool) "poll" true (P.poll p <> None)
 
+let test_conpty_shell () =
+  let p = P.spawn ~argv:[| Sys.getenv "COMSPEC"; "/d" |]
+      ~env:(Unix.environment ()) ~cwd:(Sys.getcwd ()) ~cols:80 ~rows:24 in
+  Fun.protect ~finally:(fun () -> P.close p) @@ fun () ->
+  let input = "set /a result=17*31\recho VT-%result%\r" in
+  Alcotest.(check int) "input" (String.length input) (P.write_string p input);
+  let output = Buffer.create 4096 and chunk = Bytes.create 4096 in
+  let marker = Str.regexp_string "VT-527" in
+  let deadline = Unix.gettimeofday () +. 10. in
+  let rec wait () =
+    let n = P.read p chunk 0 (Bytes.length chunk) in
+    if n > 0 then Buffer.add_subbytes output chunk 0 n;
+    match Str.search_forward marker (Buffer.contents output) 0 with
+    | _ -> ()
+    | exception Not_found ->
+      if n < 0 || Unix.gettimeofday () >= deadline then
+        Alcotest.failf "Missing shell result in %S" (Buffer.contents output);
+      Unix.sleepf 0.02;
+      wait ()
+  in
+  wait ()
+
 (* ------------------------------------------------------------ render *)
 
 (* Stub engine: fixed metrics, trivial bitmap — lets the smoke test run
@@ -351,11 +373,10 @@ let () =
     "links", [ Alcotest.test_case "detect" `Quick test_links ];
     "pty",
     [ Alcotest.test_case "flush pending" `Quick test_flush_pending ]
-    @ (match Sys.getenv_opt "GITHUB_ACTIONS" with
-       (* ConPTY under a service session has no console for cat to run in:
-          the spawn produces no echo and the bounded read times out. *)
-       | Some _ -> []
-       | None ->
+    @ (if Sys.win32 then
+         [ Alcotest.test_case "ConPTY shell round-trip" `Slow test_conpty_shell ]
+       else if Sys.getenv_opt "GITHUB_ACTIONS" <> None then []
+       else
          [ Alcotest.test_case "cat round-trip" `Slow test_pty_cat;
            Alcotest.test_case "close twice" `Quick test_pty_close_twice ]);
     "render", [

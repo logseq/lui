@@ -388,6 +388,9 @@ jobs:
       - name: Test experimental Win32 native host
         if: runner.os == 'Windows'
         run: opam exec -- dune runtest platform/native/lui_window_windows/ -j 1
+      - name: Test ConPTY with redirected standard handles
+        if: runner.os == 'Windows'
+        run: opam exec -- dune exec platform/native/lui_plugin_terminal/test/lui_plugin_terminal_test.exe -- test pty
 
   portable-services-macos:
     # Keep the existing check name visible even when the macOS job is skipped.
