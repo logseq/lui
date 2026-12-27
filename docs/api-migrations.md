@@ -1,5 +1,18 @@
 # LUI API migration guide
 
+### Explicit native webview focus
+
+After submitting a web address, call `Lui_webview.move_focus` when the view
+is visible. Clear the host field only when the backend accepts the request.
+
+```ocaml
+if Lui_webview.move_focus view `Page then clear_address_focus ()
+```
+
+Use ``Lui_webview.move_focus view `Host`` to return keyboard input to the host.
+Existing callers of `set_focus` still send composited focus notifications.
+No wire or navigation events change.
+
 ### Native submenu rows
 
 A labeled menu trigger directly inside a dropdown menu, context menu,
