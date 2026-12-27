@@ -114,8 +114,9 @@ val set_focus : t -> bool -> unit
 
 val move_focus : t -> [ `Page | `Host ] -> bool
 (** Request an explicit keyboard transfer to the visible webview or back to
-    its host. Returns whether the backend accepted the request. Use {!set_focus}
-    for ordinary composited focus notifications. *)
+    its host. Returns whether the native overlay accepted the request.
+    Composited views return [false]. For those, the host selects the keyboard
+    target, calls {!set_focus} and routes input via {!dispatch_sdl_event}. *)
 
 type zoom_shortcut = [ `In | `Out | `Reset ]
 
