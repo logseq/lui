@@ -849,6 +849,18 @@ let test_cache_oversized () =
   ignore (Cache.layout c sys "this is a long string");
   Alcotest.(check int) "not kept" 0 (Cache.length c)
 
+let test_cache_layout_budget () =
+  let cache = Cache.create ~max_total_layout_bytes:65536 4 in
+  let small = Cache.layout cache sys "alpha" in
+  (* The source fits in 64 KiB, but its glyphs and carets do not. *)
+  let text = String.make 4096 'x' in
+  let large = Cache.layout cache sys text in
+  Alcotest.(check bool) "oversized layout is rebuilt" true
+    (large != Cache.layout cache sys text);
+  Alcotest.(check bool) "small layout stays cached" true
+    (small == Cache.layout cache sys "alpha");
+  Alcotest.(check int) "only the small entry remains" 1 (Cache.length cache)
+
 let test_cache_span_keys () =
   let c = Cache.create 4 in
   let s = "abc" in
@@ -1046,4 +1058,5 @@ let () =
           test_case "eviction" `Quick test_cache_eviction;
           test_case "version" `Quick test_cache_version;
           test_case "oversized" `Quick test_cache_oversized;
+          test_case "layout budget" `Quick test_cache_layout_budget;
           test_case "span keys" `Quick test_cache_span_keys ] ) ]
