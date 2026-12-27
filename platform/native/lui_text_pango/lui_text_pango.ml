@@ -1043,147 +1043,23 @@ let clamp_spans ~max_lines ~width ~rtl ?line_height ~caret_units font spans layo
   done;
   !best
 
-module Cache = struct
-  (* Include object metrics in each span key. *)
-  type span_sig =
-    (int * int * font option * int option * float * int * inline_object option) list
+module Cache = Lui_text_cache.Make (struct
+  type nonrec font = font
+  type nonrec span = span
+  type nonrec inline_object = inline_object
+  type nonrec layout = layout
+  type font_key = font
+  let font_key = Fun.id
 
-  type key =
-    | K_sentinel
-    | K of string * float * bool * float option * font * span_sig * int option * bool
+  let span_key { range = start_byte, end_byte; style; _ } =
+    let { sfont; scolor; skern; sunder; sobject } = style in
+    Lui_text_cache.{ start_byte; end_byte; font = sfont;
+                     color = scolor; kern = skern; underline = sunder;
+                     object_metrics = sobject }
 
-  (* Intrusive doubly-linked list behind the table: head.next is the
-     hottest entry, head.prev the eviction candidate. *)
-  type node = {
-    nkey : key;
-    nlay : layout option;  (* None only on the sentinel *)
-    nbytes : int;
-    mutable nprev : node;
-    mutable nnext : node;
-  }
-
-  type t = {
-    cap : int;
-    maxb : int;
-    maxt : int;
-    maxlayout : int option;
-    tbl : (key, node) Hashtbl.t;
-    head : node;
-    mutable total : int;
-    mutable hits : int;
-    mutable misses : int;
-    mutable ver : int;
-  }
-
-  let create ?(max_bytes = 65536) ?(max_total_bytes = 65536) ?max_total_layout_bytes cap =
-    let rec head =
-      { nkey = K_sentinel; nlay = None; nbytes = 0; nprev = head; nnext = head }
-    in
-    { cap = max 1 cap; maxb = max_bytes; maxt = max_total_bytes;
-      maxlayout = max_total_layout_bytes;
-      tbl = Hashtbl.create 64; head; total = 0; hits = 0; misses = 0; ver = 0 }
-
-  let detach n =
-    n.nprev.nnext <- n.nnext;
-    n.nnext.nprev <- n.nprev
-
-  let push_front t n =
-    n.nprev <- t.head;
-    n.nnext <- t.head.nnext;
-    t.head.nnext.nprev <- n;
-    t.head.nnext <- n
-
-  let clear t =
-    Hashtbl.reset t.tbl;
-    t.head.nnext <- t.head;
-    t.head.nprev <- t.head;
-    t.total <- 0
-
-  (* Glyph identities inside a layout reference the atlas implicitly:
-      when the atlas version bumps the entries must not survive. *)
-  let set_version t v =
-    if v <> t.ver then begin
-      clear t;
-      t.ver <- v
-    end
-
-  let version t = t.ver
-  let stats t = (t.hits, t.misses)
-  let length t = Hashtbl.length t.tbl
-
-  let entry_cost_bytes key layout =
-    Obj.reachable_words (Obj.repr (key, layout)) * (Sys.word_size / 8)
-
-  let get t ~key ~text_len build =
-    match Hashtbl.find_opt t.tbl key with
-    | Some n ->
-      detach n;
-      push_front t n;
-      t.hits <- t.hits + 1;
-      Option.get n.nlay
-    | None ->
-      t.misses <- t.misses + 1;
-      let v = build () in
-      let nbytes, total_budget =
-        match t.maxlayout with
-        | Some budget -> entry_cost_bytes key v, budget
-        | None -> text_len, t.maxt
-      in
-      let source_allowed =
-        match t.maxlayout with
-        | Some _ -> true
-        | None -> text_len <= t.maxb
-      in
-      if source_allowed && nbytes <= total_budget then begin
-        let evict_lru () =
-          let lru = t.head.nprev in
-          if lru != t.head then begin
-            detach lru;
-            Hashtbl.remove t.tbl lru.nkey;
-            t.total <- t.total - lru.nbytes
-          end
-        in
-        while t.total + nbytes > total_budget && t.head.nprev != t.head do
-          evict_lru ()
-        done;
-        if t.total + nbytes <= total_budget then begin
-          let n =
-            { nkey = key; nlay = Some v; nbytes; nprev = t.head; nnext = t.head }
-          in
-          push_front t n;
-          Hashtbl.replace t.tbl key n;
-          t.total <- t.total + nbytes;
-          if Hashtbl.length t.tbl > t.cap then evict_lru ()
-        end
-      end;
-      v
-
-  let layout t ?(rtl = false) ?(width = 0.) ?line_height
-      ?(caret_units = true) f s =
-    get t ~key:(K (s, width, rtl, line_height, f, [], None, caret_units))
-      ~text_len:(String.length s)
-      (fun () -> layout ~width ~rtl ?line_height ~caret_units f s)
-
-  let measure t ?(rtl = false) ?(width = 0.) ?line_height
-      ?(caret_units = true) f s =
-    let l = layout t ~rtl ~width ?line_height ~caret_units f s in
-    (l.lay_width, l.lay_height)
-
-  let sig_of_spans spans =
-    List.map
-      (fun sp ->
-         let a, b = sp.range in
-         (a, b, sp.style.sfont, sp.style.scolor,
-          sp.style.skern, sp.style.sunder,sp.style.sobject))
-      spans
-
-  let layout_spans t ?(rtl = false) ?(width = 0.) ?line_height ?max_lines
-      ?(caret_units = true) f spans =
-    let s = span_text spans in
-    get t ~key:(K (s, width, rtl, line_height, f, sig_of_spans spans, max_lines, caret_units))
-      ~text_len:(String.length s)
-      (fun () ->
-        let layout=layout_spans ~width ~rtl ?line_height ~caret_units f spans in
-        match max_lines with None -> layout
-        | Some max_lines -> clamp_spans ~max_lines ~width ~rtl ?line_height ~caret_units f spans layout)
-end
+  let span_text = span_text
+  let dimensions l = l.lay_width, l.lay_height
+  let layout = layout
+  let layout_spans = layout_spans
+  let clamp_spans = clamp_spans
+end)

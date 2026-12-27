@@ -1,0 +1,4 @@
+(library
+ (name lui_text_cache)
+ (package lui)
+ (modules lui_text_cache))

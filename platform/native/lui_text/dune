@@ -2,6 +2,7 @@
  (name lui_text)
  (public_name lui.text)
  (modules lui_text)
+ (libraries lui_text_cache)
  (foreign_stubs
   (language c)
   (names lui_text_coretext)
