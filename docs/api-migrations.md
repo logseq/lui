@@ -8,21 +8,24 @@ collision fallback chooses a perpendicular side. When a positive horizontal
 lane exists, a nested popup shrinks into that lane and remains beside its
 parent instead of covering it. If the consumer's minimum width is wider than
 the lane, the popup deliberately stays on the horizontal side as the
-least-bad tiny-viewport placement; only a zero-width lane uses perpendicular
-fallback. Popovers anchored outside popup surfaces, tooltips, select and
-combobox dropdowns keep the existing perpendicular fallback behavior.
+least-bad tiny-viewport placement; only a lane that cannot produce a
+positive-width popup uses perpendicular fallback. Popovers anchored outside
+popup surfaces, tooltips, select and combobox dropdowns keep the existing
+perpendicular fallback behavior.
 
 No call-site or wire migration is required for the placement change. Hosts
 that intentionally relied on nested pickers falling below or above their
 parent should review narrow viewport layouts and provide a consumer minimum
 width when one is required. For example, a picker with `width: 380` and
 `min-width: 128` may render at the positive side lane width down to its
-128px minimum; below that minimum it can overlap the lane edge slightly, but
-it will not switch sides merely because its unconstrained height fits below
-the anchor. Web collision resolution retains perpendicular fallback for a
-zero-width lane. The native backend has no perpendicular popup fallback; at
-an impossible zero-width lane it deliberately keeps the horizontal side as
-the least-bad placement rather than hiding the popup.
+128px minimum; below that minimum the horizontal placement remains
+least-bad even though the consumer-imposed overflow can be wider than the
+lane, but it will not switch sides merely because its unconstrained height
+fits below the anchor. Web collision resolution retains perpendicular
+fallback for a lane that cannot produce a positive-width popup. The native
+backend has no perpendicular popup fallback; at an impossible zero-width
+lane it deliberately keeps the horizontal side as the least-bad placement
+rather than hiding the popup.
 
 The same change completes the native popup overflow contract. Native
 `popover`, `dropdown-menu`, and `context-menu` surfaces now default to the
