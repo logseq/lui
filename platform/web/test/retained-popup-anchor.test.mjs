@@ -313,11 +313,15 @@ test('dropdown roots flip alignment and stay on the preferred axis', () => {
 })
 
 
-test('a nested menu falls back to the perpendicular end when neither side fits', () => {
+test('a nested menu uses a positive horizontal lane instead of perpendicular overlap', () => {
   const viewport = {clientWidth: 200, clientHeight: 600}
   const anchor = element({x: 80, y: 40, width: 40, height: 24})
   const popup = element({x: 0, y: 0, width: 160, height: 80})
   const positioner = element({x: 0, y: 0, width: 160, height: 80}, [popup])
+  positioner.getBoundingClientRect = () => {
+    const width = Math.min(160, parseFloat(popup.styles.get('--lui-popup-available-width')))
+    return {x: 0, y: 0, width, height: 80, left: 0, top: 0, right: width, bottom: 80}
+  }
   positioner.setAttribute('data-anchor', 'right')
   positioner.setAttribute('data-anchor-alignment', 'start')
   positioner.setAttribute('data-submenu', '')
@@ -331,9 +335,69 @@ test('a nested menu falls back to the perpendicular end when neither side fits',
       set('anchor', {TAG: 0, _0: 'right'}),
       set('anchor-alignment', {TAG: 0, _0: 'start'})])}), true)
   Position.position_dropdown(renderer, 2)
+  assert.equal(positioner.attributes.get('data-side'), 'right')
+  assert.equal(positioner.styles.get('top'), '40px')
+  assert.equal(positioner.styles.get('left'), '120px')
+  assert.equal(popup.styles.get('--lui-popup-available-width'), '72px')
+
+  // With no positive horizontal lane at all, perpendicular fallback is the
+  // least-bad viewport placement for a nested menu.
+  anchor.getBoundingClientRect = () => ({x: 0, y: 40, width: 200, height: 24,
+    left: 0, top: 40, right: 200, bottom: 64})
+  Position.position_dropdown(renderer, 2)
   assert.equal(positioner.attributes.get('data-side'), 'below')
-  assert.equal(positioner.styles.get('top'), '64px')
-  assert.equal(positioner.styles.get('left'), '32px')
+})
+
+
+test('a nested popover measures horizontal shrink before perpendicular fallback', () => {
+  const viewport = {clientWidth: 640, clientHeight: 620}
+  const anchor = element({x: 50, y: 100, width: 270, height: 32})
+  const parentSurface = element({x: 42, y: 5, width: 280, height: 466})
+  anchor.closest = selector => selector.includes('.lui-popover') ? parentSurface : null
+  const popup = element({x: 0, y: 0, width: 382, height: 410})
+  const positioner = element({x: 0, y: 0, width: 382, height: 410}, [popup])
+  const measure = minimumWidth => () => {
+    const cap = parseFloat(popup.styles.get('--lui-popup-available-width'))
+    const width = Math.max(minimumWidth, Math.min(382, cap))
+    return {x: 0, y: 0, width, height: 410, left: 0, top: 0,
+      right: width, bottom: 410}
+  }
+  positioner.getBoundingClientRect = measure(0)
+  positioner.setAttribute('data-anchor', 'right')
+  positioner.setAttribute('data-anchor-alignment', 'start')
+  const document = {defaultView: null, documentElement: viewport,
+    getElementById: () => anchor}
+  const store = Store.create_store(), renderer = {web_store: store, web_document: document}
+  const set = (name, value) => Protocol.set_prop_op(2, prop(name), value)
+  assert.equal(Store.apply_batch(store,
+    name => name === kind('popover') ? positioner : anchor,
+    {generation: 1, ops: list([Protocol.create_node_op(1, kind('box')),
+      Protocol.create_node_op(2, kind('popover')), Protocol.insert_child_op(1, 2, 0),
+      set('anchor', {TAG: 0, _0: 'right'}),
+      set('anchor-target', {TAG: 0, _0: 'menu-item'}),
+      set('anchor-offset', {TAG: 3, _0: 4})])}), true)
+
+  Position.position_popover(renderer, 2)
+  assert.equal(positioner.attributes.get('data-side'), 'right')
+  assert.equal(popup.styles.get('--lui-popup-available-width'), '308px')
+  assert.equal(positioner.styles.get('left'), '324px')
+  assert.equal(positioner.styles.get('top'), '100px')
+
+  // A consumer-supplied minimum can be wider than a tiny horizontal lane.
+  // Staying on that lane is still the least-bad placement: it overlaps only
+  // its unavoidable edge instead of covering the parent perpendicularly.
+  positioner.getBoundingClientRect = measure(320)
+  Position.position_popover(renderer, 2)
+  assert.equal(positioner.attributes.get('data-side'), 'right')
+  assert.equal(positioner.styles.get('left'), '312px')
+  assert.equal(positioner.styles.get('top'), '100px')
+
+  // An ordinary popover anchored outside a popup keeps the historical
+  // perpendicular fallback even when the horizontal lane could shrink.
+  anchor.closest = element({x: 0, y: 0, width: 0, height: 0}).closest
+  positioner.getBoundingClientRect = measure(0)
+  Position.position_popover(renderer, 2)
+  assert.equal(positioner.attributes.get('data-side'), 'below')
 })
 
 

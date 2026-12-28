@@ -1698,6 +1698,17 @@ let refine_grids ctx ~relayout =
 let frozen_anchor store id =
   Option.bind (pstr store id "anchor-rect") Lui_protocol.anchor_rect_of_string
 
+let popup_surface_kind = function
+  | "popover" | "dropdown-menu" | "context-menu" -> true
+  | _ -> false
+
+let rec popup_surface_self_or_ancestor store id =
+  popup_surface_kind (Lui_store.kind store id)
+  ||
+  (match Lui_store.parent store id with
+   | Some parent -> popup_surface_self_or_ancestor store parent
+   | None -> false)
+
 let anchor_rect_of ctx store id ~cb pr =
   let s = ctx.scale in
   let f name = Option.map (fun v -> v *. s) (pnum store id name) in
@@ -2125,6 +2136,18 @@ let refine_popups ?fixed ctx =
                ~height:Lui_flex.undefined ()
            | _ -> ());
           let prp = Lui_flex.absolute_layout pnode in
+          let nested_popup =
+            let anchor_in_popup =
+              match anchor_id with
+              | Some id -> popup_surface_self_or_ancestor ctx.store id
+              | None -> false
+            and owner_in_popup =
+              match psid_opt with
+              | Some id -> popup_surface_self_or_ancestor ctx.store id
+              | None -> false
+            in
+            popup_surface_kind kind && (anchor_in_popup || owner_in_popup)
+          in
           (* Element-owned popovers shrink on their chosen side before
              placement, as the Web positioner does. Keep that side after
              remeasurement so shrinking cannot flip the decision back. *)
@@ -2148,6 +2171,34 @@ let refine_popups ?fixed ctx =
                 Lui_flex.set_style pnode side_style;
                 Lui_flex.compute_layout pnode ~width:Lui_flex.undefined ~height:Lui_flex.undefined ();
                 Lui_flex.absolute_layout pnode, Some side
+              end else prp, Some side
+            | ("popover" | "dropdown-menu" | "context-menu"), Some ("left" | "right" as preferred), _
+              when nested_popup && not (has_prop ctx.store sid "x" || has_prop ctx.store sid "y") ->
+              let offset = Option.value ~default:4. (pnum ctx.store sid "anchor-offset") *. ctx.scale in
+              let padding = Option.value ~default:8. (pnum ctx.store sid "collision-padding") *. ctx.scale in
+              let left = Float.max 0. (anchor_rect.x -. offset -. padding)
+              and right = Float.max 0. (ctx.vw -. anchor_rect.x -. anchor_rect.w -. offset -. padding) in
+              let first, other = if preferred = "left" then left, right else right, left in
+              let side, available =
+                if prp.w <= first || first >= other then preferred, first
+                else (if preferred = "left" then "right" else "left"), other in
+              (* Native has no perpendicular popup fallback. Measure the
+                 side-constrained surface before placement so a nested menu
+                 uses the positive lane it can occupy rather than clamping its
+                 unconstrained width back over the parent. *)
+              if available > 0. && available < prp.w then begin
+                let side_style = { pstyle with max_width = Pt available } in
+                Hashtbl.replace refined_styles sid side_style;
+                Lui_flex.set_style pnode side_style;
+                Lui_flex.compute_layout pnode ~width:Lui_flex.undefined ~height:Lui_flex.undefined ();
+                let shrunk = Lui_flex.absolute_layout pnode in
+                if shrunk.Lui_flex.w > 0. then shrunk, Some side
+                else begin
+                  Hashtbl.replace refined_styles sid pstyle;
+                  Lui_flex.set_style pnode pstyle;
+                  Lui_flex.compute_layout pnode ~width:Lui_flex.undefined ~height:Lui_flex.undefined ();
+                  Lui_flex.absolute_layout pnode, None
+                end
               end else prp, Some side
             | _ -> prp, None
           in

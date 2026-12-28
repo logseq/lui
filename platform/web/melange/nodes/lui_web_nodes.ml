@@ -632,3 +632,23 @@ let rec popup_container renderer node_id =
           | Some parent -> popup_container renderer parent
           | None -> None))
   | None -> None
+
+(* The nearest retained ancestor that is itself a popup surface. Unlike
+   [popup_container], this is geometry-only: popovers with dialog or other
+   non-menu roles still count as surfaces that a nested popup must not cover. *)
+let rec popup_surface_ancestor renderer node_id =
+  match Store.node renderer.web_store node_id with
+  | Some current -> (
+      match current.retained_parent with
+      | Some parent -> (
+          match Store.node renderer.web_store parent with
+          | Some parent_node ->
+              if
+                Store.standard_kind_is parent_node Popover
+                || Store.standard_kind_is parent_node DropdownMenu
+                || Store.standard_kind_is parent_node ContextMenu
+              then Some parent
+              else popup_surface_ancestor renderer parent
+          | None -> None)
+      | None -> None)
+  | None -> None

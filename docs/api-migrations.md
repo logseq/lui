@@ -1,5 +1,25 @@
 # LUI API migration guide
 
+### Nested popup horizontal collision
+
+Popovers, dropdown menus, and context menus anchored to `left` or `right`
+inside another popup surface now measure their side-constrained width before
+collision fallback chooses a perpendicular side. When a positive horizontal
+lane exists, a nested popup shrinks into that lane and remains beside its
+parent instead of covering it. If the consumer's minimum width is wider than
+the lane, the popup deliberately stays on the horizontal side as the
+least-bad tiny-viewport placement; only a zero-width lane uses perpendicular
+fallback. Popovers anchored outside popup surfaces, tooltips, select and
+combobox dropdowns keep the existing perpendicular fallback behavior.
+
+No call-site or wire migration is required. Hosts that intentionally relied
+on nested pickers falling below or above their parent should review narrow
+viewport layouts and provide a consumer minimum width when one is required.
+For example, a picker with `width: 380` and `min-width: 128` may render at
+the positive side lane width down to its 128px minimum; below that minimum it
+can overlap the lane edge slightly, but it will not switch sides merely
+because its unconstrained height fits below the anchor.
+
 ### Explicit native webview focus
 
 After submitting a web address, transfer focus once the view is visible.

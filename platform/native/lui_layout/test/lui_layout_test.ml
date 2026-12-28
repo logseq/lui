@@ -2894,6 +2894,76 @@ let test_anchored_popover_side_height () =
         ])
     [ 1.; 2. ]
 
+let test_nested_popover_side_width () =
+  List.iter
+    (fun scale ->
+      let store = Lui_store.create () and layout = Lui_layout.create () in
+      apply store
+        [
+          CreateNode (1, Root);
+          CreateNode (2, Popover);
+          CreateNode (3, Box);
+          CreateNode (4, Popover);
+          InsertChild (1, 2, 0);
+          InsertChild (2, 3, 0);
+          InsertChild (2, 4, 1);
+          SetProp (2, WidthValue, IntValue 280);
+          SetProp (2, HeightValue, IntValue 466);
+          SetProp (2, Position, StringValue "fixed");
+          SetProp (2, InsetLeft, FloatValue 42.);
+          SetProp (2, InsetTop, FloatValue 5.);
+          SetProp (3, AccessibilityIdentifier, StringValue "cm-sub");
+          SetProp (3, WidthValue, IntValue 264);
+          SetProp (3, HeightValue, IntValue 32);
+          SetProp (3, MarginLeft, IntValue 8);
+          SetProp (3, MarginTop, IntValue 100);
+          SetProp (4, WidthValue, IntValue 382);
+          SetProp (4, HeightValue, IntValue 410);
+          SetProp (4, AnchorValue, StringValue "right");
+          SetProp (4, AnchorTarget, StringValue "cm-sub");
+          SetProp (4, AnchorOffset, FloatValue 4.);
+        ];
+      Lui_layout.sync ~scale ~width:(640. *. scale) ~height:(620. *. scale)
+        layout store;
+      let target = Option.get (Lui_layout.rect layout 3)
+      and popup = Option.get (Lui_layout.rect layout 4) in
+      let lane =
+        (640. *. scale) -. target.Lui_scene.x -. target.w
+        -. (4. *. scale) -. (8. *. scale)
+      in
+      check (float eps) "nested popover shrinks into the side lane" lane popup.w;
+      check (float eps) "nested popover keeps the anchored side edge"
+        (target.x +. target.w +. (4. *. scale)) popup.x;
+      check bool "shrunk popover stays inside the viewport" true
+        (popup.x +. popup.w <= (640. *. scale) -. (8. *. scale) +. eps);
+
+      let ordinary_store = Lui_store.create () and ordinary_layout = Lui_layout.create () in
+      apply ordinary_store
+        [
+          CreateNode (1, Root);
+          CreateNode (2, Box);
+          CreateNode (3, Popover);
+          InsertChild (1, 2, 0);
+          InsertChild (1, 3, 1);
+          SetProp (2, AccessibilityIdentifier, StringValue "outside-trigger");
+          SetProp (2, WidthValue, IntValue 24);
+          SetProp (2, HeightValue, IntValue 24);
+          SetProp (2, Position, StringValue "fixed");
+          SetProp (2, InsetLeft, FloatValue 500.);
+          SetProp (2, InsetTop, FloatValue 100.);
+          SetProp (3, WidthValue, IntValue 382);
+          SetProp (3, HeightValue, IntValue 410);
+          SetProp (3, AnchorValue, StringValue "right");
+          SetProp (3, AnchorTarget, StringValue "outside-trigger");
+          SetProp (3, AnchorOffset, FloatValue 4.);
+        ];
+      Lui_layout.sync ~scale ~width:(640. *. scale) ~height:(620. *. scale)
+        ordinary_layout ordinary_store;
+      let ordinary = Option.get (Lui_layout.rect ordinary_layout 3) in
+      check (float eps) "ordinary popovers do not shrink into a nested lane"
+        (382. *. scale) ordinary.w)
+    [ 1.; 2. ]
+
 let test_popup_collision_padding () =
   List.iter (fun value ->
     check bool "collision padding rejects invalid extents" false
@@ -3194,6 +3264,7 @@ let () =
            test_retained_popover_target_inside_vlist;
          test_case "anchor alignment offset" `Quick test_anchor_alignment_offset;
          test_case "anchored popover side height" `Quick test_anchored_popover_side_height;
+         test_case "nested popover side width" `Quick test_nested_popover_side_width;
          test_case "popup collision padding" `Quick test_popup_collision_padding;
          test_case "menu role layout" `Quick test_menu_role_layout;
          test_case "ac row" `Quick test_ac_row;

@@ -134,7 +134,8 @@ let document_rtl document =
       = "rtl"
 
 let position_anchored ?(padding = 8.0) ?(alignment_offset = 0.0) ?(fallback = false)
-    document positioner popup anchor_bounds preferred alignment offset =
+    ?(shrink_to_side = false) document positioner popup anchor_bounds preferred
+    alignment offset =
   let scroll_top = W.Element.scrollTop popup
   and scroll_left = W.Element.scrollLeft popup in
   (* The undecorated positioner keeps fractional layout dimensions while
@@ -159,10 +160,44 @@ let position_anchored ?(padding = 8.0) ?(alignment_offset = 0.0) ?(fallback = fa
   set_style popup "--lui-popup-available-width" (css_px available_width);
   set_style popup "--lui-popup-available-height" (css_px available_height);
   let popup_width, popup_height = measure () in
-  let side =
-    resolved_popup_side ~padding ~fallback ~rtl:(document_rtl document) preferred
-      anchor_bounds popup_width popup_height viewport_left viewport_top
+  let spaces =
+    placement_spaces ~padding anchor_bounds viewport_left viewport_top
       viewport_width viewport_height offset
+  in
+  let rtl = document_rtl document in
+  let resolved_side width height =
+    resolved_popup_side ~padding ~fallback ~rtl preferred anchor_bounds width
+      height viewport_left viewport_top viewport_width viewport_height offset
+  in
+  let side, popup_width, popup_height =
+    let horizontal = preferred = "left" || preferred = "right" in
+    let main = main_axis_side preferred popup_width popup_height spaces in
+    if
+      fallback && shrink_to_side && horizontal
+      && not (side_fits main popup_width popup_height spaces)
+    then
+      (* A nested menu can shrink along a horizontal side. Collision must
+         measure that constrained size before considering perpendicular
+         fallback; otherwise a tall picker that merely fits below/above is
+         placed over its parent even though a usable side lane exists. *)
+      let side_room = max 0.0 (side_space main spaces) in
+      if side_room < popup_width then begin
+        set_style popup "--lui-popup-available-width"
+          (css_px (min side_room available_width));
+        let shrunk_width, shrunk_height = measure () in
+        if side_room > 0.0 && shrunk_width > 0.0 then
+          (main, shrunk_width, shrunk_height)
+        else begin
+          (* A zero-width lane cannot present a usable nested popup. Restore
+             the viewport-wide measurement before applying the ordinary
+             perpendicular fallback decision. *)
+          set_style popup "--lui-popup-available-width" (css_px available_width);
+          let width, height = measure () in
+          (resolved_side width height, width, height)
+        end
+      end
+      else (resolved_side popup_width popup_height, popup_width, popup_height)
+    else (resolved_side popup_width popup_height, popup_width, popup_height)
   in
   let vertical = side = "above" || side = "below" in
   let side_room = max 0.0
@@ -457,6 +492,13 @@ let align_select_item_with_trigger renderer dropdown positioner popup anchor
 
 let align_select_item_with_trigger_bang = align_select_item_with_trigger
 
+let anchor_inside_popup anchor =
+  Nodes.closest_element anchor ".lui-popover,.lui-dropdown-menu,.lui-context-menu"
+  <> None
+
+let nested_popup renderer node anchor =
+  Nodes.popup_surface_ancestor renderer node <> None || anchor_inside_popup anchor
+
 let position_dropdown renderer node =
   if anchored renderer node then begin
     let positioner = Nodes.dom_node renderer node in
@@ -492,6 +534,7 @@ let position_dropdown renderer node =
         | None -> false
       in
       position_anchored ~padding:(collision_padding renderer node) ~fallback
+        ~shrink_to_side:(fallback || nested_popup renderer node anchor)
         renderer.web_document positioner popup anchor_bounds side alignment offset;
       ignore
         (align_select_item_with_trigger renderer node positioner popup
@@ -521,9 +564,19 @@ let position_popover renderer node =
              Util.set_state_attribute positioner "hidden" true
            else begin
              let popup = Util.child_element positioner 0 in
-             let anchor_bounds = match frozen_anchor renderer node with
-               | Some bounds -> bounds
-               | None -> W.Element.getBoundingClientRect (Nodes.dropdown_anchor_node renderer node) in
+             let anchor_element, anchor_bounds =
+               match frozen_anchor renderer node with
+               | Some bounds -> (None, bounds)
+               | None ->
+                   let anchor = Nodes.dropdown_anchor_node renderer node in
+                   (Some anchor, W.Element.getBoundingClientRect anchor)
+             in
+             let nested =
+               Nodes.popup_surface_ancestor renderer node <> None
+               || (match anchor_element with
+                   | Some anchor -> anchor_inside_popup anchor
+                   | None -> false)
+             in
              let visible =
                W.DomRect.width anchor_bounds > 0.0
                || W.DomRect.height anchor_bounds > 0.0
@@ -545,8 +598,8 @@ let position_popover renderer node =
                  | _ -> 0.0
                in
                position_anchored ~padding:(collision_padding renderer node) ~alignment_offset
-                 ~fallback:true renderer.web_document positioner popup
-                 anchor_bounds side alignment offset
+                 ~fallback:true ~shrink_to_side:nested renderer.web_document
+                 positioner popup anchor_bounds side alignment offset
              end
            end
        | _ -> ())
