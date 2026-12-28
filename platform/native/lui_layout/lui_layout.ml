@@ -551,7 +551,9 @@ let overflow_of ~store ~id kind : Lui_flex.overflow =
   | Some ("hidden" | "clip") -> Hidden
   | Some "visible" -> Visible
   | _ ->
-    if scroll_kind kind || Lui_paint.menu_kind store id kind then Scroll
+    if scroll_kind kind || Lui_paint.menu_kind store id kind
+       || Lui_paint.popup_overflow_kind kind
+    then Scroll
     else Visible
 
 (* container-relative-frame(+ -inset): fills the container along the

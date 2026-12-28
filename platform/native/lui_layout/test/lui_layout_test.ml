@@ -2904,21 +2904,26 @@ let test_nested_popover_side_width () =
           CreateNode (2, Popover);
           CreateNode (3, Box);
           CreateNode (4, Popover);
+          CreateNode (5, Box);
+          CreateNode (6, Box);
           InsertChild (1, 2, 0);
           InsertChild (2, 3, 0);
-          InsertChild (2, 4, 1);
+          InsertChild (2, 6, 1);
+          InsertChild (6, 4, 0);
+          InsertChild (4, 5, 0);
           SetProp (2, WidthValue, IntValue 280);
           SetProp (2, HeightValue, IntValue 466);
-          SetProp (2, Position, StringValue "fixed");
-          SetProp (2, InsetLeft, FloatValue 42.);
-          SetProp (2, InsetTop, FloatValue 5.);
+          SetProp (2, AnchorValue, StringValue "below");
+          SetProp (2, AnchorRect, StringValue "337. 200. 1. 1.");
+          SetProp (2, AnchorAlignmentValue, StringValue "center");
+          SetProp (2, AnchorOffset, FloatValue 0.);
           SetProp (3, AccessibilityIdentifier, StringValue "cm-sub");
           SetProp (3, WidthValue, IntValue 264);
           SetProp (3, HeightValue, IntValue 32);
           SetProp (3, MarginLeft, IntValue 8);
           SetProp (3, MarginTop, IntValue 100);
-          SetProp (4, WidthValue, IntValue 382);
-          SetProp (4, HeightValue, IntValue 410);
+          SetProp (5, WidthValue, IntValue 382);
+          SetProp (5, HeightValue, IntValue 410);
           SetProp (4, AnchorValue, StringValue "right");
           SetProp (4, AnchorTarget, StringValue "cm-sub");
           SetProp (4, AnchorOffset, FloatValue 4.);
@@ -2927,15 +2932,21 @@ let test_nested_popover_side_width () =
         layout store;
       let target = Option.get (Lui_layout.rect layout 3)
       and popup = Option.get (Lui_layout.rect layout 4) in
-      let lane =
-        (640. *. scale) -. target.Lui_scene.x -. target.w
-        -. (4. *. scale) -. (8. *. scale)
-      in
-      check (float eps) "nested popover shrinks into the side lane" lane popup.w;
-      check (float eps) "nested popover keeps the anchored side edge"
-        (target.x +. target.w +. (4. *. scale)) popup.x;
+      let offset = 4. *. scale and padding = 8. *. scale in
+      let right_lane =
+        (640. *. scale) -. target.Lui_scene.x -. target.w -. offset -. padding
+      and left_lane = target.Lui_scene.x -. offset -. padding in
+      check bool "the wider horizontal lane is positive" true
+        (left_lane > right_lane && left_lane > 0.);
+      check (float eps) "nested popover shrinks into the wider side lane"
+        left_lane popup.w;
+      check (float eps) "nested popover keeps the flipped side edge"
+        (target.x -. offset -. left_lane) popup.x;
+      check bool "shrunk popover is horizontally separated from its parent"
+        true (popup.x +. popup.w <= target.x -. offset +. eps);
       check bool "shrunk popover stays inside the viewport" true
-        (popup.x +. popup.w <= (640. *. scale) -. (8. *. scale) +. eps);
+        (popup.x >= padding -. eps
+         && popup.x +. popup.w <= (640. *. scale) -. padding +. eps);
 
       let ordinary_store = Lui_store.create () and ordinary_layout = Lui_layout.create () in
       apply ordinary_store

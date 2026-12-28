@@ -3214,9 +3214,21 @@ let scroll_kind = function
   | "scroll" | "list" | "virtual-list" -> true
   | _ -> false
 
+(* Popup surfaces have the Web stylesheet's overflow:auto contract even
+   when their role is a dialog rather than a menu. Collision-constrained
+   nested popovers must clip fixed-width content instead of painting it
+   back over the parent surface. *)
+let popup_overflow_kind = function
+  | "popover" | "dropdown-menu" | "context-menu" -> true
+  | _ -> false
+
+let popup_default_overflow kind store id =
+  popup_overflow_kind kind && pstr store id "overflow" = None
+
 let scrollable kind store id =
   scroll_kind kind
   || menu_kind store id kind
+  || popup_default_overflow kind store id
   || match pstr store id "overflow" with
      | Some ("auto" | "scroll") -> true
      | _ -> false
@@ -3225,6 +3237,7 @@ let clips kind store id =
   let overflow = pstr store id "overflow" in
   scroll_kind kind
   || menu_kind store id kind
+  || popup_default_overflow kind store id
   || (match overflow with
       | Some ("auto" | "scroll") -> true
       | _ -> false)
