@@ -1,5 +1,23 @@
 # LUI API migration guide
 
+### Adaptive grids
+
+Existing `grid ~columns:n` calls keep their fixed count. Use
+`adaptive_grid ~min_column_width:240 ~gap:6 cards` to fit as many equal tracks
+as the grid's own inner width permits. Optional `max_columns` caps the count.
+The minimum and cap must be positive, padding and gap nonnegative. A narrow
+grid keeps one shrinking track. The Web renderer reserves empty tracks as in auto-fill. Android uses the
+existing weighted FlowRow layout, so a partial final row can stretch.
+
+When replacing a mounted grid with a different minimum or gap, give the
+new configuration a distinct key so it receives an initial measurement.
+Keep the key stable across frame changes.
+
+The parent must offer a bounded width independent of its children.
+The grid starts at one track. On hosts that report `FrameChanged`, it
+subtracts padding and updates only `GridColumns` when another track fits.
+Without frame reports the initial single track remains.
+
 ### Explicit native webview focus
 
 After submitting a web address, transfer focus once the view is visible.
@@ -30,6 +48,27 @@ keyboard focus or while its submenu is open. Top-level and icon-only triggers ke
 appearance. Existing calls compile unchanged. For example, an Align
 submenu can keep its `~text:"Align"` and omit any manually drawn arrow.
 No event or wire changes are required.
+
+### Container width and reactive column properties
+
+```ocaml
+open Lui_elements
+
+let day contents =
+  width_container (fun width ->
+    let item child =
+      column ~padding_horizontal:(reactive (fun w -> if w <= 160 then 5 else 10) width)
+        [child]
+    in
+    column (List.map item contents))
+```
+
+The parent must supply a bounded width independent of the child's preferred
+size. Each mount owns its width signal. It starts at zero and only updates
+on hosts reporting `FrameChanged`, in whole logical pixels.
+Use reactive `width` on a child column for a bounded proportional rail,
+for example `~width:(reactive (fun w -> Int.max 172 (Int.min 232 (w * 16 / 100))) width)`.
+Do not bind the measuring container's own width to its measurement.
 
 ### Native layout audit
 
@@ -97,6 +136,14 @@ For headless use, start and flush the app, then use `Lui_tui.handle`,
 `Lui_tui.resize` and `Lui_tui.snapshot` instead of `run`.
 Use `Lui_tui.clip ~cols:3 "A中B"` to keep a label on one line. It returns
 `"A中"` without splitting a grapheme or adding an ellipsis.
+
+### Opaque sRGB mixing
+
+`Lui_tokens.mix_srgb ~first:0.13 0x2563eb 0xffffff` mixes two resolved
+opaque sRGB colors. Derive it from local palette state when the palette
+changes. Token lookup stays with the application or renderer.
+On Melange, positive `hex` tokens now retain their RGB value instead of
+being clamped to black by an overflowing unsigned upper bound.
 
 ### Native minimum natural line height
 
