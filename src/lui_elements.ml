@@ -1251,6 +1251,23 @@ let grid ?key ?gap ?main ?cross ?grow ?columns ?padding ?padding_horizontal ?pad
   mount_children context node children;
   node
 
+let adaptive_grid ?key ?(gap = 0) ?(padding = 0) ?max_columns ~min_column_width children : t =
+  if min_column_width <= 0 || gap < 0 || padding < 0 ||
+     Option.fold ~none:false ~some:(fun cap -> cap <= 0) max_columns
+  then invalid_arg "adaptive_grid: invalid track bounds or spacing";
+  fun context parent ->
+    let tracks = Signal.state context.ui_scheduler 1 in
+    let source = Signal.own_signal context.ui_scope (Signal.value tracks) in
+    let on_frame (frame : frame) =
+      let inner = Float.max 0. (frame.width -. 2. *. float_of_int padding) in
+      let gap = float_of_int gap in
+      let count = max 1 (int_of_float ((inner +. gap) /. (float_of_int min_column_width +. gap))) in
+      Signal.set tracks (Option.fold ~none:count ~some:(min count) max_columns)
+    in
+    let node = grid ?key ~gap ~padding ~min_width:0 ~on_frame children context parent in
+    Lui_ui.int_property_signal context node GridColumns source;
+    node
+
 let stack ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?opacity ?opacity_signal ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.stack context in

@@ -1,5 +1,23 @@
 # LUI API migration guide
 
+### Adaptive grids
+
+Existing `grid ~columns:n` calls keep their fixed count. Use
+`adaptive_grid ~min_column_width:240 ~gap:6 cards` to fit as many equal tracks
+as the grid's own inner width permits. Optional `max_columns` caps the count.
+The minimum and cap must be positive, padding and gap nonnegative. A narrow
+grid keeps one shrinking track. The Web renderer reserves empty tracks as in auto-fill. Android uses the
+existing weighted FlowRow layout, so a partial final row can stretch.
+
+When replacing a mounted grid with a different minimum or gap, give the
+new configuration a distinct key so it receives an initial measurement.
+Keep the key stable across frame changes.
+
+The parent must offer a bounded width independent of its children.
+The grid starts at one track. On hosts that report `FrameChanged`, it
+subtracts padding and updates only `GridColumns` when another track fits.
+Without frame reports the initial single track remains.
+
 ### Explicit native webview focus
 
 After submitting a web address, transfer focus once the view is visible.

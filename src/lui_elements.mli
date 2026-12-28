@@ -635,6 +635,13 @@ val grid :
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->
   ?transition:string -> t list -> t
+
+(** Equal tracks derived from the measured grid width. A resize changes the
+    column count in place, preserving child nodes and their state. *)
+val adaptive_grid :
+  ?key:string -> ?gap:int -> ?padding:int -> ?max_columns:int ->
+  min_column_width:int -> t list -> t
+
 val stack :
   ?key:string ->
   ?grow:float ->
