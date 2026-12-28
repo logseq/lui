@@ -55,6 +55,9 @@ let grid_section : t =
         ; card ~padding:12 [ text ~value:"Three" [] ]
         ; card ~padding:12 [ text ~value:"Four" [] ]
         ]
+    ; heading ~level:`h3 ~value:"Adaptive columns" []
+    ; paragraph ~value:"Edit a card, then resize the grid. Each track needs 240 points." []
+    ; adaptive_grid ~min_column_width:240 ~gap:6 (grid_cards ())
     ]
 
 let text_section : t =
@@ -2092,16 +2095,22 @@ let view context model_source send : t =
 module Playground = struct
   type example =
     | Fixed of int * int
+    | Adaptive of int * int
     | Button of variant
     | Split
     | Fit
+    | Day
+    | Rail
 
-  type model = { example : example; disabled : bool; fraction : float }
+  type model = { example : example; disabled : bool; fraction : float; dark : bool }
 
   let view _ source send =
     let render model =
       match model.example with
       | Fixed (columns, gap) -> grid ~columns ~gap (grid_cards ())
+      | Adaptive (min_column_width, gap) ->
+          let key = Printf.sprintf "adaptive-%d-%d" min_column_width gap in
+          adaptive_grid ~key ~min_column_width ~gap (grid_cards ())
       | Button variant ->
           button ~text:"Apply" ~variant
             ~disabled:(reactive (fun state -> state.disabled) source)
@@ -2116,6 +2125,21 @@ module Playground = struct
           view_that_fits
             [ card ~width:420 ~padding:16 [text ~value:"Review   /   Plan   /   Build" []]
             ; card ~padding:16 [text ~value:"Tasks" []] ]
+      | Rail ->
+          let tint state =
+            let base = if state.dark then 0x171923 else 0xffffff in
+            Tokens.color_value (Tokens.mix_srgb ~first:0.18 0x6255ee base)
+          in
+          width_container (fun width ->
+            row ~gap:8
+              [ column ~width:(reactive (fun w -> Int.max 96 (Int.min 228 (w * 32 / 100))) width)
+                  ~background:(reactive tint source) ~padding:12 [text ~value:"Rail" []]
+              ; column ~grow:1. ~min_width:0 [text ~value:"List" []] ])
+      | Day ->
+          width_container (fun width ->
+            column ~padding_horizontal:(reactive (fun w -> if w <= 160 then 5 else 10) width)
+              ~background:"secondary" ~padding_vertical:10
+              [text_field ~label:"Task" ~text:"Review" []])
     in
     column ~min_width:0 ~cross:`stretch
       [ reactive ~equal:(fun a b -> a.example = b.example) render source ]
