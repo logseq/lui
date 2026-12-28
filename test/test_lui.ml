@@ -3647,6 +3647,17 @@ let test_sheet_presentation_props () =
        Lui_protocol.Detents);
   drive_dispose s
 
+let test_mix_srgb () =
+  let mix first = Lui_tokens.mix_srgb ~first 0xff0020 0x00ff10 in
+  Alcotest.(check string) "rounded midpoint" "#808018" (Lui_tokens.color_value (mix 0.5));
+  Alcotest.(check string) "first" "#ff0020" (Lui_tokens.color_value (mix 1.));
+  Alcotest.(check string) "second" "#00ff10" (Lui_tokens.color_value (mix 0.));
+  List.iter (fun (first, rgb) ->
+    Alcotest.check_raises "invalid mix"
+      (Invalid_argument "mix_srgb: expected a fraction and two RGB colors")
+      (fun () -> ignore (Lui_tokens.mix_srgb ~first rgb 0)))
+    [nan, 0; -0.1, 0; 1.1, 0; 0.5, -1; 0.5, 0x1000000]
+
 let test_theme_tokens_json () =
   Alcotest.(check string) "fixed + adaptive values"
     {|{"background":{"light":"#fff","dark":"#000"},"primary":"#7c3aed"}|}
@@ -7112,6 +7123,7 @@ let () =
         ] );
       ( "theming",
         [
+          Alcotest.test_case "mix sRGB" `Quick test_mix_srgb;
           Alcotest.test_case "theme_tokens_json" `Quick
             test_theme_tokens_json;
         ] );
