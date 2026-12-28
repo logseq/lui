@@ -547,7 +547,6 @@ val column :
   ?grow_signal:float Signal.signal ->
   ?padding:int ->
   ?padding_horizontal:int ->
-  ?padding_horizontal_signal:int Signal.signal ->
   ?padding_vertical:int ->
   ?margin:int ->
   ?margin_horizontal:int ->
@@ -562,7 +561,6 @@ val column :
   ?border_width:int ->
   ?corner_radius:int ->
   ?width:int ->
-  ?width_signal:int Signal.signal ->
   ?height:int ->
   ?min_width:int ->
   ?min_width_signal:int Signal.signal ->
@@ -637,17 +635,6 @@ val grid :
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->
   ?transition:string -> t list -> t
-
-(** Equal tracks derived from the measured grid width. A resize changes the
-    column count in place, preserving child nodes and their state. *)
-val adaptive_grid :
-  ?key:string -> ?gap:int -> ?padding:int -> ?max_columns:int ->
-  min_column_width:int -> t list -> t
-
-(** Supply a mount-local signal of the offered width in whole logical pixels.
-    It is zero before the first measurement. *)
-val width_container : (int Signal.signal -> t) -> t
-
 val stack :
   ?key:string ->
   ?grow:float ->

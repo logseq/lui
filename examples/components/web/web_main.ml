@@ -536,11 +536,6 @@ let mount_gallery_shell renderer root host =
         button)
       sections
   in
-  W.Element.addEventListener "input" (fun _ ->
-    let query = String.lowercase_ascii (String.trim (element_value search)) in
-    Array.iteri (fun i button ->
-      let title = String.lowercase_ascii sections.(i).root_section_title in
-      set_hidden button (not (Js.String.includes ~search:query title))) buttons) search;
   let refresh_layout () =
     let tablet =
       let form_factor = W.Element.getAttribute "data-lui-form-factor" host in
@@ -557,6 +552,14 @@ let mount_gallery_shell renderer root host =
       (if detail then sections.(!selected_index).root_section_title
        else "Components")
   in
+  W.Element.addEventListener "input" (fun _ ->
+    let query = String.lowercase_ascii (String.trim (element_value search)) in
+    Array.iteri (fun i button ->
+      let title = String.lowercase_ascii sections.(i).root_section_title in
+      set_hidden button (not (Js.String.includes ~search:query title))) buttons;
+    if W.Element.getAttribute "data-lui-form-factor" host = Some "phone" then (
+      W.Element.setAttribute "data-lui-navigation" "list" shell;
+      refresh_layout ())) search;
   W.Element.setClassName shell "lui-gallery-shell";
   W.Element.setAttribute "data-lui-navigation" "list" shell;
   W.Element.setClassName navigation_bar "lui-gallery-navigation-bar";
@@ -667,10 +670,8 @@ module Playground = struct
   type settings
   external initialize : W.Element.t -> string array -> unit = "initialize" [@@mel.send]
   external settings : W.Element.t -> settings = "settings" [@@mel.get]
-  external theme : settings -> string = "theme" [@@mel.get]
   external story : settings -> string = "story" [@@mel.get]
   external columns : settings -> int = "columns" [@@mel.get]
-  external minimum : settings -> int = "minimum" [@@mel.get]
   external gap : settings -> int = "gap" [@@mel.get]
   external variant : settings -> string = "variant" [@@mel.get]
   external disabled : settings -> bool = "disabled" [@@mel.get]
@@ -682,7 +683,6 @@ module Playground = struct
     let example =
       match story s with
       | "grid/fixed" -> Fixed (columns s, gap s)
-      | "grid/adaptive" -> Adaptive (minimum s, gap s)
       | "button" ->
           Button (match variant s with
             | "default" -> `default | "ghost" -> `ghost
@@ -691,11 +691,9 @@ module Playground = struct
             | _ -> invalid_arg "unknown button variant")
       | "split" -> Split
       | "fit" -> Fit
-      | "day" -> Day
-      | "rail" -> Rail
       | _ -> invalid_arg "unknown example"
     in
-    {example; disabled = disabled s; fraction = fraction s; dark = theme s = "dark"}
+    {example; disabled = disabled s; fraction = fraction s}
 
   let mount element host =
     let open Lui_wire_schema in

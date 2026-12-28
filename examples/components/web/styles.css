@@ -266,23 +266,23 @@ body {
   padding: 8px 12px;
   font-size: 14px;
 }
-.playground-link { background: #5046cf; color: white; margin-right: auto; font-weight: 600; }
+.playground-link { background: #4857cb; color: white; margin-right: auto; font-weight: 600; }
 .gallery-search { width: min(100%, 13rem); border: 1px solid var(--lui-border); }
 @media (max-width: 720px) {
   .lui-simulator-toolbar .gallery-search { order: 1; width: 100%; }
 }
 
 lui-playground {
-  --line: #dedfe7;
-  --ink: #202337;
-  --accent: #5046cf;
+  --line: #e2e6ec;
+  --ink: #192334;
+  --accent: #4857cb;
   display: grid;
-  grid-template: 60px 1fr / 214px minmax(0, 1fr) 255px;
+  grid-template: 60px 1fr / 218px minmax(0, 1fr) 265px;
   min-height: 100vh;
   font-size: 14px;
   line-height: 1.5;
   color: var(--ink);
-  background: #f8f9fc;
+  background: #f9fafc;
   color-scheme: light;
 }
 lui-playground :is(header, nav, aside) { background: white; padding: 24px 18px; }
@@ -298,12 +298,21 @@ lui-playground .brand b {
   display: grid;
   place-items: center;
   color: white;
-  background: var(--accent);
   height: 30px;
   width: 30px;
   border-radius: 9px;
-  font: bold 20px system-ui;
+  background: linear-gradient(135deg, #727bfc, #3944bd);
 }
+lui-playground svg {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+lui-playground .brand svg { width: 21px; height: 21px; }
 lui-playground .brand span { color: #a5a6b8; font-weight: 400; }
 lui-playground :is(header, nav, aside, .stage-bar) :where(button, select, input:not([type=range])) {
   border: 1px solid var(--line);
@@ -320,23 +329,24 @@ lui-playground nav { border-right: 1px solid var(--line); }
 lui-playground nav input { width: 100%; margin-bottom: 24px; }
 lui-playground h2 {
   font-size: 11px;
-  color: #666b82;
+  color: #657187;
   text-transform: uppercase;
   letter-spacing: 1.2px;
   font-weight: 650;
 }
 lui-playground nav h2 { padding: 0 10px 9px; }
-lui-playground nav a:not([hidden]) { display: block; padding: 9px 10px; border-radius: 7px; margin-bottom: 3px; }
+lui-playground nav a:not([hidden]) { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 7px; margin-bottom: 3px; }
+lui-playground nav a[aria-current=false] { color: #505e73; }
 lui-playground nav a:hover { background: #f8f8fc; }
 lui-playground nav [aria-current=page], lui-playground .stage-bar button[aria-pressed=true] {
-  background: #eeedff;
-  color: #4338bc;
+  background: #eef0ff;
+  color: #3b49b7;
   font-weight: 600;
 }
-lui-playground .workspace { padding: 30px clamp(16px, 2.5vw, 40px); min-width: 0; }
-lui-playground h1 { font-size: 26px; font-weight: 650; letter-spacing: -.8px; }
-lui-playground :is(.description, aside p, nav p) { color: #63677e; }
-lui-playground .description { margin: 3px 0 22px; }
+lui-playground .workspace { padding: 26px clamp(16px, 2.3vw, 40px); min-width: 0; }
+lui-playground h1 { font-size: 28px; font-weight: 680; letter-spacing: -.8px; }
+lui-playground :is(.description, aside p, nav p) { color: #637086; }
+lui-playground .description { margin: 2px 0 22px; }
 lui-playground :is(.stage, .story-code) {
   border: 1px solid var(--line);
   background: white;
@@ -345,26 +355,47 @@ lui-playground :is(.stage, .story-code) {
   box-shadow: 0 2px 4px #21244205;
 }
 lui-playground .stage-bar { padding: 10px 16px; font-size: 13px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-lui-playground .stage-bar span { font-weight: 600; }
+lui-playground .live { font-weight: 600; }
 lui-playground .stage-bar :is(label, a) { margin-left: auto; color: #60657a; }
-lui-playground .size { color: var(--accent); font: 12px ui-monospace, monospace; }
+lui-playground .size { color: #536077; font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 6px; background: #f1f4f8; }
 lui-playground .canvas {
   display: flex;
-  min-height: 320px;
+  min-height: 288px;
   overflow: auto;
-  padding: 36px;
-  background: radial-gradient(#d9dbe5 .8px, transparent 1px) 0 0/14px 14px #f6f7fb;
+  padding: 32px;
+  background: radial-gradient(#d7dce5 .8px, transparent 1px) center/16px 16px #f5f7fa;
 }
 lui-playground .frame {
   margin: auto;
   flex: none;
   position: relative;
-  border-radius: 10px;
-  box-shadow: 0 0 0 1px #bcc0d4, 0 5px 18px #26295212;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px #dbe0e9, 0 4px 16px #26304a0d, 0 1px 3px #26304a0a;
   background: var(--lui-background);
   color: var(--lui-foreground);
-  padding: 22px 0;
+  padding: 16px;
+  box-sizing: content-box;
 }
+lui-playground .frame[data-kb-theme=dark] {
+  --lui-background: #151922;
+  --color-card: #212633;
+  --color-border: #343b4b;
+}
+lui-playground .lui-grid > .lui-row { box-shadow: 0 1px 2px #172b4d09; }
+lui-playground .lui-grid > .lui-row:focus-within { outline: 2px solid var(--accent); }
+lui-playground .lui-grid .lui-text-field {
+  width: 0;
+  height: 30px;
+  font-size: 14px;
+  font-weight: 500;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+}
+lui-playground .lui-grid .lui-icon { color: #6272d6; }
+lui-playground .lui-grid .lui-row:nth-child(3n+2) .lui-icon { color: #0d9983; }
+lui-playground .lui-grid .lui-row:nth-child(3n) .lui-icon { color: #bb7722; }
+lui-playground .story-preview :is(.lui-card, .lui-panel) { border-color: var(--lui-border); }
 lui-playground .handle {
   position: absolute;
   right: -12px;
@@ -380,9 +411,9 @@ lui-playground .handle {
 lui-playground .handle::after {
   content: "";
   border-radius: 4px;
-  background: #6c61e5;
-  width: 7px;
-  height: 36px;
+  background: var(--accent);
+  width: 5px;
+  height: 30px;
   box-shadow: 0 0 0 2px white;
 }
 lui-playground .handle:hover::after { background: #372eac; }
@@ -390,18 +421,52 @@ lui-playground .story-code { margin-top: 20px; }
 lui-playground .story-code .stage-bar { gap: 5px; }
 lui-playground .story-code .stage-bar a { margin-right: 7px; }
 lui-playground .story-code button[aria-pressed] { border-color: transparent; }
-lui-playground pre { padding: 20px; font: 13px/1.7 ui-monospace, monospace; color: #353260; overflow: auto; }
+lui-playground pre {
+  padding: 18px 22px;
+  font: 13px/1.7 ui-monospace, monospace;
+  overflow: auto;
+  color: #26344a;
+  background: #fbfcfe;
+  tab-size: 2;
+}
+lui-playground code .keyword { color: #8340b8; font-weight: 600; }
+lui-playground code .number { color: #b34f16; }
+lui-playground code .string { color: #087660; }
+lui-playground code .property { color: #235fbd; }
 lui-playground aside { border-left: 1px solid var(--line); }
 lui-playground .section-title, lui-playground .controls label { justify-content: space-between; }
 lui-playground .controls { accent-color: var(--accent); }
-lui-playground .controls label { margin: 20px 0 8px; font-size: 13px; font-weight: 500; }
-lui-playground .controls input[type=number] { width: 78px; font-variant-numeric: tabular-nums; }
-lui-playground .controls input[type=range] { width: 100%; display: block; height: 14px; }
+lui-playground aside { padding: 24px 22px; }
+lui-playground .section-title h2 { color: var(--ink); font-size: 16px; text-transform: none; letter-spacing: -.3px; }
+lui-playground .section-title button.reset { border: 0; color: var(--accent); font-weight: 550; }
+lui-playground .controls label { margin: 22px 0 7px; font-size: 13px; font-weight: 500; }
+lui-playground .controls input[type=number] { width: 72px; padding: 4px 8px; font-variant-numeric: tabular-nums; text-align: center; background: #f9fafc; }
+lui-playground .controls input[type=range] {
+  appearance: none;
+  width: 100%;
+  display: block;
+  height: 20px;
+  background: linear-gradient(to right, var(--accent) var(--fill), #e6eaf1 var(--fill)) center/100% 4px no-repeat;
+}
+lui-playground .controls input[type=range]::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: white;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 3px #19233428;
+}
+lui-playground .controls input[type=range]::-moz-range-thumb {
+  background: white;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+}
 lui-playground .controls input[type=checkbox] { width: 18px; height: 18px; }
 lui-playground aside > h2 { border-top: 1px solid var(--line); margin: 24px 0 10px; padding-top: 20px; }
 lui-playground aside p { margin-top: 12px; font-size: 13px; }
-lui-playground .event { display: block; padding: 10px; background: #f5f6fa; border-radius: 6px; font: 12px ui-monospace, monospace; }
-lui-playground .renderer::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #1c9465; margin-right: 7px; }
+lui-playground .event { color: #50617c; display: block; padding: 10px; background: #f5f6fa; border-radius: 6px; font: 12px ui-monospace, monospace; }
+lui-playground .renderer::before, lui-playground .live::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #1c9465; margin-right: 7px; }
 @media (max-width: 1000px) {
   lui-playground { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: 60px auto 1fr; }
   lui-playground nav { grid-column: 1 / -1; border: 0; border-bottom: 1px solid var(--line); padding: 10px 16px; }
@@ -413,9 +478,11 @@ lui-playground .renderer::before { content: ""; display: inline-block; width: 8p
   lui-playground { display: block; }
   lui-playground header { padding: 12px; }
   lui-playground .brand { font-size: 0; gap: 0; }
-  lui-playground .canvas { padding: 20px; min-height: 200px; }
+  lui-playground .frame { padding: 10px; }
+  lui-playground .canvas { padding: 12px; min-height: 200px; }
   lui-playground .workspace { padding: 16px; }
   lui-playground aside { border: 0; border-top: 1px solid var(--line); }
   lui-playground .stage-bar { padding: 8px; gap: 6px; }
+  lui-playground pre { padding: 14px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   lui-playground .story-code .stage-bar button { padding-inline: 5px; font-size: 12px; }
 }

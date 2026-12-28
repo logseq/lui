@@ -8,15 +8,13 @@ the shared OCaml application.
 ## Web playground
 
 Select **Open playground** in the Gallery toolbar or append
-`?playground#grid/adaptive?width=486&minimum=240&gap=6` to the Web entry URL.
+`?playground#grid/fixed?width=486&columns=2&gap=6` to the Web entry URL.
 The preview uses the LUI Web renderer. The normal Gallery still offers the
-phone and tablet simulators. The Grid page also contains the adaptive example
-in the shared OCaml view.
+phone and tablet simulators.
 
-- Try 485, 486 and 732 logical pixels to see one, two and three columns.
-  Type in a card and drag the purple edge. The frame handle also accepts
-  Left and Right, with Shift for ten-pixel steps.
-- Inspect Button, Split, View that fits, Themed rail and Local width. The
+- Type in a card and drag the preview handle. It also accepts Left and
+  Right, with Shift for ten-pixel steps.
+- Inspect Fixed grid, Button, Split and View that fits. The
   inspector only exposes settings relevant to each example. Reset restores
   the example settings. Copy link shares settings without editor contents.
 - OCaml snippets use `Lui_elements` and `lui_ppx`. CSS equivalents describe

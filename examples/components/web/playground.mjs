@@ -1,28 +1,23 @@
 // The inspector owns shareable controls. The preview is mounted by web_main.ml.
 const stories = {
-  "grid/adaptive": ["Adaptive grid", "Fit as many equal tracks as the available width permits.", ["minimum", "gap"]],
-  "grid/fixed": ["Fixed grid", "Keep the column count constant as the frame changes.", ["columns", "gap"]],
+  "grid/fixed": ["Fixed grid", "Change the column count or resize the preview to compare card widths.", ["columns", "gap"]],
   "button": ["Button", "Switch variants, disable the action or press it to inspect events.", ["variant", "disabled"]],
   "split": ["Split", "Drag the divider or focus it and use the arrow keys.", ["fraction"]],
-  "fit": ["View that fits", "Offer 420 pixels to reveal the expanded toolbar.", []],
-  "rail": ["Themed rail", "Resize the rail between 96 and 228 pixels. Change the theme to mix a new tint.", []],
-  "day": ["Local width", "The task inset changes from ten to five pixels at 160px.", []],
+  "fit": ["View that fits", "Widen the preview to 420 pixels to reveal the full toolbar.", []],
 }
 const defaults = {
-  width: 486, gap: 6, minimum: 240, columns: 2, variant: "primary",
+  width: 486, gap: 6, columns: 2, variant: "primary",
   disabled: false, fraction: 0.35, theme: "light",
 }
 const numbers = {
   width: ["Frame width", 144, 1440], gap: ["Gap", 0, 48],
-  minimum: ["Min. column width", 120, 480], columns: ["Columns", 1, 6],
+  columns: ["Columns", 1, 6],
   fraction: ["First pane", 0, 1, 0.01],
 }
 const source = "https://github.com/logseq/lui/blob/main/examples/gallery/view.ml"
-const titles = ["Review", "Plan", "Build", "Test", "Document", "Ship"]
-
 function readSettings(hash, variants) {
   const [id, query] = hash.slice(1).split("?")
-  const story = Object.hasOwn(stories, id) ? id : "grid/adaptive"
+  const story = Object.hasOwn(stories, id) ? id : "grid/fixed"
   const settings = { ...defaults, story, width: Math.max(144, Math.min(defaults.width, window.innerWidth - 76)) }
   const params = new URLSearchParams(query)
   for (const key of ["width", "theme", ...stories[story][2]]) {
@@ -32,7 +27,7 @@ function readSettings(hash, variants) {
       const [, min, max] = numbers[key]
       const n = Number(value)
       if (n >= min && n <= max && (key === "fraction" || Number.isInteger(n))) {
-        settings[key] = key === "fraction" ? Math.round(n * 100) / 100 : n
+        settings[key] = n
       }
     } else if (key === "variant" && variants.includes(value)) settings.variant = value
     else if (key === "theme" && value === "dark") settings.theme = value
@@ -43,22 +38,20 @@ function readSettings(hash, variants) {
 
 function snippet(s, css) {
   if (s.story.startsWith("grid/")) {
-    const fixed = s.story === "grid/fixed"
-    if (css) {
-      const tracks = fixed ? s.columns + ", minmax(0, 1fr)" :
-        `auto-fill, minmax(min(${s.minimum}px, 100%), 1fr)`
-      return `.tray {\n  display: grid;\n  grid-template-columns: repeat(${tracks});\n  gap: ${s.gap}px;\n}`
-    }
-    const grid = fixed ? "grid ~columns:" + s.columns : "adaptive_grid ~min_column_width:" + s.minimum
+    if (css) return `.tray {\n  display: grid;\n  grid-template-columns: repeat(${s.columns}, minmax(0, 1fr));\n  gap: ${s.gap}px;\n}`
     return `open Lui_elements
 
 let cards =
-  List.map (fun title ->
-    card ~padding:12 ~min_width:0
-      [text_field ~label:title ~text:title []])
-    [${titles.map(t => JSON.stringify(t)).join("; ")}]
+  List.map (fun (name, title) ->
+    row ~gap:8 ~padding:12 ~cross:\`center ~min_width:0
+      ~background:"card" ~border_color:"border" ~border_width:1 ~corner_radius:10
+      [ icon ~name ~size:\`sm []
+      ; text_field ~grow:1. ~min_width:0 ~padding:0 ~border_width:0
+          ~label:title ~text:title [] ])
+    [ \`eye, "Review"; \`file_text, "Plan"; \`wrench, "Build"
+    ; \`check_circle, "Test"; \`edit, "Document"; \`send, "Ship" ]
 
-let preview = ${grid} ~gap:${s.gap} cards`
+let preview = grid ~columns:${s.columns} ~gap:${s.gap} cards`
   }
   if (s.story === "button") return `open Lui_elements
 
@@ -69,34 +62,9 @@ let preview on_press =
 
 let preview on_resize =
   split ~height:180 ~gap:8 ~label:"Workspace"
-    ~sizing:(Fraction ${s.fraction.toFixed(2)}) ~on_resize
+    ~sizing:(Fraction ${Number.isInteger(s.fraction) ? s.fraction.toFixed(1) : s.fraction}) ~on_resize
     (panel ~min_width:64 ~padding:12 [text ~value:"List" []])
     (panel ~min_width:64 ~padding:12 [text ~value:"Editor" []])`
-  if (s.story === "rail") {
-    const base = s.theme === "dark" ? "171923" : "ffffff"
-    if (css) return `.rail {
-  width: clamp(96px, 32%, 228px);
-  background: color-mix(in srgb, #6255ee 18%, #${base});
-}`
-    return `open Lui_elements
-
-let preview =
-  let tint = Tokens.color_value (Tokens.mix_srgb ~first:0.18 0x6255ee 0x${base}) in
-  width_container (fun width ->
-    row ~gap:8
-      [ column ~width:(reactive (fun w -> Int.max 96 (Int.min 228 (w * 32 / 100))) width)
-          ~background:tint ~padding:12 [text ~value:"Rail" []]
-      ; column ~grow:1. ~min_width:0 [text ~value:"List" []] ])`
-  }
-  if (s.story === "day") return css ?
-    ".day { container-type: inline-size; }\n.task { padding-inline: 10px; }\n@container (max-width: 160px) {\n  .task { padding-inline: 5px; }\n}" :
-    `open Lui_elements
-
-let preview =
-  width_container (fun width ->
-    column ~padding_horizontal:(reactive (fun w -> if w <= 160 then 5 else 10) width)
-      ~background:"secondary" ~padding_vertical:10
-      [text_field ~label:"Task" ~text:"Review" []])`
   return `open Lui_elements
 
 let preview =
@@ -105,17 +73,42 @@ let preview =
     ; card ~padding:16 [text ~value:"Tasks" []] ]`
 }
 
+// Highlight the generated examples without interpreting code as HTML.
+function highlight(code, source) {
+  const tokens = /"[^"]*"|~\w+|\b(?:open|let|fun|if|then|else|in|true|false)\b|\b(?:0x[\da-f]+|\d+(?:\.\d+)?(?:px|fr)?)\b|[\w-]+(?=:)/g
+  let start = 0
+  code.replaceChildren()
+  for (const match of source.matchAll(tokens)) {
+    const token = document.createElement("span")
+    const text = match[0]
+    token.className = text.startsWith('"') ? "string" : /^\d/.test(text) ? "number" :
+      text.startsWith("~") || source[match.index + text.length] === ":" ? "property" : "keyword"
+    token.textContent = text
+    code.append(source.slice(start, match.index), token)
+    start = match.index + text.length
+  }
+  code.append(source.slice(start))
+}
+
+const symbols = {
+  "grid/fixed": "M3 3h18v18H3zM3 12h18M12 3v18",
+  button: "M4 3l16 8-7 2-2 7zM14 14l6 6",
+  split: "M3 4h18v16H3zM12 4v16",
+  fit: "M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5",
+}
+const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`
+
 class Playground extends HTMLElement {
   connectedCallback() {
     this.innerHTML = `
-      <header><a class="brand" href="?"><b>L</b> LUI <span>/</span> Components</a>
-        <a href="?">Gallery</a><button class="share">Copy link</button></header>
+      <header><a class="brand" href="?"><b>${icon("M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5")}</b> LUI <span>/</span> Playground</a>
+        <a href="?">Gallery ↗</a><button class="share">Copy link</button></header>
       <nav aria-label="Examples"><input type="search" placeholder="Search examples" aria-label="Search examples">
         <h2>Examples</h2><div class="examples"></div><p hidden>No matching examples</p></nav>
       <section class="workspace">
         <h1></h1><p class="description"></p>
         <div class="stage">
-          <div class="stage-bar"><span>Live preview</span><output class="size"></output><label>Theme
+          <div class="stage-bar"><span class="live">Live preview</span><output class="size"></output><label>Theme
             <select aria-label="Theme"><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
           <div class="canvas"><div class="frame">
             <div class="story-preview"></div>
@@ -130,14 +123,15 @@ class Playground extends HTMLElement {
       <aside><div class="section-title"><h2>Inspector</h2><button class="reset">Reset</button></div>
         <div class="controls"></div><p class="hint"></p>
         <h2>Last event</h2><output class="event" aria-live="polite"></output>
-        <h2>Renderer</h2><p class="renderer">Web · live</p>
-        <p>Apple, Android and SDL are unverified in this preview.</p>
+        <h2>Renderer</h2><p class="renderer">Web renderer</p>
+        <p>Apple, Android and SDL are unverified.</p>
       </aside>`
     const find = selector => this.querySelector(selector)
     this.find = find
     for (const [id, [title]] of Object.entries(stories)) {
       const entry = document.createElement("a")
-      entry.textContent = title
+      entry.innerHTML = icon(symbols[id])
+      entry.append(title)
       entry.href = "#" + id
       entry.dataset.story = id
       find(".examples").append(entry)
@@ -214,7 +208,7 @@ class Playground extends HTMLElement {
     document.title = title + " · LUI Playground"
     this.find(".description").textContent = description
     this.find(".stage-bar select").value = s.theme
-    this.find(".css").hidden = !(s.story.startsWith("grid/") || s.story === "day" || s.story === "rail")
+    this.find(".css").hidden = !(s.story.startsWith("grid/"))
     for (const entry of this.querySelectorAll(".examples a")) {
       entry.setAttribute("aria-current", entry.dataset.story === s.story ? "page" : "false")
     }
@@ -232,7 +226,8 @@ class Playground extends HTMLElement {
         label.lastChild.onchange = e => this.change(key, e.target.checked)
       } else {
         const [name, min, max, step = 1] = numbers[key]
-        const attrs = `min="${min}" max="${max}" step="${step}" value="${s[key]}"`
+        const displayed = key === "fraction" ? Number(s[key].toFixed(2)) : s[key]
+        const attrs = `min="${min}" max="${max}" step="${step}" value="${displayed}"`
         label.innerHTML = `${name}<input type="number" name="${key}" ${attrs} required>`
         const input = label.lastChild
         input.onchange = () => {
@@ -250,7 +245,7 @@ class Playground extends HTMLElement {
     }
     this.find(".event").textContent = "Ready"
     this.find(".hint").textContent = s.story.startsWith("grid/") ?
-      "Resize to keep drafts. Changing grid properties rebuilds the example." :
+      "Resizing keeps edits. Changing grid settings resets the cards." :
       s.story === "button" ? "Changing the variant rebuilds the button." : ""
     this.css = false
     this.sync()
@@ -264,15 +259,21 @@ class Playground extends HTMLElement {
 
   report(event, value) {
     if (event === "resize") {
-      this.settings.fraction = Math.round(value * 100) / 100
+      this.settings.fraction = value
       this.sync("fraction", false)
     }
-    this.find(".event").textContent = event === "resize" ? "Resize → " + this.settings.fraction : "Press → Apply"
+    this.find(".event").textContent = event === "resize" ? "Resize → " + this.settings.fraction.toFixed(2) : "Press → Apply"
   }
 
   sync(key, send = true) {
     const s = this.settings
-    for (const input of this.querySelectorAll(`input[name="${key}"]`)) input.value = s[key]
+    for (const input of this.querySelectorAll(`input[name="${key}"]`)) {
+      input.value = key === "fraction" ? Number(s[key].toFixed(2)) : s[key]
+    }
+    for (const slider of this.querySelectorAll('input[type="range"]')) {
+      const fill = (slider.valueAsNumber - slider.min) / (slider.max - slider.min)
+      slider.style.setProperty("--fill", (fill * 100) + "%")
+    }
     this.find(".frame").style.width = s.width + "px"
     this.find(".frame").dataset.kbTheme = s.theme
     this.find(".size").textContent = s.width + " px"
@@ -281,7 +282,7 @@ class Playground extends HTMLElement {
     const query = new URLSearchParams()
     for (const name of ["width", "theme", ...stories[s.story][2]]) query.set(name, s[name])
     history.replaceState(null, "", "#" + s.story + "?" + query)
-    this.showCode(this.css)
+    if (key !== "width") this.showCode(this.css)
     if (send && key !== "width") this.dispatchEvent(new Event("lui-settings"))
   }
 
@@ -289,7 +290,7 @@ class Playground extends HTMLElement {
     this.css = css
     this.find(".ml").setAttribute("aria-pressed", !css)
     this.find(".css").setAttribute("aria-pressed", css)
-    this.find("code").textContent = snippet(this.settings, css)
+    highlight(this.find("code"), snippet(this.settings, css))
   }
 }
 
