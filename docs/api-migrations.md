@@ -31,6 +31,27 @@ appearance. Existing calls compile unchanged. For example, an Align
 submenu can keep its `~text:"Align"` and omit any manually drawn arrow.
 No event or wire changes are required.
 
+### Container width and reactive column properties
+
+```ocaml
+open Lui_elements
+
+let day contents =
+  width_container (fun width ->
+    let item child =
+      column ~padding_horizontal:(reactive (fun w -> if w <= 160 then 5 else 10) width)
+        [child]
+    in
+    column (List.map item contents))
+```
+
+The parent must supply a bounded width independent of the child's preferred
+size. Each mount owns its width signal. It starts at zero and only updates
+on hosts reporting `FrameChanged`, in whole logical pixels.
+Use reactive `width` on a child column for a bounded proportional rail,
+for example `~width:(reactive (fun w -> Int.max 172 (Int.min 232 (w * 16 / 100))) width)`.
+Do not bind the measuring container's own width to its measurement.
+
 ### Native layout audit
 
 Native tests can call `Lui_layout.audit` after `sync`. Existing callers need

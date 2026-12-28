@@ -1560,6 +1560,31 @@ let test_glass_button_menu_action () =
   Alcotest.(check int) "menu item press fires its handler" 1 !picked;
   drive_dispose s
 
+let test_width_container () =
+  let open Lui_elements in
+  let day = width_container (fun width ->
+    scoped (fun context ->
+      let inset = Signal.own_signal context.ui_scope
+        (Signal.map (fun w -> if w <= 160 then 5 else 10) width) in
+      column ~padding_horizontal_signal:inset ~width_signal:width [])) in
+  let s = drive_mount ~initial:() ~reducer:(fun () () -> ())
+    ~view:(fun _ _ _ -> row [day; day]) () in
+  let days = drive_children s (drive_node s (Drive.Model.Kind "row")) in
+  let check day width inset =
+    drive_send s (Lui_protocol.FrameChanged (day.Drive.Model.id, 0., 0., width, 180.));
+    drive_flush s;
+    let card = List.hd (drive_children s day) in
+    Alcotest.(check bool) "local width"
+      (drive_prop s card "width" = Some (Lui_protocol.IntValue (int_of_float width))) true;
+    Alcotest.(check bool) "local padding" true
+      (drive_prop s card "padding-horizontal" = Some (Lui_protocol.IntValue inset))
+  in
+  check (List.nth days 0) 160. 5;
+  check (List.nth days 1) 161. 10;
+  check (List.nth days 0) 161. 10;
+  check (List.nth days 1) 160. 5;
+  drive_dispose s
+
 let test_dispatch_drops_value_echoes () =
   let inputs = ref 0 in
   let toggles = ref 0 in
@@ -7076,6 +7101,7 @@ let () =
           Alcotest.test_case "text navigation callbacks" `Quick test_text_navigation_callbacks;
           Alcotest.test_case "button navigation callback" `Quick test_button_navigation_callback;
           Alcotest.test_case "input blur callback" `Quick test_input_blur_callback;
+          Alcotest.test_case "width container" `Quick test_width_container;
           Alcotest.test_case "pointer events" `Quick test_pointer_events;
           Alcotest.test_case "typed event payload decoders" `Quick test_typed_event_decoders;
           Alcotest.test_case "typed callback dispatch and malformed payloads" `Quick test_typed_callback_dispatch;

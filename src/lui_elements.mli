@@ -547,6 +547,7 @@ val column :
   ?grow_signal:float Signal.signal ->
   ?padding:int ->
   ?padding_horizontal:int ->
+  ?padding_horizontal_signal:int Signal.signal ->
   ?padding_vertical:int ->
   ?margin:int ->
   ?margin_horizontal:int ->
@@ -561,6 +562,7 @@ val column :
   ?border_width:int ->
   ?corner_radius:int ->
   ?width:int ->
+  ?width_signal:int Signal.signal ->
   ?height:int ->
   ?min_width:int ->
   ?min_width_signal:int Signal.signal ->
@@ -591,6 +593,11 @@ val column :
   ?display_signal:display Signal.signal ->
   ?flex_wrap:flex_wrap ->
   ?transition:string -> t list -> [< `general | `tree_item ] el
+
+(** Supply a mount-local signal of the offered width in whole logical pixels.
+    It is zero before the first measurement. *)
+val width_container : (int Signal.signal -> t) -> t
+
 val grid :
   ?key:string ->
   ?gap:int ->
