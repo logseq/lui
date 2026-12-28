@@ -46,9 +46,12 @@ popover ~target:(Anchor { side = `right; source = Parent; align = `start;
 `SetProp (id, Overflow, StringValue "visible")`.) Nested popup surfaces are
 promoted out of ancestor clip contexts, so the parent's `overflow: auto`
 does not crop the child surface itself; the child surface's own overflow
-clips only its content. The native paint regression test covers that split
-clip behavior, and layout tests cover the positive-width side lane at scale
-1 and scale 2.
+clips only its content. Promoted popup surfaces are overlay content for
+scroll accounting: neither their boxes nor their descendants enlarge an
+ancestor's scrollable content extent, while ordinary in-flow overflow still
+does. The native paint regression test covers that split clip behavior,
+window tests cover the scroll-extent split, and layout tests cover the
+positive-width side lane at scale 1 and scale 2.
 
 ### Explicit native webview focus
 
