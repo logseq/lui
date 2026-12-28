@@ -5,6 +5,29 @@ This showcase renders the same OCaml model, reducer, and component tree
 contain only lifecycle, event, and rendering bridge code; interactive state lives in
 the shared OCaml application.
 
+## Web playground
+
+Select **Open playground** in the Gallery toolbar or append
+`?playground#grid/adaptive?width=486&minimum=240&gap=6` to the Web entry URL.
+The preview uses the LUI Web renderer. The normal Gallery still offers the
+phone and tablet simulators. The Grid page also contains the adaptive example
+in the shared OCaml view.
+
+- Try 485, 486 and 732 logical pixels to see one, two and three columns.
+  Type in a card and drag the purple edge. The frame handle also accepts
+  Left and Right, with Shift for ten-pixel steps.
+- Inspect Button, Split, View that fits, Themed rail and Local width. The
+  inspector only exposes settings relevant to each example. Reset restores
+  the example settings. Copy link shares settings without editor contents.
+- OCaml snippets use `Lui_elements` and `lui_ppx`. CSS equivalents describe
+  the corresponding Web layout. Use the source link for event handling and
+  reactive bindings.
+
+Build with `npm --prefix platform/web ci`, `npm --prefix platform/web run build`
+and `opam exec -- dune build @examples/components/web/web`. Run
+`node tooling/serve_web.mjs --port 8977` and open
+`http://127.0.0.1:8977/examples/components/web/index.html`.
+
 ## Apple (macOS desktop and iOS)
 
 The SwiftUI host (`ios-swiftui/`) uses `NavigationSplitView`: iPhone gets the

@@ -1595,6 +1595,56 @@ let test_dispatch_drops_value_echoes () =
   Alcotest.(check int) "press still delivered" 1 !presses;
   drive_dispose s
 
+let test_adaptive_grid () =
+  let open Lui_elements in
+  let s = drive_mount ~initial:() ~reducer:(fun () () -> ())
+    ~view:(fun _ _ _ ->
+      adaptive_grid ~min_column_width:240 ~gap:6 ~padding:8 ~max_columns:3
+        [text_field ~text:"Keep this draft" []]) () in
+  let grid_node = drive_node s (Drive.Model.Kind "grid") in
+  let editor () = (drive_node s (Drive.Model.Kind "text-field")).id in
+  let original = editor () in
+  List.iter (fun (width, count) ->
+    drive_send s (Lui_protocol.FrameChanged (grid_node.id, 0., 0., width +. 16., 240.));
+    drive_flush s;
+    Alcotest.(check bool) (Printf.sprintf "columns at %.1f" width) true
+      (drive_prop s grid_node "columns" = Some (Lui_protocol.IntValue count));
+    Alcotest.(check int) "editor retains its node" original (editor ()))
+    [239.,1; 485.5,1; 486.,2; 731.,2; 732.,3; 1500.,3; 486.,2; 160.,1];
+  drive_dispose s;
+  List.iter (fun (minimum, gap, padding, cap) ->
+    Alcotest.check_raises "invalid track configuration"
+      (Invalid_argument "adaptive_grid: invalid track bounds or spacing")
+      (fun () ->
+        let _view : t = adaptive_grid ~min_column_width:minimum ~gap ~padding
+          ~max_columns:cap [] in ()))
+    [0,0,0,1; 1,-1,0,1; 1,0,-1,1; 1,0,0,0]
+
+let test_width_container () =
+  let open Lui_elements in
+  let day = width_container (fun width ->
+    scoped (fun context ->
+      let inset = Signal.own_signal context.ui_scope
+        (Signal.map (fun w -> if w <= 160 then 5 else 10) width) in
+      column ~padding_horizontal_signal:inset [])) in
+  let s = drive_mount ~initial:() ~reducer:(fun () () -> ())
+    ~view:(fun _ _ _ -> row [day; day]) () in
+  let days = drive_children s (drive_node s (Drive.Model.Kind "row")) in
+  let check day width inset =
+    drive_send s (Lui_protocol.FrameChanged (day.Drive.Model.id, 0., 0., width, 180.));
+    drive_flush s;
+    let card = List.hd (drive_children s day) in
+    Alcotest.(check bool) "local padding" true
+      (drive_prop s card "padding-horizontal" = Some (Lui_protocol.IntValue inset))
+  in
+  check (List.nth days 0) 160. 5;
+  check (List.nth days 1) 161. 10;
+  check (List.nth days 0) 161. 10;
+  check (List.nth days 1) 160. 5;
+  drive_dispose s;
+  Alcotest.(check bool) "mix opaque RGB" true
+    (Lui_tokens.mix_srgb ~first:0.5 0xff0020 0x00ff10 = `hex 0x808018)
+
 let test_split_pixel_echoes () =
   let received = ref [] in
   let s = drive_mount ~initial:() ~reducer:(fun model () -> model)
@@ -7082,6 +7132,8 @@ let () =
           Alcotest.test_case "extension whole float events" `Quick
             test_extension_float_events_accept_whole_numbers;
           Alcotest.test_case "pointer dispatch" `Quick test_pointer_dispatch;
+          Alcotest.test_case "adaptive grid" `Quick test_adaptive_grid;
+          Alcotest.test_case "width container" `Quick test_width_container;
           Alcotest.test_case "pixel split echoes" `Quick test_split_pixel_echoes;
           Alcotest.test_case "value echoes dropped" `Quick
             test_dispatch_drops_value_echoes;

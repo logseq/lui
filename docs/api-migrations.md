@@ -1,5 +1,40 @@
 # LUI API migration guide
 
+### Adaptive grids and local width
+
+Existing `grid ~columns:n` calls keep their fixed count. Use
+`adaptive_grid ~min_column_width:240 ~gap:6 cards` to fit as many equal tracks
+as the grid's own inner width permits. Optional `max_columns` caps the count.
+The minimum and cap must be positive, padding and gap nonnegative. A narrow
+grid keeps one shrinking track. Empty tracks are reserved, as in auto-fill.
+
+```ocaml
+open Lui_elements
+
+let day contents =
+  width_container (fun width ->
+    let item child =
+      column ~padding_horizontal:(reactive (fun w -> if w <= 160 then 5 else 10) width)
+        [child]
+    in
+    column (List.map item contents))
+```
+
+Both helpers need a parent that offers a bounded width independent of the
+children's preferred size. They consume existing FrameChanged events in
+logical pixels. Before measurement the width is zero and the grid has one
+track. Only the existing GridColumns property changes on reflow. Hosts without
+frame reporting cannot adapt. The width signal belongs to its mount.
+Use reactive `width` on a child column for a bounded proportional rail,
+for example `~width:(reactive (fun w -> Int.max 172 (Int.min 232 (w * 16 / 100))) width)`.
+Do not bind the measuring container's own width to its measurement.
+
+`Lui_tokens.mix_srgb ~first:0.13 0x2563eb 0xffffff` mixes two resolved
+opaque sRGB colors. Derive it from local palette state when the palette
+changes. Token lookup stays with the application or renderer.
+On Melange, positive `hex` tokens now retain their RGB value instead of
+being clamped to black by an overflowing unsigned upper bound.
+
 ### Explicit native webview focus
 
 After submitting a web address, transfer focus once the view is visible.

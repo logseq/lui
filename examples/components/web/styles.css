@@ -260,3 +260,162 @@ body {
 .lui-separator-example-row {
   height: 2rem;
 }
+
+.playground-link, .gallery-search {
+  border-radius: 7px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+.playground-link { background: #5046cf; color: white; margin-right: auto; font-weight: 600; }
+.gallery-search { width: min(100%, 13rem); border: 1px solid var(--lui-border); }
+@media (max-width: 720px) {
+  .lui-simulator-toolbar .gallery-search { order: 1; width: 100%; }
+}
+
+lui-playground {
+  --line: #dedfe7;
+  --ink: #202337;
+  --accent: #5046cf;
+  display: grid;
+  grid-template: 60px 1fr / 214px minmax(0, 1fr) 255px;
+  min-height: 100vh;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: #f8f9fc;
+  color-scheme: light;
+}
+lui-playground :is(header, nav, aside) { background: white; padding: 24px 18px; }
+lui-playground header, lui-playground .stage-bar, lui-playground .section-title,
+lui-playground .controls label, lui-playground .stage-bar label, lui-playground .brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+lui-playground header { grid-column: 1/-1; border-bottom: 1px solid var(--line); padding: 0 24px; }
+lui-playground .brand { margin-right: auto; font-size: 16px; letter-spacing: -.4px; font-weight: 650; }
+lui-playground .brand b {
+  display: grid;
+  place-items: center;
+  color: white;
+  background: var(--accent);
+  height: 30px;
+  width: 30px;
+  border-radius: 9px;
+  font: bold 20px system-ui;
+}
+lui-playground .brand span { color: #a5a6b8; font-weight: 400; }
+lui-playground :is(header, nav, aside, .stage-bar) :where(button, select, input:not([type=range])) {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 6px 10px;
+  background-color: white;
+  font-size: 13px;
+}
+lui-playground :is(header, nav, aside, .stage-bar) :is(button, select, input[type=range]) { cursor: pointer; }
+lui-playground :is(header, nav, aside, .stage-bar) button:hover { background-color: #eff0ff; color: var(--accent); }
+lui-playground header button.share:not(:hover) { background: var(--accent); color: white; border-color: var(--accent); padding: 7px 14px; }
+lui-playground :is(header, nav, aside, .stage-bar, .canvas) :focus-visible { outline: 2px solid #756be3; outline-offset: 2px; }
+lui-playground nav { border-right: 1px solid var(--line); }
+lui-playground nav input { width: 100%; margin-bottom: 24px; }
+lui-playground h2 {
+  font-size: 11px;
+  color: #666b82;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  font-weight: 650;
+}
+lui-playground nav h2 { padding: 0 10px 9px; }
+lui-playground nav a:not([hidden]) { display: block; padding: 9px 10px; border-radius: 7px; margin-bottom: 3px; }
+lui-playground nav a:hover { background: #f8f8fc; }
+lui-playground nav [aria-current=page], lui-playground .stage-bar button[aria-pressed=true] {
+  background: #eeedff;
+  color: #4338bc;
+  font-weight: 600;
+}
+lui-playground .workspace { padding: 30px clamp(16px, 2.5vw, 40px); min-width: 0; }
+lui-playground h1 { font-size: 26px; font-weight: 650; letter-spacing: -.8px; }
+lui-playground :is(.description, aside p, nav p) { color: #63677e; }
+lui-playground .description { margin: 3px 0 22px; }
+lui-playground :is(.stage, .story-code) {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 4px #21244205;
+}
+lui-playground .stage-bar { padding: 10px 16px; font-size: 13px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+lui-playground .stage-bar span { font-weight: 600; }
+lui-playground .stage-bar :is(label, a) { margin-left: auto; color: #60657a; }
+lui-playground .size { color: var(--accent); font: 12px ui-monospace, monospace; }
+lui-playground .canvas {
+  display: flex;
+  min-height: 320px;
+  overflow: auto;
+  padding: 36px;
+  background: radial-gradient(#d9dbe5 .8px, transparent 1px) 0 0/14px 14px #f6f7fb;
+}
+lui-playground .frame {
+  margin: auto;
+  flex: none;
+  position: relative;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px #bcc0d4, 0 5px 18px #26295212;
+  background: var(--lui-background);
+  color: var(--lui-foreground);
+  padding: 22px 0;
+}
+lui-playground .handle {
+  position: absolute;
+  right: -12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  touch-action: none;
+}
+lui-playground .handle::after {
+  content: "";
+  border-radius: 4px;
+  background: #6c61e5;
+  width: 7px;
+  height: 36px;
+  box-shadow: 0 0 0 2px white;
+}
+lui-playground .handle:hover::after { background: #372eac; }
+lui-playground .story-code { margin-top: 20px; }
+lui-playground .story-code .stage-bar { gap: 5px; }
+lui-playground .story-code .stage-bar a { margin-right: 7px; }
+lui-playground .story-code button[aria-pressed] { border-color: transparent; }
+lui-playground pre { padding: 20px; font: 13px/1.7 ui-monospace, monospace; color: #353260; overflow: auto; }
+lui-playground aside { border-left: 1px solid var(--line); }
+lui-playground .section-title, lui-playground .controls label { justify-content: space-between; }
+lui-playground .controls { accent-color: var(--accent); }
+lui-playground .controls label { margin: 20px 0 8px; font-size: 13px; font-weight: 500; }
+lui-playground .controls input[type=number] { width: 78px; font-variant-numeric: tabular-nums; }
+lui-playground .controls input[type=range] { width: 100%; display: block; height: 14px; }
+lui-playground .controls input[type=checkbox] { width: 18px; height: 18px; }
+lui-playground aside > h2 { border-top: 1px solid var(--line); margin: 24px 0 10px; padding-top: 20px; }
+lui-playground aside p { margin-top: 12px; font-size: 13px; }
+lui-playground .event { display: block; padding: 10px; background: #f5f6fa; border-radius: 6px; font: 12px ui-monospace, monospace; }
+lui-playground .renderer::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #1c9465; margin-right: 7px; }
+@media (max-width: 1000px) {
+  lui-playground { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: 60px auto 1fr; }
+  lui-playground nav { grid-column: 1 / -1; border: 0; border-bottom: 1px solid var(--line); padding: 10px 16px; }
+  lui-playground nav h2 { display: none; }
+  lui-playground nav input { margin-bottom: 6px; }
+  lui-playground .examples { display: flex; gap: 4px; white-space: nowrap; overflow: auto; }
+}
+@media (max-width: 720px) {
+  lui-playground { display: block; }
+  lui-playground header { padding: 12px; }
+  lui-playground .brand { font-size: 0; gap: 0; }
+  lui-playground .canvas { padding: 20px; min-height: 200px; }
+  lui-playground .workspace { padding: 16px; }
+  lui-playground aside { border: 0; border-top: 1px solid var(--line); }
+  lui-playground .stage-bar { padding: 8px; gap: 6px; }
+  lui-playground .story-code .stage-bar button { padding-inline: 5px; font-size: 12px; }
+}

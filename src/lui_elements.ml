@@ -1222,11 +1222,13 @@ let row ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?orientation ?orientation_sign
   mount_children context node children;
   node
 
-let column ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?grow_signal ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?min_width_signal ?max_width ?max_width_signal ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?on_press_detail ?on_pointer_down ?on_pointer_up ?opacity ?opacity_signal ?display ?display_signal ?flex_wrap ?transition (children : t list) : _ el =
+let column ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?grow_signal ?padding ?padding_horizontal ?padding_horizontal_signal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?width_signal ?height ?min_width ?min_width_signal ?max_width ?max_width_signal ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?on_press_detail ?on_pointer_down ?on_pointer_up ?opacity ?opacity_signal ?display ?display_signal ?flex_wrap ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.column context in
   Option.iter (fun tag -> Lui_ui.string_property context node As (list_container_tag_value tag)) as_;
   apply_universal ?shrink ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
+  Option.iter (Lui_ui.int_property_signal context node PaddingHorizontal) padding_horizontal_signal;
+  Option.iter (Lui_ui.int_property_signal context node WidthValue) width_signal;
   Option.iter (Lui_ui.float_property_signal context node GrowValue) grow_signal;
   Option.iter (Lui_ui.int_property_signal context node MinWidth) min_width_signal;
   Option.iter (Lui_ui.int_property_signal context node MaxWidth) max_width_signal;
@@ -1250,6 +1252,31 @@ let grid ?key ?gap ?main ?cross ?grow ?columns ?padding ?padding_horizontal ?pad
   attach context parent node;
   mount_children context node children;
   node
+
+let width_container build =
+  scoped (fun context ->
+      let width = Signal.state context.ui_scheduler 0 in
+      let source = Signal.own_signal context.ui_scope (Signal.value width) in
+      column ~min_width:0 ~cross:`stretch
+        ~on_frame:(fun frame -> Signal.set width (int_of_float frame.width))
+        [build source])
+
+let adaptive_grid ?key ?(gap = 0) ?(padding = 0) ?max_columns ~min_column_width children : t =
+  if min_column_width <= 0 || gap < 0 || padding < 0 ||
+     Option.fold ~none:false ~some:(fun cap -> cap <= 0) max_columns
+  then invalid_arg "adaptive_grid: invalid track bounds or spacing";
+  fun context parent ->
+    let tracks = Signal.state context.ui_scheduler 1 in
+    let source = Signal.own_signal context.ui_scope (Signal.value tracks) in
+    let on_frame (frame : frame) =
+      let inner = Float.max 0. (frame.width -. 2. *. float_of_int padding) in
+      let gap = float_of_int gap in
+      let count = max 1 (int_of_float ((inner +. gap) /. (float_of_int min_column_width +. gap))) in
+      Signal.set tracks (Option.fold ~none:count ~some:(min count) max_columns)
+    in
+    let node = grid ?key ~gap ~padding ~min_width:0 ~on_frame children context parent in
+    Lui_ui.int_property_signal context node GridColumns source;
+    node
 
 let stack ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?opacity ?opacity_signal ?transition (children : t list) : t =
  fun context parent ->
@@ -3182,7 +3209,7 @@ let dropdown_menu_separator = separator
 let dropdown_menu_divider = divider
 let list_section_item = list_item
 let tree_row = row
-let tree_column = column
+let tree_column = column ?padding_horizontal_signal:None ?width_signal:None
 let tree_panel = panel
 let tree_card = card
 let tree_box = box
