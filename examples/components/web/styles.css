@@ -382,6 +382,8 @@ lui-playground .frame[data-kb-theme=dark] {
   --color-border: #343b4b;
 }
 lui-playground .lui-grid > .lui-row { box-shadow: 0 1px 2px #172b4d09; }
+lui-playground .compact-cards .lui-grid > .lui-row { padding-inline: 4px !important; }
+lui-playground .compact-cards .lui-grid .lui-icon { display: none; }
 lui-playground .lui-grid > .lui-row:focus-within { outline: 2px solid var(--accent); }
 lui-playground .lui-grid .lui-text-field {
   width: 0;

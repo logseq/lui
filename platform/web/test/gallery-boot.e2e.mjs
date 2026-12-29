@@ -109,6 +109,24 @@ test("playground shares settings and resizes real controls without losing an edi
     assert.match(await page.locator("code").innerText(), /grid ~columns:3 ~gap:6/)
     await page.getByText("Reset", {exact:true}).click()
     await columns(2)
+    const count = page.getByRole("spinbutton", {name:"Columns"})
+    await count.fill("6")
+    await count.press("Enter")
+    await setWidth(330)
+    await columns(6)
+    assert.ok((await field.boundingBox()).width >= 32)
+    await field.click()
+    await field.fill("Draft")
+    assert.equal(await field.inputValue(), "Draft")
+    await page.evaluate(() => {
+      const replace = history.replaceState
+      try {
+        history.replaceState = () => { throw new DOMException("rate limit", "SecurityError") }
+        document.querySelector("lui-playground").change("columns", 3)
+      } finally { history.replaceState = replace }
+    })
+    await columns(3)
+    assert.match(await page.locator("code").innerText(), /~columns:3/)
     await select("Button")
     await page.getByLabel("Variant").selectOption("ghost")
     assert.match(await page.locator("code").innerText(), /~variant:`ghost/)

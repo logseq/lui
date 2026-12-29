@@ -145,15 +145,21 @@ class Playground extends HTMLElement {
     find(".stage-bar select").onchange = e => this.change("theme", e.target.value)
     find(".ml").onclick = () => this.showCode(false)
     find(".css").onclick = () => this.showCode(true)
-    find(".share").onclick = e => this.copy(e.target, location.href)
+    find(".share").onclick = e => this.copy(e.target, this.shareURL())
     find(".copy").onclick = e => this.copy(e.target, find("code").textContent)
     const handle = find(".handle")
     let start
     const resize = value => this.change("width", Math.min(1440, Math.max(144, Math.round(value))))
     handle.onpointerdown = e => {
       e.preventDefault()
+      this.dragging = true
       handle.setPointerCapture(e.pointerId)
       start = { x: e.clientX, width: this.settings.width }
+    }
+    handle.onlostpointercapture = () => {
+      this.dragging = false
+      clearTimeout(this.pendingLink)
+      this.saveLink()
     }
     handle.onpointermove = e => {
       if (handle.hasPointerCapture(e.pointerId)) resize(start.width + e.clientX - start.x)
@@ -178,6 +184,7 @@ class Playground extends HTMLElement {
 
   navigate = () => this.load(location.hash)
   disconnectedCallback() {
+    clearTimeout(this.pendingLink)
     this.measure?.disconnect()
     window.removeEventListener("hashchange", this.navigate)
   }
@@ -265,6 +272,22 @@ class Playground extends HTMLElement {
     this.find(".event").textContent = event === "resize" ? "Resize → " + this.settings.fraction.toFixed(2) : "Press → Apply"
   }
 
+  shareURL() {
+    const s = this.settings
+    const query = new URLSearchParams()
+    for (const name of ["width", "theme", ...stories[s.story][2]]) query.set(name, s[name])
+    return new URL("#" + s.story + "?" + query, location.href).href
+  }
+
+  saveLink() {
+    try {
+      history.replaceState(null, "", this.shareURL())
+    } catch (error) {
+      // WebKit can rate-limit History writes. The controls and Copy link still work.
+      if (error.name !== "SecurityError") throw error
+    }
+  }
+
   sync(key, send = true) {
     const s = this.settings
     for (const input of this.querySelectorAll(`input[name="${key}"]`)) {
@@ -274,14 +297,27 @@ class Playground extends HTMLElement {
       const fill = (slider.valueAsNumber - slider.min) / (slider.max - slider.min)
       slider.style.setProperty("--fill", (fill * 100) + "%")
     }
+    // Keep an editable track even at the smallest supported width.
+    const min = s.story === "grid/fixed" ? Math.max(144, s.columns * 44 + (s.columns - 1) * s.gap) : 144
+    s.width = Math.max(min, s.width)
+    for (const input of this.querySelectorAll('input[name="width"]')) {
+      input.min = min
+      input.value = s.width
+    }
+    this.find(".handle").setAttribute("aria-valuemin", min)
+    this.find(".frame").classList.toggle("compact-cards",
+      s.story === "grid/fixed" && (s.width - (s.columns - 1) * s.gap) / s.columns < 100)
     this.find(".frame").style.width = s.width + "px"
     this.find(".frame").dataset.kbTheme = s.theme
     this.find(".size").textContent = s.width + " px"
     if (s.story.startsWith("grid/")) this.measureGrid()
     this.find(".handle").setAttribute("aria-valuenow", s.width)
-    const query = new URLSearchParams()
-    for (const name of ["width", "theme", ...stories[s.story][2]]) query.set(name, s[name])
-    history.replaceState(null, "", "#" + s.story + "?" + query)
+    clearTimeout(this.pendingLink)
+    if (this.dragging || this.querySelector('input[type="range"]:active')) {
+      this.pendingLink = setTimeout(() => this.saveLink(), 150)
+    } else {
+      this.saveLink()
+    }
     if (key !== "width") this.showCode(this.css)
     if (send && key !== "width") this.dispatchEvent(new Event("lui-settings"))
   }
