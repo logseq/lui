@@ -287,8 +287,10 @@ let portal_parent renderer previous_nodes parent child =
 let cleanup_node ?(preserve_icons=false) renderer node =
   if preserve_icons then Lui_web_widgets.forget_app_icon renderer node
   else Lui_web_widgets.release_app_icon renderer node;
+  Lui_web_layout.cleanup renderer node;
   Hashtbl.remove renderer.web_portal_nodes node;
   Lui_web_events.release_appear renderer node;
+  Lui_web_events.release_environment renderer node;
   Lui_web_events.release_frame renderer node;
   (match Hashtbl.find_opt renderer.web_virtual_lists node with
    | Some state -> state.dispose_virtual ()
@@ -591,6 +593,7 @@ let apply_insert_child renderer previous_nodes children_of effects parent
     child index =
   insert_child_dom renderer previous_nodes children_of effects parent
     child index;
+  Lui_web_layout.sync_grid_child renderer parent child;
   queue_split effects parent;
   Lui_web_focus.refresh_button_context renderer child;
   refresh_structured_children renderer parent;
@@ -790,7 +793,9 @@ let apply_set_prop renderer effects node property value =
                        Lui_web_events.attach_events renderer node kind next;
                        (* retagging drops the frame observer with the old
                           element — re-establish reporting on the new one *)
-                       Lui_web_events.update_frame renderer node next
+                       Lui_web_events.update_frame renderer node next;
+                       if kind = Row || kind = Column || kind = Grid then
+                         Lui_web_layout.sync renderer node kind next
                    | None -> ())
                | _ -> ())
            | _ ->
@@ -822,7 +827,9 @@ let apply_remove_prop renderer effects node property =
                 | Some next ->
                     cleanup_node renderer node;
                     Lui_web_events.attach_events renderer node kind next;
-                    Lui_web_events.update_frame renderer node next
+                    Lui_web_events.update_frame renderer node next;
+                    if kind = Row || kind = Column || kind = Grid then
+                      Lui_web_layout.sync renderer node kind next
                 | None -> ())
             | _ ->
                 Lui_web_props.remove_property renderer (queue_split effects)
@@ -1322,6 +1329,12 @@ let apply_dom_batch renderer previous_nodes batch =
     Node_table.iter (fun id () -> Lui_web_events.refresh_focus_within renderer id) focus_touched;
   Node_table.iter (fun id () ->
     match Store.node renderer.web_store id with
+    | Some current when Store.standard_kind_is current Grid
+      && Node_table.mem structural id
+      && Property_map.mem GridTemplateRows current.retained_properties
+      && not (Property_map.mem GridTemplateColumns current.retained_properties)
+      && visible_in_virtual renderer previous_nodes visibility id ->
+      Lui_web_layout.sync renderer id Grid (Lazy.force current.platform_node)
     | Some current when Store.standard_kind_is current VirtualList
       && visible_in_virtual renderer previous_nodes visibility id ->
       Lui_web_virtual.install renderer id ~materialize:(materialize renderer)

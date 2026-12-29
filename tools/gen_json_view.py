@@ -10,7 +10,8 @@ constructor. Regenerate after changing lui_elements.mli:
     python3 tools/gen_json_view.py
 """
 import re
-import json
+from pathlib import Path
+from typing import NamedTuple
 
 MLI = 'src/lui_elements.mli'
 OUT = 'src/lui_json_view.ml'
@@ -49,28 +50,36 @@ EVENT_NAME = {
     'on_dismiss': 'dismiss', 'on_resize': 'resize', 'on_appear': 'appear',
 }
 
-# Element args whose event the node kind can never emit per
-# `Lui_protocol.event_supported` — the renderer wires `ev` for every
-# event arg of an "id"-carrying node, so dead pairs are dropped here to
-# keep `Lui_elements.register_*`'s unsupported-kind failure unreachable.
-# Args with no JSON-view decoder yet — skipped like signals so the file
-# stays regenerable. Adding a decoder for one of these in extra_arg (or
-# UNIVERSAL_ARG for a sty-carried universal arg) makes it reachable from
-# the view model; until then the arg is view-model-invisible, as it was
-# when this list was written.
-SKIP_ARGS = {'data_attrs'}
+# Native-only arguments and props without a JSON decoder. Unknown types
+# outside this list must fail generation instead of silently dropping props.
+SKIP_ARGS = {
+    'data_attrs', 'pointer_capture', 'refresh_completion', 'truncate',
+    'indeterminate', 'selection_anchor', 'selection_head',
+}
+SKIP_BY_ELEMENT = {
+    'drawer': {'transition', 'accessibility_label'},
+    'dialog': {'transition'},
+    'sheet': {'transition'},
+    # These are decoded by slot_style_text.
+    'text': {'font_size', 'font_weight', 'line_height', 'letter_spacing',
+             'font_family', 'font_style', 'text_decoration', 'white_space',
+             'text_overflow', 'overflow'},
+}
 SKIP_ARG_TYPES = {
     '(string * Lui_ui.theme_token_value) list',  # tokens: theme pairs
     '(string * string) list',  # data_attrs: DOM-attribute pairs
-    'Lui_ui.theme_mode',
+    'Lui_ui.theme_mode', 'Lui_virtual.owner', 'Lui_virtual.source',
+    'text_role', 'row_tag', 'list_container_tag', 'phrasing_tag',
+    'heading_tag', 'paragraph_tag', 'label_tag',
     'display', 'element_tag', 'file_picker_source',
-    'file_picker_token', 'flex_wrap', 'float * float', 'image_fit',
+    'file_picker_token', 'float * float', 'image_fit',
     'image_loading', 'input_kind', 'link_target', 'list_marker',
     'list_style', 'popover_role',
     'referrer_policy', 'scroll_anchor', 'separator_visibility',
     'swipe_action_el list', 'swipe_edge', 't',
 }
 
+# Avoid registering events the protocol cannot emit for a given kind.
 DEAD_EVENTS = {
     'tree': {
         'on_press', 'on_change', 'on_toggle', 'on_press_detail',
@@ -83,15 +92,11 @@ DEAD_EVENTS = {
     'list_item': {'on_input'},
 }
 
-# Required labeled args (~name:type) per element: emitted as a decode plus
-# the platform default (edge-inset's missing data-edge pins top on web).
-REQUIRED_ARG = {
-    'edge_inset': [('edge',
-                    '(match edge_opt (v_str props "edge")'
-                    ' with Some e -> e | None -> `top)')],
-}
-
 ENUM_DECODER = {
+    'flex_wrap': 'flex_wrap_opt',
+    'font_style': 'font_style_opt', 'white_space': 'white_space_opt',
+    'text_overflow': 'text_overflow_opt', 'overflow': 'overflow_opt',
+    'sheet_sizing': 'sheet_sizing_opt', 'toolbar_placement': 'toolbar_placement_opt',
     'cursor': 'cursor_opt', 'user_select': 'user_select_opt',
     'variant': 'variant_opt', 'control_size': 'control_size_opt',
     'cell_size': 'cell_size_opt', 'main_alignment': 'main_opt',
@@ -102,18 +107,9 @@ ENUM_DECODER = {
     'role': 'role_opt', 'alignment': 'alignment_opt',
 }
 
-SKIP = set('''mount reactive map sample get get_state attach enable
-mount_children dynamic dyn if_ keyed keyed_step keyed_timeline_item
-keyed_bottom_tab keyed_table_row keyed_table_cell keyed_radio
-keyed_swipe_action press on_input on_event
-is_press is_long_press is_double_press is_change is_input is_submit
-is_toggle is_dismiss is_appear is_resize register_press
-register_long_press register_double_press register_change
-is_navigate register_navigate register_input register_submit register_toggle register_dismiss
-appear_handler register_resize apply_universal scoped align'''.split())
 
-
-def parse_args(body):
+def parse_signature(body):
+    """Split only top-level arrows, keeping callback and variant types intact."""
     parts = []
     brackets = []
     start = index = 0
@@ -133,13 +129,26 @@ def parse_args(body):
     if brackets:
         raise ValueError('unbalanced argument type')
     parts.append(body[start:])
-    arguments = []
-    for part in parts:
-        match = re.fullmatch(r'\s*\?(\w+)\s*:\s*(.*?)\s*', part, re.S)
+    *params, result = [' '.join(part.split()) for part in parts]
+    labels, positional = [], []
+    for param in params:
+        match = re.fullmatch(r'(\??)(\w+)\s*:\s*(.+)', param)
         if match:
-            name, typ = match.groups()
-            arguments.append((name, ' '.join(typ.split())))
-    return arguments
+            optional, name, typ = match.groups()
+            labels.append((name, typ, bool(optional)))
+        else:
+            positional.append(param)
+    return labels, positional, result
+
+
+def base_name(name):
+    # Restricted variants share their public kind and argument semantics.
+    aliases = {
+        'dropdown_menu_item': 'menu_item', 'dropdown_menu_trigger': 'menu_trigger',
+        'dropdown_menu_submenu': 'submenu', 'dropdown_menu_separator': 'separator',
+        'dropdown_menu_divider': 'divider', 'list_section_item': 'list_item',
+    }
+    return aliases.get(name, re.sub(r'^(toolbar|tree)_', '', name))
 
 
 def kind_of(name):
@@ -147,41 +156,40 @@ def kind_of(name):
     return n.replace('_', '-')
 
 
-def extra_arg(name, typ, element=None):
-    """?arg application fragment, or None to skip (signals, dead events)."""
-    if element and name in DEAD_EVENTS.get(element, ()):
+def decode_arg(name, typ, element):
+    """An OCaml option expression, or None for a non-wire argument."""
+    if (name in DEAD_EVENTS.get(element, ()) or name in SKIP_BY_ELEMENT.get(element, ())
+            or name in SKIP_ARGS or typ in SKIP_ARG_TYPES or 'Signal.signal' in typ):
         return None
+    if name in UNIVERSAL_ARG:
+        return UNIVERSAL_ARG[name]
     j = name.replace('_', '-')
-    if typ == 'Slot_style.base Slot_style.t':
-        return '~style:(slot_style_base props)'
-    if typ == 'Slot_style.typography_caps Slot_style.t':
-        return '~style:(slot_style_typography props)'
-    if typ == 'Slot_style.text_caps Slot_style.t':
-        return '~style:(slot_style_text props)'
-    if typ == 'Slot_style.surface_caps Slot_style.t':
-        return '~style:(slot_style_surface props)'
+    if name == 'title' and element in ('sheet', 'accordion'):
+        j = 'text'
+    if typ == 'heading_level':
+        return '(heading_level_opt (v_int props "level"))'
+    if typ in ('split_sizing', 'split_motion'):
+        return f'({typ}_prop props)'
     if typ == 'dropdown_target':
-        return '?target:(dropdown_target_prop props)'
-    if 'Signal.signal' in typ:
-        return None
-    if name in SKIP_ARGS or typ in SKIP_ARG_TYPES:
-        return None
-    if name in SKIP_ARGS or typ in SKIP_ARG_TYPES:
-        return None
+        return '(dropdown_target_prop props)'
     if name == 'anchor_rect':
-        return '?anchor_rect:(anchor_rect_prop props)'
+        return '(anchor_rect_prop props)'
+    layout_decoder = {'Layout.columns': 'parse_columns', 'Layout.track list': 'parse_tracks',
+                      'Layout.rule list': 'parse_query'}.get(typ)
+    if layout_decoder:
+        return f'(layout_prop props "{j}" Lui_layout_spec.{layout_decoder})'
     if typ == 'string':
-        return f'?{name}:(v_str props "{j}")'
+        return f'(v_str props "{j}")'
     if typ == 'int':
-        return f'?{name}:(v_int props "{j}")'
+        return f'(v_int props "{j}")'
     if typ == 'float':
-        return f'?{name}:(v_float props "{j}")'
+        return f'(v_float props "{j}")'
     if typ == 'bool':
-        return f'?{name}:(v_bool props "{j}")'
+        return f'(v_bool props "{j}")'
     if typ == 'icon':
-        return f'?{name}:(icon_prop props "{j}")'
+        return f'(icon_prop props "{j}")'
     if typ in ENUM_DECODER:
-        return f'?{name}:({ENUM_DECODER[typ]} (v_str props "{j}"))'
+        return f'({ENUM_DECODER[typ]} (v_str props "{j}"))'
     if name.startswith('on_') and typ.endswith('-> unit)'):
         ev = EVENT_NAME.get(name)
         decoder = {
@@ -190,74 +198,124 @@ def extra_arg(name, typ, element=None):
         }.get(name, 'ev')
         if name == 'on_change' and element == 'slider':
             decoder = 'ev_value'
-        return f'?{name}:({decoder} "{ev}" emit props)' if ev else None
+        return f'({decoder} "{ev}" emit props)' if ev else None
     if typ == 'input_group_actions_el':
-        return f'?{name}:(actions_of ~emit child_nodes)'
-    raise SystemExit(f'unhandled arg type: {name} : {typ}')
+        return '(actions_of ~emit child_nodes)'
+    raise SystemExit(f'unhandled arg type: {element}.{name} : {typ}')
 
 
-def call_args(args, element=None):
-    parts = []
-    for name, typ in args:
-        if 'Signal.signal' in typ:
-            continue
-        if name in UNIVERSAL_ARG:
-            parts.append(f'?{name}:{UNIVERSAL_ARG[name]}')
-        else:
-            frag = extra_arg(name, typ, element)
-            if frag:
+def extra_arg(name, typ, element=None, optional=True):
+    """Apply the decoder using the constructor's labeled argument convention."""
+    if element == 'button' and name in ('style', 'text', 'icon', 'size', 'label'):
+        # The button overload below handles both required text and icon-only buttons.
+        return None
+    if typ == 'popover_target':
+        return '~target:(popover_target_prop props)'
+    if typ == 'Slot_style.base Slot_style.t':
+        return '~style:(slot_style_base props)'
+    if typ == 'Slot_style.typography_caps Slot_style.t':
+        return '~style:(slot_style_typography props)'
+    if typ == 'Slot_style.text_caps Slot_style.t':
+        return '~style:(slot_style_text props)'
+    if typ == 'Slot_style.surface_caps Slot_style.t':
+        return '~style:(slot_style_surface props)'
+    expr = decode_arg(name, typ, element)
+    if optional:
+        return f'?{name}:{expr}' if expr else None
+    if not expr:
+        raise ValueError(f'no required decoder for {element}.{name}: {typ}')
+    return f'~{name}:(required "{element}.{name}" {expr})'
+
+
+BUTTON = '''let make = match v_str props "text" with
+        | Some text ->
+            E.{prefix}button ~text ?text_signal:None
+              ?icon:(icon_prop props "icon") ?label:(v_str props "label")
+              ?size:(button_size_opt (v_str props "size"))
+        | None ->
+            E.{prefix}icon_button ~icon:(required "icon_button.icon" (icon_prop props "icon"))
+              ~label:(required "icon_button.label" (v_str props "label"))
+              ?size:(control_size_opt (v_str props "size")) in
+      make ~style:(slot_style_text props)'''
+
+
+def constructor(name, args, kids):
+    element = base_name(name)
+    call = (BUTTON.format(prefix=name[:-len('button')])
+            if element == 'button' else f'E.{name}')
+    layout, parts = [], []
+    for key, typ, optional in args:
+        if (element, key) == ('edge_inset', 'edge'):
+            continue  # This required label has a wire default below.
+        frag = extra_arg(key, typ, element, optional)
+        if frag:
+            if key in ('flex_basis', 'flex_layout', 'container_query', 'shrink',
+                       'flex_wrap', 'grid_template_columns', 'grid_template_rows'):
+                layout.append(frag)
+            else:
                 parts.append(frag)
-    for name, expr in REQUIRED_ARG.get(element, ()):
-        parts.append(f'~{name}:{expr}')
-    return ('\n      ' + ' '.join(parts)) if parts else ''
+    if element == 'edge_inset':
+        parts.append('~edge:(match edge_opt (v_str props "edge")'
+                     ' with Some e -> e | None -> `top)')
+    if parts:
+        layout.append(' '.join(parts))
+    return '\n      '.join([call, *layout]) + ' ' + kids
+
+
+def children(name, positional):
+    # Only component child slots can be built from JSON. Combinators such as
+    # virtual_rows take OCaml callbacks and unit, even though they return t.
+    if positional == ['nothing list']:
+        return '[]'
+    if positional == ['t list']:
+        return '(List.map (element ~emit) child_nodes)'
+    if len(positional) == 1 and re.fullmatch(r'\w+_el list', positional[0]):
+        return f'(list_{positional[0].split()[0]} ~emit child_nodes)'
+    if positional == ['t', 't'] and name in ('split', 'drawer'):
+        return '(child_at ~emit child_nodes 0) (child_at ~emit child_nodes 1)'
+    if positional == ['t'] and name in ('input_group', 'themed'):
+        return '(body_child ~emit child_nodes)'
+    if positional == ['dropdown_menu_el'] and base_name(name) == 'menu_trigger':
+        return '(single_dropdown_menu ~emit child_nodes)'
+    return None
+
+
+class Builder(NamedTuple):
+    name: str
+    kind: str
+    call: str
+    param: str
 
 
 def main():
-    mli = open(MLI).read()
-    # strip (* ... *) comments (including (** ... *) doc comments) so a doc
-    # glued onto the preceding val block can't corrupt its return tail
-    mli = re.sub(r'\(\*.*?\*\)', '', mli, flags=re.S)
-    blocks = re.findall(r'^val (\w+) :\s*(.*?)(?=\nval |\Z)', mli, re.S | re.M)
-
-    normal = []           # arms in `element`
-    restricted = []       # (name, kind, args, el_type, cat)
-    parents = {}          # constructor -> restricted child el type
-    el_to_kind = {}       # el type -> child kind string
-
+    mli = re.sub(r'\(\*.*?\*\)', '', Path(MLI).read_text(), flags=re.S)
+    blocks = re.findall(r'^val (\w+)\s*:\s*(.*?)(?=^(?:val |type |module |exception )|\Z)',
+                        mli, re.S | re.M)
+    normal, restricted = {}, {}
     for name, body in blocks:
-        if name in SKIP:
+        # Buttons select their overload from "text". Paint operations and
+        # toast close actions have no view-model representation.
+        if name in ('icon_button', 'toolbar_icon_button', 'paint', 'toast_content'):
             continue
-        args = parse_args(body)
-        # tail after the last ?arg = the children/return shape
-        ms = list(re.finditer(r'\?\w+\s*:\s*', body))
-        tail = body[ms[-1].end():] if ms else body
-        # drop the last arg's type (paren types may contain inner arrows)
-        tail = re.sub(r'^\s*(\([^)]*\)|[\w\.\[\] ]+?)\s*->\s*', '', tail,
-                      count=1)
-        ret = ' '.join(tail.split())
-        kind = kind_of(name)
+        args, positional, result = parse_signature(body)
+        # The polymorphic decorator preserves the type of its body child.
+        if name == 'themed' and positional == [result] and result == "'kind el":
+            positional, result = ['t'], 't'
+        kids = children(name, positional)
+        if kids is None:
+            continue
+        kind = kind_of(base_name(name))
+        if name == 'dropdown_menu':
+            normal[kind] = 'E.dropdown_menu_view (build_dropdown_menu ~emit props child_nodes)'
+            result = 'dropdown_menu_el'
+        if result == 't' or re.fullmatch(r'\[<\s*`general(?:\s*\|\s*`\w+)*\s*\] el', result):
+            normal[kind] = constructor(name, args, kids)
+        elif re.fullmatch(r'\w+_el', result):
+            param = '_child_nodes' if kids == '[]' else 'child_nodes'
+            builder = Builder(name, kind, constructor(name, args, kids), param)
+            restricted.setdefault(result, []).append(builder)
 
-        ret_children, _, ret_target = ret.rpartition(' -> ')
-        if ret_target != 't':
-            # constructor returns a restricted *_el type — needs its own
-            # builder, only constructible inside its parent
-            if ret_children.endswith('_el list'):
-                cat = ('restricted_children', ret_children.split()[0])
-            elif ret_children == 'nothing list':
-                cat = ('leaf', None)
-            else:
-                cat = ('container', None)
-            restricted.append((name, kind, args, ret_target, cat))
-            el_to_kind[ret_target] = kind
-        elif ret_children.endswith('_el list'):
-            parents[name] = ret_children.split()[0]
-            normal.append((name, kind, args, ret))
-        else:
-            normal.append((name, kind, args, ret))
-
-    out = [HEADER, CORE, STYLE]
-
-    out.append('(* ---------- element dispatch ---------- *)\n\n')
+    out = [HEADER, CORE, STYLE, RESPONSIVE]
     out.append(
         'let rec element ~emit (node : value) : E.t =\n'
         '  match node with\n'
@@ -268,18 +326,28 @@ def main():
         '      | Some (Arr l) -> l\n'
         '      | _ -> []\n'
         '    in\n'
-
         '    let s = sty_of props in\n'
-        '    match kind_of_node fields with\n')
+        '    let span = match v_int props "grid-column-span", v_int props "grid-row-span" with\n'
+        '      | None, None -> Fun.id\n'
+        '      | columns, rows -> E.grid_span ?columns ?rows in\n'
+        '    responsive_props props @@ span (match kind_of_node fields with\n')
 
-    for name, kind, args, ret in normal:
-        kids = kids_expr(name, ret, parents)
-        out.append(f'    | "{kind}" ->\n      E.{name}{call_args(args, name)} {kids}\n')
-    for name, kind, _, el_type, _ in restricted:
-        out.append(
-            f'    | "{kind}" ->\n'
-            f'      placeholder "{kind} only inside its parent container"\n')
-    out.append('''    | other -> placeholder ("unsupported component: " ^ other))
+    for kind, call in normal.items():
+        out.append(f'    | "{kind}" ->\n      {call}\n')
+    # Dedicated child kinds have no top-level equivalent. Shared kinds
+    # (e.g. "button" inside a toolbar) dispatch according to their parent.
+    dedicated, shared = {}, {}
+    for result, variants in restricted.items():
+        if len(variants) == 1 and variants[0].kind not in normal:
+            dedicated[result] = variants
+        else:
+            shared[result] = variants
+        for builder in variants:
+            kind = builder.kind
+            if kind not in normal:
+                out.append(f'    | "{kind}" ->\n'
+                           f'      placeholder "{kind} only inside its parent container"\n')
+    out.append('''    | other -> placeholder ("unsupported component: " ^ other)))
   | _ -> placeholder "view-model node must be an object"
 
 (* first/second child for split & drawer (t -> t -> t) *)
@@ -319,16 +387,15 @@ and actions_of ~emit nodes : E.input_group_actions_el option =
 
 ''')
 
-    # typed child-list builders for restricted parents
-    for el_type, kind in el_to_kind.items():
-        ctor = next(n for n, k, _, t, _ in restricted if t == el_type)
+    for el_type, variants in dedicated.items():
+        child = variants[0]
         out.append(f'''and list_{el_type} ~emit (nodes : value list) : E.{el_type} list =
   List.filter_map
     (fun c ->
        match c with
-       | Obj f when kind_of_node f = "{kind}" ->
+       | Obj f when kind_of_node f = "{child.kind}" ->
          Some
-           (build_{ctor} ~emit (props_of f)
+           (build_{child.name} ~emit (props_of f)
               (match List.assoc_opt "children" f with
                | Some (Arr l) -> l
                | _ -> []))
@@ -337,37 +404,31 @@ and actions_of ~emit nodes : E.input_group_actions_el option =
 
 ''')
 
-    # restricted builders
-    for name, kind, args, el_type, cat in restricted:
-        tag, sub = cat
-        if tag == 'restricted_children':
-            kids = f'(list_{sub} ~emit child_nodes)'
-        elif tag == 'container':
-            kids = '(List.map (element ~emit) child_nodes)'
-        else:
-            kids = '[]'
-        param = 'child_nodes' if tag != 'leaf' else '_child_nodes'
-        out.append(f'''and build_{name} ~emit props {param} : E.{el_type} =
-  let s = sty_of props in
-  E.{name}{call_args(args, name)} {kids}
-''')
+    for result, variants in [*dedicated.items(), *shared.items()]:
+        for name, _, call, param in variants:
+            out.append(f'and build_{name} ~emit props {param} : E.{result} =\n'
+                       '  let s = sty_of props in\n')
+            out.append('  responsive_props props @@\n')
+            out.append(f'  {call}\n' if result in dedicated else f'{call}\n\n')
+
+    for result, variants in shared.items():
+        if result == 'dropdown_menu_el':
+            continue  # A trigger takes one menu, never a list.
+        out.append(f"""and list_{result} ~emit nodes : E.{result} list =
+  List.filter_map (function
+    | Obj fields ->
+      let props = props_of fields in
+      let child_nodes = match get fields "children" with Some (Arr nodes) -> nodes | _ -> [] in
+      (match kind_of_node fields with
+""")
+        for child in variants:
+            out.append(f'      | "{child.kind}" -> Some (build_{child.name} ~emit props child_nodes)\n')
+        out.append('      | _ -> None)\n    | _ -> None) nodes\n\n')
 
     out.append(TRAILER)
-    open(OUT, 'w').write(''.join(out))
+    Path(OUT).write_text(''.join(out))
     print(f'wrote {OUT}: {len(normal)} top-level kinds, '
-          f'{len(restricted)} restricted kinds')
-
-
-def kids_expr(name, ret, parents):
-    if name in parents:
-        return f'(list_{parents[name]} ~emit child_nodes)'
-    if ret == 't -> t -> t':
-        return '(child_at ~emit child_nodes 0) (child_at ~emit child_nodes 1)'
-    if ret == 't -> t':
-        return '(body_child ~emit child_nodes)'
-    if 'nothing list' in ret:
-        return '[]'
-    return '(List.map (element ~emit) child_nodes)'
+          f'{sum(map(len, restricted.values()))} restricted kinds')
 
 
 HEADER = '''(* GENERATED by tools/gen_json_view.py — regenerate, don't edit.
@@ -435,17 +496,26 @@ let unknown_enum property value =
        property value);
   None
 
-let cursor_opt = function
-  | Some "default" -> Some `default
-  | Some "pointer" -> Some `pointer
-  | Some "text" -> Some `text
+let layout_prop props name parse =
+  match v_str props name with
   | None -> None
+  | Some value ->
+    match parse value with
+    | Some _ as spec -> spec
+    | None -> unknown_enum name value
+
+let flex_wrap_opt = function
+  | Some "wrap" -> Some `wrap | Some "nowrap" -> Some `nowrap
+  | None -> None
+  | Some value -> unknown_enum "flex-wrap" value
+
+let cursor_opt = function
+  | Some "default" -> Some `default | Some "pointer" -> Some `pointer
+  | Some "text" -> Some `text | None -> None
   | Some value -> unknown_enum "cursor" value
 
 let user_select_opt = function
-  | Some "none" -> Some `none
-  | Some "text" -> Some `text
-  | None -> None
+  | Some "none" -> Some `none | Some "text" -> Some `text | None -> None
   | Some value -> unknown_enum "user-select" value
 
 let variant_opt = function
@@ -457,6 +527,13 @@ let variant_opt = function
   | Some "default" -> Some `default
   | None -> None
   | Some value -> unknown_enum "variant" value
+
+let button_size_opt = function
+  | Some "sm" -> Some `sm
+  | Some "lg" -> Some `lg
+  | Some "default" -> Some `default
+  | None -> None
+  | Some value -> unknown_enum "size" value
 
 let control_size_opt = function
   | Some "sm" -> Some `sm
@@ -568,34 +645,6 @@ let alignment_opt = function
   | Some "bottom-trailing" -> Some `bottom_trailing
   | None -> None
   | Some value -> unknown_enum "alignment" value
-
-let font_style_opt = function
-  | Some "normal" -> Some `normal
-  | Some "italic" -> Some `italic
-  | Some "oblique" -> Some `oblique
-  | None -> None
-  | Some value -> unknown_enum "font-style" value
-
-let white_space_opt = function
-  | Some "normal" -> Some `normal
-  | Some "nowrap" -> Some `nowrap
-  | Some "pre-wrap" -> Some `pre_wrap
-  | Some "pre-line" -> Some `pre_line
-  | None -> None
-  | Some value -> unknown_enum "white-space" value
-
-let text_overflow_opt = function
-  | Some "clip" -> Some `clip
-  | Some "ellipsis" -> Some `ellipsis
-  | None -> None
-  | Some value -> unknown_enum "text-overflow" value
-
-let overflow_opt = function
-  | Some "visible" -> Some `visible
-  | Some "hidden" -> Some `hidden
-  | Some "auto" -> Some `auto
-  | None -> None
-  | Some value -> unknown_enum "overflow" value
 
 (* schema icon names; unknown -> `app (host-registered icon) *)
 let icon_of_string = function
@@ -753,11 +802,149 @@ let ev_navigate name emit props =
     | E.Key { key; shift } -> [ ("key", Str key); ("shift", Bool shift) ])
     name emit props
 
+let font_style_opt = function
+  | Some "normal" -> Some `normal
+  | Some "italic" -> Some `italic
+  | Some "oblique" -> Some `oblique
+  | None -> None
+  | Some value -> unknown_enum "font-style" value
+
+let white_space_opt = function
+  | Some "normal" -> Some `normal
+  | Some "nowrap" -> Some `nowrap
+  | Some "pre-wrap" -> Some `pre_wrap
+  | Some "pre-line" -> Some `pre_line
+  | None -> None
+  | Some value -> unknown_enum "white-space" value
+
+let text_overflow_opt = function
+  | Some "clip" -> Some `clip
+  | Some "ellipsis" -> Some `ellipsis
+  | None -> None
+  | Some value -> unknown_enum "text-overflow" value
+
+let overflow_opt = function
+  | Some "visible" -> Some `visible
+  | Some "hidden" -> Some `hidden
+  | Some "auto" -> Some `auto
+  | None -> None
+  | Some value -> unknown_enum "overflow" value
+
+let sheet_sizing_opt = function
+  | Some "form" -> Some `form
+  | Some "fitted" -> Some `fitted
+  | Some "page" -> Some `page
+  | None -> None
+  | Some value -> unknown_enum "sizing" value
+
+let toolbar_placement_opt = function
+  | Some "automatic" -> Some `automatic
+  | Some "bottom" -> Some `bottom
+  | Some "navigation" -> Some `navigation
+  | Some "principal" -> Some `principal
+  | Some "primary-action" -> Some `primary_action
+  | Some "secondary-action" -> Some `secondary_action
+  | Some "status" -> Some `status
+  | Some "confirmation-action" -> Some `confirmation_action
+  | Some "cancellation-action" -> Some `cancellation_action
+  | Some "destructive-action" -> Some `destructive_action
+  | Some "top-bar-leading" -> Some `top_bar_leading
+  | Some "top-bar-trailing" -> Some `top_bar_trailing
+  | None -> None
+  | Some value -> unknown_enum "placement" value
+
+let heading_level_opt = function
+  | Some 1 -> Some `h1 | Some 2 -> Some `h2 | Some 3 -> Some `h3
+  | Some 4 -> Some `h4 | Some 5 -> Some `h5 | Some 6 -> Some `h6
+  | None -> None
+  | Some value -> unknown_enum "level" (string_of_int value)
+
+let popover_target_prop props =
+  let target = v_str props "anchor-target" in
+  let has_rect = get props "anchor-rect" <> None in
+  let x = v_float props "x" and y = v_float props "y" in
+  match anchor_opt (v_str props "anchor") with
+  | Some side ->
+      if x <> None || y <> None then diagnostic "anchor wins over point positioning";
+      let source = match target with
+        | Some name ->
+            if has_rect then diagnostic "anchor-target wins over anchor-rect";
+            E.Target name
+        | None ->
+            match anchor_rect_prop props with
+            | None -> E.Parent
+            | Some (x, y, width, height) -> E.Rect {x; y; width; height} in
+      E.Anchor {side; source;
+        align = Option.value (anchor_align_opt (v_str props "anchor-alignment")) ~default:`start;
+        offset = Option.value (v_float props "anchor-offset") ~default:0.;
+        align_offset = Option.value (v_float props "anchor-alignment-offset") ~default:0.}
+  | None ->
+      if target <> None || has_rect then diagnostic "ignoring anchor source without an anchor side";
+      match x, y with
+      | Some x, Some y -> E.At (x, y)
+      | None, None -> E.Cover
+      | _ -> diagnostic "incomplete point positioning falls back to Cover"; E.Cover
+
+let dropdown_target_prop props =
+  let x = v_float props "x" and y = v_float props "y" in
+  match anchor_opt (v_str props "anchor") with
+  | Some side ->
+      if x <> None || y <> None then diagnostic "anchor wins over point positioning";
+      Some (E.Menu_anchor {
+        side;
+        align = Option.value (anchor_align_opt (v_str props "anchor-alignment")) ~default:`start;
+        offset = Option.value (v_float props "anchor-offset") ~default:0. })
+  | None ->
+      match x, y with
+      | Some x, Some y -> Some (E.Menu_at (x, y))
+      | None, None -> None
+      | _ -> diagnostic "incomplete point positioning falls back to Menu_default"; None
+
+let split_sizing_prop props =
+  match v_float props "first-width", v_float props "value" with
+  | Some width, value ->
+      if value <> None then diagnostic "first-width wins over fractional split value";
+      Some (E.First_width width)
+  | None, Some value -> Some (E.Fraction value)
+  | None, None -> None
+
+let split_motion_prop props =
+  match v_int props "resize-duration", resize_easing_opt (v_str props "resize-easing"),
+    v_float props "resize-origin" with
+  | None, None, None -> None
+  | duration, easing, origin -> Some E.{
+      duration_ms = Option.value duration ~default:0;
+      easing = Option.value easing ~default:`standard; origin }
+
 (* visible fallback for bad kinds — never blank *)
 let placeholder msg = E.text ~value:("(" ^ msg ^ ")") []
+let required name = function
+  | Some value -> value
+  | None -> invalid_arg ("Lui_json_view: missing " ^ name)
+(* ---------- element dispatch ---------- *)
+
 '''
 
-TRAILER = '''(* ---------- public API ---------- *)
+TRAILER = '''and list_context_menu_item_el ~emit nodes : E.context_menu_item_el list =
+  List.filter_map (function
+    | Obj fields when kind_of_node fields = "menu-item" ->
+      let props = props_of fields in
+      Some (E.context_menu_item ?text:(v_str props "text") ?icon:(icon_prop props "icon")
+        ?foreground:(v_str props "foreground") ?variant:(variant_opt (v_str props "variant"))
+        ?selected:(v_bool props "selected") ?checked:(v_bool props "checked")
+        ?disabled:(v_bool props "disabled") ?accessibility_identifier:(v_str props "accessibility-identifier")
+        ~on_press:(required "context-menu-item.on_press" (ev "press" emit props)) ())
+    | Obj fields when List.mem (kind_of_node fields) ["divider"; "separator"] ->
+      Some (E.context_menu_separator ())
+    | _ -> None) nodes
+
+and single_dropdown_menu ~emit = function
+  | [Obj fields] when kind_of_node fields = "dropdown-menu" ->
+    build_dropdown_menu ~emit (props_of fields)
+      (match get fields "children" with Some (Arr nodes) -> nodes | _ -> [])
+  | _ -> invalid_arg "menu-trigger requires one dropdown-menu child"
+
+(* ---------- public API ---------- *)
 
 let render ~(on_event : event_sink) (node : value) : E.t =
   element ~emit:on_event node
@@ -808,6 +995,85 @@ let slot_style_surface props : E.Slot_style.surface_caps E.Slot_style.t =
     (E.Slot_style.collision
        ?collision_padding:(v_float props "collision-padding")
        ())
+
+'''
+
+RESPONSIVE = r'''let responsive_error key =
+  invalid_arg ("Lui_json_view: invalid responsive field " ^ key)
+
+let responsive_int key = function
+  | Num x when Float.is_finite x && Float.is_integer x && abs_float x <= 1_000_000. ->
+      int_of_float x
+  | _ -> responsive_error key
+
+let responsive_change (key, value) =
+  let open E.Responsive in
+  let int () = responsive_int key value in
+  let parse decoder s =
+    match decoder s with Some v -> v | None -> responsive_error key in
+  match key, value with
+  | "direction", Str "row" -> Direction `row
+  | "direction", Str "column" -> Direction `column
+  | "columns", _ -> Columns (int ())
+  | "grid-template-columns", Str s -> Template (parse E.Layout.parse_columns s)
+  | "grid-template-rows", Str s -> Rows (parse E.Layout.parse_tracks s)
+  | "gap", _ -> Gap (int ())
+  | "padding", _ -> Padding (int ())
+  | "main", Str s -> Main (parse main_opt (Some s))
+  | "cross", Str s -> Cross (parse cross_opt (Some s))
+  | "flex-wrap", Str "wrap" -> Wrap true
+  | "flex-wrap", Str "nowrap" -> Wrap false
+  | "show", Bool visible -> Show visible
+  | "width", _ -> Width (int ())
+  | "height", _ -> Height (int ())
+  | "flex-basis", _ -> Basis (int ())
+  | "grid-column-span", _ -> Column_span (int ())
+  | "grid-row-span", _ -> Row_span (int ())
+  | "order", _ -> Order (int ())
+  | "font-size", Str s -> Font_size s
+  | "line-height", Str s -> Line_height s
+  | "foreground", Str s -> Foreground s
+  | "background", Str s -> Background s
+  | "border-color", Str s -> Border_color s
+  | "border-width", _ -> Border_width (int ())
+  | "corner-radius", _ -> Radius (int ())
+  | "shadow", Str s -> Shadow s
+  | _ -> responsive_error key
+
+let responsive_rule = function
+  | Obj fields ->
+      let int key = Option.map (responsive_int key) (get fields key) in
+      let ratio key = match get fields key with
+        | Some (Num n) -> Some n | None -> None | _ -> responsive_error key in
+      List.iter (function
+        | ("min-width" | "max-width" | "min-height" | "max-height"
+          | "min-ratio" | "max-ratio" | "set"), _ | "container", Str _ -> ()
+        | key, _ -> responsive_error key) fields;
+      let changes = match get fields "set" with
+        | Some (Obj changes) -> List.map responsive_change changes
+        | _ -> responsive_error "set" in
+      E.Responsive.at ?container:(v_str fields "container")
+        ?min_width:(int "min-width") ?max_width:(int "max-width")
+        ?min_height:(int "min-height") ?max_height:(int "max-height")
+        ?min_ratio:(ratio "min-ratio") ?max_ratio:(ratio "max-ratio") changes
+  | _ -> responsive_error "rule"
+
+let responsive_props props child =
+  let child = match get props "theme-mode" with
+    | None -> child
+    | Some (Str "dark") -> E.themed ~mode:`dark child
+    | Some (Str "light") -> E.themed ~mode:`light child
+    | Some (Str "system") -> E.themed ~mode:`system child
+    | _ -> responsive_error "theme-mode" in
+  let child = match get props "container-name" with
+    | None -> child
+    | Some (Str name) -> E.container ~name child
+    | _ -> responsive_error "container-name" in
+  match get props "responsive" with
+  | None | Some (Arr []) -> child
+  | Some (Arr rules) when List.length rules <= 1024 ->
+      E.responsive (List.map responsive_rule rules) child
+  | _ -> responsive_error "responsive"
 
 '''
 

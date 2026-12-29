@@ -210,7 +210,8 @@ export function typedViewSchema(schema, signature, implementation, {extension = 
     });
   }
   function domain(type) {
-    const primitives = {string: 'ViewString', bool: 'ViewBool', int: 'ViewInt', float: 'ViewFloat',
+    const primitives = {'Layout.columns': 'ViewString', 'Layout.track list': 'ViewString',
+      'Layout.rule list': 'ViewString', string: 'ViewString', bool: 'ViewBool', int: 'ViewInt', float: 'ViewFloat',
       'file_picker_token': 'ViewToken', '(string * string) list': 'ViewAttributes',
       'paint_operation list': 'ViewPaintOps',
       '(float * float * float * float)': '(ViewFloatTuple 4)'};
@@ -383,6 +384,11 @@ export function typedViewSchema(schema, signature, implementation, {extension = 
         ['spring-response', 'ViewFloat'], ['spring-damping', 'ViewFloat'],
       ]) {
         props.set(properties.get(name), {value, required: false});
+      }
+      for (const span of ['grid-column-span', 'grid-row-span']) {
+        if (admission?.kinds[wire]?.includes(span)) {
+          props.set(properties.get(span), {value: 'ViewInt', required: false});
+        }
       }
       props.set(properties.get('alignment'), {value: domain(alignment[0]), required: false});
     }

@@ -319,6 +319,17 @@ JNIEXPORT jint JNICALL LUI_JNI_NAME(nativeSliderChanged)(JNIEnv *env,
 }
 
 
+JNIEXPORT jint JNICALL LUI_JNI_NAME(nativeEnvironmentChanged)(
+    JNIEnv *env, jclass clazz, jlong node, jdouble width, jboolean dark) {
+  (void)env;
+  (void)clazz;
+  caml_leave_blocking_section();
+  int32_t accepted = lui_dispatch_environment("lui_kotlin_environment_changed",
+                                                node, width, dark, dispatch_patch_to_jvm);
+  caml_enter_blocking_section();
+  return accepted;
+}
+
 JNIEXPORT jint JNICALL LUI_JNI_NAME(nativeFrameChanged)(
     JNIEnv *env, jclass clazz, jlong node, jdouble x, jdouble y,
     jdouble width, jdouble height) {

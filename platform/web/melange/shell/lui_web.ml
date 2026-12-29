@@ -64,9 +64,11 @@ let create_with_extensions ?(resolve_app_icon = fun _ -> None) host app_icons re
     web_appear_pending = Hashtbl.create 4;
     web_appear_seen = Hashtbl.create 4;
     web_appear_timer = ref None;
+    web_environment_observers = Hashtbl.create 1;
     web_frame_observers = Hashtbl.create 8;
     web_frame_last = Hashtbl.create 8;
     web_frame_timer = ref None;
+    web_layout_cleanups = Hashtbl.create 4;
     web_extension_registry = registry;
     web_extension_adapters }
   in

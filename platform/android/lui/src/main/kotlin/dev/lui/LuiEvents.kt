@@ -17,6 +17,7 @@ sealed class LuiEvent {
     abstract val node: Long
 
     data class Appear(override val node: Long) : LuiEvent()
+    data class EnvironmentChanged(override val node: Long, val width: Double, val dark: Boolean) : LuiEvent()
     data class FrameChanged(
         override val node: Long,
         val x: Double,

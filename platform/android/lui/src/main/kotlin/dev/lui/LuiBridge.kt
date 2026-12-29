@@ -272,6 +272,10 @@ object LuiBridge {
 
     fun appear(node: Long) = dispatch { nativeAppear(node) }
 
+    fun environmentChanged(node: Long, width: Double, dark: Boolean) = dispatch {
+        nativeEnvironmentChanged(node, width, dark)
+    }
+
     fun frameChanged(node: Long, x: Double, y: Double, width: Double, height: Double) = dispatch {
         nativeFrameChanged(node, x, y, width, height)
     }
@@ -432,6 +436,8 @@ object LuiBridge {
 
     private external fun nativeAppear(node: Long): Int
 
+    private external fun nativeEnvironmentChanged(node: Long, width: Double, dark: Boolean): Int
+
     private external fun nativeFrameChanged(
         node: Long,
         x: Double,
@@ -555,6 +561,7 @@ fun LuiEvent.dispatchToBridge() {
         is LuiEvent.Dismiss -> bridge.dismiss(node)
         is LuiEvent.DoublePress -> bridge.doublePress(node)
         is LuiEvent.Appear -> bridge.appear(node)
+        is LuiEvent.EnvironmentChanged -> bridge.environmentChanged(node, width, dark)
         is LuiEvent.FrameChanged -> bridge.frameChanged(node, x, y, width, height)
         is LuiEvent.Picked -> bridge.picked(node, payload)
         is LuiEvent.PressDetail -> bridge.pressDetail(node, detail)
