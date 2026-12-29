@@ -90,6 +90,12 @@ let test_justify_space_evenly () =
   check_rect "c1" (r 45. 0. 10. 10.) c1;
   check_rect "c2" (r 72.5 0. 10. 10.) c2
 
+let test_unbounded_basis () =
+  let child = leaf ~style:{ default_style with height = Pt 10.; flex_basis = Pt 64. } () in
+  let root = box ~style:{ default_style with flex_direction = Column } [child] in
+  run ~h:nan root;
+  check_rect "point basis without a height limit" (r 0. 0. 100. 64.) child
+
 let test_flex_grow () =
   let c0 = leaf ~style:{ default_style with flex_grow = 1. } () in
   let c1 = leaf ~style:{ default_style with flex_grow = 1. } () in
@@ -839,6 +845,61 @@ let test_vertical_fitting_after_taller_offer () =
   run ~h:100. root;
   Alcotest.(check bool) "now fits" false (fit_child_hidden preferred)
 
+let test_iterative_shrink_freeze () =
+  let c0 =
+    leaf ~style:{ default_style with width = Pt 80.; height = Pt 10.;
+                  min_width = Pt 50. } ()
+  in
+  let c1 =
+    leaf ~style:{ default_style with width = Pt 80.; height = Pt 10.;
+                  min_width = Pt 30. } ()
+  in
+  let root = box ~style:{ default_style with flex_direction = Row } [c0; c1] in
+  run root ~w:70.;
+  check_rect "first frozen minimum" (r 0. 0. 50. 10.) c0;
+  check_rect "second frozen after redistribution" (r 50. 0. 30. 10.) c1
+
+let test_container_query_direction () =
+  let child_style = { default_style with width = Pt 10.; height = Pt 10. } in
+  let c0 = leaf ~style:child_style () and c1 = leaf ~style:child_style () in
+  let root = box ~style:{ default_style with flex_direction = Row } [c0; c1] in
+  set_container_query root
+    (Some [{ query_min_width = 50.; query_min_height = 0.; query_target = Query_column }]);
+  run root ~w:40.;
+  check_rect "small host row first" (r 0. 0. 10. 10.) c0;
+  check_rect "small host row second" (r 10. 0. 10. 10.) c1;
+  run root ~w:60.;
+  check_rect "large host column first" (r 0. 0. 10. 10.) c0;
+  check_rect "large host column second" (r 0. 10. 10. 10.) c1
+
+let test_adaptive_grid_threshold_and_host_resize () =
+  let child_style = { default_style with height = Pt 10. } in
+  let children = List.init 5 (fun _ -> leaf ~style:child_style ()) in
+  let root = box ~style:{ default_style with column_gap = Pt 10. } children in
+  set_grid_config root
+    (Some { template_columns = Some (Grid_adaptive 100.);
+            template_rows = None; legacy_columns = None });
+  run root ~w:430. ~h:100.;
+  check_rect "four columns width" (r 0. 0. 100. 10.) (List.nth children 0);
+  check_rect "four columns fourth" (r 330. 0. 100. 10.) (List.nth children 3);
+  check_rect "four columns wrap" (r 0. 10. 100. 10.) (List.nth children 4);
+  run root ~w:429. ~h:100.;
+  let track = 429. -. 20. in
+  let track = track /. 3. in
+  check_rect "three columns width" (r 0. 0. track 10.) (List.nth children 0);
+  check_rect "three columns wrap" (r 0. 10. track 10.) (List.nth children 3)
+
+let test_grid_rtl_order () =
+  let child_style = { default_style with height = Pt 10. } in
+  let c0 = leaf ~style:child_style () and c1 = leaf ~style:child_style () in
+  let root = box [c0; c1] in
+  set_grid_config root
+    (Some { template_columns = Some (Grid_tracks [Grid_fr 1.; Grid_fr 1.]);
+            template_rows = None; legacy_columns = None });
+  run root ~w:200. ~h:100. ~direction:Rtl;
+  check_rect "first cell visually trailing" (r 100. 0. 100. 10.) c0;
+  check_rect "second cell visually leading" (r 0. 0. 100. 10.) c1
+
 let () =
   Alcotest.run "lui_flex"
     [ "fitting",
@@ -854,7 +915,12 @@ let () =
         Alcotest.test_case "grow_to_minimum" `Quick test_grow_to_minimum;
         Alcotest.test_case "bounded_flex_constraints" `Quick test_bounded_flex_constraints;
         Alcotest.test_case "flex_shrink" `Quick test_flex_shrink;
-        Alcotest.test_case "min_max" `Quick test_min_max ];
+        Alcotest.test_case "min_max" `Quick test_min_max;
+        Alcotest.test_case "iterative_shrink_freeze" `Quick test_iterative_shrink_freeze;
+        Alcotest.test_case "container_query_direction" `Quick test_container_query_direction ];
+      "responsive_grid",
+      [ Alcotest.test_case "adaptive threshold and resize" `Quick test_adaptive_grid_threshold_and_host_resize;
+        Alcotest.test_case "rtl order" `Quick test_grid_rtl_order ];
       "wrap",
       [ Alcotest.test_case "wrap" `Quick test_wrap;
         Alcotest.test_case "wrap_gap" `Quick test_wrap_gap;
@@ -874,6 +940,7 @@ let () =
         Alcotest.test_case "percent_inner" `Quick test_percent_against_inner;
         Alcotest.test_case "percent_margin" `Quick test_percent_margin;
         Alcotest.test_case "auto_container" `Quick test_auto_container;
+        Alcotest.test_case "unbounded point basis" `Quick test_unbounded_basis;
         Alcotest.test_case "percent_basis" `Quick test_percent_flex_basis;
         Alcotest.test_case "auto_margin_main" `Quick test_auto_margin_main;
         Alcotest.test_case "auto_margin_split" `Quick test_auto_margin_split ];

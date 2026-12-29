@@ -194,6 +194,21 @@ public struct LUISwiftUIRoot: View {
                 maxHeight: .infinity,
                 alignment: .topLeading
             )
+            .background {
+                if backend.model(id: rootID)?.property(.environmentEnabled)?.boolValue == true {
+                    GeometryReader { geometry in
+                        Color.clear.onChange(of: HostAppearance(width: geometry.size.width, scheme: colorScheme),
+                                             initial: true) { _, value in
+                            backend.reportEnvironment(node: rootID, width: value.width, dark: value.scheme == .dark)
+                        }
+                    }
+                }
+            }
+    }
+
+    private struct HostAppearance: Equatable {
+        let width: CGFloat
+        let scheme: ColorScheme
     }
 
     private var rootContent: some View {
@@ -7477,94 +7492,79 @@ enum LUIRowLayoutPolicy {
     }
 }
 
+private struct LUIResponsiveContainer: View {
+    let model: LUINodeModel
+    let backend: LUIAppleBackend
+    let children: [Int]
+
+    var body: some View {
+        LUIFlowContainerView(model: model, backend: backend, layout: LUIContainerLayout(model)) { order in
+            ForEach(children, id: \.self) { id in
+                LUIAnyNodeView(nodeID: id, backend: backend)
+                    .equatable()
+                    .environment(\.luiAllocatedItem, id)
+                    .layoutValue(key: LUIItemSizingKey.self, value: model.childData.layout[id]?.derived.item ?? .init())
+                    .zIndex(order[id] ?? 0)
+            }
+        }
+    }
+}
+
 private struct LUIRowView: View {
     let model: LUINodeModel
     let backend: LUIAppleBackend
-    @Environment(\.layoutDirection) private var layoutDirection
 
     private var flowChildren: [Int] {
         model.flowChildren.filter { model.childData.layout[$0]?.derived.absoluteInsets == nil }
     }
 
     var body: some View {
-        // Cross-axis stretch makes children accept any offered height, which
-        // also makes the row greedy in a VStack. Keep it at its ideal height
-        // unless the wire explicitly sizes it.
-        if cross != "stretch" || model.derived.grow > 0
-            || model.surfaceHeight != nil || model.surfaceMinHeight != nil {
-            rowContent
-        } else {
-            rowContent
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private var rowContent: some View {
-        if model.property(.flexWrap)?.stringValue == "wrap" {
-            LUIFlowContainerView(model: model, backend: backend, layout: LUIWrappingRowLayout(
-                gap: gap, main: model.property(.main)?.stringValue ?? "start",
-                cross: cross, rightToLeft: layoutDirection == .rightToLeft
-            )) { paintOrder in
-                ForEach(flowChildren, id: \.self) { childID in
-                    let child = model.childData.layout[childID]
-                    LUIAnyNodeView(nodeID: childID, backend: backend)
-                        .equatable()
-                        .frame(
-                            maxWidth: (child?.grow ?? 0) > 0 ? .infinity : nil,
-                            maxHeight: cross == "stretch" ? .infinity : nil
-                        )
-                        .layoutValue(
-                            key: LUIWrappingRowTraits.self,
-                            value: .init(grow: CGFloat(child?.grow ?? 0), spacer: child?.kind == .spacer)
-                        )
-                        .zIndex(paintOrder[childID] ?? 0)
-                }
-            }
-        } else {
-            nonWrappingRowContent
-        }
-    }
-
-    private var nonWrappingRowContent: some View {
+        // Keep one child hierarchy when a query changes the layout policy.
+        let responsive = LUIContainerLayout.active(model)
+        let layout = responsive ? AnyLayout(LUIContainerLayout(model))
+            : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
         let childIDs = flowChildren
-        return LUIFlowContainerView(model: model, backend: backend,
-            layout: HStackLayout(alignment: alignment, spacing: spacing)) { paintOrder in
-            if (model.property(.main)?.stringValue == "center" ||
+        let fixHeight = !responsive && cross == "stretch" && model.derived.grow <= 0
+            && model.surfaceHeight == nil && model.surfaceMinHeight == nil
+        LUIFlowContainerView(model: model, backend: backend, layout: layout) { paintOrder in
+            if !responsive && (model.property(.main)?.stringValue == "center" ||
                 model.property(.main)?.stringValue == "end") && !hasGrowingChild {
                 Spacer(minLength: 0)
             }
             ForEach(Array(childIDs.enumerated()), id: \.element) { index, childID in
                 let child = model.childData.layout[childID]
-                if child?.kind == .spacer {
+                if !responsive && child?.kind == .spacer {
                     Spacer(minLength: 0)
                 } else {
                     LUIAnyNodeView(nodeID: childID, backend: backend)
                         .equatable()
                         .frame(
-                            maxWidth: (child?.grow ?? 0) > 0
+                            maxWidth: !responsive && (child?.grow ?? 0) > 0
                                 ? .infinity : nil,
-                            maxHeight: cross == "stretch" ? .infinity : nil
+                            maxHeight: !responsive && cross == "stretch" ? .infinity : nil
                         )
-                        .layoutPriority(LUIRowLayoutPolicy.childLayoutPriority(
+                        .environment(\.luiAllocatedItem, responsive ? childID : nil)
+                        .layoutValue(key: LUIItemSizingKey.self, value: child?.derived.item ?? .init())
+                        .layoutPriority(responsive ? 0 : LUIRowLayoutPolicy.childLayoutPriority(
                             kind: child?.kind,
                             grow: child?.grow,
                             styleClass: child?.styleClass
                         ))
                         .zIndex(paintOrder[childID] ?? 0)
                 }
-                if model.property(.main)?.stringValue == "space_between" &&
+                if !responsive && model.property(.main)?.stringValue == "space_between" &&
                     index < childIDs.count - 1 {
                     Spacer(minLength: gap)
                 }
             }
-            if LUIRowLayoutPolicy.showsTrailingSpacer(
+            if !responsive && LUIRowLayoutPolicy.showsTrailingSpacer(
                 main: model.property(.main)?.stringValue,
                 hasGrowingChild: hasGrowingChild
             ) {
                 Spacer(minLength: 0)
             }
         }
+        .fixedSize(horizontal: false, vertical: fixHeight)
     }
 
     private var hasGrowingChild: Bool {
@@ -7618,24 +7618,24 @@ private struct LUIColumnView: View {
     }
 
     var body: some View {
-        LUIFlowContainerView(model: model, backend: backend,
-            layout: VStackLayout(alignment: alignment, spacing: spacing)) { paintOrder in
-            columnChildren(paintOrder: paintOrder)
+        let responsive = LUIContainerLayout.active(model)
+        let layout = responsive ? AnyLayout(LUIContainerLayout(model))
+            : AnyLayout(VStackLayout(alignment: alignment, spacing: spacing))
+        LUIFlowContainerView(model: model, backend: backend, layout: layout) { paintOrder in
+            columnChildren(paintOrder: paintOrder, responsive: responsive)
         }
         .frame(
-            maxWidth: LUIColumnLayoutPolicy.fillsAvailableWidth(
-                cross: cross,
-                grow: model.derived.grow
-            )
-                ? .infinity : nil,
+            maxWidth: !responsive && LUIColumnLayoutPolicy.fillsAvailableWidth(
+                cross: cross, grow: model.derived.grow
+            ) ? .infinity : nil,
             alignment: frameAlignment
         )
     }
 
     @ViewBuilder
-    private func columnChildren(paintOrder: [Int: Double]) -> some View {
+    private func columnChildren(paintOrder: [Int: Double], responsive: Bool) -> some View {
         let childIDs = flowChildren
-        if (model.property(.main)?.stringValue == "center" ||
+        if !responsive && (model.property(.main)?.stringValue == "center" ||
             model.property(.main)?.stringValue == "end") && !hasGrowingChild {
             Spacer(minLength: 0)
         }
@@ -7644,22 +7644,24 @@ private struct LUIColumnView: View {
             LUIAnyNodeView(nodeID: childID, backend: backend)
                 .equatable()
                 .frame(
-                    maxWidth: LUIVerticalContainerPolicy.stretchesCrossAxis(cross)
+                    maxWidth: !responsive && LUIVerticalContainerPolicy.stretchesCrossAxis(cross)
                         ? .infinity : nil,
-                    maxHeight: (child?.grow ?? 0) > 0
+                    maxHeight: !responsive && (child?.grow ?? 0) > 0
                         ? .infinity : nil,
                     alignment: .topLeading
                 )
+                .environment(\.luiAllocatedItem, responsive ? childID : nil)
+                .layoutValue(key: LUIItemSizingKey.self, value: child?.derived.item ?? .init())
                 .layoutPriority(
-                    (child?.grow ?? 0) > 0 ? 1 : 0
+                    !responsive && (child?.grow ?? 0) > 0 ? 1 : 0
                 )
                 .zIndex(paintOrder[childID] ?? 0)
-            if model.property(.main)?.stringValue == "space_between" &&
+            if !responsive && model.property(.main)?.stringValue == "space_between" &&
                 index < childIDs.count - 1 {
                 Spacer(minLength: gap)
             }
         }
-        if LUIColumnLayoutPolicy.showsTrailingSpacer(
+        if !responsive && LUIColumnLayoutPolicy.showsTrailingSpacer(
             main: model.property(.main)?.stringValue,
             hasGrowingChild: hasGrowingChild
         ) {
@@ -9888,11 +9890,15 @@ private struct LUIGridView: View {
     let backend: LUIAppleBackend
 
     var body: some View {
-        LazyVGrid(columns: gridItems, spacing: gap) {
-            ForEach(model.children.filter {
-                model.childData.layout[$0]?.kind != .contextMenu
-            }, id: \.self) { childID in
-                LUIAnyNodeView(nodeID: childID, backend: backend).equatable()
+        if LUIContainerLayout.active(model) {
+            LUIResponsiveContainer(model: model, backend: backend, children: model.flowChildren.filter { model.childData.layout[$0]?.derived.absoluteInsets == nil })
+        } else {
+            LazyVGrid(columns: gridItems, spacing: gap) {
+                ForEach(model.children.filter {
+                    model.childData.layout[$0]?.kind != .contextMenu
+                }, id: \.self) { childID in
+                    LUIAnyNodeView(nodeID: childID, backend: backend).equatable()
+                }
             }
         }
     }
@@ -10758,6 +10764,8 @@ enum LUIPlainContainerSurfacePolicy {
 // empty overlays, zero-radius shadows and several unconstrained frame layers.
 private struct LUIPlainContainerSurfaceModifier: ViewModifier {
     let model: LUINodeModel
+    @Environment(\.luiAllocatedItem) private var allocatedItem
+    private var allocated: Bool { allocatedItem == model.id }
     @Environment(\.luiPositionedChildID) private var positionedChildID
 
     @ViewBuilder func body(content: Content) -> some View {
@@ -10765,7 +10773,7 @@ private struct LUIPlainContainerSurfaceModifier: ViewModifier {
         let horizontal = model.property(.paddingHorizontal)?.intValue ?? padding
         let vertical = model.property(.paddingVertical)?.intValue ?? padding
         let insets = positionedChildID == model.id ? model.derived.absoluteInsets : nil
-        let fillsWidth = LUIIntrinsicSurfacePolicy.fillsWidth(kind: model.kind, grow: model.derived.grow)
+        let fillsWidth = model.fillsParentWidth || LUIIntrinsicSurfacePolicy.fillsWidth(kind: model.kind, grow: model.derived.grow)
             || insets?.stretchesWidth == true
         let fillsHeight = insets?.stretchesHeight == true
         let padded = content.padding(EdgeInsets(
@@ -10788,7 +10796,9 @@ private struct LUIPlainContainerSurfaceModifier: ViewModifier {
     }
 
     @ViewBuilder private func constrained<C: View>(_ padded: C, fillsWidth: Bool, fillsHeight: Bool) -> some View {
-        if model.surfaceWidth != nil || model.surfaceHeight != nil {
+        if allocated {
+            padded.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else if model.surfaceWidth != nil || model.surfaceHeight != nil {
             padded.frame(maxWidth: fillsWidth ? .infinity : nil, maxHeight: fillsHeight ? .infinity : nil,
                          alignment: .leading)
                 .frame(width: model.surfaceWidth.map(CGFloat.init), height: model.surfaceHeight.map(CGFloat.init))
@@ -10862,6 +10872,8 @@ private struct LUIHoverOpacityModifier: ViewModifier {
 
 private struct LUISurfaceModifier: ViewModifier {
     let model: LUINodeModel
+    @Environment(\.luiAllocatedItem) private var allocatedItem
+    private var allocated: Bool { allocatedItem == model.id }
     let backend: LUIAppleBackend
     @Environment(\.luiSemanticColors) private var semanticColors
     @Environment(\.luiInHoistedToolbar) private var inHoistedToolbar
@@ -10955,19 +10967,19 @@ private struct LUISurfaceModifier: ViewModifier {
             .modifier(LUITooltipModifier(
                 text: model.property(.tooltip)?.stringValue))
             .frame(
-                maxWidth: LUIIntrinsicSurfacePolicy.fillsWidth(
+                maxWidth: allocated || model.fillsParentWidth || LUIIntrinsicSurfacePolicy.fillsWidth(
                     kind: model.kind,
                     grow: model.derived.grow
                 ) || absoluteInsets?.stretchesWidth == true ? .infinity : nil,
-                maxHeight: absoluteInsets?.stretchesHeight == true ? .infinity : nil,
+                maxHeight: allocated || absoluteInsets?.stretchesHeight == true ? .infinity : nil,
                 alignment: .leading
             )
             .frame(
-                width: LUIExplicitFramePolicy.width(
+                width: allocated ? nil : LUIExplicitFramePolicy.width(
                     kind: model.kind,
                     requested: floored(model.surfaceWidth)
                 ).map(CGFloat.init),
-                height: floored(model.surfaceHeight).map(CGFloat.init)
+                height: allocated ? nil : floored(model.surfaceHeight).map(CGFloat.init)
             )
             .modifier(LUIBodyLineControlModifier(
                 enabled: model.derived.styleClassTokens.contains("body-line"),
@@ -11016,7 +11028,7 @@ private struct LUISurfaceModifier: ViewModifier {
                 shape: shape,
                 isPill: model.kind != .avatar && LUIGlassShapePolicy.isPill(
                     cornerRadius: radius,
-                    height: floored(model.surfaceHeight).map(CGFloat.init)
+                    height: allocated ? nil : floored(model.surfaceHeight).map(CGFloat.init)
                 ),
                 clipsContent: clipsContent && clipsInsideGlass,
                 clipRadius: radius

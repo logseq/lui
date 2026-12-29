@@ -33,6 +33,9 @@ test("PPX nesting diagnostics reject static illegal edges without guessing opaqu
       ["context_menu [if_ ~test:source (button ~text:{|Action|} [])]", "context-menu", "button"],
       ["context_menu [reactive (fun _ -> button ~text:{|Action|} []) source]", "context-menu", "button"],
       ["context_menu [keyed ~source:items ~key:Fun.id ~cmp:compare ~mount:(fun _ -> button ~text:{|Action|} [])]", "context-menu", "button"],
+      ["context_menu [container (button ~text:{|Action|} [])]", "context-menu", "button"],
+      ["context_menu [responsive [] (button ~text:{|Action|} [])]", "context-menu", "button"],
+      ["context_menu [grid_span ~columns:2 (button ~text:{|Action|} [])]", "context-menu", "button"],
       ["context_menu [align `center (button ~text:{|Action|} [])]", "context-menu", "button"],
       ["context_menu [scoped (fun _ -> button ~text:{|Action|} [])]", "context-menu", "button"],
       ['context_menu [error_boundary ~fallback:(fun _ -> text ~value:"error" []) (menu_item [])]', "context-menu", "box"],
@@ -444,7 +447,12 @@ let () =
     Lui_elements.column
       ~grow:(reactive (fun visible -> if visible then 1. else 0.) source)
       ~display:(reactive display source)
-      [Lui_elements.input ~text:"Retained draft" []] in
+      ~container_query:(reactive (fun visible ->
+        [Lui_layout_spec.at ~width:(if visible then 600 else 400) Row]) source)
+      [Lui_elements.grid
+         ~grid_template_columns:(reactive (fun visible ->
+           if visible then Lui_layout_spec.Adaptive 200 else Tracks [Fr 1; Px 120]) source)
+         [Lui_elements.grid_span ~rows:2 (Lui_elements.input ~text:"Retained draft" [])]] in
   let app = Lui_app.create backend true (fun _ next -> next) view in
   ignore (Lui_app.start app); ignore (Lui_app.flush app);
   let initial_conversions = !conversions in
@@ -454,6 +462,15 @@ let () =
     let ops = List.concat_map (fun (b : Lui_protocol.patch_batch) -> b.ops) !batches in
     let shown = if visible then "inline-flex" else "none" in
     let growth = if visible then 1. else 0. in
+    let has_string property expected =
+      List.exists (function
+        | Lui_protocol.SetProp (_, p, Lui_protocol.StringValue value) -> p = property && value = expected
+        | _ -> false) ops
+    in
+    assert (has_string Lui_protocol.GridTemplateColumns
+      (if visible then "adaptive(200)" else "1fr 120px"));
+    assert (has_string Lui_protocol.ContainerQuery
+      (if visible then "600:0:row" else "400:0:row"));
     assert (List.exists (function
       | Lui_protocol.SetProp (_, Lui_protocol.DisplayValue, Lui_protocol.StringValue value) -> value = shown
       | _ -> false) ops);

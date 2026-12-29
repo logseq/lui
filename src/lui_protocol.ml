@@ -342,6 +342,13 @@ type property =
   | ScrollEndPin
   | FrameEnabled
   | RefreshCompletion
+  | GridTemplateColumns
+  | GridTemplateRows
+  | GridRowSpan
+  | FlexBasis
+  | FlexLayout
+  | ContainerQuery
+  | EnvironmentEnabled
 
 module Property_map =
   Map.Make
@@ -413,6 +420,7 @@ type event =
   | TextEdit of int * int * int * string
   | FrameChanged of int * float * float * float * float
   | ScrollPhase of int * string
+  | EnvironmentChanged of int * float * bool
 
 type patch_op =
   | CreateNode of int * node_kind
@@ -477,6 +485,7 @@ let event_node event =
   | SelectionChanged (node, _, _)
   | TextEdit (node, _, _, _)
   | FrameChanged (node, _, _, _, _)
+  | EnvironmentChanged (node, _, _)
   | ScrollPhase (node, _)
   | ExtensionEvent (node, _, _, _) -> node
 
@@ -621,6 +630,7 @@ let event_supported kind event =
     | Popover -> true
     | _ -> false)
   | DoublePress _ -> kind = ListItem
+  | EnvironmentChanged (_, width, _) -> Float.is_finite width && width >= 0.
   | Appear _ | FrameChanged _ -> kind <> Root
   | ScrollCompleted _ | VisibleRange _ | ScrollEdges _ | ScrollPhase _ ->
       kind = ListContainer || kind = VirtualList
@@ -670,6 +680,7 @@ let event_supported_for_lookup kind lookup event =
   in
   match event with
   | FocusWithinChanged _ -> enabled FocusWithinEnabled && event_supported kind event
+  | EnvironmentChanged _ -> enabled EnvironmentEnabled && event_supported kind event
   | FrameChanged _ -> enabled FrameEnabled && event_supported kind event
   | SelectionChanged _ -> enabled SelectionEnabled && event_supported kind event
   | TextEdit _ -> enabled EditEnabled && event_supported kind event
@@ -1092,9 +1103,11 @@ let common_property_supported kind property =
     || horizontal_container kind
   | GrowValue ->
     kind <> Avatar && (not (modal_surface kind)) && kind <> Tooltip
-  | ShrinkValue -> kind = Row || kind = Column || kind = Box
-  | GridColumns -> kind = Grid
-  | GridColumnSpan -> kind <> Root && not (modal_surface kind) && kind <> Tooltip
+  | FlexBasis | ShrinkValue -> kind = Row || kind = Column || kind = Box
+  | FlexLayout -> kind = Row || kind = Column
+  | ContainerQuery -> kind = Row || kind = Column || kind = Grid
+  | GridTemplateColumns | GridTemplateRows | GridColumns -> kind = Grid
+  | GridRowSpan | GridColumnSpan -> kind <> Root && not (modal_surface kind) && kind <> Tooltip
   | PaddingValue | PaddingHorizontal | PaddingVertical
   | PaddingTop | PaddingRight | PaddingBottom | PaddingLeft ->
     kind <> Avatar && kind <> Tooltip
@@ -1267,6 +1280,7 @@ let common_property_supported kind property =
   | NavigationKeyEnabled -> kind = Textarea
   | SubmitEnabled -> event_supported kind (Submit 0)
   | DoublePressEnabled -> kind = ListItem
+  | EnvironmentEnabled -> true
   | AppearEnabled | FrameEnabled -> kind <> Root
   | FocusWithinEnabled -> (match kind with Row | Column | Box -> true | _ -> false)
   | PointerEnabled -> kind <> Root
@@ -1471,6 +1485,7 @@ let property_supported kind property =
   (* Frame reporting is admitted for every non-root kind, mirroring the
      FrameChanged event admission; restrictive kinds otherwise reject the
      enable flag at mount even though their frames are reportable. *)
+  | EnvironmentEnabled -> true
   | FrameEnabled -> kind <> Root
   | _ ->
     (* The restrictive arms below mirror schema/components.json
@@ -1868,6 +1883,12 @@ let property_value_supported property value =
   | MainAlignment, StringValue value -> main_alignment_supported value
   | CrossAlignment, StringValue value -> cross_alignment_supported value
   | (GrowValue | ShrinkValue), FloatValue value -> is_finite value && value >= 0.0
+  | GridTemplateColumns, StringValue s -> Option.is_some (Lui_layout_spec.parse_columns s)
+  | GridTemplateRows, StringValue s -> Option.is_some (Lui_layout_spec.parse_tracks s)
+  | ContainerQuery, StringValue s -> Option.is_some (Lui_layout_spec.parse_query s)
+  | GridRowSpan, IntValue n -> n >= 1 && n <= 1024
+  | FlexBasis, IntValue n -> n >= 0
+  | FlexLayout, BoolValue _ -> true
   | GridColumns, IntValue value -> value >= 0
   | GridColumnSpan, IntValue value -> value > 0
   | PaddingValue, IntValue _ -> true
@@ -1883,6 +1904,7 @@ let property_value_supported property value =
   | (BorderColorValue | IndicatorBorderColor | CheckedIndicatorBorderColor), StringValue _ -> true
   | BorderWidth, IntValue value -> value >= 0
   | CornerRadius, IntValue value -> value >= 0
+  | WidthValue, StringValue "100%" -> true
   | WidthValue, IntValue value -> value >= 0
   | HeightValue, IntValue value -> value >= 0
   | (WidthValue | HeightValue), StringValue "auto" -> true
@@ -1929,7 +1951,7 @@ let property_value_supported property value =
   | SubmitEnabled, BoolValue _ -> true
   | DoublePressEnabled, BoolValue _ -> true
   | AppearEnabled, BoolValue _ -> true
-  | FrameEnabled, BoolValue _ -> true
+  | (FrameEnabled | EnvironmentEnabled), BoolValue _ -> true
   | FocusWithinEnabled, BoolValue _ -> true
   | (PointerEnabled | ClampToOverlay | PointerDownEnabled), BoolValue _ -> true
   | Layer, IntValue _ -> true
@@ -2072,7 +2094,17 @@ let property_value_supported property value =
   | _ -> false
 
 let property_value_supported_for_kind kind property value =
-  if property = RoleValue && kind = Popover then
+  if property = ContainerQuery then
+    match value with
+    | StringValue s ->
+      let compatible (rule : Lui_layout_spec.rule) =
+        match rule.target with
+        | Columns _ -> kind = Grid
+        | Row | Column -> kind = Row || kind = Column
+      in
+      Option.fold ~none:false ~some:(List.for_all compatible) (Lui_layout_spec.parse_query s)
+    | _ -> false
+  else if property = RoleValue && kind = Popover then
     value = StringValue "menu" || value = StringValue "dialog"
   else if property = SizeValue then
     match value with

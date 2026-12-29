@@ -97,6 +97,7 @@ type application = {
   runtime_journal : rollback_journal;
   runtime_scheduler : Signal.scheduler;
   runtime_backend : backend;
+  runtime_responsive : Lui_responsive_runtime.t;
   runtime_virtual_rows : bool;
   runtime_virtual_capabilities : Lui_virtual.capability list;
   runtime_virtual_sources : (int, Lui_virtual.source) Hashtbl.t;
@@ -241,6 +242,7 @@ let create_with_extensions ?virtual_rows ?(virtual_capabilities = []) scheduler 
     };
     runtime_scheduler = scheduler;
     runtime_backend = backend;
+    runtime_responsive = Lui_responsive_runtime.create ();
     runtime_virtual_rows = virtual_rows;
     runtime_virtual_capabilities = virtual_capabilities;
     runtime_virtual_sources = Hashtbl.create 8;
@@ -1245,24 +1247,7 @@ let move_at values from_index to_index =
   in
   loop [] without 0
 
-let emit_child_diff application reparented parent old_children
-    desired_children =
-  let desired_index = index_map desired_children in
-  let surviving =
-    List.filter
-      (fun child ->
-         if Hashtbl.mem desired_index child then true
-         else if Hashtbl.mem reparented child then
-           (* adopted under another parent: its RemoveChild was already
-              enqueued before the parent diffs, and the new parent emits the
-              InsertChild *)
-           false
-         else begin
-           enqueue application (remove_child_op parent child);
-           false
-         end)
-      old_children
-  in
+let place_children emit parent surviving desired_children =
   (* A placed prefix plus the unplaced old rows describes the current
      order. Prefix sums locate retained rows without shifting arrays. *)
   let positions = index_map surviving in
@@ -1287,10 +1272,30 @@ let emit_child_diff application reparented parent old_children
     match Hashtbl.find_opt positions child with
     | Some old_index ->
       if before old_index <> 0 then
-        enqueue application (move_child_op parent child index);
+        emit (move_child_op parent child index);
       add old_index (-1)
-    | None -> enqueue application (insert_child_op parent child index))
+    | None -> emit (insert_child_op parent child index))
     desired_children
+
+let emit_child_diff application reparented parent old_children
+    desired_children =
+  let desired_index = index_map desired_children in
+  let surviving =
+    List.filter
+      (fun child ->
+         if Hashtbl.mem desired_index child then true
+         else if Hashtbl.mem reparented child then
+           (* adopted under another parent: its RemoveChild was already
+              enqueued before the parent diffs, and the new parent emits the
+              InsertChild *)
+           false
+         else begin
+           enqueue application (remove_child_op parent child);
+           false
+         end)
+      old_children
+  in
+  place_children (enqueue application) parent surviving desired_children
 
 let emit_property_diff application node old_values desired_values =
   Property_map.iter
@@ -2779,7 +2784,10 @@ let dispatch application incoming_event =
     (* a DOM element can receive an in-flight event after being unmounted
        mid-dispatch (e.g. a capture-phase handler re-renders); ignore it *)
     false
-  else
+  else match incoming_event with
+  | EnvironmentChanged (_, width, dark) ->
+      Lui_responsive_runtime.environment application.runtime_responsive node width dark
+  | _ ->
     let extension_schema, event =
       match incoming_event with
       | ExtensionEvent (_, identifier, _, _) ->
@@ -3146,6 +3154,12 @@ let rec flush application =
           else if Hashtbl.length application.elision_ghosts = 0 then
             List.rev !(application.pending_ops)
           else elide_pending_ops application
+        in
+        let operations =
+          Lui_responsive_runtime.project application.runtime_responsive
+            ~canonical:(canonical_node application) ~kinds:application.mounted_nodes
+            ~parents:application.runtime_parents ~children:application.runtime_children
+            ~properties:(node_properties application) ~place_children ~recovering operations
         in
         validate_virtual_list_operations application operations;
         validate_shared_virtual application operations;

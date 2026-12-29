@@ -442,6 +442,41 @@ let schedule_appear renderer =
   end
 
 
+external listen_scheme : W.Window.mediaQueryList -> string -> (Dom.event -> unit) -> unit
+  = "addEventListener" [@@mel.send]
+external unlisten_scheme : W.Window.mediaQueryList -> string -> (Dom.event -> unit) -> unit
+  = "removeEventListener" [@@mel.send]
+
+let release_environment renderer node =
+  Option.iter (fun stop -> stop ()) (Hashtbl.find_opt renderer.web_environment_observers node);
+  Hashtbl.remove renderer.web_environment_observers node
+
+let observe_environment renderer node enabled =
+  release_environment renderer node;
+  if enabled then
+    match W.HtmlDocument.defaultView (W.Document.unsafeAsHtmlDocument renderer.web_document) with
+    | None -> ()
+    | Some window ->
+        let scheme = W.Window.matchMedia "(prefers-color-scheme: dark)" window in
+        let live = ref true and last = ref None in
+        let publish () =
+          let width = Lui_web_layers.window_inner_width window in
+          let dark = Util.media_query_matches scheme in
+          if !live && !last <> Some (width, dark) then begin
+            last := Some (width, dark);
+            emit renderer (EnvironmentChanged (node, width, dark))
+          end
+        in
+        let changed _ = publish () in
+        W.Window.addEventListener "resize" changed window;
+        listen_scheme scheme "change" changed;
+        Hashtbl.replace renderer.web_environment_observers node (fun () ->
+          live := false;
+          W.Window.removeEventListener "resize" changed window;
+          unlisten_scheme scheme "change" changed);
+        (* Never re-enter the runtime while its first patch is being applied. *)
+        queue_microtask publish
+
 (* Frame measurement is DOM-best-effort: ResizeObserver reports size changes,
    while batch-end passes catch position changes caused by LUI layout updates.
    Coordinates are CSS pixels relative to the DOM parent's border box. *)

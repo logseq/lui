@@ -3619,6 +3619,7 @@ module Assembly = struct
       Node_ids.elements (Node_ids.union (Node_ids.diff previous current)
         (Node_ids.diff current previous))
     in
+    let reported_environments = ref [] in
     let reported_frames = Hashtbl.create 8 in
     let populate () =
       Hashtbl.reset rects;
@@ -3705,9 +3706,16 @@ module Assembly = struct
       (* Range changes can clamp offsets during resize. Build the hit
          mirror only after those clamps, using the same current offsets
          as its geometry stamp and the following paint. *)
-      List.iter
-        (visit ~parent_r:viewport)
-        (Lui_store.root_ids store);
+      let roots = Lui_store.root_ids store in
+      let environments = List.filter_map (fun id ->
+        if not (bool_prop store id "environment-enabled") then None else
+        (* This renderer uses Theme.palette, the dark token table. *)
+        let event = EnvironmentChanged (id, viewport.w /. !scale_cell, true) in
+        if not (List.mem event !reported_environments) then
+          frame_actions := Dispatch event :: !frame_actions;
+        Some event) roots in
+      reported_environments := environments;
+      List.iter (visit ~parent_r:viewport) roots;
       hidden_candidates := !hidden;
       (* Rects were just rebuilt — visible-range memos key on the
          epoch. *)
