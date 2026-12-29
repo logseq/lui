@@ -86,13 +86,13 @@ let touchscreen () = with_windows (fun first _ ->
   let window_id = Host.get_window_id first in
   let e = Host.Event.create () in
   Raw.Event.flushs 0 65535;
-  let finger typ id ms x y =
+  let finger ?(device=1L) typ id ms x y =
     (* SDL_TouchFingerEvent has two Uint64 IDs, even on Win64 where
        the binding's unsigned long fields are only 32 bits. *)
     let bytes = Bytes.make 56 '\000' in
     Bytes.set_int32_ne bytes 0 (Int32.of_int typ);
     Bytes.set_int64_ne bytes 8 (Int64.mul ms 1_000_000L);
-    Bytes.set_int64_ne bytes 16 1L;
+    Bytes.set_int64_ne bytes 16 device;
     Bytes.set_int64_ne bytes 24 id;
     Bytes.set_int32_ne bytes 32 (Int32.bits_of_float x);
     Bytes.set_int32_ne bytes 36 (Int32.bits_of_float y);
@@ -108,6 +108,8 @@ let touchscreen () = with_windows (fun first _ ->
   let down = finger Raw.event_finger_down and move = finger Raw.event_finger_motion
   and up = finger Raw.event_finger_up in
   let expect label expected actual = Alcotest.(check bool) label true (expected = actual) in
+  expect "ignore pen down" [] (finger ~device:(-2L) Raw.event_finger_down 1L 1L 0.5 0.5);
+  expect "no duplicate pen tap" [] (finger ~device:(-2L) Raw.event_finger_up 1L 2L 0.5 0.5);
   expect "defer tap" [] (down 1L 1L 0.5 0.5);
   expect "jitter" [] (move 1L 5L 0.53125 0.5);
   expect "one tap at origin" [Tap {x=100.; y=50.}] (up 1L 10L 0.53125 0.5);

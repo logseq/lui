@@ -517,7 +517,7 @@ module Touch = struct
       let finger = Finger.read raw in
       let get field = Ctypes.getf finger field in
       let device = get Finger.device in
-      if device = -1L then Some []
+      if device = -1L || device = -2L then Some []
       else if typ = S.event_finger_down &&
         (let kind = S.Touch.get_device_type device in
          kind = S.touch_device_indirect_absolute || kind = S.touch_device_indirect_relative)
