@@ -215,9 +215,14 @@ let fallback_columns renderer node =
   | Some (IntValue count) when count > 0 -> Legacy_columns (Some count)
   | count ->
       match property renderer node GridTemplateRows, Store.node renderer.web_store node with
-      | Some _, Some grid ->
-          (* Auto-flow by column would fill the explicit rows first. *)
-          Legacy_columns (Some (max 1 (Lui_sequence.length grid.retained_children)))
+      | rows, Some grid when rows <> None ||
+          Lui_sequence.exists (fun id -> Store.int_property renderer id GridRowSpan 1 > 1)
+            grid.retained_children ->
+          (* Auto-flow by column would fill explicit or spanned rows first. *)
+          let visible = Lui_sequence.fold_left (fun n id ->
+            if property renderer id DisplayValue = Some (StringValue "none") then n else n + 1)
+            0 grid.retained_children in
+          Legacy_columns (Some (max 1 visible))
       | _ -> Legacy_columns (if count = None then None else Some 0)
 
 let grid_policy renderer node width height =
@@ -387,3 +392,20 @@ let sync_grid_child renderer parent child =
            sync_child_spans renderer (policy_column_count renderer parent width policy) child
        | _ -> ())
   | _ -> ()
+
+(* CSS leaves space unused when a line's grow weights total less than one.
+   Scaling by the smallest positive weight works for wrapped lines too. *)
+let sync_grow_weights renderer current =
+  let children = current.retained_children in
+  let unit_weight =
+    if Store.bool_property_true current.retained_properties FlexLayout then
+      Lui_sequence.fold_left (fun minimum child ->
+        let grow = Store.float_property renderer child GrowValue 0. in
+        if grow > 0. then min minimum grow else minimum) 1. children
+    else 1.
+  in
+  Lui_sequence.iter (fun child ->
+    match Store.node renderer.web_store child, property renderer child GrowValue with
+    | Some item, Some (FloatValue grow) ->
+        set_style (Lazy.force item.platform_node) "flex-grow" (Js.Float.toString (grow /. unit_weight))
+    | _ -> ()) children

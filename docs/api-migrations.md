@@ -69,6 +69,16 @@ corresponding JNI bridge. Older hosts may reject the new properties.
 Standalone calls to `Lui_responsive.resolve` can pass `~viewport_width`
 and `~dark` to evaluate these variants without a host.
 
+## Responsive grid identity
+
+Grids with responsive columns, templates or direct child spans now receive
+`grid-template-rows: auto` when no rows are specified. This makes the default
+row explicit across breakpoints and keeps the same native layout and editors.
+For example, a grid switching between one and two columns can keep a child
+with a two-column span. The host clamps it at the narrower width.
+Static count-only grids retain their existing behavior. The rule predicates
+`Lui_responsive.affects_grid` and `affects_span` identify these cases.
+
 ## Responsive properties for plugins
 
 Existing `container-query` strings and `Layout.at` rules keep their local

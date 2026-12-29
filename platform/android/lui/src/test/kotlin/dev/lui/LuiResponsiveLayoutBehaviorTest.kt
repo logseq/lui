@@ -212,4 +212,24 @@ class LuiResponsiveLayoutBehaviorTest {
             assertClose(60.0, frames.getValue(3).height, "$kind keeps both rows")
         }
     }
+
+    @Test fun adaptiveThresholdAtFractionalDensity() {
+        assertEquals(2, adaptiveCount(525, 2.625f, 100, 0))
+        assertEquals(1, adaptiveCount(522, 2.625f, 100, 0))
+        assertEquals(2, adaptiveCount(546, 2.625f, 100, 8))
+    }
+
+    @Test fun spanningItemOnlyAddsTheMissingWidth() {
+        val events = mutableListOf<LuiEvent>()
+        val ops = mutableListOf(
+            """{"op":"create-node","id":1,"kind":"grid"}""",
+            """{"op":"set-prop","id":1,"property":"grid-template-columns","value":"auto auto 1fr"}""",
+        )
+        ops += boxOps(2, 1, 0, 20, listOf("width=160"))
+        ops += boxOps(3, 1, 1, 20)
+        ops += boxOps(4, 1, 2, 20)
+        ops += boxOps(5, 1, 3, 20, listOf("width=180", "grid-column-span=2"))
+        val frames = capture(backend(events, ops), events, 320, "span-deficit")
+        assertClose(180.0, frames.getValue(4).x, "span shares only the deficit")
+    }
 }

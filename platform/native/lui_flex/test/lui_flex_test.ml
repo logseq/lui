@@ -90,6 +90,12 @@ let test_justify_space_evenly () =
   check_rect "c1" (r 45. 0. 10. 10.) c1;
   check_rect "c2" (r 72.5 0. 10. 10.) c2
 
+let test_unbounded_basis () =
+  let child = leaf ~style:{ default_style with height = Pt 10.; flex_basis = Pt 64. } () in
+  let root = box ~style:{ default_style with flex_direction = Column } [child] in
+  run ~h:nan root;
+  check_rect "point basis without a height limit" (r 0. 0. 100. 64.) child
+
 let test_flex_grow () =
   let c0 = leaf ~style:{ default_style with flex_grow = 1. } () in
   let c1 = leaf ~style:{ default_style with flex_grow = 1. } () in
@@ -945,6 +951,7 @@ let () =
         Alcotest.test_case "percent_inner" `Quick test_percent_against_inner;
         Alcotest.test_case "percent_margin" `Quick test_percent_margin;
         Alcotest.test_case "auto_container" `Quick test_auto_container;
+        Alcotest.test_case "unbounded point basis" `Quick test_unbounded_basis;
         Alcotest.test_case "percent_basis" `Quick test_percent_flex_basis;
         Alcotest.test_case "custom margin bounds" `Quick test_custom_margin_bounds;
         Alcotest.test_case "auto_margin_main" `Quick test_auto_margin_main;

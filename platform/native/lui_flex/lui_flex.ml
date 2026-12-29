@@ -2015,7 +2015,8 @@ and compute_child_flex_basis
   let is_column_style_dim_defined = is_style_dim_defined child Column in
   let this_flex_basis = get_flex_basis child in
   if is_defined this_flex_basis
-     && is_defined (if is_main_axis_row then width else height)
+     && (is_defined (if is_main_axis_row then width else height)
+         || match child.spec.flex_basis with Pt _ -> true | _ -> false)
   then begin
     child.basis_static <- true;
     if is_undefined child.layout.computed_flex_basis

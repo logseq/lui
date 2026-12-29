@@ -2280,6 +2280,27 @@ let test_responsive_overrides () =
     check "zero height never matches ratio" true (all_ops () = []);
     ignore (Lui_app.dispose app)) [typed_view; json_view]
 
+let test_clear_absent_properties () =
+  let open Lui_protocol in
+  let open Lui_elements in
+  let app = Lui_app.create (recording_backend ()) () (fun () () -> ())
+    (fun _ _ _ -> container (column [
+      responsive Responsive.[at ~min_width:400 [Columns 3]] (grid []);
+      responsive Responsive.[at ~min_width:400 [Show true]] (text ~value:"draft" [])])) in
+  flush_app app;
+  Alcotest.(check bool) "stable grid layout before measurement" true
+    (List.exists (function SetProp (_, GridTemplateRows, StringValue "auto") -> true
+      | _ -> false) (all_ops ()));
+  let pane = Lui_app.root_node app in
+  List.iter (fun width ->
+    batches := [];
+    ignore (Lui_app.dispatch_event app (FrameChanged (pane, 0., 0., width, 100.)));
+    flush_app app;
+    Alcotest.(check bool) "never remove an absent property" false
+      (List.exists (function RemoveProp (_, (DisplayValue | GridTemplateColumns | ContainerQuery)) ->
+        true | _ -> false) (all_ops ()))) [480.; 320.; 480.];
+  ignore (Lui_app.dispose app)
+
 let test_responsive_properties () =
   let open Lui_protocol in
   let module R = Lui_responsive in
@@ -7360,6 +7381,7 @@ let () =
           Alcotest.test_case "responsive layout" `Quick test_responsive_layout;
           Alcotest.test_case "retained container size" `Quick test_retained_container_size;
           Alcotest.test_case "responsive overrides" `Quick test_responsive_overrides;
+          Alcotest.test_case "clearing absent properties" `Quick test_clear_absent_properties;
           Alcotest.test_case "responsive properties" `Quick test_responsive_properties;
           Alcotest.test_case "shrink contract" `Quick test_shrink_contract;
           Alcotest.test_case "as protocol" `Quick test_as_protocol;

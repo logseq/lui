@@ -17,10 +17,12 @@ test("native retained container frames match the shared layout cases", t => {
   const libraries = ["lui", "lui_scene", "lui_store", "lui_spatial", "lui_paint", "lui_flex", "lui_layout"]
   const paths = libraries.map(name => name === "lui" ? "src" : "platform/native/" + name)
   const targets = paths.map((path, i) => path + "/" + libraries[i] + ".cmxa")
-  run(["dune", "build", ...targets])
+  // The PPX suites build concurrently in the default directory.
+  const build = join(dir, "build")
+  run(["dune", "build", "--build-dir", build, ...targets])
   const objects = paths.flatMap((path, i) => {
-    const base = "_build/default/" + path + "/." + libraries[i] + ".objs/"
-    return ["-I", base + "byte", "-I", base + "native", "_build/default/" + targets[i]]
+    const base = build + "/default/" + path + "/." + libraries[i] + ".objs/"
+    return ["-I", base + "byte", "-I", base + "native", build + "/default/" + targets[i]]
   })
   run(["ocamlfind", "ocamlopt", "-package", "yojson,ocaml-signal", "-linkpkg", ...objects, source, "-o", binary])
   execFileSync(binary, [join(root, "test/fixtures/layout/containers.json")])

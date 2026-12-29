@@ -593,6 +593,12 @@ let apply_insert_child renderer previous_nodes children_of effects parent
     child index =
   insert_child_dom renderer previous_nodes children_of effects parent
     child index;
+  (* Restore the authored weight when moving out of a normalized flex row. *)
+  (match Store.node renderer.web_store child with
+   | Some item when Property_map.mem GrowValue item.retained_properties ->
+       Lui_web_layout.set_style (Lazy.force item.platform_node) "flex-grow"
+         (Js.Float.toString (Store.float_property renderer child GrowValue 0.))
+   | _ -> ());
   Lui_web_layout.sync_grid_child renderer parent child;
   queue_split effects parent;
   Lui_web_focus.refresh_button_context renderer child;
@@ -1251,6 +1257,7 @@ let apply_dom_batch renderer previous_nodes batch =
      horizontal group instead of scanning the whole store. *)
   let structural = Node_table.create () in
   let focus_touched = Node_table.create () in
+  let layout_touched = Node_table.create () in
   let mark_ancestors table id =
     let rec walk id =
       if not (Node_table.mem table id) then begin
@@ -1320,6 +1327,13 @@ let apply_dom_batch renderer previous_nodes batch =
       mark_ancestors structural parent; mark_ancestors focus_touched parent
     | DropNode id | DetachSubtree id ->
       mark_ancestors structural id; mark_ancestors focus_touched id
+    | SetProp (id, FlexLayout, _) | RemoveProp (id, FlexLayout) ->
+      Node_table.replace layout_touched id ()
+    | SetProp (id, (GrowValue | GridRowSpan | DisplayValue), _)
+    | RemoveProp (id, (GrowValue | GridRowSpan | DisplayValue)) ->
+      Option.iter (fun child -> Option.iter (fun parent ->
+        Node_table.replace layout_touched parent ()) child.retained_parent)
+        (Store.node renderer.web_store id)
     | SetProp (id, (Enabled | Selected | RoleValue | TreeLevel | Expanded | OrientationValue | TextValue), _)
     | RemoveProp (id, (Enabled | Selected | RoleValue | TreeLevel | Expanded | OrientationValue | TextValue)) ->
       mark_ancestors focus_touched id
@@ -1329,9 +1343,15 @@ let apply_dom_batch renderer previous_nodes batch =
     Node_table.iter (fun id () -> Lui_web_events.refresh_focus_within renderer id) focus_touched;
   Node_table.iter (fun id () ->
     match Store.node renderer.web_store id with
+    | Some current when (Store.standard_kind_is current Row || Store.standard_kind_is current Column)
+      && (Node_table.mem structural id || Node_table.mem layout_touched id)
+      && (Property_map.mem FlexLayout current.retained_properties ||
+          Option.fold ~none:false ~some:(fun old -> Property_map.mem FlexLayout old.retained_properties)
+            (prev_node previous_nodes id))
+      && visible_in_virtual renderer previous_nodes visibility id ->
+      Lui_web_layout.sync_grow_weights renderer current
     | Some current when Store.standard_kind_is current Grid
-      && Node_table.mem structural id
-      && Property_map.mem GridTemplateRows current.retained_properties
+      && (Node_table.mem structural id || Node_table.mem layout_touched id)
       && not (Property_map.mem GridTemplateColumns current.retained_properties)
       && visible_in_virtual renderer previous_nodes visibility id ->
       Lui_web_layout.sync renderer id Grid (Lazy.force current.platform_node)

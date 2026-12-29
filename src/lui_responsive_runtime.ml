@@ -184,6 +184,20 @@ let project t ~canonical ~kinds ~parents ~children ~properties ~place_children ~
       end
     in
     Hashtbl.iter (fun node _ -> resolve node) targets;
+    (* Keep responsive grids on one layout path even before their first
+       matching breakpoint. An explicit auto row is the implicit default. *)
+    let use_grid id =
+      if Hashtbl.find_opt kinds id = Some Grid &&
+         not (Property_map.mem GridTemplateRows (properties id)) then
+        let props = Option.value ~default:Property_map.empty (Nodes.find_opt id !masks) in
+        if not (Property_map.mem GridTemplateRows props) then
+          masks := Nodes.add id
+            (Property_map.add GridTemplateRows (Some (StringValue "auto")) props) !masks
+    in
+    Hashtbl.iter (fun node rules ->
+      if List.exists Lui_responsive.affects_grid rules then use_grid node;
+      if List.exists Lui_responsive.affects_span rules then
+        Option.iter use_grid (Hashtbl.find_opt parents node)) targets;
     Ids.iter (fun root ->
       let props = Option.value ~default:Property_map.empty (Nodes.find_opt root !masks) in
       masks := Nodes.add root (Property_map.add EnvironmentEnabled (Some (BoolValue true)) props) !masks)
@@ -195,7 +209,12 @@ let project t ~canonical ~kinds ~parents ~children ~properties ~place_children ~
     let forwarded = List.filter (function
       | InsertChild (parent, _, _) | RemoveChild (parent, _) | MoveChild (parent, _, _) ->
           changed_parents := Ids.add parent !changed_parents; true
-      | op -> forward !masks op) ops in
+      | (SetProp (id, key, _) | RemoveProp (id, key)) as op ->
+          (* On entry into a clearing mask keep authored operations in
+             order. Android requires that a removed property exists. *)
+          not (masked previous id key) &&
+          (forward !masks op || Property_map.find_opt key (mask !masks id) = Some None)
+      | _ -> true) ops in
     let extra = ref [] in
     let emit op = extra := op :: !extra in
     let write id key = function
@@ -204,13 +223,16 @@ let project t ~canonical ~kinds ~parents ~children ~properties ~place_children ~
     in
     Nodes.iter (fun id before ->
       if Hashtbl.mem kinds id then
-        Property_map.iter (fun key _ ->
+        Property_map.iter (fun key old ->
           if not (Property_map.mem key (mask !masks id)) then
-            write id key (Property_map.find_opt key (properties id))) before) previous;
+            let authored = Property_map.find_opt key (properties id) in
+            if old <> authored then write id key authored) before) previous;
     Nodes.iter (fun id after ->
       Property_map.iter (fun key value ->
-        if Property_map.find_opt key (mask previous id) <> Some value then
-          write id key value) after) !masks;
+        match Property_map.find_opt key (mask previous id) with
+        | None when value = None && not (Property_map.mem key (properties id)) -> ()
+        | Some old when old = value -> ()
+        | _ -> write id key value) after) !masks;
     (* Children keep their logical order in the runtime. Reapply the visual
        permutation after structural edits, including insertion into a sorted row. *)
     let old = if recovering then Nodes.empty else t.ordered in
