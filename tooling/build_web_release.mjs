@@ -38,6 +38,10 @@ await Promise.all([
     path.join(output, "index.html"),
   ),
   cp(
+    path.join(root, "examples/components/web/playground.mjs"),
+    path.join(output, "playground.mjs"),
+  ),
+  cp(
     path.join(root, "examples/components/web/styles.css"),
     path.join(output, "styles.css"),
   ),
