@@ -146,13 +146,16 @@ An explicit viewport lets the list manage its own virtualization.
 ### First retained integration
 
 The first implementation binds a trusted provider to an existing column
-on one `Lui_layout.t`. Tests in `platform/native/lui_layout/test/lui_layout_test.ml`
-exercise actual child frames, scaling, conditional visibility, reordering,
+on one `Lui_layout.t`. The host selects a column by its store ID. No class
+parser or new style property is required.
+
+Tests in `platform/native/lui_layout/test/lui_layout_test.ml` exercise
+actual child frames, scaling, conditional visibility, reordering,
 content edits, provider removal and invalid output. A separate local driver
 compiled the Logseq broker against the active LUI checkout and used CoreText
 to measure 24 padded text nodes. All 720 retained rectangles matched the
-three QuickJS algorithms across ten widths. The production plugin lifecycle remains untested. The timings above belong to the
-isolated prototypes.
+three QuickJS algorithms across ten widths. The production plugin lifecycle
+remains untested. The timings above belong to the isolated prototypes.
 
 ## Consequences and rollout
 
