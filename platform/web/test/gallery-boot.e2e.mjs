@@ -40,7 +40,7 @@ test("actual Gallery boots, navigates, and retains its native event targets", as
   }
 })
 
-test("playground shares settings and resizes real controls without losing an edit", async () => {
+test("playground shares settings and reflows real controls without losing an edit", async () => {
   const server = createStaticServer(new URL("../../../", import.meta.url).pathname)
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
@@ -86,20 +86,30 @@ test("playground shares settings and resizes real controls without losing an edi
     await page.mouse.down()
     await page.mouse.move(rect.x + 11, rect.y + 30)
     await page.mouse.up()
-    await page.waitForFunction(() => document.querySelector(".story-preview .lui-grid").clientWidth === 485)
+    await columns(1)
     assert.equal(await field.evaluate(el => document.activeElement === el && el.selectionStart === 13), true)
     await field.press("ControlOrMeta+z")
     assert.equal(await field.inputValue(), "editable")
-    await setWidth(732)
+    for (const [width, count] of [[239,1], [485,1], [486,2], [731,2], [732,3]]) {
+      await setWidth(width)
+      await columns(count)
+    }
     await field.focus()
     await page.keyboard.press("Tab")
     assert.equal(await page.getByLabel("Plan", { exact: true }).evaluate(el => el === document.activeElement), true)
     await page.getByLabel("Theme").selectOption("dark")
     await page.reload()
-    await columns(2)
+    await columns(3)
     assert.equal(await frame.inputValue(), "732")
     assert.equal(await page.getByLabel("Theme").inputValue(), "dark")
     assert.equal(page.url().includes("editable"), false)
+    await setWidth(400)
+    await columns(1)
+    const minimum = page.getByRole("spinbutton", {name: "Min. column width"})
+    await minimum.fill("120")
+    await minimum.press("Enter")
+    await columns(3)
+    await select("Fixed grid")
     await page.getByRole("spinbutton", { name: "Columns" }).fill("3")
     await page.getByRole("spinbutton", { name: "Columns" }).press("Enter")
     await columns(3)
@@ -165,6 +175,25 @@ test("playground shares settings and resizes real controls without losing an edi
     assert.ok(Math.abs(Number(position) * (1440 - 8) - 64) < 0.01)
     await page.reload()
     assert.equal(await divider.getAttribute("aria-valuenow"), position)
+    await select("Local width")
+    for (const [width, padding] of [[160,5], [161,10], [160,5]]) {
+      await setWidth(width)
+      await page.waitForFunction(padding => {
+        const card = document.querySelector(".story-preview input")?.parentElement
+        return card && parseFloat(getComputedStyle(card).paddingLeft) === padding
+      }, padding)
+    }
+    await select("Themed rail")
+    const rail = page.locator(".story-preview .lui-row > .lui-column").first()
+    for (const [width, expected] of [[240, 96], [486, 155], [800, 228]]) {
+      await setWidth(width)
+      await page.waitForFunction(expected =>
+        document.querySelector(".story-preview .lui-row > .lui-column")?.offsetWidth === expected,
+      expected)
+    }
+    assert.equal(await rail.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(227, 224, 252)")
+    await page.getByLabel("Theme").selectOption("dark")
+    assert.equal(await rail.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(37, 36, 72)")
     await select("View that fits")
     await setWidth(320)
     await page.getByText("Tasks", {exact:true}).waitFor({state:"visible"})
