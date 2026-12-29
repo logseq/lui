@@ -131,6 +131,11 @@ let touchscreen () = with_windows (fun first _ ->
     (move second 110L 1. 0.25);
   expect "end once" [Pinch {phase=`End; x=150.; y=25.; scale=1.}]
     (up second 120L 1. 0.25);
+  expect "remaining finger moved" [] (move 1L 121L 0.25 0.25);
+  expect "resume pinch" [Pinch {phase=`Begin; x=100.; y=25.; scale=1.}]
+    (down second 122L 0.75 0.25);
+  expect "cancel pinch" [Pinch {phase=`End; x=100.; y=25.; scale=1.}]
+    (finger Raw.event_finger_canceled second 123L 0.75 0.25);
   expect "no trailing click" [] (up 1L 125L 0.5 0.25);
   expect "no trailing inertia" false (active t))
 

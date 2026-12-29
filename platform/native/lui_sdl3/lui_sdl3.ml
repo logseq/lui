@@ -424,7 +424,7 @@ module Touch = struct
   type state =
     | Idle
     | Drag of drag
-    | Pair of contact * contact
+    | Pair of contact * contact option
     | Coast of point * point * int64
 
   type t = { mutable state : state; mutable device : int64 }
@@ -442,7 +442,7 @@ module Touch = struct
   let cancel t =
     let old = t.state in
     t.state <- Idle;
-    match old with Pair (a,b) -> [pinch `End a b 1.] | _ -> []
+    match old with Pair (a,Some b) -> [pinch `End a b 1.] | _ -> []
 
   (* Integrate exponential decay over real time, not the number of frames. *)
   let tick t ~now_ns =
@@ -495,16 +495,29 @@ module Touch = struct
     | _ when t.device <> device -> []
     | Drag d when next.id <> d.last.id ->
       if not down then [] else begin
-        t.state <- Pair (d.last, next);
+        t.state <- Pair (d.last, Some next);
         [pinch `Begin d.last next 1.]
       end
     | Drag _ when canceled -> cancel t
     | Drag d -> drag t d next now up
-    | Pair (a,b) when next.id = a.id || next.id = b.id ->
-      if up || canceled then cancel t else
+    | Pair (a,None) ->
+      (* The surviving finger may resume a pinch but never starts a tap or fling. *)
+      if next.id = a.id then begin
+        t.state <- (if up || canceled then Idle else Pair (next,None));
+        []
+      end else if down then begin
+        t.state <- Pair (a,Some next);
+        [pinch `Begin a next 1.]
+      end else []
+    | Pair (a,Some b) when next.id = a.id || next.id = b.id ->
+      if up || canceled then begin
+        let remaining = if next.id = a.id then b else a in
+        t.state <- Pair (remaining,None);
+        [pinch `End a b 1.]
+      end else
       let a', b' = if next.id = a.id then next, b else a, next in
       let before = distance a.point b.point and after = distance a'.point b'.point in
-      t.state <- Pair (a', b');
+      t.state <- Pair (a', Some b');
       if before < 1. || after < 1. then [] else [pinch `Update a' b' (after /. before)]
     | Pair _ -> []
 
