@@ -7,6 +7,15 @@ type space = [ `none | `xs | `sm | `md | `lg | `xl | `page | `px of int ]
 type radius = [ `none | `sm | `md | `lg | `xl | `full | `px of int ]
 type text_role = [ `display | `title | `headline | `subheadline | `body | `caption | `footnote | `code ]
 
+let mix_srgb ~first a b : color =
+  if not (first >= 0. && first <= 1.) || a < 0 || a > 0xffffff || b < 0 || b > 0xffffff
+  then invalid_arg "mix_srgb: expected a fraction and two RGB colors";
+  let channel shift =
+    let component rgb = float_of_int ((rgb lsr shift) land 255) in
+    int_of_float (Float.round (first *. component a +. (1. -. first) *. component b))
+  in
+  `hex ((channel 16 lsl 16) lor (channel 8 lsl 8) lor channel 0)
+
 let color_value : color -> string = function
   | `background -> "background" | `surface -> "surface" | `surface_raised -> "surface-raised"
   | `card -> "card" | `foreground -> "foreground" | `muted_foreground -> "muted-foreground"
@@ -15,7 +24,9 @@ let color_value : color -> string = function
   | `border -> "border" | `input -> "input" | `ring -> "ring" | `glass -> "glass" | `bar -> "bar"
   | `transparent -> "transparent"
   | `hex value ->
-    let value = max 0 (min 0xffffffff value) in
+    (* The unsigned 32-bit upper bound is -1 as a Melange int. *)
+    let upper = if Sys.int_size <= 32 then max_int else 0xffffffff in
+    let value = max 0 (min upper value) in
     Printf.sprintf (if value <= 0xffffff then "#%06x" else "#%08x") value
   | `token value -> if String.trim value = "" then "transparent" else value
 

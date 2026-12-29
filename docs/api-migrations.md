@@ -159,6 +159,14 @@ For headless use, start and flush the app, then use `Lui_tui.handle`,
 Use `Lui_tui.clip ~cols:3 "A中B"` to keep a label on one line. It returns
 `"A中"` without splitting a grapheme or adding an ellipsis.
 
+### Opaque sRGB mixing
+
+`Lui_tokens.mix_srgb ~first:0.13 0x2563eb 0xffffff` mixes two resolved
+opaque sRGB colors. Derive it from local palette state when the palette
+changes. Token lookup stays with the application or renderer.
+On Melange, positive `hex` tokens now retain their RGB value instead of
+being clamped to black by an overflowing unsigned upper bound.
+
 ### Native minimum natural line height
 
 `Lui_text.with_minimum_natural_line_height`,
