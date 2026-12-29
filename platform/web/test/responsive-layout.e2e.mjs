@@ -464,3 +464,31 @@ test("row-only templates follow child count and fractional widths survive refres
   await settle()
   assert.equal((await measure([a]))[a].width, 250)
 })
+
+test("fractional grow consumes all surplus only in flex mode, row spans keep default tracks", async () => {
+  await openFixture()
+  const ids = await page.evaluate(() => {
+    const f = window.responsiveFixture
+    const row = f.node("row", f.root, [["width", "int", 400], ["flex-layout", "bool", true]])
+    const items = [1, 2].map(() => f.box(row, [["grow", "float", 0.25], ["flex-basis", "int", 0]]))
+    const grid = f.node("grid", f.root, [["width", "int", 300]])
+    const cells = [1, 2, 3].map(() => f.box(grid, [["height", "int", 20]]))
+    f.prop(cells[0], "grid-row-span", "int", 2)
+    f.flush()
+    return {row, items, cells}
+  })
+  await settle()
+  const initial = await measure([...ids.items, ...ids.cells])
+  for (const item of ids.items) assert.equal(initial[item].width, 200)
+  assert.deepEqual(ids.cells.map(id => initial[id].x), [0, 100, 200])
+  await page.evaluate(({row, items}) => {
+    const f = window.responsiveFixture
+    const legacy = f.node("row", f.root, [["width", "int", 400]])
+    f.reparent(items[0], legacy)
+    f.remove(row, "flex-layout")
+    f.flush()
+  }, ids)
+  await settle()
+  const legacy = await measure(ids.items)
+  for (const item of ids.items) assert.equal(legacy[item].width, 100)
+})

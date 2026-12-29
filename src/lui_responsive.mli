@@ -53,6 +53,8 @@ val utility :
   ?viewport:Lui_responsive_bounds.t -> ?dark:bool ->
   important:bool -> container:string option -> bounds:Lui_responsive_bounds.t option ->
   change list -> rule
+val affects_grid : rule -> bool
+val affects_span : rule -> bool
 val needs_environment : rule -> bool
 val cascade : rule list -> rule list
 val resolve_cascade :

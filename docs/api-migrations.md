@@ -103,6 +103,16 @@ and important classes (`!p-0` or `p-0!`) win last. To migrate `gap: 4` to
 even when its variant is inactive. See [ADR 0015](adr/0015-responsive-native-layout.md#tailwind-utilities)
 for the supported subset, query ranges and host limitations.
 
+## Responsive grid identity
+
+Grids with responsive columns, templates or direct child spans now receive
+`grid-template-rows: auto` when no rows are specified. This makes the default
+row explicit across breakpoints and keeps the same native layout and editors.
+For example, a grid switching between one and two columns can keep a child
+with a two-column span. The host clamps it at the narrower width.
+Static count-only grids retain their existing behavior. The rule predicates
+`Lui_responsive.affects_grid` and `affects_span` identify these cases.
+
 ## Responsive properties for plugins
 
 Existing `container-query` strings and `Layout.at` rules keep their local
