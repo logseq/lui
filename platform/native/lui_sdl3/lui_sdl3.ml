@@ -408,6 +408,7 @@ end
 
 module Touch = struct
   type action =
+    | Mouse of Event.event
     | Tap of { x : float; y : float }
     | Scroll of { x : float; y : float; dx : float; dy : float }
     | Pinch of { phase : [ `Begin | `Update | `End ]; x : float; y : float; scale : float }
@@ -427,8 +428,11 @@ module Touch = struct
     | Pair of contact * contact option
     | Coast of point * point * int64
 
-  type t = { mutable state : state; mutable device : int64 }
-  let create () = { state = Idle; device = 0L }
+  (* SDL queues mouse motion and press before the finger event that
+     identifies the source. Only the first finger drives mouse emulation. *)
+  type mouse = Waiting of Event.event option | Pressed of action list | Direct | Indirect
+  type t = { mutable state : state; mutable device : int64; mutable mouse : mouse }
+  let create () = { state = Idle; device = 0L; mouse = Waiting None }
   let active t = match t.state with Coast _ -> true | _ -> false
   let elapsed now start = Int64.to_float (Int64.sub now start) /. 1e9
   let distance a b = Float.hypot (a.x -. b.x) (a.y -. b.y)
@@ -441,6 +445,7 @@ module Touch = struct
 
   let cancel t =
     let old = t.state in
+    t.mouse <- Waiting None;
     t.state <- Idle;
     match old with Pair (a,Some b) -> [pinch `End a b 1.] | _ -> []
 
@@ -531,20 +536,42 @@ module Touch = struct
       let get field = Ctypes.getf finger field in
       let device = get Finger.device in
       if device = -1L || device = -2L then Some []
-      else if typ = S.event_finger_down &&
-        (let kind = S.Touch.get_device_type device in
-         kind = S.touch_device_indirect_absolute || kind = S.touch_device_indirect_relative)
-      then None
-      else
+      else begin
+        let kind = S.Touch.get_device_type device in
+        let indirect = kind = S.touch_device_indirect_absolute ||
+                       kind = S.touch_device_indirect_relative in
+        let replay = match t.mouse with
+          | Pressed events when typ = S.event_finger_down ->
+            t.mouse <- (if indirect then Indirect else Direct);
+            if indirect then events else []
+          | _ -> [] in
+        if indirect then begin
+          if active t then t.state <- Idle;
+          if replay = [] then None else Some replay
+        end else
         let point = { x = get Finger.x *. width; y = get Finger.y *. height } in
         Some (contact t device { id = get Finger.id; point } e.timestamp_ns typ)
+      end
     | Mouse_motion _ when S.Event.(get raw typ) = S.event_mouse_motion
       && T.MouseMotionEvent.(get S.Event.(get raw motion) which) = synthetic ->
-      Some []
+      (match t.mouse with
+       | Indirect -> None
+       | Waiting _ -> t.mouse <- Waiting (Some e); Some []
+       | Pressed _ | Direct -> Some [])
     | (Mouse_button_down _ | Mouse_button_up _)
       when S.Event.(get raw typ) <> 0 &&
            T.MouseButtonEvent.(get S.Event.(get raw button) which) = synthetic ->
-      Some []
+      (match e.kind with
+       | Mouse_button_down _ ->
+         let events = match t.mouse with
+           | Waiting (Some motion) -> [Mouse motion; Mouse e]
+           | _ -> [Mouse e] in
+         t.mouse <- Pressed events;
+         Some []
+       | _ ->
+         let forward = t.mouse = Indirect in
+         t.mouse <- Waiting None;
+         if forward then None else Some [])
     | Mouse_button_down _ | Mouse_wheel _ | Key_down _ ->
       if active t then t.state <- Idle;
       None

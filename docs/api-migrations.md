@@ -19,6 +19,9 @@ let frame () =
 
 Route original events before pointer mapping. Use logical viewport dimensions.
 Do not also dispatch emulated mouse events when the result is `Some []`.
+For `Touch.Mouse e`, call `dispatch_as_before (Lui_sdl3.Event.of_event e)`.
+SDL sends mouse motion and press before identifying the finger device;
+these actions replay them only for indirect devices such as X11 touchpads.
 Send a single click for `Tap` on release. At 8 logical pixels, motion
 becomes `Scroll`: hit-test the origin and move content by the signed delta
 without wheel acceleration. Schedule frames while `Touch.active touch`.
