@@ -227,7 +227,7 @@ let update_splits_under_bang = update_splits_under
 let attach_split_events renderer node root =
   let divider = Util.child_element root 1 in
   let document = renderer.web_document in
-  let dragging = ref false and grab_offset = ref 0. in
+  let dragging = ref None and grab_offset = ref 0. in
   let enabled () = match Store.property renderer.web_store node ResizeHandleWidth with
     | Some (IntValue 0) -> false
     | _ -> true in
@@ -249,13 +249,13 @@ let attach_split_events renderer node root =
     ignore (!(renderer.web_event_handler) (ValueChanged (node, next)))
   in
   let move event =
-    if !dragging && not (enabled ()) then dragging := false;
-    if !dragging then begin
+    if not (enabled ()) then dragging := None;
+    if !dragging = Some (Util.pointer_id event) then begin
       let bounds = W.Element.getBoundingClientRect root in
       let gap = split_int_property renderer node Gap 9 in
       let available = W.DomRect.width bounds -. Float.of_int gap in
       let pointer =
-        Float.of_int (W.MouseEvent.clientX event) -. W.DomRect.left bounds
+        Util.client_x (Util.pointer_mouse_event event) -. W.DomRect.left bounds
       in
       let raw =
         (pointer -. (Float.of_int gap /. 2.0) -. !grab_offset) /. Float.max available 1.0
@@ -268,7 +268,9 @@ let attach_split_events renderer node root =
       ignore (!(renderer.web_event_handler) (ValueChanged (node, current)))
     end
   in
-  let stop _event = dragging := false in
+  let stop event =
+    if !dragging = Some (Util.pointer_id event) then dragging := None
+  in
   let resize_observer =
     Webapi.ResizeObserver.make (fun _entries ->
         match Hashtbl.find_opt renderer.web_splits node with
@@ -276,10 +278,11 @@ let attach_split_events renderer node root =
             render_split renderer node root state.web_split_current false
         | Some _ | None -> ())
   in
-  W.Element.addMouseDownEventListener
+  set_style divider "touch-action" "none";
+  W.Element.addEventListener "pointerdown"
     (fun event ->
-       if W.MouseEvent.button event = 0 && enabled () then begin
-         W.MouseEvent.preventDefault event;
+       if !dragging = None && W.MouseEvent.button (Util.pointer_mouse_event event) = 0 && enabled () then begin
+         W.Event.preventDefault event;
          let bounds=W.Element.getBoundingClientRect root in
          let geometry=split_geometry renderer node root in
          let current=match Hashtbl.find_opt renderer.web_splits node with
@@ -287,13 +290,14 @@ let attach_split_events renderer node root =
            | None -> split_progress_source renderer node in
          let first=if split_uses_pixels renderer node then current else
            current *. float_of_int geometry.geo_available in
-         grab_offset := float_of_int (W.MouseEvent.clientX event) -. W.DomRect.left bounds
+         grab_offset := Util.client_x (Util.pointer_mouse_event event) -. W.DomRect.left bounds
            -. first -. (float_of_int geometry.geo_gap /. 2.);
-         dragging := true
+         dragging := Some (Util.pointer_id event)
        end)
     divider;
-  W.Document.addMouseMoveEventListener move document;
-  W.Document.addMouseUpEventListener stop document;
+  W.Document.addEventListener "pointermove" move document;
+  W.Document.addEventListener "pointerup" stop document;
+  W.Document.addEventListener "pointercancel" stop document;
   Webapi.ResizeObserver.observe resize_observer root;
   W.Element.addKeyDownEventListener
     (fun event ->
@@ -313,8 +317,9 @@ let attach_split_events renderer node root =
         | _ -> ()))
     divider;
   Hashtbl.replace renderer.web_cleanups node (fun () ->
-      W.Document.removeMouseMoveEventListener move document;
-      W.Document.removeMouseUpEventListener stop document;
+      W.Document.removeEventListener "pointermove" move document;
+      W.Document.removeEventListener "pointerup" stop document;
+      W.Document.removeEventListener "pointercancel" stop document;
       Webapi.ResizeObserver.disconnect resize_observer;
       Hashtbl.remove renderer.web_splits node)
 
