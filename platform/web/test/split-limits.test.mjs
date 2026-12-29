@@ -103,8 +103,8 @@ test('zero-width split handles keep controlled layout and disable all divider in
   ]), 'A controlled split must accept a zero-width handle')
   const previous = globalThis.ResizeObserver
   globalThis.ResizeObserver = class {observe() {} disconnect() {}}
-  const down = () => input.get('mousedown')({button: 0, clientX: 246, preventDefault() {}})
-  const move = () => listeners.get('mousemove')({clientX: 266})
+  const down = () => input.get('pointerdown')({pointerId: 1, button: 0, clientX: 246, preventDefault() {}})
+  const move = () => listeners.get('pointermove')({pointerId: 1, clientX: 266})
   const key = value => input.get('keydown')({key: value, preventDefault() {}})
   try {
     Split.reconcile_split(renderer, 1, root, 246)
@@ -170,12 +170,12 @@ test('pixel split drag and keyboard use pixel events, clamp endpoints and retain
     assert.equal(events.at(-1)._1, 240, 'Home reaches the drag minimum')
     key('End')
     assert.equal(events.at(-1)._1, 460, 'End reaches the drag maximum')
-    input.get('mousedown')({button: 0, clientX: 461.5, preventDefault() {}})
-    listeners.get('mousemove')({clientX: 301.5})
+    input.get('pointerdown')({pointerId: 1, button: 0, clientX: 461.5, preventDefault() {}})
+    listeners.get('pointermove')({pointerId: 1, clientX: 301.5})
     assert.equal(events.at(-1)._1, 300)
-    listeners.get('mousemove')({clientX: -100})
+    listeners.get('pointermove')({pointerId: 1, clientX: -100})
     assert.equal(events.at(-1)._1, 240, 'Dragging past the left edge reaches the minimum')
-    listeners.get('mouseup')({})
+    listeners.get('pointerup')({pointerId: 1})
     Split.render_split(renderer, 1, root, 246, true)
     root.clientWidth = 900
     observeResize([])
@@ -215,12 +215,12 @@ test('overlay split handles keep zero layout gap, authored hit geometry and poin
         assert.equal(panes.style.values.get('column-gap'), '0px')
         assert.equal(divider.style.values.get('width'), '3px')
         const x = 246 + offset + grip
-        input.get('mousedown')({button: 0, clientX: x, preventDefault() {}})
-        listeners.get('mousemove')({clientX: x})
+        input.get('pointerdown')({pointerId: 1, button: 0, clientX: x, preventDefault() {}})
+        listeners.get('pointermove')({pointerId: 1, clientX: x})
         assert.equal(events.at(-1)?._1 ?? 246, 246, 'Grabbing any point must not shift the split')
-        listeners.get('mousemove')({clientX: x + 20})
+        listeners.get('pointermove')({pointerId: 1, clientX: x + 20})
         assert.ok(Math.abs(events.at(-1)._1 - 266) < 1e-8, 'Dragging preserves the pointer grab offset')
-        listeners.get('mouseup')({})
+        listeners.get('pointerup')({pointerId: 1})
         input.get('keydown')({key: 'ArrowRight', preventDefault() {}})
         assert.ok(Math.abs(events.at(-1)._1 - 316) < 1e-8, 'Keyboard resizing uses the whole divider-free track')
         Store.apply_batch(store, () => root, {generation: 2, ops: list([

@@ -260,8 +260,8 @@ class Playground extends HTMLElement {
 
   change(key, value) {
     this.settings[key] = value
-    this.find(".event").textContent = `${key} → ${value}`
     this.sync(key)
+    this.find(".event").textContent = `${key} → ${this.settings[key]}`
   }
 
   report(event, value) {
@@ -290,6 +290,14 @@ class Playground extends HTMLElement {
 
   sync(key, send = true) {
     const s = this.settings
+    if (s.story === "split") {
+      const minimum = 64 / (s.width - 8)
+      const fraction = Math.max(minimum, Math.min(1 - minimum, s.fraction))
+      if (fraction !== s.fraction) {
+        s.fraction = fraction
+        key = "fraction"
+      }
+    }
     for (const input of this.querySelectorAll(`input[name="${key}"]`)) {
       input.value = key === "fraction" ? Number(s[key].toFixed(2)) : s[key]
     }
@@ -313,7 +321,7 @@ class Playground extends HTMLElement {
     if (s.story.startsWith("grid/")) this.measureGrid()
     this.find(".handle").setAttribute("aria-valuenow", s.width)
     clearTimeout(this.pendingLink)
-    if (this.dragging || this.querySelector('input[type="range"]:active')) {
+    if (this.dragging || this.querySelector('input[type="range"]:active, [role="separator"]:active')) {
       this.pendingLink = setTimeout(() => this.saveLink(), 150)
     } else {
       this.saveLink()
