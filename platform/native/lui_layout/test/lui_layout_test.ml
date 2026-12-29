@@ -3205,6 +3205,111 @@ let test_view_that_fits () =
         (Option.get (Lui_layout.rect layout 6)).w)
     [120., 4, 5, 20.; 80., 5, 4, 30.; 120., 4, 5, 20.]
 
+let test_advanced_grid_wire_rows_spans_and_removal () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  apply store
+    [ CreateNode (1, Root); CreateNode (2, Grid);
+      CreateNode (3, Box); CreateNode (4, Box); CreateNode (5, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 4, 1);
+      InsertChild (2, 5, 2);
+      SetProp (2, GridColumns, IntValue 2);
+      SetProp (2, Gap, IntValue 10);
+      SetProp (2, GridTemplateColumns, StringValue "1fr 1fr");
+      SetProp (2, GridTemplateRows, StringValue "20px auto");
+      SetProp (3, GridRowSpan, IntValue 2);
+      SetProp (4, HeightValue, IntValue 10);
+      SetProp (5, HeightValue, IntValue 10) ];
+  Lui_layout.sync ~width:210. ~height:100. layout store;
+  check_some_rect "row span covers implicit row" 0. 0. 100. 40. (Lui_layout.rect layout 3);
+  check_some_rect "sparse first row cell" 110. 0. 100. 10. (Lui_layout.rect layout 4);
+  check_some_rect "occupied cell skipped" 110. 30. 100. 10. (Lui_layout.rect layout 5);
+  apply store [ RemoveProp (2, GridTemplateColumns); RemoveProp (2, GridTemplateRows) ];
+  Lui_layout.sync ~width:210. ~height:100. layout store;
+  check_some_rect "count grid still spans" 110. 20. 100. 10. (Lui_layout.rect layout 5);
+  apply store [RemoveProp (3, GridRowSpan)];
+  Lui_layout.sync ~width:210. ~height:100. layout store;
+  check_some_rect "removal restores legacy columns" 0. 20. 100. 10. (Lui_layout.rect layout 5)
+
+let test_ancestor_overrides () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  let backend = { backend_profile = generic_profile ();
+    apply_batch = (fun batch -> Lui_store.apply_batch store batch; true) } in
+  let view _ _ _ =
+    let open Lui_elements in
+    custom (fun context _ ->
+      let root = Lui_ui.create context Root in
+      let pane = container ~name:"pane" (column ~width:200 ~height:100 [
+        responsive Responsive.[at ~min_width:200 [Direction `row; Gap 12]]
+          (column ~gap:4 [
+            responsive Responsive.[at ~min_width:200 [Order 1]] (box ~width:20 ~height:10 []);
+            box ~width:30 ~height:10 []])]) in
+      ignore (mount context ~parent:root pane);
+      root)
+  in
+  let app = Lui_app.create backend () (fun () () -> ()) view in
+  ignore (Lui_app.flush app);
+  let children = Lui_runtime.children (Lui_app.runtime app) in
+  let pane = List.hd (children (Lui_app.root_node app)) in
+  let tools = List.hd (children pane) in
+  let first = List.hd (children tools) and second = List.nth (children tools) 1 in
+  let sync width =
+    Lui_runtime.set_prop (Lui_app.runtime app) pane WidthValue (IntValue width);
+    ignore (Lui_app.flush app);
+    let layout_pass () = Lui_layout.sync ~width:300. ~height:180. layout store in
+    layout_pass ();
+    let frame = Option.get (Lui_layout.rect layout pane) in
+    ignore (Lui_app.dispatch_event app (FrameChanged (pane, frame.x, frame.y, frame.w, frame.h)));
+    ignore (Lui_app.flush app);
+    layout_pass ()
+  in
+  sync 200;
+  check_some_rect "second moves first" 0. 0. 30. 10. (Lui_layout.rect layout second);
+  check_some_rect "gap is overridden" 42. 0. 20. 10. (Lui_layout.rect layout first);
+  sync 199;
+  check_some_rect "source order restored" 0. 0. 20. 10. (Lui_layout.rect layout first);
+  check_some_rect "original gap restored" 0. 14. 30. 10. (Lui_layout.rect layout second);
+  ignore (Lui_app.dispose app)
+
+let test_container_query_wire_resize_and_removal () =
+  List.iter
+    (fun scale ->
+      let store = Lui_store.create () and layout = Lui_layout.create () in
+      apply store
+        [ CreateNode (1, Root); CreateNode (2, Row);
+          CreateNode (3, Box); CreateNode (4, Box);
+          InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 4, 1);
+          SetProp (2, ContainerQuery, StringValue "60:0:column");
+          SetProp (3, WidthValue, IntValue 10); SetProp (3, HeightValue, IntValue 10);
+          SetProp (4, WidthValue, IntValue 10); SetProp (4, HeightValue, IntValue 10) ];
+      let sync width =
+        Lui_layout.sync ~scale ~width:(width *. scale) ~height:(100. *. scale) layout store
+      in
+      sync 50.;
+      check_some_rect "below query stays row" (10. *. scale) 0. (10. *. scale) (10. *. scale)
+        (Lui_layout.rect layout 4);
+      sync 70.;
+      check_some_rect "matching query switches to column" 0. (10. *. scale) (10. *. scale) (10. *. scale)
+        (Lui_layout.rect layout 4);
+      apply store [ RemoveProp (2, ContainerQuery) ];
+      sync 70.;
+      check_some_rect "removed query restores authored row" (10. *. scale) 0. (10. *. scale) (10. *. scale)
+        (Lui_layout.rect layout 4))
+    [1.; 2.]
+
+let test_flex_basis_wire_and_iterative_minima () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  apply store
+    [ CreateNode (1, Root); CreateNode (2, Row);
+      CreateNode (3, Box); CreateNode (4, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 4, 1);
+      SetProp (3, FlexBasis, IntValue 80); SetProp (3, MinWidth, IntValue 50);
+      SetProp (3, HeightValue, IntValue 10);
+      SetProp (4, FlexBasis, IntValue 80); SetProp (4, MinWidth, IntValue 30);
+      SetProp (4, HeightValue, IntValue 10) ];
+  Lui_layout.sync ~width:70. ~height:100. layout store;
+  check_some_rect "basis shrinks to first minimum" 0. 0. 50. 10. (Lui_layout.rect layout 3);
+  check_some_rect "redistribution reaches second minimum" 50. 0. 30. 10. (Lui_layout.rect layout 4)
+
 let () =
   run "lui_layout"
     [ ("layout",
@@ -3232,6 +3337,10 @@ let () =
          test_case "grid gap fits" `Quick test_grid_gap_fits_columns;
          test_case "nested grid final container width" `Quick test_nested_grid_uses_final_container_width;
          test_case "grid column spans" `Quick test_grid_column_spans;
+         test_case "responsive grid wire" `Quick test_advanced_grid_wire_rows_spans_and_removal;
+         test_case "responsive ancestor properties" `Quick test_ancestor_overrides;
+         test_case "container query wire" `Quick test_container_query_wire_resize_and_removal;
+         test_case "flex basis iterative minima" `Quick test_flex_basis_wire_and_iterative_minima;
          test_case "absolute inset" `Quick test_absolute_inset;
          test_case "text measured" `Quick test_text_measured;
          test_case "image alt fallback measure" `Quick test_image_alt_fallback_measure;

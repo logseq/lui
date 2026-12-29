@@ -75,6 +75,37 @@ type wrap_type =
   | No_wrap
   | Wrap
 
+(** Grid track inputs translated by the retained renderer. Pixel values
+    are device px at the point the style mirror is built; fractional
+    values are weights. *)
+type grid_track =
+  | Grid_auto
+  | Grid_px of float
+  | Grid_fr of float
+
+type grid_columns =
+  | Grid_adaptive of float
+  | Grid_tracks of grid_track list
+
+(** Advanced grid inputs for one grid container. [legacy_columns] is the
+    column count used when no template or query override applies. *)
+type grid_config = {
+  template_columns : grid_columns option;
+  template_rows : grid_track list option;
+  legacy_columns : int option;
+}
+
+type query_target =
+  | Query_row
+  | Query_column
+  | Query_columns of int
+
+type query_rule = {
+  query_min_width : float;
+  query_min_height : float;
+  query_target : query_target;
+}
+
 type overflow =
   | Visible
   | Hidden
@@ -194,3 +225,15 @@ val set_children : node -> node list -> unit
     node dirty. Raises [Invalid_argument] when [m] is [Some] on a node
     with children, mirroring {!create}. *)
 val set_measure : node -> measure option -> unit
+
+(** Install or remove advanced grid inputs. [None] preserves the legacy
+    wrapping-grid path in the retained renderer. *)
+val set_grid_config : node -> grid_config option -> unit
+
+(** Install container-query rules. Thresholds are device px; a zero
+    threshold disables that axis and the last matching rule wins. *)
+val set_container_query : node -> query_rule list option -> unit
+
+(** Grid placement spans for use when the node's parent is an advanced
+    grid. Column spans are clamped to the track count and row spans to 1024. *)
+val set_grid_spans : node -> column:int -> row:int -> unit

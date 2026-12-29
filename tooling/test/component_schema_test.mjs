@@ -64,6 +64,7 @@ test('element constructors expose only admitted properties and events', () => {
         `${constructor}.${parameter} must be mandatory`);
     }
   }
+  assert.deepEqual(Object.keys(admission.properties).sort(), schema.properties.map(({ wire }) => wire).sort());
   assert.deepEqual(Object.keys(admission.events).sort(), schema.events.map(({ lg }) => lg).sort());
   const violations = [];
   for (const [constructor, kind, childKind] of constructors) {
@@ -229,7 +230,7 @@ test('Android kind predicates derive from the canonical admission export', () =>
   const generated = name => [...kotlin.match(new RegExp(`val ${name}:.*?setOf\\(([^)]*)\\)`))[1].matchAll(/LuiNodeKind\.(\w+)/g)].map(m => m[1]);
   assert.deepEqual(generated('mainCrossKinds'), Object.entries(admission.kinds).filter(([, props]) => props.includes('main')).map(([kind]) => kinds(kind)));
   assert.deepEqual(generated('modalSurfaceKinds'), admission.modalKinds.map(kinds));
-  assert.deepEqual(schema.properties.filter(p => p.webOnly).map(p => p.wire), ['shrink']);
+  assert.ok(schema.properties.some(p => p.wire === 'shrink' && !p.webOnly));
 });
 
 function runGenerator(arguments_) {

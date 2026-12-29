@@ -61,6 +61,19 @@ let unknown_enum property value =
        property value);
   None
 
+let layout_prop props name parse =
+  match v_str props name with
+  | None -> None
+  | Some value ->
+    match parse value with
+    | Some _ as spec -> spec
+    | None -> unknown_enum name value
+
+let flex_wrap_opt = function
+  | Some "wrap" -> Some `wrap | Some "nowrap" -> Some `nowrap
+  | None -> None
+  | Some value -> unknown_enum "flex-wrap" value
+
 let cursor_opt = function
   | Some "default" -> Some `default | Some "pointer" -> Some `pointer
   | Some "text" -> Some `text | None -> None
@@ -520,6 +533,83 @@ let slot_style_surface props : E.Slot_style.surface_caps E.Slot_style.t =
        ?collision_padding:(v_float props "collision-padding")
        ())
 
+let responsive_error key =
+  invalid_arg ("Lui_json_view: invalid responsive field " ^ key)
+
+let responsive_int key = function
+  | Num x when Float.is_finite x && Float.is_integer x && abs_float x <= 1_000_000. ->
+      int_of_float x
+  | _ -> responsive_error key
+
+let responsive_change (key, value) =
+  let open E.Responsive in
+  let int () = responsive_int key value in
+  let parse decoder s =
+    match decoder s with Some v -> v | None -> responsive_error key in
+  match key, value with
+  | "direction", Str "row" -> Direction `row
+  | "direction", Str "column" -> Direction `column
+  | "columns", _ -> Columns (int ())
+  | "grid-template-columns", Str s -> Template (parse E.Layout.parse_columns s)
+  | "grid-template-rows", Str s -> Rows (parse E.Layout.parse_tracks s)
+  | "gap", _ -> Gap (int ())
+  | "padding", _ -> Padding (int ())
+  | "main", Str s -> Main (parse main_opt (Some s))
+  | "cross", Str s -> Cross (parse cross_opt (Some s))
+  | "flex-wrap", Str "wrap" -> Wrap true
+  | "flex-wrap", Str "nowrap" -> Wrap false
+  | "show", Bool visible -> Show visible
+  | "width", _ -> Width (int ())
+  | "height", _ -> Height (int ())
+  | "flex-basis", _ -> Basis (int ())
+  | "grid-column-span", _ -> Column_span (int ())
+  | "grid-row-span", _ -> Row_span (int ())
+  | "order", _ -> Order (int ())
+  | "font-size", Str s -> Font_size s
+  | "line-height", Str s -> Line_height s
+  | "foreground", Str s -> Foreground s
+  | "background", Str s -> Background s
+  | "border-color", Str s -> Border_color s
+  | "border-width", _ -> Border_width (int ())
+  | "corner-radius", _ -> Radius (int ())
+  | "shadow", Str s -> Shadow s
+  | _ -> responsive_error key
+
+let responsive_rule = function
+  | Obj fields ->
+      let int key = Option.map (responsive_int key) (get fields key) in
+      let ratio key = match get fields key with
+        | Some (Num n) -> Some n | None -> None | _ -> responsive_error key in
+      List.iter (function
+        | ("min-width" | "max-width" | "min-height" | "max-height"
+          | "min-ratio" | "max-ratio" | "set"), _ | "container", Str _ -> ()
+        | key, _ -> responsive_error key) fields;
+      let changes = match get fields "set" with
+        | Some (Obj changes) -> List.map responsive_change changes
+        | _ -> responsive_error "set" in
+      E.Responsive.at ?container:(v_str fields "container")
+        ?min_width:(int "min-width") ?max_width:(int "max-width")
+        ?min_height:(int "min-height") ?max_height:(int "max-height")
+        ?min_ratio:(ratio "min-ratio") ?max_ratio:(ratio "max-ratio") changes
+  | _ -> responsive_error "rule"
+
+let responsive_props props child =
+  let child = match get props "theme-mode" with
+    | None -> child
+    | Some (Str "dark") -> E.themed ~mode:`dark child
+    | Some (Str "light") -> E.themed ~mode:`light child
+    | Some (Str "system") -> E.themed ~mode:`system child
+    | _ -> responsive_error "theme-mode" in
+  let child = match get props "container-name" with
+    | None -> child
+    | Some (Str name) -> E.container ~name child
+    | _ -> responsive_error "container-name" in
+  match get props "responsive" with
+  | None | Some (Arr []) -> child
+  | Some (Arr rules) when List.length rules <= 1024 ->
+      E.responsive (List.map responsive_rule rules) child
+  | _ -> responsive_error "responsive"
+
 let rec element ~emit (node : value) : E.t =
   match node with
   | Obj fields -> (
@@ -530,16 +620,35 @@ let rec element ~emit (node : value) : E.t =
       | _ -> []
     in
     let s = sty_of props in
-    match kind_of_node fields with
+    let span = match v_int props "grid-column-span", v_int props "grid-row-span" with
+      | None, None -> Fun.id
+      | columns, rows -> E.grid_span ?columns ?rows in
+    responsive_props props @@ span (match kind_of_node fields with
     | "row" ->
       E.row
+      ?flex_basis:(v_int props "flex-basis")
+      ?flex_layout:(v_bool props "flex-layout")
+      ?container_query:(layout_prop props "container-query" Lui_layout_spec.parse_query)
+      ?shrink:(v_float props "shrink")
+      ?flex_wrap:(flex_wrap_opt (v_str props "flex-wrap"))
       ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?orientation:(orientation_opt (v_str props "orientation")) ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?opacity:(v_float props "opacity") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
     | "column" ->
       E.column
+      ?flex_basis:(v_int props "flex-basis")
+      ?flex_layout:(v_bool props "flex-layout")
+      ?container_query:(layout_prop props "container-query" Lui_layout_spec.parse_query)
+      ?shrink:(v_float props "shrink")
+      ?flex_wrap:(flex_wrap_opt (v_str props "flex-wrap"))
       ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?opacity:(v_float props "opacity") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
     | "grid" ->
       E.grid
+      ?grid_template_columns:(layout_prop props "grid-template-columns" Lui_layout_spec.parse_columns)
+      ?grid_template_rows:(layout_prop props "grid-template-rows" Lui_layout_spec.parse_tracks)
+      ?container_query:(layout_prop props "container-query" Lui_layout_spec.parse_query)
       ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?columns:s.s_columns ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?opacity:(v_float props "opacity") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
+    | "adaptive-grid" ->
+      E.adaptive_grid
+      ?key:s.s_key ?gap:s.s_gap ?padding:s.s_pad ?max_columns:(v_int props "max-columns") ~min_column_width:(required "adaptive_grid.min_column_width" (v_int props "min-column-width")) (List.map (element ~emit) child_nodes)
     | "stack" ->
       E.stack
       ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?opacity:(v_float props "opacity") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
@@ -566,6 +675,9 @@ let rec element ~emit (node : value) : E.t =
       ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?variant:(variant_opt (v_str props "variant")) ?label:(v_str props "label") ?opacity:(v_float props "opacity") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
     | "box" ->
       E.box
+      ?flex_basis:(v_int props "flex-basis")
+      ?shrink:(v_float props "shrink")
+      ?flex_wrap:(flex_wrap_opt (v_str props "flex-wrap"))
       ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?opacity:(v_float props "opacity") ?inert:(v_bool props "inert") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
     | "scroll" ->
       E.scroll
@@ -745,7 +857,7 @@ let rec element ~emit (node : value) : E.t =
       ~style:(slot_style_text props) ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?selection_placement:(icon_placement_opt (v_str props "selection-placement")) ?variant:(variant_opt (v_str props "variant")) ?size:(control_size_opt (v_str props "size")) ?selected:(v_bool props "selected") ?checked:(v_bool props "checked") ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) ?tooltip:(v_str props "tooltip") ?shortcut_hint:(v_str props "shortcut-hint") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
     | "list-item" ->
       E.list_item
-      ?key:s.s_key ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?icon_placement:(icon_placement_opt (v_str props "icon-placement")) ?label:(v_str props "label") ?accessibility_value:(v_str props "accessibility-value") ?accessibility_hint:(v_str props "accessibility-hint") ?role:(role_opt (v_str props "role")) ?tree_level:(v_int props "tree-level") ?expanded:(v_bool props "expanded") ?selected:(v_bool props "selected") ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) ?on_long_press:(ev "long-press" emit props) ?on_double_press:(ev "double-press" emit props) ?on_submit:(ev "submit" emit props) ?on_toggle:(ev_toggle "toggle" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
+      ?key:s.s_key ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?icon_placement:(icon_placement_opt (v_str props "icon-placement")) ?accessibility_hint:(v_str props "accessibility-hint") ?label:(v_str props "label") ?accessibility_value:(v_str props "accessibility-value") ?role:(role_opt (v_str props "role")) ?tree_level:(v_int props "tree-level") ?expanded:(v_bool props "expanded") ?selected:(v_bool props "selected") ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) ?on_long_press:(ev "long-press" emit props) ?on_double_press:(ev "double-press" emit props) ?on_submit:(ev "submit" emit props) ?on_toggle:(ev_toggle "toggle" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
     | "list-section" ->
       E.list_section
       ?key:s.s_key ?accessibility_identifier:(v_str props "accessibility-identifier") (list_list_section_item_el ~emit child_nodes)
@@ -794,7 +906,7 @@ let rec element ~emit (node : value) : E.t =
       placeholder "step only inside its parent container"
     | "timeline-item" ->
       placeholder "timeline-item only inside its parent container"
-    | other -> placeholder ("unsupported component: " ^ other))
+    | other -> placeholder ("unsupported component: " ^ other)))
   | _ -> placeholder "view-model node must be an object"
 
 (* first/second child for split & drawer (t -> t -> t) *)
@@ -938,43 +1050,53 @@ and list_timeline_item_el ~emit (nodes : value list) : E.timeline_item_el list =
 
 and build_bottom_tab ~emit props child_nodes : E.bottom_tab_el =
   let s = sty_of props in
+  responsive_props props @@
   E.bottom_tab
       ?key:s.s_key ?accessibility_identifier:(v_str props "accessibility-identifier") ?on_appear:(ev "appear" emit props) ~title:(required "bottom_tab.title" (v_str props "title")) ?icon:(icon_prop props "icon") ?selected:(v_bool props "selected") ?enabled:(v_bool props "enabled") ~on_press:(required "bottom_tab.on_press" (ev "press" emit props)) (List.map (element ~emit) child_nodes)
 and build_table_row ~emit props child_nodes : E.table_row_el =
   let s = sty_of props in
+  responsive_props props @@
   E.table_row
       ?key:s.s_key ?gap:s.s_gap ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?selected:(v_bool props "selected") ?transition:(v_str props "transition") (list_table_cell_el ~emit child_nodes)
 and build_table_cell ~emit props child_nodes : E.table_cell_el =
   let s = sty_of props in
+  responsive_props props @@
   E.table_cell
       ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?font_size:(v_str props "font-size") ?font_weight:(v_int props "font-weight") ?line_height:(v_str props "line-height") ?size:(cell_size_opt (v_str props "size")) ?text_alignment:(text_align_opt (v_str props "text-alignment")) ?on_press:(ev "press" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 and build_radio ~emit props child_nodes : E.radio_el =
   let s = sty_of props in
+  responsive_props props @@
   E.radio
       ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?checked:(v_bool props "checked") ?selected:(v_bool props "selected") ?label:(v_str props "label") ?disabled:(v_bool props "disabled") ?on_change:(ev "change" emit props) ?on_toggle:(ev_toggle "toggle" emit props) ?on_press:(ev "press" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 and build_input_group_actions ~emit props child_nodes : E.input_group_actions_el =
   let s = sty_of props in
+  responsive_props props @@
   E.input_group_actions
       ?key:s.s_key ?gap:s.s_gap ?accessibility_identifier:(v_str props "accessibility-identifier") ?on_appear:(ev "appear" emit props) (List.map (element ~emit) child_nodes)
 and build_swipe_action ~emit props _child_nodes : E.swipe_action_el =
   let s = sty_of props in
+  responsive_props props @@
   E.swipe_action
       ?key:s.s_key ?accessibility_identifier:(v_str props "accessibility-identifier") ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?variant:(variant_opt (v_str props "variant")) ?background:s.s_bg ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) []
 and build_step ~emit props _child_nodes : E.step_el =
   let s = sty_of props in
+  responsive_props props @@
   E.step
       ?key:s.s_key ?accessibility_identifier:(v_str props "accessibility-identifier") ?on_appear:(ev "appear" emit props) ~text:(required "step.text" (v_str props "text")) []
 and build_timeline_item ~emit props _child_nodes : E.timeline_item_el =
   let s = sty_of props in
+  responsive_props props @@
   E.timeline_item
       ?key:s.s_key ?accessibility_identifier:(v_str props "accessibility-identifier") ?on_appear:(ev "appear" emit props) ~title:(required "timeline_item.title" (v_str props "title")) ?description:(v_str props "description") ?meta:(v_str props "meta") ?indicator:(v_str props "indicator") ?icon:(icon_prop props "icon") ?variant:(variant_opt (v_str props "variant")) ?connector:(v_bool props "connector") ?selected:(v_bool props "selected") ?on_press:(ev "press" emit props) []
 and build_dropdown_menu ~emit props child_nodes : E.dropdown_menu_el =
   let s = sty_of props in
+  responsive_props props @@
 E.dropdown_menu
       ~style:(slot_style_surface props) ?key:s.s_key ?gap:s.s_gap ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?target:(dropdown_target_prop props) ?on_dismiss:(ev "dismiss" emit props) ?transition:(v_str props "transition") (list_dropdown_menu_item_el ~emit child_nodes)
 
 and build_toolbar_button ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 let make = match v_str props "text" with
         | Some text ->
             E.toolbar_button ~text ?text_signal:None
@@ -989,166 +1111,212 @@ let make = match v_str props "text" with
 
 and build_toolbar_toggle_button ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_toggle_button
       ~style:(slot_style_text props) ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?variant:(variant_opt (v_str props "variant")) ?size:(control_size_opt (v_str props "size")) ?icon:(icon_prop props "icon") ?icon_placement:(icon_placement_opt (v_str props "icon-placement")) ?label:(v_str props "label") ?accessibility_hint:(v_str props "accessibility-hint") ?text_alignment:(text_align_opt (v_str props "text-alignment")) ?selected:(v_bool props "selected") ?checked:(v_bool props "checked") ?autofocus:(v_bool props "autofocus") ?disabled:(v_bool props "disabled") ?on_toggle:(ev_toggle "toggle" emit props) ?on_long_press:(ev "long-press" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_button_group ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_button_group
       ~style:(slot_style_base props) ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?label:(v_str props "label") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_toggle_group ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_toggle_group
       ~style:(slot_style_base props) ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?label:(v_str props "label") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_checkbox ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_checkbox
       ~style:(slot_style_typography props) ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?checked:(v_bool props "checked") ?label:(v_str props "label") ?disabled:(v_bool props "disabled") ?on_toggle:(ev_toggle "toggle" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_switch ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_switch
       ~style:(slot_style_base props) ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?checked:(v_bool props "checked") ?label:(v_str props "label") ?disabled:(v_bool props "disabled") ?on_toggle:(ev_toggle "toggle" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_toggle ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_toggle
       ~style:(slot_style_typography props) ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?checked:(v_bool props "checked") ?label:(v_str props "label") ?disabled:(v_bool props "disabled") ?on_toggle:(ev_toggle "toggle" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_radio_group ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_radio_group
       ~style:(slot_style_base props) ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ~label:(required "radio_group.label" (v_str props "label")) ?transition:(v_str props "transition") (list_radio_el ~emit child_nodes)
 
 and build_toolbar_select ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_select
       ~style:(slot_style_typography props) ?key:s.s_key ?gap:s.s_gap ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?label:(v_str props "label") ?text:(v_str props "text") ?placeholder:(v_str props "placeholder") ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) ?on_dismiss:(ev "dismiss" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_combobox ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_combobox
       ~style:(slot_style_typography props) ?key:s.s_key ?gap:s.s_gap ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?placeholder:(v_str props "placeholder") ?read_only:(v_bool props "read-only") ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) ?on_input:(ev_input "input" emit props) ?on_submit:(ev "submit" emit props) ?on_dismiss:(ev "dismiss" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_text_field ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_text_field
       ~style:(slot_style_typography props) ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?placeholder:(v_str props "placeholder") ?label:(v_str props "label") ?autofocus:(v_bool props "autofocus") ?submit_on_blur:(v_bool props "submit-on-blur") ?read_only:(v_bool props "read-only") ?disabled:(v_bool props "disabled") ?on_input:(ev_input "input" emit props) ?on_submit:(ev "submit" emit props) ?on_navigate:(ev_navigate "navigate" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_secure_field ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_secure_field
       ~style:(slot_style_typography props) ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?placeholder:(v_str props "placeholder") ?label:(v_str props "label") ?autofocus:(v_bool props "autofocus") ?submit_on_blur:(v_bool props "submit-on-blur") ?read_only:(v_bool props "read-only") ?disabled:(v_bool props "disabled") ?on_input:(ev_input "input" emit props) ?on_submit:(ev "submit" emit props) ?on_navigate:(ev_navigate "navigate" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_input ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_input
       ~style:(slot_style_typography props) ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?placeholder:(v_str props "placeholder") ?label:(v_str props "label") ?autofocus:(v_bool props "autofocus") ?submit_on_blur:(v_bool props "submit-on-blur") ?read_only:(v_bool props "read-only") ?disabled:(v_bool props "disabled") ?on_input:(ev_input "input" emit props) ?on_submit:(ev "submit" emit props) ?on_navigate:(ev_navigate "navigate" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_search_field ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_search_field
       ~style:(slot_style_typography props) ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?placeholder:(v_str props "placeholder") ?label:(v_str props "label") ?autofocus:(v_bool props "autofocus") ?submit_on_blur:(v_bool props "submit-on-blur") ?read_only:(v_bool props "read-only") ?disabled:(v_bool props "disabled") ?on_input:(ev_input "input" emit props) ?on_submit:(ev "submit" emit props) ?on_navigate:(ev_navigate "navigate" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_menu_item ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_menu_item
       ~style:(slot_style_text props) ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?selection_placement:(icon_placement_opt (v_str props "selection-placement")) ?variant:(variant_opt (v_str props "variant")) ?size:(control_size_opt (v_str props "size")) ?selected:(v_bool props "selected") ?checked:(v_bool props "checked") ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) ?tooltip:(v_str props "tooltip") ?shortcut_hint:(v_str props "shortcut-hint") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_menu_trigger ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_menu_trigger
       ?key:s.s_key ?accessibility_identifier:(v_str props "accessibility-identifier") ?foreground:s.s_fg ?style_class:s.s_class ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?label:(v_str props "label") ?disabled:(v_bool props "disabled") (single_dropdown_menu ~emit child_nodes)
 
 and build_toolbar_spacer ~emit props _child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_spacer
       ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?transition:(v_str props "transition") []
 
 and build_toolbar_divider ~emit props _child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_divider
       ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?orientation:(orientation_opt (v_str props "orientation")) ?transition:(v_str props "transition") []
 
 and build_toolbar_text ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_text
       ~style:(slot_style_text props) ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?value:(v_str props "value") ?text_alignment:(text_align_opt (v_str props "text-alignment")) ?line_clamp:(v_int props "line-clamp") ?on_press:(ev "press" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_toolbar_menu ~emit props child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_menu
       ~style:(slot_style_surface props) ?key:s.s_key ?accessibility_identifier:(v_str props "accessibility-identifier") ?foreground:s.s_fg ?style_class:s.s_class ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?label:(v_str props "label") ?disabled:(v_bool props "disabled") ?on_dismiss:(ev "dismiss" emit props) (list_dropdown_menu_item_el ~emit child_nodes)
 
 and build_toolbar_separator ~emit props _child_nodes : E.toolbar_el =
   let s = sty_of props in
+  responsive_props props @@
 E.toolbar_separator
       ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?orientation:(orientation_opt (v_str props "orientation")) ?transition:(v_str props "transition") []
 
 and build_dropdown_menu_item ~emit props child_nodes : E.dropdown_menu_item_el =
   let s = sty_of props in
+  responsive_props props @@
 E.dropdown_menu_item
       ~style:(slot_style_text props) ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?selection_placement:(icon_placement_opt (v_str props "selection-placement")) ?variant:(variant_opt (v_str props "variant")) ?size:(control_size_opt (v_str props "size")) ?selected:(v_bool props "selected") ?checked:(v_bool props "checked") ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) ?tooltip:(v_str props "tooltip") ?shortcut_hint:(v_str props "shortcut-hint") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_dropdown_menu_trigger ~emit props child_nodes : E.dropdown_menu_item_el =
   let s = sty_of props in
+  responsive_props props @@
 E.dropdown_menu_trigger
       ?key:s.s_key ?accessibility_identifier:(v_str props "accessibility-identifier") ?foreground:s.s_fg ?style_class:s.s_class ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?label:(v_str props "label") ?disabled:(v_bool props "disabled") (single_dropdown_menu ~emit child_nodes)
 
 and build_dropdown_menu_submenu ~emit props child_nodes : E.dropdown_menu_item_el =
   let s = sty_of props in
+  responsive_props props @@
 E.dropdown_menu_submenu
       ~style:(slot_style_surface props) ?key:s.s_key ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?label:(v_str props "label") ?disabled:(v_bool props "disabled") ?on_dismiss:(ev "dismiss" emit props) (list_dropdown_menu_item_el ~emit child_nodes)
 
 and build_dropdown_menu_separator ~emit props _child_nodes : E.dropdown_menu_item_el =
   let s = sty_of props in
+  responsive_props props @@
 E.dropdown_menu_separator
       ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?orientation:(orientation_opt (v_str props "orientation")) ?transition:(v_str props "transition") []
 
 and build_dropdown_menu_divider ~emit props _child_nodes : E.dropdown_menu_item_el =
   let s = sty_of props in
+  responsive_props props @@
 E.dropdown_menu_divider
       ?key:s.s_key ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?orientation:(orientation_opt (v_str props "orientation")) ?transition:(v_str props "transition") []
 
 and build_list_section_item ~emit props child_nodes : E.list_section_item_el =
   let s = sty_of props in
+  responsive_props props @@
 E.list_section_item
-      ?key:s.s_key ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?icon_placement:(icon_placement_opt (v_str props "icon-placement")) ?label:(v_str props "label") ?accessibility_value:(v_str props "accessibility-value") ?accessibility_hint:(v_str props "accessibility-hint") ?role:(role_opt (v_str props "role")) ?tree_level:(v_int props "tree-level") ?expanded:(v_bool props "expanded") ?selected:(v_bool props "selected") ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) ?on_long_press:(ev "long-press" emit props) ?on_double_press:(ev "double-press" emit props) ?on_submit:(ev "submit" emit props) ?on_toggle:(ev_toggle "toggle" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
+      ?key:s.s_key ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?icon_placement:(icon_placement_opt (v_str props "icon-placement")) ?accessibility_hint:(v_str props "accessibility-hint") ?label:(v_str props "label") ?accessibility_value:(v_str props "accessibility-value") ?role:(role_opt (v_str props "role")) ?tree_level:(v_int props "tree-level") ?expanded:(v_bool props "expanded") ?selected:(v_bool props "selected") ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) ?on_long_press:(ev "long-press" emit props) ?on_double_press:(ev "double-press" emit props) ?on_submit:(ev "submit" emit props) ?on_toggle:(ev_toggle "toggle" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_tree_row ~emit props child_nodes : E.tree_el =
   let s = sty_of props in
+  responsive_props props @@
 E.tree_row
+      ?flex_basis:(v_int props "flex-basis")
+      ?flex_layout:(v_bool props "flex-layout")
+      ?container_query:(layout_prop props "container-query" Lui_layout_spec.parse_query)
+      ?shrink:(v_float props "shrink")
+      ?flex_wrap:(flex_wrap_opt (v_str props "flex-wrap"))
       ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?orientation:(orientation_opt (v_str props "orientation")) ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?opacity:(v_float props "opacity") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_tree_column ~emit props child_nodes : E.tree_el =
   let s = sty_of props in
+  responsive_props props @@
 E.tree_column
+      ?flex_basis:(v_int props "flex-basis")
+      ?flex_layout:(v_bool props "flex-layout")
+      ?container_query:(layout_prop props "container-query" Lui_layout_spec.parse_query)
+      ?shrink:(v_float props "shrink")
+      ?flex_wrap:(flex_wrap_opt (v_str props "flex-wrap"))
       ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?opacity:(v_float props "opacity") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_tree_panel ~emit props child_nodes : E.tree_el =
   let s = sty_of props in
+  responsive_props props @@
 E.tree_panel
       ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?opacity:(v_float props "opacity") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_tree_card ~emit props child_nodes : E.tree_el =
   let s = sty_of props in
+  responsive_props props @@
 E.tree_card
       ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?opacity:(v_float props "opacity") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_tree_box ~emit props child_nodes : E.tree_el =
   let s = sty_of props in
+  responsive_props props @@
 E.tree_box
+      ?flex_basis:(v_int props "flex-basis")
+      ?shrink:(v_float props "shrink")
+      ?flex_wrap:(flex_wrap_opt (v_str props "flex-wrap"))
       ?key:s.s_key ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?opacity:(v_float props "opacity") ?inert:(v_bool props "inert") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_tree_list_item ~emit props child_nodes : E.tree_el =
   let s = sty_of props in
+  responsive_props props @@
 E.tree_list_item
-      ?key:s.s_key ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?icon_placement:(icon_placement_opt (v_str props "icon-placement")) ?label:(v_str props "label") ?accessibility_value:(v_str props "accessibility-value") ?accessibility_hint:(v_str props "accessibility-hint") ?role:(role_opt (v_str props "role")) ?tree_level:(v_int props "tree-level") ?expanded:(v_bool props "expanded") ?selected:(v_bool props "selected") ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) ?on_long_press:(ev "long-press" emit props) ?on_double_press:(ev "double-press" emit props) ?on_submit:(ev "submit" emit props) ?on_toggle:(ev_toggle "toggle" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
+      ?key:s.s_key ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?text:(v_str props "text") ?icon:(icon_prop props "icon") ?icon_placement:(icon_placement_opt (v_str props "icon-placement")) ?accessibility_hint:(v_str props "accessibility-hint") ?label:(v_str props "label") ?accessibility_value:(v_str props "accessibility-value") ?role:(role_opt (v_str props "role")) ?tree_level:(v_int props "tree-level") ?expanded:(v_bool props "expanded") ?selected:(v_bool props "selected") ?disabled:(v_bool props "disabled") ?on_press:(ev "press" emit props) ?on_long_press:(ev "long-press" emit props) ?on_double_press:(ev "double-press" emit props) ?on_submit:(ev "submit" emit props) ?on_toggle:(ev_toggle "toggle" emit props) ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 
 and build_tree_virtual_list ~emit props child_nodes : E.tree_el =
   let s = sty_of props in
+  responsive_props props @@
 E.tree_virtual_list
       ?key:s.s_key ?overscan:(v_int props "overscan") ?item_extent:(v_float props "item-extent") ?gap:s.s_gap ?main:s.s_main ?cross:s.s_cross ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?scroll_target:(v_str props "scroll-target") ?scroll_token:(v_int props "scroll-token") ?scroll_animated:(v_bool props "scroll-animated") ?track_visible_range:(v_bool props "track-visible-range") ?scroll_start_threshold:(v_float props "scroll-start-threshold") ?scroll_end_threshold:(v_float props "scroll-end-threshold") ?scroll_end_pin:(v_bool props "scroll-end-pin") ?opacity:(v_float props "opacity") ?transition:(v_str props "transition") (List.map (element ~emit) child_nodes)
 

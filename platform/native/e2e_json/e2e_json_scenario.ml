@@ -200,6 +200,8 @@ let event_json (e : event) : J.t =
     `Assoc [ k "value-changed"; n id; ("value", `Float f) ]
   | Dismiss id -> `Assoc [ k "dismiss"; n id ]
   | Appear id -> `Assoc [ k "appear"; n id ]
+  | EnvironmentChanged (id, width, dark) ->
+    `Assoc [ k "environment-changed"; n id; ("width", `Float width); ("dark", `Bool dark) ]
   | FrameChanged (id, x, y, width, height) ->
     `Assoc [ k "frame-changed"; n id; ("x", `Float x); ("y", `Float y)
            ; ("width", `Float width); ("height", `Float height) ]

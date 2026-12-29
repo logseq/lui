@@ -939,18 +939,44 @@ let rec apply_property renderer queue_split node kind dom_node property
       apply_enabled renderer node kind dom_node enabled;
       Lui_web_events.update_appear renderer node
   | Gap, IntValue gap ->
-      apply_gap renderer queue_split node kind dom_node gap
+      apply_gap renderer queue_split node kind dom_node gap;
+      if kind = Grid then Lui_web_layout.size_changed renderer node kind dom_node
   | MainAlignment, StringValue alignment ->
       set_style dom_node "justify-content" (main_alignment_value alignment)
   | CrossAlignment, StringValue alignment ->
       set_style dom_node "align-items" (cross_alignment_value alignment)
   | GrowValue, FloatValue grow ->
-      set_style dom_node "flex-grow" (Js.Float.toString grow)
+      set_style dom_node "flex-grow" (Js.Float.toString grow);
+      Lui_web_layout.size_changed renderer node kind dom_node
   | ShrinkValue, FloatValue shrink ->
       set_style dom_node "flex-shrink" (Js.Float.toString shrink)
-  | GridColumns, IntValue columns -> apply_grid_columns dom_node columns
+  | FlexBasis, IntValue basis ->
+      set_style dom_node "flex-basis" (string_of_int basis ^ "px")
+  | FlexLayout, BoolValue enabled ->
+      Util.set_state_attribute dom_node "data-flex-layout" enabled
+  | GridColumns, IntValue _ ->
+      Lui_web_layout.sync renderer node kind dom_node
+  | (GridTemplateColumns | GridTemplateRows | ContainerQuery), StringValue _ ->
+      Lui_web_layout.sync renderer node kind dom_node
   | GridColumnSpan, IntValue span ->
-      set_style dom_node "grid-column" ("span " ^ string_of_int span ^ " / span " ^ string_of_int span)
+      let parent_grid =
+        match Store.node renderer.web_store node with
+        | Some current ->
+            (match current.retained_parent with
+             | Some parent ->
+                 (match Store.node renderer.web_store parent with
+                  | Some parent_node when Store.standard_kind_is parent_node Grid -> Some parent
+                  | _ -> None)
+             | None -> None)
+        | None -> None
+      in
+      (match parent_grid with
+       | Some parent -> Lui_web_layout.sync_grid_child renderer parent node
+       | None ->
+           set_style dom_node "grid-column"
+             ("span " ^ string_of_int span ^ " / span " ^ string_of_int span))
+  | GridRowSpan, IntValue span ->
+      set_style dom_node "grid-row" ("span " ^ string_of_int span ^ " / span " ^ string_of_int span)
   | (PaddingValue | PaddingHorizontal | PaddingVertical | PaddingTop
     | PaddingRight | PaddingBottom | PaddingLeft), IntValue _ ->
       refresh_spacing renderer node dom_node ~margin:false
@@ -974,21 +1000,25 @@ let rec apply_property renderer queue_split node kind dom_node property
       set_style dom_node "border-width" (string_of_int width ^ "px")
   | CornerRadius, IntValue radius ->
       set_style dom_node "border-radius" (string_of_int radius ^ "px")
-  | WidthValue, StringValue "auto" ->
-      set_dimension kind dom_node "width" "auto";
+  | WidthValue, StringValue (("auto" | "100%") as value) ->
+      set_dimension kind dom_node "width" value;
       if kind = Image then Widgets.update_image renderer node dom_node;
-      if kind = Bubble then W.Element.removeAttribute "data-width" dom_node
+      if kind = Bubble then W.Element.removeAttribute "data-width" dom_node;
+      Lui_web_layout.size_changed renderer node kind dom_node
   | WidthValue, IntValue width ->
       set_dimension kind dom_node "width" (string_of_int width ^ "px");
       if kind = Image then Widgets.update_image renderer node dom_node;
       if kind = Bubble then
-        W.Element.setAttribute "data-width" "explicit" dom_node
+        W.Element.setAttribute "data-width" "explicit" dom_node;
+      Lui_web_layout.size_changed renderer node kind dom_node
   | HeightValue, StringValue "auto" ->
       set_dimension kind dom_node "height" "auto";
-      if kind = Image then Widgets.update_image renderer node dom_node
+      if kind = Image then Widgets.update_image renderer node dom_node;
+      Lui_web_layout.size_changed renderer node kind dom_node
   | HeightValue, IntValue height ->
       set_dimension kind dom_node "height" (string_of_int height ^ "px");
-      if kind = Image then Widgets.update_image renderer node dom_node
+      if kind = Image then Widgets.update_image renderer node dom_node;
+      Lui_web_layout.size_changed renderer node kind dom_node
   | MinWidth, IntValue width ->
       set_style dom_node "min-width" (string_of_int width ^ "px")
   | MaxWidth, IntValue width ->
@@ -1095,8 +1125,11 @@ and apply_secondary_property renderer queue_split node kind dom_node
   | ResizeHandleOffset, FloatValue _ -> queue_split node
   | OrientationValue, StringValue orientation ->
       W.Element.setAttribute "data-orientation" orientation dom_node;
-      if kind = Row then set_style dom_node "flex-direction"
-        (if orientation="vertical" then "column" else "row")
+      if kind = Row then begin
+        set_style dom_node "flex-direction"
+          (if orientation="vertical" then "column" else "row");
+        Lui_web_layout.size_changed renderer node kind dom_node
+      end
       else W.Element.setAttribute "aria-orientation" orientation dom_node
   | SizeValue, StringValue size ->
       W.Element.setAttribute "data-size" size dom_node
@@ -1117,6 +1150,7 @@ and apply_secondary_property renderer queue_split node kind dom_node
       apply_selected renderer node kind dom_node selected
   | Autofocus, BoolValue autofocus -> apply_autofocus dom_node autofocus
   | AppearEnabled, BoolValue _ -> Lui_web_events.update_appear renderer node
+  | EnvironmentEnabled, BoolValue enabled -> Lui_web_events.observe_environment renderer node enabled
   | FrameEnabled, BoolValue _ -> Lui_web_events.update_frame renderer node dom_node
   | SubmitOnEnter, BoolValue enabled ->
       Util.set_state_attribute dom_node "data-submit-on-enter" enabled
@@ -1431,6 +1465,7 @@ let remove_property renderer queue_split node kind dom_node property =
                  set_style icon "--lui-icon-image" "")
                (inline_icon_node renderer node kind dom_node)
        | AppearEnabled -> Lui_web_events.release_appear renderer node
+       | EnvironmentEnabled -> Lui_web_events.release_environment renderer node
        | FrameEnabled -> Lui_web_events.release_frame renderer node
        | StyleValue -> W.Element.removeAttribute "data-list-style" dom_node
        | SizeValue -> W.Element.removeAttribute "data-size" dom_node
@@ -1459,15 +1494,18 @@ let remove_property renderer queue_split node kind dom_node property =
        | FirstPaneWidth | ProgressValue | ResizeHandleWidth | ResizeHandleOffset when kind = Split -> queue_split node
        | Gap ->
            if kind = Split then queue_split node
-           else set_style dom_node "gap" ""
+           else set_style dom_node "gap" "";
+           if kind = Grid then Lui_web_layout.size_changed renderer node kind dom_node
        | MainAlignment -> set_style dom_node "justify-content" ""
        | CrossAlignment -> set_style dom_node "align-items" ""
-       | GrowValue -> set_style dom_node "flex-grow" ""
+       | GrowValue ->
+           set_style dom_node "flex-grow" "";
+           Lui_web_layout.size_changed renderer node kind dom_node
        | ShrinkValue -> set_style dom_node "flex-shrink" ""
-       | GridColumns ->
-           set_style dom_node "grid-auto-flow" "";
-           set_style dom_node "grid-auto-columns" "";
-           set_style dom_node "grid-template-columns" ""
+       | FlexBasis -> set_style dom_node "flex-basis" ""
+       | FlexLayout -> W.Element.removeAttribute "data-flex-layout" dom_node
+       | GridColumns | GridTemplateColumns | GridTemplateRows | ContainerQuery ->
+           Lui_web_layout.sync renderer node kind dom_node
        | PaddingValue | PaddingHorizontal | PaddingVertical | PaddingTop
        | PaddingRight | PaddingBottom | PaddingLeft ->
            refresh_spacing renderer node dom_node ~margin:false
@@ -1483,10 +1521,14 @@ let remove_property renderer queue_split node kind dom_node property =
            set_style dom_node "border-style" "";
            set_style dom_node "border-width" ""
        | CornerRadius -> set_style dom_node "border-radius" ""
-       | WidthValue -> set_dimension kind dom_node "width" "";
-           if kind = Image then Widgets.update_image renderer node dom_node
-       | HeightValue -> set_dimension kind dom_node "height" "";
-           if kind = Image then Widgets.update_image renderer node dom_node
+       | WidthValue ->
+           set_dimension kind dom_node "width" "";
+           if kind = Image then Widgets.update_image renderer node dom_node;
+           Lui_web_layout.size_changed renderer node kind dom_node
+       | HeightValue ->
+           set_dimension kind dom_node "height" "";
+           if kind = Image then Widgets.update_image renderer node dom_node;
+           Lui_web_layout.size_changed renderer node kind dom_node
        | MinWidth -> set_style dom_node "min-width" ""
        | MaxWidth -> set_style dom_node "max-width" ""
        | MinHeight -> set_style dom_node "min-height" ""
@@ -1628,13 +1670,15 @@ let remove_property renderer queue_split node kind dom_node property =
        | OrientationValue ->
            if kind = Row then begin
              W.Element.removeAttribute "data-orientation" dom_node;
-             set_style dom_node "flex-direction" ""
+             set_style dom_node "flex-direction" "";
+             Lui_web_layout.size_changed renderer node kind dom_node
            end else
            if kind = Tabs then begin
              W.Element.setAttribute "data-orientation" "horizontal" dom_node;
              W.Element.setAttribute "aria-orientation" "horizontal" dom_node
            end
        | GridColumnSpan -> set_style dom_node "grid-column" ""
+       | GridRowSpan -> set_style dom_node "grid-row" ""
        | StyleClass -> refresh_node_class renderer node kind dom_node
        | DataAttrs -> remove_data_attrs dom_node
        | FontSize -> set_style dom_node "font-size" ""

@@ -72,6 +72,32 @@ type wrap_type =
   | No_wrap
   | Wrap
 
+type grid_track =
+  | Grid_auto
+  | Grid_px of float
+  | Grid_fr of float
+
+type grid_columns =
+  | Grid_adaptive of float
+  | Grid_tracks of grid_track list
+
+type grid_config = {
+  template_columns : grid_columns option;
+  template_rows : grid_track list option;
+  legacy_columns : int option;
+}
+
+type query_target =
+  | Query_row
+  | Query_column
+  | Query_columns of int
+
+type query_rule = {
+  query_min_width : float;
+  query_min_height : float;
+  query_target : query_target;
+}
+
 (* A dimension spec: points, percent of the owning node's inner
    dimension, auto, or unset. On margins, [Auto] additionally means
    "absorb a share of the free space", matching standard flexbox
@@ -458,7 +484,160 @@ type node = {
   mutable prev_b_set : bool;
   mutable prev_b_w : float;
   mutable prev_b_h : float;
+  (* Retained-renderer inputs that cannot be expressed in the classic
+     flex style record. They are installed after node creation and
+     preserved across ordinary restyles. *)
+  mutable grid_config : grid_config option;
+  mutable query_rules : query_rule list option;
+  mutable grid_column_span : int;
+  mutable grid_row_span : int;
+  (* Scratch for the iterative flexible-length freeze pass. *)
+  mutable flex_frozen : bool;
+  mutable flex_frozen_size : float;
 }
+
+type grid_item_state = {
+  gi_child : node;
+  gi_row : int;
+  gi_col : int;
+  gi_row_span : int;
+  gi_col_span : int;
+  mutable gi_outer_w : float;
+  mutable gi_outer_h : float;
+}
+
+type grid_column_policy =
+  | Grid_policy_tracks of grid_track array
+  | Grid_policy_adaptive of float
+  | Grid_policy_count of int
+
+let clamp_grid_span value = max 1 (min 1024 value)
+
+(* The cursor only moves forward, so the first free row of each column
+   captures all occupancy that can affect a later item. Storage is independent
+   of the number and height of spans. *)
+let place_grid_items node column_count =
+  let free_at = Array.make column_count 0 in
+  let items = ref [] and needed_rows = ref 0 in
+  let row = ref 0 and col = ref 0 in
+  for index = 0 to node.children_count - 1 do
+    let child = node.children.(index) in
+    if child.style.position_type = Relative then begin
+      let col_span = min column_count child.grid_column_span in
+      let row_span = child.grid_row_span in
+      let rec find_slot () =
+        if !col + col_span > column_count then (incr row; col := 0);
+        let stop = !col + col_span in
+        let i = ref !col in
+        while !i < stop && free_at.(!i) <= !row do incr i done;
+        if !i < stop then (col := !i + 1; find_slot ())
+      in
+      find_slot ();
+      Array.fill free_at !col col_span (!row + row_span);
+      items :=
+        { gi_child = child; gi_row = !row; gi_col = !col;
+          gi_row_span = row_span; gi_col_span = col_span;
+          gi_outer_w = zero; gi_outer_h = zero }
+        :: !items;
+      needed_rows := max !needed_rows (!row + row_span);
+      col := !col + col_span
+    end
+  done;
+  (Array.of_list (List.rev !items), !needed_rows)
+
+let needs_grid_placement node =
+  match node.grid_config with
+  | None -> false
+  | Some { template_columns = None; template_rows = None; _ }
+    when Option.is_none node.query_rules ->
+    Array.exists (fun child -> child.grid_row_span > 1) node.children
+  | Some _ -> true
+
+let sum_track_sizes sizes = Array.fold_left (+.) zero sizes
+
+let sum_track_span sizes start span gap =
+  let total = ref zero in
+  for index = start to start + span - 1 do
+    total := !total +. sizes.(index)
+  done;
+  !total +. float_of_int (max 0 (span - 1)) *. gap
+
+let track_is_auto = function Grid_auto -> true | Grid_px _ | Grid_fr _ -> false
+let track_is_fr = function Grid_fr _ -> true | Grid_auto | Grid_px _ -> false
+
+(* Grow auto (and, on an indefinite axis, fractional) tracks just enough
+   to fit their content contributions. Shorter spans contribute first so
+   a wide spanning item only distributes the deficiency left by the
+   tracks it crosses. *)
+let distribute_content_contributions kinds sizes gap items ~unbounded_flexible
+    ~start_of ~span_of ~contribution_of =
+  let targets index =
+    track_is_auto kinds.(index)
+    || (unbounded_flexible && track_is_fr kinds.(index))
+  in
+  let ordered =
+    List.stable_sort
+      (fun a b -> Int.compare (span_of a) (span_of b))
+      (Array.to_list items)
+  in
+  List.iter
+    (fun item ->
+      let start = start_of item and span = span_of item in
+      let target_count = ref 0 in
+      for index = start to start + span - 1 do
+        if targets index then incr target_count
+      done;
+      if !target_count > 0 then begin
+        let current = sum_track_span sizes start span gap in
+        let deficiency = contribution_of item -. current in
+        if deficiency > zero then begin
+          let share = deficiency /. float_of_int !target_count in
+          for index = start to start + span - 1 do
+            if targets index then sizes.(index) <- sizes.(index) +. share
+          done
+        end
+      end)
+    ordered
+
+let distribute_fraction_tracks kinds sizes gap available =
+  let weight = ref zero in
+  Array.iter
+    (function Grid_fr w -> weight := !weight +. w | Grid_auto | Grid_px _ -> ())
+    kinds;
+  if !weight > zero then begin
+    let used = sum_track_sizes sizes +. float_of_int (max 0 (Array.length sizes - 1)) *. gap in
+    let remaining = Float.max zero (available -. used) in
+    if remaining > zero then
+      Array.iteri
+        (fun index -> function
+          | Grid_fr w -> sizes.(index) <- sizes.(index) +. remaining *. w /. !weight
+          | Grid_auto | Grid_px _ -> ())
+        kinds
+  end
+
+let gap_length spec basis =
+  match spec with
+  | Percent p -> if is_undefined basis then zero else basis *. (p /. 100.)
+  | Pt v -> v
+  | Unset | Auto -> zero
+
+let distribution count free = function
+  | Justify_center -> (free /. 2., zero)
+  | Justify_flex_end -> (free, zero)
+  | Justify_space_between ->
+    (zero, if count > 1 then Float.max zero free /. float_of_int (count - 1) else zero)
+  | Justify_space_around ->
+    let between = Float.max zero free /. float_of_int (max 1 count) in
+    (between /. 2., between)
+  | Justify_space_evenly ->
+    let between = Float.max zero free /. float_of_int (count + 1) in
+    (between, between)
+  | Justify_flex_start -> (zero, zero)
+
+let align_distribution free = function
+  | Align_center -> free /. 2.
+  | Align_flex_end -> free
+  | Align_auto | Align_flex_start | Align_stretch -> zero
 
 (* Public measure-callback type (same signature as the node field). *)
 type measure = node -> width:float -> width_mode:measure_mode
@@ -629,6 +808,12 @@ let rec null_node : node = {
   prev_b_set = false;
   prev_b_w = zero;
   prev_b_h = zero;
+  grid_config = None;
+  query_rules = None;
+  grid_column_span = 1;
+  grid_row_span = 1;
+  flex_frozen = false;
+  flex_frozen_size = zero;
 }
 
 let fresh_layout () : ilayout = {
@@ -1116,7 +1301,8 @@ let rec owner_independent (n : node) =
   | None ->
     (* A fitting subtree can choose a different intrinsic size under a
        different offer even when all lengths are absolute. *)
-    let independent = n.fit_axis = None && not (spec_uses_owner n.spec)
+    let independent = n.fit_axis = None
+      && not (spec_uses_owner n.spec)
       && Array.for_all owner_independent n.children in
     n.owner_independent <- Some independent;
     independent
@@ -1360,6 +1546,36 @@ let resolve_axises (flex_direction : flex_direction) (direction : direction)
   | (_, Column_reverse) -> (Column_reverse, Row)
   | (_, Row) -> (Row, Column)
   | (_, Row_reverse) -> (Row_reverse, Column)
+
+let query_dimension available mode =
+  if mode = Measure_undefined || is_undefined available then zero
+  else Float.max zero available
+
+let matching_query_target node ~width ~height =
+  match node.query_rules with
+  | None -> None
+  | Some rules ->
+    let matches bound minimum =
+      minimum = zero || (Float.is_finite bound && bound >= minimum)
+    in
+    List.fold_left
+      (fun previous rule ->
+        if matches width rule.query_min_width
+           && matches height rule.query_min_height
+        then Some rule.query_target
+        else previous)
+      None rules
+
+let query_target_for node ~width ~width_mode ~height ~height_mode =
+  matching_query_target node
+    ~width:(query_dimension width width_mode)
+    ~height:(query_dimension height height_mode)
+
+let effective_flex_direction node ~width ~width_mode ~height ~height_mode =
+  match query_target_for node ~width ~width_mode ~height ~height_mode with
+  | Some Query_row -> Row
+  | Some Query_column -> Column
+  | Some (Query_columns _) | None -> node.style.flex_direction
 
 let is_flex (n : node) : bool =
   n.style.position_type = Relative
@@ -1780,7 +1996,10 @@ and compute_child_flex_basis
     (height : float)
     (height_mode : measure_mode)
     (direction : direction) : unit =
-  let main_axis = resolve_axis node.style.flex_direction direction in
+  let authored_direction =
+    effective_flex_direction node ~width ~width_mode ~height ~height_mode
+  in
+  let main_axis = resolve_axis authored_direction direction in
   let is_main_axis_row = is_row_direction main_axis in
   let child_width = ref zero in
   let child_height = ref zero in
@@ -2034,8 +2253,329 @@ and layout_node_impl
         layout_flex_node node available_width available_height parent_direction
           width_measure_mode height_measure_mode perform_layout)
   | _ ->
-    layout_flex_node node available_width available_height parent_direction
-      width_measure_mode height_measure_mode perform_layout
+    if needs_grid_placement node then
+      layout_grid_node node available_width available_height parent_direction
+        width_measure_mode height_measure_mode perform_layout
+    else
+      layout_flex_node node available_width available_height parent_direction
+        width_measure_mode height_measure_mode perform_layout
+
+and layout_grid_node
+    (node : node)
+    (available_width : float)
+    (available_height : float)
+    (parent_direction : direction)
+    (width_measure_mode : measure_mode)
+    (height_measure_mode : measure_mode)
+    (perform_layout : bool) : unit =
+  if is_undefined available_width then
+    assert (width_measure_mode = Measure_undefined);
+  if is_undefined available_height then
+    assert (height_measure_mode = Measure_undefined);
+  let direction = resolve_direction node parent_direction in
+  if node.layout.direction <> direction then node.layout.direction <- direction;
+  if node.children_count = 0 then
+    empty_container_set_measured_dimensions
+      node available_width available_height width_measure_mode height_measure_mode
+  else begin
+    let config = Option.get node.grid_config in
+    let padding_row = get_padding_and_border_axis node Row in
+    let padding_column = get_padding_and_border_axis node Column in
+    let margin_row = get_margin_axis node Row in
+    let margin_column = get_margin_axis node Column in
+    let inner_size axis available margin padding =
+      if is_undefined available then undefined
+      else bound_axis node axis (available -. margin) -. padding
+    in
+    let available_inner_width =
+      inner_size Row available_width margin_row padding_row
+    in
+    let available_inner_height =
+      inner_size Column available_height margin_column padding_column
+    in
+    let bounded_width =
+      width_measure_mode <> Measure_undefined && is_defined available_inner_width
+    in
+    let bounded_height =
+      height_measure_mode <> Measure_undefined && is_defined available_inner_height
+    in
+    let width_basis = if bounded_width then available_inner_width else undefined in
+    let height_basis = if bounded_height then available_inner_height else undefined in
+    let column_gap = gap_length node.spec.column_gap width_basis in
+    let row_gap = gap_length node.spec.row_gap height_basis in
+
+    (* Child percentages resolve against the grid's content box. *)
+    for index = 0 to node.children_count - 1 do
+      let child = node.children.(index) in
+      ignore
+        (resolve_specs child ~owner_w:available_inner_width
+           ~owner_h:available_inner_height ~owner_main:available_inner_width);
+      if perform_layout then
+        set_position child (resolve_direction child direction)
+    done;
+
+    let query_target =
+      query_target_for node ~width:available_inner_width ~width_mode:width_measure_mode
+        ~height:available_inner_height ~height_mode:height_measure_mode
+    in
+    let policy =
+      match query_target with
+      | Some (Query_columns count) -> Grid_policy_count (max 1 count)
+      | Some Query_row | Some Query_column | None -> (
+        match config.template_columns with
+        | Some (Grid_adaptive minimum) -> Grid_policy_adaptive minimum
+        | Some (Grid_tracks tracks) -> Grid_policy_tracks (Array.of_list tracks)
+        | None ->
+          Grid_policy_count
+            (match config.legacy_columns with Some n -> max 1 n | None -> max 1 node.children_count))
+    in
+    let column_count, equal_columns, template_kinds =
+      match policy with
+      | Grid_policy_tracks kinds -> (Array.length kinds, false, kinds)
+      | Grid_policy_adaptive minimum ->
+        let count =
+          if not bounded_width || minimum <= zero then 1
+          else
+            max 1
+              (int_of_float
+                 (Float.floor
+                    ((available_inner_width +. column_gap) /. (minimum +. column_gap))))
+        in
+        let count = min 1_000_000 count in
+        (count, true, Array.make count Grid_auto)
+      | Grid_policy_count count ->
+        let count = min 1_000_000 (max 1 count) in
+        (count, true, Array.make count Grid_auto)
+    in
+
+    let items, needed_rows = place_grid_items node column_count in
+
+    (* Intrinsic widths are measured before column sizing. *)
+    Array.iter
+      (fun item ->
+        let child = item.gi_child in
+        let border_w =
+          if is_style_dim_defined child Row then
+            bound_axis child Row child.style.width
+          else begin
+            ignore
+              (layout_node_internal child undefined undefined direction
+                 Measure_undefined Measure_undefined false);
+            child.layout.floats.lf_measured_width
+          end
+        in
+        item.gi_outer_w <- border_w +. get_margin_axis child Row)
+      items;
+
+    let column_sizes = Array.make column_count zero in
+    if equal_columns && bounded_width then begin
+      let width =
+        Float.max zero
+          ((available_inner_width
+            -. float_of_int (max 0 (column_count - 1)) *. column_gap)
+           /. float_of_int column_count)
+      in
+      Array.fill column_sizes 0 column_count width
+    end
+    else begin
+      Array.iteri
+        (fun index -> function
+          | Grid_px value -> column_sizes.(index) <- value
+          | Grid_auto | Grid_fr _ -> column_sizes.(index) <- zero)
+        template_kinds;
+      distribute_content_contributions template_kinds column_sizes column_gap items
+        ~unbounded_flexible:(not bounded_width)
+        ~start_of:(fun item -> item.gi_col)
+        ~span_of:(fun item -> item.gi_col_span)
+        ~contribution_of:(fun item -> item.gi_outer_w);
+      if bounded_width then
+        distribute_fraction_tracks template_kinds column_sizes column_gap available_inner_width;
+      if equal_columns && not bounded_width then begin
+        let widest = Array.fold_left Float.max zero column_sizes in
+        Array.fill column_sizes 0 column_count widest
+      end
+    end;
+
+    let span_width item =
+      sum_track_span column_sizes item.gi_col item.gi_col_span column_gap
+    in
+
+    (* Row contributions are measured at the resulting column widths. *)
+    Array.iter
+      (fun item ->
+        let child = item.gi_child in
+        let outer_width =
+          if is_style_dim_defined child Row then
+            bound_axis child Row child.style.width +. get_margin_axis child Row
+          else span_width item
+        in
+        let border_h =
+          if is_style_dim_defined child Column then
+            bound_axis child Column child.style.height
+          else begin
+            ignore
+              (layout_node_internal child (Float.max zero outer_width) undefined direction
+                 Measure_exactly Measure_undefined false);
+            child.layout.floats.lf_measured_height
+          end
+        in
+        item.gi_outer_h <- border_h +. get_margin_axis child Column)
+      items;
+
+    let template_rows =
+      match config.template_rows with
+      | Some rows -> Array.of_list rows
+      | None -> [||]
+    in
+    let row_count = max needed_rows (Array.length template_rows) in
+    let row_count = max 1 row_count in
+    let row_kinds =
+      Array.init row_count
+        (fun index ->
+          if index < Array.length template_rows then template_rows.(index) else Grid_auto)
+    in
+    let row_sizes = Array.make row_count zero in
+    Array.iteri
+      (fun index -> function
+        | Grid_px value -> row_sizes.(index) <- value
+        | Grid_auto | Grid_fr _ -> row_sizes.(index) <- zero)
+      row_kinds;
+    distribute_content_contributions row_kinds row_sizes row_gap items
+      ~unbounded_flexible:(not bounded_height)
+      ~start_of:(fun item -> item.gi_row)
+      ~span_of:(fun item -> item.gi_row_span)
+      ~contribution_of:(fun item -> item.gi_outer_h);
+    if bounded_height then
+      distribute_fraction_tracks row_kinds row_sizes row_gap available_inner_height;
+
+    let column_gaps = float_of_int (max 0 (column_count - 1)) *. column_gap in
+    let row_gaps = float_of_int (max 0 (row_count - 1)) *. row_gap in
+    let content_width = sum_track_sizes column_sizes +. column_gaps in
+    let content_height = sum_track_sizes row_sizes +. row_gaps in
+    let inner_width =
+      match width_measure_mode with
+      | Measure_exactly -> available_inner_width
+      | Measure_at_most -> Float.min content_width available_inner_width
+      | Measure_undefined -> content_width
+      | Measure_invalid -> invalid_arg "Invalid grid width measure mode"
+    in
+    let inner_height =
+      match height_measure_mode with
+      | Measure_exactly -> available_inner_height
+      | Measure_at_most -> Float.min content_height available_inner_height
+      | Measure_undefined -> content_height
+      | Measure_invalid -> invalid_arg "Invalid grid height measure mode"
+    in
+    let border_width = bound_axis node Row (inner_width +. padding_row) in
+    let border_height = bound_axis node Column (inner_height +. padding_column) in
+    node.layout.floats.lf_measured_width <- border_width;
+    node.layout.floats.lf_measured_height <- border_height;
+    let final_inner_width = Float.max zero (border_width -. padding_row) in
+    let final_inner_height = Float.max zero (border_height -. padding_column) in
+
+    if perform_layout then begin
+      let free_width = final_inner_width -. content_width in
+      let leading_columns, extra_column_gap =
+        distribution column_count free_width node.style.justify_content
+      in
+      let effective_column_gap = column_gap +. extra_column_gap in
+      let free_height = final_inner_height -. content_height in
+      let leading_rows = align_distribution free_height node.style.align_content in
+      let column_positions = Array.make column_count zero in
+      let x_cursor = ref leading_columns in
+      for index = 0 to column_count - 1 do
+        column_positions.(index) <- !x_cursor;
+        x_cursor := !x_cursor +. column_sizes.(index) +. effective_column_gap
+      done;
+      let row_positions = Array.make row_count zero in
+      let y_cursor = ref leading_rows in
+      for index = 0 to row_count - 1 do
+        row_positions.(index) <- !y_cursor;
+        y_cursor := !y_cursor +. row_sizes.(index) +. row_gap
+      done;
+      let origin_x = get_leading_padding_and_border node Row in
+      let origin_y = get_leading_padding_and_border node Column in
+      let physical_margins child =
+        let top = computed_edge_margin child.style Top zero in
+        let bottom = computed_edge_margin child.style Bottom zero in
+        if direction = Rtl then
+          let right = get_leading_margin child Row_reverse in
+          let left = get_trailing_margin child Row_reverse in
+          (left, right, top, bottom)
+        else
+          let left = get_leading_margin child Row in
+          let right = get_trailing_margin child Row in
+          (left, right, top, bottom)
+      in
+      let span_extent sizes positions start span =
+        let first = positions.(start) in
+        let last_size = sizes.(start + span - 1) in
+        let last = positions.(start + span - 1) in
+        last -. first +. last_size
+      in
+      Array.iter
+        (fun item ->
+          let child = item.gi_child in
+          let cell_w = span_extent column_sizes column_positions item.gi_col item.gi_col_span in
+          let cell_h = span_extent row_sizes row_positions item.gi_row item.gi_row_span in
+          let logical_x = column_positions.(item.gi_col) in
+          let cell_left =
+            if direction = Rtl then
+              origin_x +. final_inner_width -. logical_x -. cell_w
+            else origin_x +. logical_x
+          in
+          let cell_top = origin_y +. row_positions.(item.gi_row) in
+          let ml, mr, mt, mb = physical_margins child in
+          let margin_w = ml +. mr and margin_h = mt +. mb in
+          let border_w =
+            if is_style_dim_defined child Row then
+              bound_axis child Row child.style.width
+            else
+              bound_axis child Row (Float.max zero (cell_w -. margin_w))
+          in
+          let align = get_align_item node child in
+          let border_h =
+            if is_style_dim_defined child Column then
+              bound_axis child Column child.style.height
+            else if align = Align_stretch then
+              bound_axis child Column (Float.max zero (cell_h -. margin_h))
+            else
+              bound_axis child Column
+                (Float.max zero (item.gi_outer_h -. margin_h))
+          in
+          let outer_w = border_w +. margin_w in
+          let outer_h = border_h +. margin_h in
+          let offer_w = Float.max zero outer_w in
+          let offer_h = Float.max zero outer_h in
+          ignore
+            (layout_node_internal child offer_w offer_h direction
+               Measure_exactly Measure_exactly true);
+          let x_free = Float.max zero (cell_w -. outer_w) in
+          let x =
+            (if direction = Rtl then cell_left +. x_free +. ml else cell_left +. ml)
+            +.
+            (let relative = get_relative_position child Row in
+             if direction = Rtl then -. relative else relative)
+          in
+          let y_free = Float.max zero (cell_h -. outer_h) in
+          let align_offset =
+            if is_style_dim_defined child Column || align <> Align_stretch then
+              align_distribution y_free align
+            else zero
+          in
+          let y =
+            cell_top +. mt +. align_offset +. get_relative_position child Column
+          in
+          child.layout.floats.lf_left <- x;
+          child.layout.floats.lf_top <- y)
+        items;
+      for index = 0 to node.children_count - 1 do
+        let child = node.children.(index) in
+        if child.style.position_type = Absolute then
+          absolute_layout_child node child final_inner_width width_measure_mode direction
+      done
+    end
+  end
 
 and layout_flex_node
     (node : node)
@@ -2069,9 +2609,34 @@ and layout_flex_node
     in
     if not skipped then begin
       (* STEP 1: CALCULATE VALUES FOR REMAINDER OF ALGORITHM *)
-      let (main_axis, cross_axis) =
-        resolve_axises node.style.flex_direction direction
+      (* Padding/border/margin on the physical row and column axes. These
+         do not depend on the logical flex direction, so they can feed a
+         container query before the effective direction is known. *)
+      let padding_and_border_axis_row = get_padding_and_border_axis node Row in
+      let padding_and_border_axis_column = get_padding_and_border_axis node Column in
+      let margin_axis_row = get_margin_axis node Row in
+      let margin_axis_column = get_margin_axis node Column in
+
+      (* STEP 2: DETERMINE AVAILABLE SIZE IN MAIN AND CROSS DIRECTIONS *)
+      (* Bound the border box before distributing flex space. Clamping only
+         the final outer size leaves children laid out beyond a size cap. *)
+      let inner_size axis available margin padding =
+        let border_box=available -. margin in
+        let constrained=if is_defined border_box then bound_axis node axis border_box else border_box in
+        constrained -. padding
       in
+      let available_inner_width =
+        inner_size Row available_width margin_axis_row padding_and_border_axis_row
+      in
+      let available_inner_height =
+        inner_size Column available_height margin_axis_column padding_and_border_axis_column
+      in
+      let authored_direction =
+        effective_flex_direction node
+          ~width:available_inner_width ~width_mode:width_measure_mode
+          ~height:available_inner_height ~height_mode:height_measure_mode
+      in
+      let (main_axis, cross_axis) = resolve_axises authored_direction direction in
       let is_main_axis_row = is_row_direction main_axis in
       let justify_content = node.style.justify_content in
       let is_node_flex_wrap = node.style.flex_wrap = Wrap in
@@ -2104,32 +2669,6 @@ and layout_flex_node
         if is_main_axis_row then height_measure_mode else width_measure_mode
       in
 
-      (* Padding/border/margin on the physical row and column axes. *)
-      let padding_and_border_axis_row =
-        if is_main_axis_row then padding_and_border_axis_main
-        else padding_and_border_axis_cross
-      in
-      let padding_and_border_axis_column =
-        if is_main_axis_row then padding_and_border_axis_cross
-        else padding_and_border_axis_main
-      in
-      let margin_axis_row = get_margin_axis node Row in
-      let margin_axis_column = get_margin_axis node Column in
-
-      (* STEP 2: DETERMINE AVAILABLE SIZE IN MAIN AND CROSS DIRECTIONS *)
-      (* Bound the border box before distributing flex space. Clamping only
-         the final outer size leaves children laid out beyond a size cap. *)
-      let inner_size axis available margin padding =
-        let border_box=available -. margin in
-        let constrained=if is_defined border_box then bound_axis node axis border_box else border_box in
-        constrained -. padding
-      in
-      let available_inner_width =
-        inner_size Row available_width margin_axis_row padding_and_border_axis_row
-      in
-      let available_inner_height =
-        inner_size Column available_height margin_axis_column padding_and_border_axis_column
-      in
       let available_inner_main_dim =
         if is_main_axis_row then available_inner_width else available_inner_height
       in
@@ -2419,61 +2958,72 @@ and layout_flex_node
         let distribute_grow = measure_mode_main_dim <> Measure_undefined in
 
         if not can_skip_flex then begin
-          (* Two passes over the flex items: the first finds the items
-             whose min/max constraints trigger, freezes them at those
-             sizes and excludes those sizes from the remaining space;
-             the second sets each flexible item's size, distributing
-             the remaining space among items whose constraints did not
-             trigger. This fixed two-pass scheme deviates from the
-             spec's repeat-until-stable process but bounds the work. *)
-          let delta_flex_shrink_scaled_factors = ref zero in
-          let delta_flex_grow_factors = ref zero in
-          let frozen_sizes = ref [] in
+          (* Freeze items whose min/max constraints trigger, then repeat:
+             removing one item's weight can push another item across its
+             own limit after the remainder is redistributed. *)
           current_relative_child := !first_relative_child;
-          if !remaining_free_space <> zero then
           while !current_relative_child != null_node do
-            let child_flex_basis =
-              (!current_relative_child).layout.computed_flex_basis
-            in
-            let shrink = -. get_flex_shrink !current_relative_child *. child_flex_basis in
-            let grow = get_flex_grow !current_relative_child in
-            let proposed =
-              if !remaining_free_space < zero && shrink <> zero then
-                Some (child_flex_basis +. shrink *. !remaining_free_space
-                      /. !total_flex_shrink_scaled_factors)
-              else if distribute_grow && !remaining_free_space > zero && grow <> zero then
-                Some (child_flex_basis +. grow *. !remaining_free_space
-                      /. !total_flex_grow_factors)
-              else None
-            in
-            (match proposed with
-            | Some size ->
-              let bound = bound_axis !current_relative_child main_axis size in
-              if size <> bound then begin
-                frozen_sizes := (!current_relative_child, bound) :: !frozen_sizes;
-                delta_free_space := !delta_free_space -. (bound -. child_flex_basis);
-                delta_flex_shrink_scaled_factors :=
-                  !delta_flex_shrink_scaled_factors -. shrink;
-                delta_flex_grow_factors := !delta_flex_grow_factors -. grow
-              end
-            | None -> ());
+            (!current_relative_child).flex_frozen <- false;
+            (!current_relative_child).flex_frozen_size <- zero;
             current_relative_child := (!current_relative_child).next_child
           done;
-          total_flex_shrink_scaled_factors :=
-            !total_flex_shrink_scaled_factors
-            +. !delta_flex_shrink_scaled_factors;
-          total_flex_grow_factors :=
-            !total_flex_grow_factors +. !delta_flex_grow_factors;
-          remaining_free_space :=
-            if measure_mode_main_dim = Measure_at_most && !delta_free_space <> zero then
-              let used = !size_consumed_on_current_line -. !delta_free_space in
-              if used > available_inner_main_dim && node.style.overflow <> Scroll then
-                available_inner_main_dim -. used
-              else fmaxf zero (min_inner_main_dim -. used)
-            else !remaining_free_space +. !delta_free_space;
+          if !remaining_free_space <> zero then begin
+            let freezing = ref true in
+            while !freezing && !remaining_free_space <> zero do
+              freezing := false;
+              let delta_flex_shrink_scaled_factors = ref zero in
+              let delta_flex_grow_factors = ref zero in
+              delta_free_space := zero;
+              current_relative_child := !first_relative_child;
+              while !current_relative_child != null_node do
+                let item = !current_relative_child in
+                if not item.flex_frozen then begin
+                  let child_flex_basis = item.layout.computed_flex_basis in
+                  let shrink = -. get_flex_shrink item *. child_flex_basis in
+                  let grow = get_flex_grow item in
+                  let proposed =
+                    if !remaining_free_space < zero && shrink <> zero then
+                      Some (child_flex_basis +. shrink *. !remaining_free_space
+                            /. !total_flex_shrink_scaled_factors)
+                    else if distribute_grow && !remaining_free_space > zero && grow <> zero then
+                      Some (child_flex_basis +. grow *. !remaining_free_space
+                            /. !total_flex_grow_factors)
+                    else None
+                  in
+                  (match proposed with
+                  | Some size ->
+                    let bound = bound_axis item main_axis size in
+                    if size <> bound then begin
+                      item.flex_frozen <- true;
+                      item.flex_frozen_size <- bound;
+                      freezing := true;
+                      delta_free_space := !delta_free_space -. (bound -. child_flex_basis);
+                      delta_flex_shrink_scaled_factors :=
+                        !delta_flex_shrink_scaled_factors -. shrink;
+                      delta_flex_grow_factors := !delta_flex_grow_factors -. grow
+                    end
+                  | None -> ())
+                end;
+                current_relative_child := item.next_child
+              done;
+              if !freezing then begin
+                total_flex_shrink_scaled_factors :=
+                  !total_flex_shrink_scaled_factors
+                  +. !delta_flex_shrink_scaled_factors;
+                total_flex_grow_factors :=
+                  !total_flex_grow_factors +. !delta_flex_grow_factors;
+                remaining_free_space :=
+                  if measure_mode_main_dim = Measure_at_most && !delta_free_space <> zero then
+                    let used = !size_consumed_on_current_line -. !delta_free_space in
+                    if used > available_inner_main_dim && node.style.overflow <> Scroll then
+                      available_inner_main_dim -. used
+                    else fmaxf zero (min_inner_main_dim -. used)
+                  else !remaining_free_space +. !delta_free_space
+              end
+            done
+          end;
 
           (* Second pass: resolve the sizes of the flexible items. *)
-          frozen_sizes := List.rev !frozen_sizes;
           delta_free_space := zero;
           current_relative_child := !first_relative_child;
           while !current_relative_child != null_node do
@@ -2481,11 +3031,9 @@ and layout_flex_node
               (!current_relative_child).layout.computed_flex_basis
             in
             let frozen_main_size =
-              match !frozen_sizes with
-              | (child, size) :: rest when child == !current_relative_child ->
-                frozen_sizes := rest;
-                Some size
-              | _ -> None
+              if (!current_relative_child).flex_frozen then
+                Some (!current_relative_child).flex_frozen_size
+              else None
             in
             (* A clean child under an identical context and an inert
                flex pass is being offered exactly what this site
@@ -3277,6 +3825,26 @@ let set_measure (n : node) (m : measure option) : unit =
     invalid_arg "Lui_flex.set_measure: a measure callback is only allowed on leaf nodes";
   n.measure <- m;
   mark_dirty_internal n
+
+let set_grid_config (n : node) (config : grid_config option) : unit =
+  if n.grid_config <> config then begin
+    n.grid_config <- config;
+    mark_dirty_internal n
+  end
+
+let set_container_query (n : node) (rules : query_rule list option) : unit =
+  if n.query_rules <> rules then begin
+    n.query_rules <- rules;
+    mark_dirty_internal n
+  end
+
+let set_grid_spans (n : node) ~column ~row : unit =
+  let column = max 1 column and row = clamp_grid_span row in
+  if n.grid_column_span <> column || n.grid_row_span <> row then begin
+    n.grid_column_span <- column;
+    n.grid_row_span <- row;
+    mark_dirty_internal n
+  end
 
 let has_new_layout (n : node) : bool = n.has_new_layout
 let clear_new_layout (n : node) : unit = n.has_new_layout <- false

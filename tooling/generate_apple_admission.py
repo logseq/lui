@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'schema/apple-property-admission.json'
-SOURCES = ['schema/components.json', 'src/lui_protocol.ml',
+SOURCES = ['schema/components.json', 'src/lui_protocol.ml', 'src/lui_layout_spec.ml',
            'tooling/export_apple_admission.ml']
 
 

@@ -1620,6 +1620,29 @@ let test_dispatch_drops_value_echoes () =
   Alcotest.(check int) "press still delivered" 1 !presses;
   drive_dispose s
 
+let test_adaptive_grid () =
+  let open Lui_elements in
+  let s = drive_mount ~initial:() ~reducer:(fun () () -> ())
+    ~view:(fun _ _ _ ->
+      adaptive_grid ~min_column_width:240 ~gap:6 ~padding:8 ~max_columns:3
+        [text_field ~text:"Keep this draft" []]) () in
+  let grid_node = drive_node s (Drive.Model.Kind "grid") in
+  Alcotest.(check bool) "host template" true
+    (drive_prop s grid_node "grid-template-columns" = Some (Lui_protocol.StringValue "adaptive(240)"));
+  Alcotest.(check bool) "cap" true
+    (drive_prop s grid_node "container-query" = Some (Lui_protocol.StringValue "732:0:3"));
+  Alcotest.(check bool) "no frame subscription" true
+    (drive_prop s grid_node "frame-enabled" = None);
+  drive_dispose s;
+  List.iter (fun (minimum, gap, padding, cap) ->
+    Alcotest.check_raises "invalid track configuration"
+      (Invalid_argument "adaptive_grid: invalid track bounds or spacing")
+      (fun () ->
+        let _view : t = adaptive_grid ~min_column_width:minimum ~gap ~padding
+          ~max_columns:cap [] in ()))
+    [0,0,0,1; 1,-1,0,1; 1,0,-1,1; 1,0,0,0; 1,0,0,1025;
+     1_000_001,0,0,1; 500_000,1,0,2; 240,6,0,max_int]
+
 let test_split_pixel_echoes () =
   let received = ref [] in
   let s = drive_mount ~initial:() ~reducer:(fun model () -> model)
@@ -2082,6 +2105,213 @@ let test_drop_large_subtree_is_one_detach () =
     Alcotest.failf "dropping 4x nodes took %gs after %gs" elapsed_large
       elapsed_small
 
+let test_responsive_layout () =
+  let open Lui_protocol in
+  let open Lui_layout_spec in
+  let check = Alcotest.(check bool) in
+  List.iter (fun (p, value) ->
+      check "invalid layout property" false (property_value_supported p value))
+    [ GridTemplateColumns, StringValue "adaptive(0)";
+      GridTemplateRows, StringValue "adaptive(5)";
+      GridTemplateColumns, StringValue "1fr  2fr";
+      GridTemplateRows, StringValue "auto 0fr";
+      GridTemplateRows, StringValue "01px";
+      GridTemplateRows, StringValue "1000001px";
+      GridTemplateColumns, StringValue (String.concat " " (List.init 1025 (fun _ -> "auto")));
+      ContainerQuery, StringValue "0:0:1025";
+      ContainerQuery, StringValue "320:0:column,";
+      ContainerQuery, StringValue "0:0:0";
+      FlexBasis, IntValue (-1); GridRowSpan, IntValue 1025; GridRowSpan, IntValue 0 ];
+  let rules = [at ~width:480 Row; at ~width:640 ~height:300 Column] in
+  let query = encode_query rules in
+  check "inclusive query" true (resolve_query ~width:480. ~height:0. query = Some Row);
+  check "below threshold" true (resolve_query ~width:479.9 ~height:999. query = None);
+  check "last match" true (resolve_query ~width:640. ~height:300. query = Some Column);
+  check "unbounded height" true (resolve_query ~width:640. ~height:infinity query = Some Row);
+  check "different grid targets" false
+    (property_value_supported_for_kind Grid ContainerQuery (StringValue query));
+  check "mixed query targets" false
+    (property_value_supported_for_kind Lui_protocol.Column ContainerQuery (StringValue "1:0:2,2:0:row"));
+  let expected =
+    [ GridTemplateColumns, StringValue "auto 120px 2fr";
+      GridTemplateRows, StringValue "30px auto";
+      GridColumnSpan, IntValue 2; GridRowSpan, IntValue 3;
+      ContainerQuery, StringValue "480:0:row,640:300:column";
+      FlexLayout, BoolValue true; FlexBasis, IntValue 0; ShrinkValue, FloatValue 2.;
+      FlexWrap, StringValue "wrap" ]
+  in
+  let json = {|{"kind":"grid","grid-template-columns":"auto 120px 2fr",
+    "grid-template-rows":"30px auto","children":[
+      {"kind":"column","grid-column-span":2,"grid-row-span":3,
+       "container-query":"480:0:row,640:300:column","flex-layout":true,"flex-wrap":"wrap",
+       "children":[{"kind":"box","flex-basis":0,"shrink":2}]}]}|} in
+  let json_view () =
+    let data = Result.get_ok (Lui_json_view_parse.parse json) in
+    Lui_json_view.render ~on_event:(fun ~id:_ ~kind:_ ~fields:_ -> ()) data
+  in
+  let typed_view () =
+    let open Lui_elements in
+    grid ~grid_template_columns:(Tracks [Auto; Px 120; Fr 2])
+      ~grid_template_rows:[Px 30; Auto]
+      [grid_span ~columns:2 ~rows:3
+         (column ~container_query:rules ~flex_layout:true ~flex_wrap:`wrap
+            [box ~flex_basis:0 ~shrink:2. []])]
+  in
+  List.iter (fun view ->
+    let app = Lui_app.create (recording_backend ()) () (fun () () -> ()) (fun _ _ _ -> view ()) in
+    flush_app app;
+    List.iter (fun (property, value) ->
+      check (Lui_wire_schema.property_name property) true
+        (List.exists (function SetProp (_, p, v) -> p = property && v = value
+          | _ -> false) (all_ops ()))) expected;
+    ignore (Lui_app.dispose app)) [typed_view; json_view]
+
+let test_retained_container_size () =
+  let open Lui_protocol in
+  let open Lui_elements in
+  let view label _ _ _ =
+    container ~name:"pane" (column [
+      responsive Responsive.[at ~min_width:480 [Gap 16]]
+        (column ~gap:4 [text ~value:label []])]) in
+  let app = Lui_app.create_reloadable (recording_backend ()) "old" "contract"
+    () (fun () () -> ()) (view "first") in
+  ignore (Lui_app.start app);
+  flush_app app;
+  let children = Lui_runtime.children (Lui_app.runtime app) in
+  let pane = List.hd (children (Lui_app.root_node app)) in
+  let item = List.hd (children pane) in
+  ignore (Lui_app.dispatch_event app (FrameChanged (pane, 0., 0., 600., 100.)));
+  flush_app app;
+  Alcotest.(check bool) "wide gap" true (List.mem (SetProp (item, Gap, IntValue 16)) (all_ops ()));
+  batches := [];
+  let request = Lui_app.request_reload app in
+  ignore (Lui_app.reload_view app request "new" "contract" (view "second") 0);
+  flush_app app;
+  Alcotest.(check bool) "no new measurement required" false
+    (List.exists (function SetProp (_, Gap, IntValue 4) | RemoveProp (_, Gap) -> true
+      | _ -> false) (all_ops ()));
+  ignore (Lui_app.dispose app)
+
+let test_responsive_overrides () =
+  let open Lui_protocol in
+  let module E = Lui_elements in
+  let module R = E.Responsive in
+  let json_view () =
+    let json = {|{"kind":"column","container-name":"pane","children":[
+      {"kind":"row","container-name":"tools","children":[
+        {"kind":"column","gap":4,"foreground":"red","responsive":[
+          {"container":"pane","min-width":480,"max-width":800,"min-height":200,
+           "max-height":400,"min-ratio":1.5,"max-ratio":2.5,
+           "set":{"direction":"row","gap":12,"padding":8,"flex-wrap":"wrap",
+                  "main":"space-between","cross":"center","width":96,"height":36,
+                  "flex-basis":72,"foreground":"blue","order":1}},
+          {"max-width":320,"set":{"gap":2,"show":false}}]},
+        {"kind":"text","value":"Save"}]}]}|} in
+    Lui_json_view.render ~on_event:(fun ~id:_ ~kind:_ ~fields:_ -> ())
+      (Result.get_ok (Lui_json_view_parse.parse json))
+  in
+  let typed_view () =
+    let open E in
+    container ~name:"pane" (column [
+      container ~name:"tools" (row [
+        responsive R.[
+          at ~container:"pane" ~min_width:480 ~max_width:800 ~min_height:200
+            ~max_height:400 ~min_ratio:1.5 ~max_ratio:2.5
+            [Direction `row; Gap 12; Padding 8; Wrap true; Main `space_between;
+             Cross `center; Width 96; Height 36; Basis 72; Foreground "blue"; Order 1];
+          at ~max_width:320 [Gap 2; Show false]]
+          (column ~gap:4 ~foreground:"red" []);
+        text ~value:"Save" []])])
+  in
+  List.iter (fun view ->
+    let app = Lui_app.create (recording_backend ()) () (fun () () -> ()) (fun _ _ _ -> view ()) in
+    flush_app app;
+    let runtime = Lui_app.runtime app in
+    let pane = Lui_app.root_node app in
+    let children = Lui_runtime.children runtime in
+    let tools = List.hd (children pane) in
+    let item = List.hd (children tools) and label = List.nth (children tools) 1 in
+    let check = Alcotest.(check bool) in
+    let frame id w h =
+      batches := [];
+      check "measured" true (Lui_app.dispatch_event app (FrameChanged (id, 0., 0., w, h)));
+      flush_app app;
+      check "no remount" false (List.exists (function
+        | CreateNode _ | DropNode _ | DetachSubtree _ -> true | _ -> false) (all_ops ()))
+    in
+    let emitted op = List.mem op (all_ops ()) in
+    let prop key v = check (Lui_wire_schema.property_name key) true
+      (emitted (SetProp (item, key, v))) in
+    frame pane 480. 320.;
+    prop Gap (IntValue 12);
+    prop ContainerQuery (StringValue "0:0:row");
+    prop MainAlignment (StringValue "space_between");
+    prop CrossAlignment (StringValue "center");
+    prop FlexWrap (StringValue "wrap");
+    prop PaddingValue (IntValue 8);
+    prop WidthValue (IntValue 96);
+    prop HeightValue (IntValue 36);
+    prop FlexBasis (IntValue 72);
+    prop ForegroundValue (StringValue "blue");
+    check "visual order" true (emitted (MoveChild (tools, label, 0)));
+    check "source order" true (children tools = [item; label]);
+    frame pane 500. 320.;
+    check "same match emits nothing" true (all_ops () = []);
+    frame tools 320. 80.;
+    prop Gap (IntValue 2);
+    prop DisplayValue (StringValue "none");
+    frame tools 321. 80.;
+    prop Gap (IntValue 12);
+    check "visible again" true (emitted (RemoveProp (item, DisplayValue)));
+    batches := [];
+    Lui_runtime.set_prop runtime item ForegroundValue (StringValue "green");
+    flush_app app;
+    check "authored update remains masked" true (all_ops () = []);
+    frame pane 800. 320.;
+    check "inclusive maxima" true (all_ops () = []);
+    frame pane 801. 320.;
+    prop Gap (IntValue 4);
+    prop ForegroundValue (StringValue "green");
+    check "restore order" true (emitted (MoveChild (tools, item, 0)));
+    check "restore absent" true (emitted (RemoveProp (item, FlexWrap)));
+    frame pane 500. 400.;
+    check "ratio below range" true (all_ops () = []);
+    frame pane 500. 0.;
+    check "zero height never matches ratio" true (all_ops () = []);
+    ignore (Lui_app.dispose app)) [typed_view; json_view]
+
+let test_responsive_properties () =
+  let open Lui_protocol in
+  let module R = Lui_responsive in
+  let lookup _ = Some (600., 300.) in
+  let expect kind changes expected =
+    let rules = [R.at changes] in
+    R.validate kind rules;
+    let result = R.resolve ~kind ~lookup rules in
+    List.iter (fun (key, value) ->
+        Alcotest.(check bool) (Lui_wire_schema.property_name key) true
+          (Property_map.find_opt key result.props = Some value)) expected
+  in
+  expect Grid R.[Columns 3]
+    [GridTemplateColumns, None; GridColumns, Some (IntValue 3)];
+  expect Grid R.[Template (Tracks [Auto; Fr 2]); Rows [Px 24; Auto]]
+    [GridTemplateColumns, Some (StringValue "auto 2fr");
+     GridTemplateRows, Some (StringValue "24px auto")];
+  expect Box R.[Column_span 2; Row_span 3; Background "#eee"; Border_color "#333";
+    Border_width 2; Radius 4; Shadow "sm"]
+    [GridColumnSpan, Some (IntValue 2); GridRowSpan, Some (IntValue 3);
+     BackgroundValue, Some (StringValue "#eee"); BorderColorValue, Some (StringValue "#333");
+     BorderWidth, Some (IntValue 2); CornerRadius, Some (IntValue 4); Shadow, Some (StringValue "sm")];
+  expect Text R.[Font_size "14px"; Line_height "1.4"; Show true]
+    [FontSize, Some (StringValue "14px"); LineHeight, Some (StringValue "1.4"); DisplayValue, None];
+  let invalid f = match f () with
+    | exception Invalid_argument _ -> ()
+    | _ -> Alcotest.fail "invalid responsive input accepted" in
+  invalid (fun () -> R.at ~min_width:4 ~max_width:2 [Gap 1]);
+  invalid (fun () -> R.at ~min_ratio:nan [Gap 1]);
+  invalid (fun () -> R.validate Text [R.at [Columns 2]]);
+  invalid (fun () -> R.validate Grid [R.at [Rows [Fr 0]]])
+
 let test_shrink_contract () =
   let open Lui_protocol in
   let shrink = Lui_wire.property_of_name "shrink" in
@@ -2124,7 +2354,7 @@ let test_shrink_contract () =
     Alcotest.(check bool) "shrink does not author grow" false
       (List.exists (function SetProp (_, GrowValue, _) -> true | _ -> false) (all_ops ()));
     ignore (Lui_app.dispose app))
-    [WebHost; GenericHost];
+    [WebHost; GenericHost; SwiftUIHost; KotlinHost];
   let app = mount GenericHost (fun context node ->
     Lui_runtime.set_prop context.Lui_ui.ui_application node FocusWithinEnabled (BoolValue true);
     Lui_runtime.remove_prop context.Lui_ui.ui_application node FocusWithinEnabled) in
@@ -3518,7 +3748,7 @@ let test_property_matrix_sync () =
             match Lui_wire_schema.kind_property_matrix kind with
             | Some allowed ->
               let expected =
-                property = Lui_protocol.AccessibilityIdentifier
+                property = Lui_protocol.AccessibilityIdentifier || property = Lui_protocol.EnvironmentEnabled
                 || (kind <> Lui_protocol.Root
                     && List.mem property Lui_protocol.[AlignmentValue; PopupX; PopupY; Layer; ClampToOverlay;
                         PositionEasing; PositionDuration; SpringResponse; SpringDamping; PointerDownEnabled;
@@ -7054,6 +7284,10 @@ let () =
             test_data_attrs_protocol;
           Alcotest.test_case "finite float encoding" `Quick
             test_float_encoding_rejects_non_finite;
+          Alcotest.test_case "responsive layout" `Quick test_responsive_layout;
+          Alcotest.test_case "retained container size" `Quick test_retained_container_size;
+          Alcotest.test_case "responsive overrides" `Quick test_responsive_overrides;
+          Alcotest.test_case "responsive properties" `Quick test_responsive_properties;
           Alcotest.test_case "shrink contract" `Quick test_shrink_contract;
           Alcotest.test_case "as protocol" `Quick test_as_protocol;
           Alcotest.test_case "data-attrs + as emit" `Quick
@@ -7119,6 +7353,7 @@ let () =
           Alcotest.test_case "extension whole float events" `Quick
             test_extension_float_events_accept_whole_numbers;
           Alcotest.test_case "pointer dispatch" `Quick test_pointer_dispatch;
+          Alcotest.test_case "adaptive grid" `Quick test_adaptive_grid;
           Alcotest.test_case "pixel split echoes" `Quick test_split_pixel_echoes;
           Alcotest.test_case "value echoes dropped" `Quick
             test_dispatch_drops_value_echoes;

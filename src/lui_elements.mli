@@ -7,6 +7,8 @@
     [reactive f s] expression in a children list rewrites to [dyn f s]. *)
 
 module Tokens = Lui_tokens
+module Layout = Lui_layout_spec
+module Responsive = Lui_responsive
 
 type text_role = [ `display | `title | `headline | `subheadline | `body | `caption | `footnote | `code ]
 
@@ -481,6 +483,12 @@ val register_resize :
     a web DOM contract for delegated-event readers, CSS attribute
     selectors and e2e locators; native hosts parse-ignore the prop. *)
 val row :
+  ?flex_basis:int ->
+  ?flex_basis_signal:int Signal.signal ->
+  ?flex_layout:bool ->
+  ?flex_layout_signal:bool Signal.signal ->
+  ?container_query:Layout.rule list ->
+  ?container_query_signal:Layout.rule list Signal.signal ->
   ?as_:row_tag ->
   ?key:string ->
   ?gap:int ->
@@ -537,6 +545,12 @@ val row :
   ?flex_wrap:flex_wrap ->
   ?transition:string -> t list -> [< `general | `tree_item ] el
 val column :
+  ?flex_basis:int ->
+  ?flex_basis_signal:int Signal.signal ->
+  ?flex_layout:bool ->
+  ?flex_layout_signal:bool Signal.signal ->
+  ?container_query:Layout.rule list ->
+  ?container_query_signal:Layout.rule list Signal.signal ->
   ?as_:list_container_tag ->
   ?key:string ->
   ?gap:int ->
@@ -599,6 +613,12 @@ val column :
 val width_container : (int Signal.signal -> t) -> t
 
 val grid :
+  ?grid_template_columns:Layout.columns ->
+  ?grid_template_columns_signal:Layout.columns Signal.signal ->
+  ?grid_template_rows:Layout.track list ->
+  ?grid_template_rows_signal:Layout.track list Signal.signal ->
+  ?container_query:Layout.rule list ->
+  ?container_query_signal:Layout.rule list Signal.signal ->
   ?key:string ->
   ?gap:int ->
   ?main:main_alignment ->
@@ -642,6 +662,13 @@ val grid :
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->
   ?transition:string -> t list -> t
+
+(** Equal tracks derived from the measured grid width. A resize changes the
+    column count in place, preserving child nodes and their state. *)
+val adaptive_grid :
+  ?key:string -> ?gap:int -> ?padding:int -> ?max_columns:int ->
+  min_column_width:int -> t list -> t
+
 val stack :
   ?key:string ->
   ?grow:float ->
@@ -780,6 +807,15 @@ val overlay :
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->
   ?transition:string -> t list -> t
+
+val container : ?name:string -> 'kind el -> 'kind el
+(** Mark a measured ancestor. Use an externally sized pane on queried axes. *)
+
+val responsive : Responsive.rule list -> 'kind el -> 'kind el
+(** Apply changes from matching ancestor queries without remounting the node. *)
+
+(** Set the spans of a grid child without adding a wrapper node. *)
+val grid_span : ?columns:int -> ?rows:int -> t -> t
 
 (** [align a child] sets [child]'s [alignment] hint, honored when [child]
     is mounted as an [overlay] child — e.g.
@@ -1017,6 +1053,8 @@ val bubble :
 (** [inert] suspends Web DOM and OCaml native subtree interaction while
     retaining layout and paint. Floating surfaces keep their own lifecycle. *)
 val box :
+  ?flex_basis:int ->
+  ?flex_basis_signal:int Signal.signal ->
   ?key:string ->
   ?gap:int ->
   ?main:main_alignment ->
@@ -4129,7 +4167,7 @@ val themed :
   ?tokens_signal:
     (string * Lui_ui.theme_token_value) list Signal.signal ->
   ?mode:Lui_ui.theme_mode ->
-  ?mode_signal:Lui_ui.theme_mode Signal.signal -> t -> t
+  ?mode_signal:Lui_ui.theme_mode Signal.signal -> 'kind el -> 'kind el
 
 val toolbar_button :
   ?style:Slot_style.text_caps Slot_style.t ->
@@ -5439,6 +5477,12 @@ val list_section_item :
     element and mount it in a dedicated slot node, [~key] sets both the
     reload key and the wire [key] identity used by scroll targeting. *)
 val tree_row :
+  ?flex_basis:int ->
+  ?flex_basis_signal:int Signal.signal ->
+  ?flex_layout:bool ->
+  ?flex_layout_signal:bool Signal.signal ->
+  ?container_query:Layout.rule list ->
+  ?container_query_signal:Layout.rule list Signal.signal ->
   ?as_:row_tag ->
   ?key:string ->
   ?gap:int ->
@@ -5495,6 +5539,12 @@ val tree_row :
   ?flex_wrap:flex_wrap ->
   ?transition:string -> t list -> tree_el
 val tree_column :
+  ?flex_basis:int ->
+  ?flex_basis_signal:int Signal.signal ->
+  ?flex_layout:bool ->
+  ?flex_layout_signal:bool Signal.signal ->
+  ?container_query:Layout.rule list ->
+  ?container_query_signal:Layout.rule list Signal.signal ->
   ?as_:list_container_tag ->
   ?key:string ->
   ?gap:int ->
@@ -5636,6 +5686,8 @@ val tree_card :
   ?opacity_signal:float Signal.signal ->
   ?transition:string -> t list -> tree_el
 val tree_box :
+  ?flex_basis:int ->
+  ?flex_basis_signal:int Signal.signal ->
   ?key:string ->
   ?gap:int ->
   ?main:main_alignment ->

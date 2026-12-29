@@ -181,6 +181,24 @@ LUI_EXPORT int32_t lui_ocaml_navigation_key_utf8(int64_t node, const char *key,
   return accepted;
 }
 
+LUI_EXPORT int32_t lui_ocaml_environment_changed(int64_t node, double width,
+                                                   int32_t dark) {
+  caml_leave_blocking_section();
+  int32_t accepted = lui_dispatch_environment("lui_ocaml_environment_changed",
+                                              node, width, dark, deliver);
+  caml_enter_blocking_section();
+  return accepted;
+}
+
+LUI_EXPORT int32_t lui_ocaml_frame_changed(int64_t node, double x, double y,
+                                           double width, double height) {
+  caml_leave_blocking_section();
+  int32_t accepted = lui_dispatch_frame("lui_ocaml_frame_changed", node, x, y,
+                                       width, height, deliver);
+  caml_enter_blocking_section();
+  return accepted;
+}
+
 LUI_EXPORT int32_t lui_ocaml_scroll_edges(int64_t node, int32_t at_start,
                                          int32_t at_end) {
   int32_t accepted;

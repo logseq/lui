@@ -121,6 +121,7 @@ struct LUINodeDerived: Equatable {
     var styleClassTokens: Set<String>
     /// `grow` layout factor (absent = 0).
     var grow: Double
+    var item = LUIItemSizing()
     /// `alignment` override consulted by overlay/stack parents.
     var alignment: String?
     /// `anchor` prop present — marks anchored menus/tooltips.
@@ -157,6 +158,7 @@ struct LUINodeDerived: Equatable {
             Set($0.split(separator: " ").map(String.init))
         } ?? []
         grow = properties[.grow]?.doubleValue ?? 0
+        item = LUIItemSizing(properties)
         alignment = properties[.alignment]?.stringValue
         hasAnchor = properties[.anchor] != nil
         isEnabled = properties[.enabled]?.boolValue ?? true
@@ -492,6 +494,7 @@ final class LUINodeModel: Identifiable {
         properties[.iconPlacement]?.stringValue ?? "leading"
     }
 
+    var fillsParentWidth: Bool { properties[.width]?.stringValue == "100%" }
     var surfaceWidth: Int? { properties[.width]?.intValue }
     var surfaceHeight: Int? { properties[.height]?.intValue }
     var surfaceMinWidth: Int? { properties[.minWidth]?.intValue }
@@ -2189,6 +2192,14 @@ public final class LUIAppleBackend {
             }
         }
         return result
+    }
+
+    func reportEnvironment(node: Int, width: CGFloat, dark: Bool) {
+        guard width.isFinite, width >= 0, let model = models[node],
+              model.property(.environmentEnabled)?.boolValue == true else { return }
+        emit(.environmentChanged(node: node, width: Double(width), dark: dark), isCurrent: { [weak self] in
+            self?.models[node] === model && model.property(.environmentEnabled)?.boolValue == true
+        })
     }
 
     func emitFocusWithinEvent(node: Int, within: Bool) {

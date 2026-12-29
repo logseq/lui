@@ -1913,6 +1913,7 @@ let event_payload = function
   | LongPress _ -> "long-press"
   | DoublePress _ -> "double-press"
   | Appear _ -> "appear"
+  | EnvironmentChanged (_, width, dark) -> Printf.sprintf "environment:%.2f:%b" width dark
   | FrameChanged (_, x, y, width, height) -> Printf.sprintf "frame:%.2f:%.2f:%.2f:%.2f" x y width height
   | TextChanged (_, value) -> "text-changed:" ^ value
   | Submit _ -> "submit"

@@ -468,6 +468,13 @@ enum class LuiProperty(val wireName: String) {
     scrollEndPin("scroll-end-pin"),
     frameEnabled("frame-enabled"),
     refreshCompletion("refresh-completion"),
+    gridTemplateColumns("grid-template-columns"),
+    gridTemplateRows("grid-template-rows"),
+    gridRowSpan("grid-row-span"),
+    flexBasis("flex-basis"),
+    flexLayout("flex-layout"),
+    containerQuery("container-query"),
+    environmentEnabled("environment-enabled"),
     ;
 
     companion object {
@@ -484,7 +491,7 @@ enum class LuiProperty(val wireName: String) {
  * kind follows the common-property rules in the backend.
  */
 object LuiSchemaMatrix {
-    val webOnly: Set<String> = setOf("shrink")
+    val webOnly: Set<String> = setOf()
     val mainCrossKinds: Set<LuiNodeKind> = setOf(LuiNodeKind.box, LuiNodeKind.breadcrumb, LuiNodeKind.button, LuiNodeKind.buttonGroup, LuiNodeKind.card, LuiNodeKind.checkbox, LuiNodeKind.column, LuiNodeKind.grid, LuiNodeKind.link, LuiNodeKind.list, LuiNodeKind.listItem, LuiNodeKind.menuItem, LuiNodeKind.pagination, LuiNodeKind.panel, LuiNodeKind.popover, LuiNodeKind.radio, LuiNodeKind.row, LuiNodeKind.tabs, LuiNodeKind.toggleGroup, LuiNodeKind.virtualList)
     val modalSurfaceKinds: Set<LuiNodeKind> = setOf(LuiNodeKind.dialog, LuiNodeKind.drawer, LuiNodeKind.sheet)
     val restrictive: Map<LuiNodeKind, Set<LuiProperty>> = mapOf(
@@ -513,14 +520,14 @@ object LuiSchemaMatrix {
         LuiNodeKind.image to setOf(LuiProperty.imageFit),
         LuiNodeKind.checkbox to setOf(LuiProperty.gap, LuiProperty.labelOpacity, LuiProperty.indicatorBorderColor, LuiProperty.checkedIndicatorBorderColor),
         LuiNodeKind.radio to setOf(LuiProperty.gap, LuiProperty.labelOpacity),
-        LuiNodeKind.grid to setOf(LuiProperty.main, LuiProperty.cross),
-        LuiNodeKind.row to setOf(LuiProperty.orientation, LuiProperty.focusWithinEnabled, LuiProperty.shrink),
-        LuiNodeKind.column to setOf(LuiProperty.focusWithinEnabled, LuiProperty.shrink),
+        LuiNodeKind.grid to setOf(LuiProperty.main, LuiProperty.cross, LuiProperty.gridTemplateColumns, LuiProperty.gridTemplateRows, LuiProperty.containerQuery),
+        LuiNodeKind.row to setOf(LuiProperty.orientation, LuiProperty.focusWithinEnabled, LuiProperty.shrink, LuiProperty.flexBasis, LuiProperty.flexLayout, LuiProperty.containerQuery),
+        LuiNodeKind.column to setOf(LuiProperty.focusWithinEnabled, LuiProperty.shrink, LuiProperty.flexBasis, LuiProperty.flexLayout, LuiProperty.containerQuery),
         LuiNodeKind.listItem to setOf(LuiProperty.display),
         LuiNodeKind.dialog to setOf(LuiProperty.accessibilityLabel, LuiProperty.description, LuiProperty.background, LuiProperty.foreground, LuiProperty.borderColor, LuiProperty.borderWidth, LuiProperty.cornerRadius, LuiProperty.gap, LuiProperty.transition),
         LuiNodeKind.drawer to setOf(LuiProperty.transition),
         LuiNodeKind.sheet to setOf(LuiProperty.transition),
-        LuiNodeKind.box to setOf(LuiProperty.inert, LuiProperty.focusWithinEnabled, LuiProperty.shrink),
+        LuiNodeKind.box to setOf(LuiProperty.inert, LuiProperty.focusWithinEnabled, LuiProperty.shrink, LuiProperty.flexBasis),
         LuiNodeKind.popover to setOf(LuiProperty.collisionPadding),
         LuiNodeKind.dropdownMenu to setOf(LuiProperty.collisionPadding),
         LuiNodeKind.tooltip to setOf(LuiProperty.collisionPadding),
