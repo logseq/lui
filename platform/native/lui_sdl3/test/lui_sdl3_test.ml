@@ -79,7 +79,61 @@ let popup_pointer_coordinates () = with_windows (fun first _ ->
     Alcotest.(check int) "child window identity retained" window_id
       (Host.Event.value routed).window_id))
 
+let touchscreen () = with_windows (fun first _ ->
+  let open Host.Touch in
+  let t = create () in
+  let handle = handle t ~width:200. ~height:100. in
+  let window_id = Host.get_window_id first in
+  let e = Host.Event.create () in
+  Raw.Event.flushs 0 65535;
+  let finger typ id ms x y =
+    (* SDL_TouchFingerEvent has two Uint64 IDs, even on Win64 where
+       the binding's unsigned long fields are only 32 bits. *)
+    let bytes = Bytes.make 56 '\000' in
+    Bytes.set_int32_ne bytes 0 (Int32.of_int typ);
+    Bytes.set_int64_ne bytes 8 (Int64.mul ms 1_000_000L);
+    Bytes.set_int64_ne bytes 16 1L;
+    Bytes.set_int64_ne bytes 24 id;
+    Bytes.set_int32_ne bytes 32 (Int32.bits_of_float x);
+    Bytes.set_int32_ne bytes 36 (Int32.bits_of_float y);
+    Bytes.set_int32_ne bytes 52 (Int32.of_int window_id);
+    let raw = Raw.Event.create () in
+    let buffer = Raw.Event.(get raw padding) in
+    Bytes.iteri (fun i c -> Ctypes.CArray.set buffer i (Unsigned.UChar.of_int (Char.code c))) bytes;
+    Raw.Event.push raw |> require;
+    Alcotest.(check bool) "contact dequeued" true (Host.wait_event_timeout (Some e) 100);
+    Alcotest.(check int) "touch window" window_id (Host.Event.value e).window_id;
+    Option.get (handle e)
+  in
+  let down = finger Raw.event_finger_down and move = finger Raw.event_finger_motion
+  and up = finger Raw.event_finger_up in
+  let expect label expected actual = Alcotest.(check bool) label true (expected = actual) in
+  expect "defer tap" [] (down 1L 1L 0.5 0.5);
+  expect "jitter" [] (move 1L 5L 0.53125 0.5);
+  expect "one tap at origin" [Tap {x=100.; y=50.}] (up 1L 10L 0.53125 0.5);
+  expect "new contact" [] (down 1L 20L 0.5 0.5);
+  let swipe = [Scroll {x=100.; y=50.; dx=0.; dy= -25.}] in
+  expect "swipe" swipe (move 1L 40L 0.5 0.25);
+  expect "no click" [] (up 1L 41L 0.5 0.25);
+  expect "deceleration" true
+    (match tick t ~now_ns:61_000_000L with
+     | [Scroll {dy; _}] -> dy < 0. && dy > -25.
+     | _ -> false);
+  expect "interrupt" [] (down 1L 80L 0.5 0.5);
+  expect "stop inertia" false (active t);
+  expect "another swipe" swipe (move 1L 100L 0.5 0.25);
+  let second = 0x100000001L in
+  expect "take over" [Pinch {phase=`Begin; x=125.; y=25.; scale=1.}]
+    (down second 101L 0.75 0.25);
+  expect "midpoint and scale" [Pinch {phase=`Update; x=150.; y=25.; scale=2.}]
+    (move second 110L 1. 0.25);
+  expect "end once" [Pinch {phase=`End; x=150.; y=25.; scale=1.}]
+    (up second 120L 1. 0.25);
+  expect "no trailing click" [] (up 1L 125L 0.5 0.25);
+  expect "no trailing inertia" false (active t))
+
 let () = Alcotest.run "lui_sdl3" [
+  "Touch", [Alcotest.test_case "touchscreen gestures" `Quick touchscreen];
   "SDL3", [
     Alcotest.test_case "window-scoped IME" `Quick text_input_is_window_scoped;
     Alcotest.test_case "owned event snapshots and pixel sizes" `Quick window_events_keep_logical_and_pixel_sizes_distinct;
