@@ -163,6 +163,10 @@ type style = {
 
 val default_style : style
 
+type custom_layout =
+  width:float -> count:int -> natural_width:(int -> float) ->
+  height_at:(int -> width:float -> float) -> (float * rect array * (int -> unit)) option
+
 type node
 
 (** [measure node ~width ~width_mode ~height ~height_mode] reports the
@@ -225,6 +229,13 @@ val set_children : node -> node list -> unit
     node dirty. Raises [Invalid_argument] when [m] is [Some] on a node
     with children, mirroring {!create}. *)
 val set_measure : node -> measure option -> unit
+
+(** An opt-in plan for in-flow children, in device pixels. The result
+    contains content height, child margin boxes and a callback receiving
+    the first incompatible child index. [None] or an
+    incompatible allocation preserves ordinary layout. The measurement
+    functions are valid only during this call. *)
+val set_custom_layout : node -> custom_layout option -> unit
 
 (** Install or remove advanced grid inputs. [None] preserves the legacy
     wrapping-grid path in the retained renderer. *)

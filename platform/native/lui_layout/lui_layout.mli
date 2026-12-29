@@ -58,6 +58,25 @@ type t
 
 val create : unit -> t
 
+type custom_layout = {
+  sizing : int -> Lui_custom_layout.sizing;
+  algorithm : int array -> Lui_custom_layout.algorithm;
+}
+
+val set_custom_layout_provider :
+  t -> ?on_error:(int -> Lui_custom_layout.error -> unit) ->
+  (int -> custom_layout option) option -> unit
+(** Opt individual columns into custom placement, by store id. [sizing]
+    receives a child id. [algorithm] receives the current ordered child
+    ids, with hidden items excluded and contents flattened. Sizes and
+    frames include child margins and exclude the column's padding.
+
+    Pass [None] to remove the provider. Both operations invalidate the
+    mirror. Call {!invalidate} if captured inputs change independently
+    of the store. Callbacks are synchronous, trusted and must not reenter
+    layout. Only bounded in-flow columns participate. Invalid plans use
+    normal column layout and notify [on_error]. *)
+
 (** [style_of ?scale ?viewport store id] translates the node's wire kind
     and props into a flex style. Parent-driven adjustments (overlay
     children, grid cells, edge-inset ordering) are applied by {!sync},

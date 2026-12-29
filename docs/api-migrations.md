@@ -1,5 +1,59 @@
 # LUI API migration guide
 
+## Host-defined placement for retained columns
+
+Existing applications need no changes. There are no new wire properties,
+node kinds or events. Applications using the OCaml retained renderer can
+opt an existing column into [ADR 0016](adr/0016-plugin-defined-layout.md)
+with `Lui_layout.set_custom_layout_provider`. The shared planner is available
+as `Lui.Custom_layout`. Other backends continue to use the authored layout.
+This API accepts trusted synchronous OCaml functions. It does not activate
+a JavaScript provider or change the Logseq plugin SDK.
+
+For example, keep the original column as a fallback and give two children
+equal widths and the taller child's height. Use the actual column's store
+id, scoped to this layout instance.
+
+```ocaml
+module C = Lui.Custom_layout
+
+let equal_pair : C.algorithm =
+  let widths ~width ~ideal:_ = [|width /. 2.; width /. 2.|] in
+  let layout ~width:_ ~(sizes : C.size array) =
+    let height = max sizes.(0).height sizes.(1).height in
+    let frames = Array.mapi (fun i (s : C.size) ->
+      { C.x = float_of_int i *. s.width; y = 0.; width = s.width; height })
+      sizes in
+    { C.height; frames }
+  in
+  { C.widths; layout }
+
+let enable engine column_id =
+  let provider id =
+    if id <> column_id then None
+    else Some { Lui_layout.sizing = (fun _ -> C.Constrained);
+                algorithm = (fun _ids -> equal_pair) }
+  in
+  Lui_layout.set_custom_layout_provider engine (Some provider)
+
+let disable engine =
+  Lui_layout.set_custom_layout_provider engine None
+```
+
+The next sync applies the change. The planner checks child counts before
+measuring heights, so a different number of visible children in this example
+falls back to ordinary column layout. Empty columns keep their normal layout.
+Use `~on_error` for diagnostics. Use `Lui_layout.invalidate engine` after
+changing captured state that the store cannot observe. A provider can be
+asked for multiple proposals. It must not mutate the store or reenter layout.
+
+The lower-level `Lui_flex.set_custom_layout` hook works in device pixels.
+Its optional plan returns content height, child margin boxes and an index callback for incompatible frames. Direct
+users must validate their callbacks. Passing `None` restores normal layout.
+The retained adapter translates logical dimensions to and from device
+pixels and uses the planner for validation. Unbounded width, absolute
+children or incompatible child bounds retain the authored layout.
+
 ## Host environment and full-width sizing
 
 Widths accept the additional wire value `"100%"`. The runtime sets

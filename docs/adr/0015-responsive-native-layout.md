@@ -4,6 +4,9 @@
 
 Accepted
 
+[ADR 0016](0016-plugin-defined-layout.md) extends this model with opt-in
+placement algorithms for individual containers.
+
 ## Context
 
 The plugin marketplace chooses a column count from the window width. Opening a
