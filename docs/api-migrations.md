@@ -10,6 +10,11 @@ as `Lui.Custom_layout`. Other backends continue to use the authored layout.
 This API accepts trusted synchronous OCaml functions. It does not activate
 a JavaScript provider or change the Logseq plugin SDK.
 
+On a frame-only resize, if the host declines text shaping at the new width,
+`Lui_layout.compute` retries with ordinary measurement and preserves current
+virtual-list windows. Existing resize callers can keep calling
+`Lui_layout.compute layout ~width ~height` without handling a shaping exception.
+
 For example, keep the original column as a fallback and give two children
 equal widths and the taller child's height. Use the actual column's store
 id, scoped to this layout instance.

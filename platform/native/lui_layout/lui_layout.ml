@@ -3220,17 +3220,6 @@ let vlists_update (t : t) ~vport =
     | None -> ()
 
 
-let compute t ~width ~height =
-  match t.root with
-  | None -> ()
-  | Some root ->
-    t.extent <- layout_frame root ~width ~height;
-    collect t;
-    Option.iter (fun saved -> collect_text_flows (ctx_of_saved t saved)) t.vctx;
-    (* The rects now reflect a frame the memo never synced at — a
-       later {!sync} at the memoized size would wrongly reuse them. *)
-    invalidate t
-
 (* ---------- incremental mirror ----------
 
    Between syncs the mirror is persistent: [changes_since] replays the
@@ -4120,6 +4109,33 @@ let sync ?scale ?measure ?(text_flow = no_text_flow) ?image_measure ?hidden
           ?ctx_anchor ?vport ?anchor_shift ~width ~height t store
       with Missing_text_flow next -> rebuild_without next in
     rebuild_without root
+
+let compute t ~width ~height =
+  match t.root with
+  | None -> ()
+  | Some root ->
+    (try
+       t.extent <- layout_frame root ~width ~height;
+       collect t;
+       Option.iter (fun saved -> collect_text_flows (ctx_of_saved t saved)) t.vctx
+     with Missing_text_flow _ as declined ->
+       (* Only a declined width needs a rebuild. Reuse the original host
+          callbacks so sync can retry with ordinary measurement. *)
+       match t.vctx with
+       | None -> raise declined
+       | Some sc ->
+           let windows = Hashtbl.create (Hashtbl.length t.vlists) in
+           Hashtbl.iter (fun id list ->
+             if list.windowed then Hashtbl.add windows id (list.vs, list.ve)) t.vlists;
+           invalidate t;
+           sync ~scale:sc.sc_scale ~measure:sc.sc_tm ~text_flow:sc.sc_text_flow
+             ~image_measure:sc.sc_image_measure ~hidden:sc.sc_hidden
+             ?ctx_anchor:sc.sc_anchor ~vport:(Hashtbl.find_opt windows)
+             ~anchor_shift:t.anchor_shift
+             ~width ~height t sc.sc_store);
+    (* The rects now reflect a frame the memo never synced at — a
+       later {!sync} at the memoized size would wrongly reuse them. *)
+    invalidate t
 
 (* ---------- virtual-list queries ---------- *)
 

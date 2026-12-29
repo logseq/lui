@@ -2145,11 +2145,27 @@ let test_custom_text_retry () =
     ~on_error:(fun _ _ -> fail "a declined text measurement must retry")
     (Some (function
       | 1 -> Some { Lui_layout.sizing = (fun _ -> Custom.Constrained);
-          algorithm = (fun _ -> { Custom.widths = (fun ~width:_ ~ideal:_ -> [|80.|]);
+          algorithm = (fun _ -> { Custom.widths = (fun ~width ~ideal:_ -> [|width *. 0.4|]);
             layout = custom_row }) }
       | _ -> None));
   Lui_layout.sync ~text_flow ~width:200. ~height:100. layout store;
-  check_some_rect "retry in custom column" 0. 0. 80. 10. (Lui_layout.rect layout 3)
+  check_some_rect "retry in custom column" 0. 0. 80. 10. (Lui_layout.rect layout 3);
+  Lui_layout.sync ~text_flow ~width:500. ~height:100. layout store;
+  check (option reject) "wide allocation accepts shaping" None (Lui_layout.rect layout 3);
+  Lui_layout.compute layout ~width:250. ~height:100.;
+  check_some_rect "frame-only resize retries shaping" 0. 0. 100. 10. (Lui_layout.rect layout 3);
+  let rows = vlist_store ~n:100 () and engine = Lui_layout.create () in
+  apply rows [ CreateNode (200,Column); CreateNode (201,Text);
+               InsertChild (16,200,0); InsertChild (200,201,0);
+               SetProp (201,HeightValue,IntValue 10) ];
+  let shape id w = if id = 200 then text_flow 2 w else None in
+  let sync y = Lui_layout.sync ~text_flow:shape ~width:400. ~height:800.
+      ~vport:(vport y 200.) engine rows in
+  sync 0.;
+  sync 100.;
+  Lui_layout.compute engine ~width:100. ~height:800.;
+  check (option (pair (float eps) (float eps))) "retain latest scrolled window"
+    (Some (100., 200.)) (Lui_layout.virtual_view engine 2)
 
 let test_width_dependent_text_flow () =
   let store = Lui_store.create () and layout = Lui_layout.create () in
