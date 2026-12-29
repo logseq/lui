@@ -262,8 +262,12 @@ body {
 }
 
 .playground-link, .gallery-search {
+  box-sizing: border-box;
+  height: 2rem;
+  display: inline-flex;
+  align-items: center;
   border-radius: 7px;
-  padding: 8px 12px;
+  padding: 0 12px;
   font-size: 14px;
 }
 .playground-link { background: #4857cb; color: white; margin-right: auto; font-weight: 600; }
