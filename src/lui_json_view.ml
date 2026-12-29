@@ -1103,7 +1103,6 @@ and build_timeline_item ~emit props _child_nodes : E.timeline_item_el =
       ?key:s.s_key ?accessibility_identifier:(v_str props "accessibility-identifier") ?on_appear:(ev "appear" emit props) ~title:(required "timeline_item.title" (v_str props "title")) ?description:(v_str props "description") ?meta:(v_str props "meta") ?indicator:(v_str props "indicator") ?icon:(icon_prop props "icon") ?variant:(variant_opt (v_str props "variant")) ?connector:(v_bool props "connector") ?selected:(v_bool props "selected") ?on_press:(ev "press" emit props) []
 and build_dropdown_menu ~emit props child_nodes : E.dropdown_menu_el =
   let s = sty_of props in
-  responsive_props props @@
 E.dropdown_menu
       ~style:(slot_style_surface props) ?key:s.s_key ?gap:s.s_gap ?grow:s.s_grow ?padding:s.s_pad ?padding_horizontal:s.s_pad_h ?padding_vertical:s.s_pad_v ?margin:s.s_margin ?margin_horizontal:s.s_margin_h ?margin_vertical:s.s_margin_v ?margin_top:s.s_margin_top ?margin_right:s.s_margin_right ?margin_bottom:s.s_margin_bottom ?margin_left:s.s_margin_left ?background:s.s_bg ?foreground:s.s_fg ?border_color:s.s_border_color ?border_width:s.s_border_width ?corner_radius:s.s_radius ?width:s.s_width ?height:s.s_height ?min_width:s.s_min_width ?max_width:s.s_max_width ?min_height:s.s_min_height ?max_height:s.s_max_height ?container_relative_frame:(frame_axes_opt (v_str props "container-relative-frame")) ?container_relative_frame_inset:(v_int props "container-relative-frame-inset") ?accessibility_identifier:(v_str props "accessibility-identifier") ?style_class:s.s_class ?on_appear:(ev "appear" emit props) ?target:(dropdown_target_prop props) ?on_dismiss:(ev "dismiss" emit props) ?transition:(v_str props "transition") (list_dropdown_menu_item_el ~emit child_nodes)
 
@@ -1407,18 +1406,19 @@ and list_context_menu_item_el ~emit nodes : E.context_menu_item_el list =
   List.filter_map (function
     | Obj fields when kind_of_node fields = "menu-item" ->
       let props = props_of fields in
-      Some (E.context_menu_item ?text:(v_str props "text") ?icon:(icon_prop props "icon")
+      Some (responsive_props props @@ E.context_menu_item ?text:(v_str props "text") ?icon:(icon_prop props "icon")
         ?foreground:(v_str props "foreground") ?variant:(variant_opt (v_str props "variant"))
         ?selected:(v_bool props "selected") ?checked:(v_bool props "checked")
         ?disabled:(v_bool props "disabled") ?accessibility_identifier:(v_str props "accessibility-identifier")
         ~on_press:(required "context-menu-item.on_press" (ev "press" emit props)) ())
     | Obj fields when List.mem (kind_of_node fields) ["divider"; "separator"] ->
-      Some (E.context_menu_separator ())
+      Some (responsive_props (props_of fields) (E.context_menu_separator ()))
     | _ -> None) nodes
 
 and single_dropdown_menu ~emit = function
   | [Obj fields] when kind_of_node fields = "dropdown-menu" ->
-    build_dropdown_menu ~emit (props_of fields)
+    let props = props_of fields in
+    responsive_props props @@ build_dropdown_menu ~emit props
       (match get fields "children" with Some (Arr nodes) -> nodes | _ -> [])
   | _ -> invalid_arg "menu-trigger requires one dropdown-menu child"
 

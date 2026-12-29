@@ -2352,6 +2352,7 @@ let test_tailwind_classes () =
     WidthValue, IntValue 24; HeightValue, IntValue 1; Gap, IntValue 13;
     BackgroundValue, StringValue "#3080ff80"; CornerRadius, IntValue 8];
   check "shorthand clears earlier axis" false (Property_map.mem PaddingHorizontal base.props);
+  expect (resolve Text "text-lg/1.5") [LineHeight, StringValue "6px"];
   expect (resolve Text "text-lg/6 text-[#abc] italic font-semibold underline text-center")
     [FontSize, StringValue "18px"; LineHeight, StringValue "24px";
      ForegroundValue, StringValue "#aabbcc"; FontStyle, StringValue "italic";
@@ -2454,6 +2455,32 @@ let test_tailwind_runtime () =
     prop Gap 6;
     prop PaddingValue 8;
     ignore (Lui_app.dispose app)) [typed; json]
+
+let test_tailwind_slots_and_grids () =
+  let open Lui_protocol in
+  let run json check =
+    let view = Lui_json_view.render ~on_event:(fun ~id:_ ~kind:_ ~fields:_ -> ())
+      (Result.get_ok (Lui_json_view_parse.parse json)) in
+    batches := [];
+    let app = Lui_app.create (recording_backend ()) () (fun () () -> ()) (fun _ _ _ -> view) in
+    Fun.protect ~finally:(fun () -> ignore (Lui_app.dispose app)) (fun () ->
+      flush_app app;
+      check (all_ops ())) in
+  let check = Alcotest.(check bool) in
+  run {|{"kind":"dropdown-menu","class":"@container/pane","children":[]}|}
+    (fun ops -> check "standalone menu decorated once" true
+      (List.exists (function CreateNode (_, DropdownMenu) -> true | _ -> false) ops));
+  run {|{"kind":"column","children":[{"kind":"context-menu","children":[
+          {"kind":"menu-item","id":"edit","text":"Edit","class":"text-[#123456]"}]}]}|}
+    (fun ops -> check "context menu style" true
+      (List.exists (function SetProp (_, ForegroundValue, StringValue "#123456") -> true | _ -> false) ops));
+  run {|{"kind":"grid","columns":2,"class":"grid-cols-[80px_1fr]"}|}
+    (fun ops -> check "authored count excludes utility template" false
+      (List.exists (function SetProp (_, GridTemplateColumns, _) -> true | _ -> false) ops));
+  run {|{"kind":"grid","class":"grid-cols-1 md:grid-cols-2","children":[
+          {"kind":"box","class":"col-span-2"}]}|}
+    (fun ops -> check "numeric grid classes stay on the spanning layout path" true
+      (List.exists (function SetProp (_, GridTemplateRows, StringValue "auto") -> true | _ -> false) ops))
 
 let test_tailwind_environment () =
   let open Lui_protocol in
@@ -7517,6 +7544,7 @@ let () =
           Alcotest.test_case "retained container size" `Quick test_retained_container_size;
           Alcotest.test_case "responsive overrides" `Quick test_responsive_overrides;
           Alcotest.test_case "Tailwind classes" `Quick test_tailwind_classes;
+          Alcotest.test_case "Tailwind slots and grids" `Quick test_tailwind_slots_and_grids;
           Alcotest.test_case "Tailwind environment" `Quick test_tailwind_environment;
           Alcotest.test_case "Tailwind runtime" `Quick test_tailwind_runtime;
           Alcotest.test_case "clearing absent properties" `Quick test_clear_absent_properties;

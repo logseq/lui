@@ -263,7 +263,7 @@ let compile_token token =
   let important = important || force in
   let variants = List.tl parts in
   check (List.length variants <= 12);
-  let key_base, name = named key in
+  let key_base, name = if String.starts_with ~prefix:"@" key then named key else key, None in
   if key_base = "@container" || key_base = "@container-size" then begin
     check (not important && variants = []);
     `Container (Option.value ~default:"" name)

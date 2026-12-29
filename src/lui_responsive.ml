@@ -203,8 +203,14 @@ let resolve_cascade ?viewport_width ?(dark = false) ~kind ~authored ~lookup ~con
           | None -> false
     in
     if not active then result else
-      let authored = if rule.layer = Utility then P.Property_map.empty else authored in
-      List.fold_left (apply ~authored kind) result rule.changes
+      let base = if rule.layer = Utility then P.Property_map.empty else authored in
+      List.fold_left (fun result change ->
+        match change with
+        | (Columns _ | Template _) when rule.layer = Utility &&
+            (P.Property_map.mem P.GridColumns authored ||
+             P.Property_map.mem P.GridTemplateColumns authored ||
+             P.Property_map.mem P.ContainerQuery authored) -> result
+        | _ -> apply ~authored:base kind result change) result rule.changes
   in
   let rec defaults result = function
     | { layer = Utility; _ } as rule :: rest -> defaults (apply_rule result rule) rest
