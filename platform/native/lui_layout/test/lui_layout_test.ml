@@ -2131,6 +2131,26 @@ let test_disappearing_text_flow_falls_back () =
   run false;
   run true
 
+let test_custom_text_retry () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  let text_flow id width =
+    if id = 2 && (Float.is_nan width || width >= 150.) then
+      Some { Lui_paint.flow_width = 30.; flow_height = 10.; flow_rects = [] }
+    else None in
+  apply store
+    [ CreateNode (1,Column); CreateNode (2,Column); CreateNode (3,Text);
+      InsertChild (1,2,0); InsertChild (2,3,0);
+      SetProp (3,HeightValue,IntValue 10) ];
+  Lui_layout.set_custom_layout_provider layout
+    ~on_error:(fun _ _ -> fail "a declined text measurement must retry")
+    (Some (function
+      | 1 -> Some { Lui_layout.sizing = (fun _ -> Custom.Constrained);
+          algorithm = (fun _ -> { Custom.widths = (fun ~width:_ ~ideal:_ -> [|80.|]);
+            layout = custom_row }) }
+      | _ -> None));
+  Lui_layout.sync ~text_flow ~width:200. ~height:100. layout store;
+  check_some_rect "retry in custom column" 0. 0. 80. 10. (Lui_layout.rect layout 3)
+
 let test_width_dependent_text_flow () =
   let store = Lui_store.create () and layout = Lui_layout.create () in
   let text_flow id width =
@@ -3440,7 +3460,8 @@ let test_flex_basis_wire_and_iterative_minima () =
 let () =
   run "lui_layout"
     [ ("layout",
-       [ test_case "custom cards and updates" `Quick test_custom_cards;
+       [ test_case "custom text flow retry" `Quick test_custom_text_retry;
+         test_case "custom cards and updates" `Quick test_custom_cards;
          test_case "custom table tags and fallback" `Quick test_custom_table_and_tags;
          test_case "surface vertical defaults" `Quick test_surface_defaults;
          test_case "table shared columns" `Quick test_table_shared_columns;

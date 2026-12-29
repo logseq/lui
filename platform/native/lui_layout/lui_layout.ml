@@ -1470,6 +1470,8 @@ let produced_children ctx id =
   List.fold_left (fun acc entry -> List.rev_append entry.gens acc)
     [] (pkids_of ctx id) |> List.rev |> Array.of_list
 
+exception Missing_text_flow of int
+
 let custom_plan ctx id spec ~width ~count ~natural_width ~height_at =
   let module C = Lui_custom_layout in
   let scale = ctx.scale in
@@ -1490,6 +1492,7 @@ let custom_plan ctx id spec ~width ~count ~natural_width ~height_at =
         | exn -> Error (C.Callback_failed exn)
   in
   match result with
+  | Error (C.Callback_failed (Missing_text_flow _ as exn)) -> raise exn
   | Error error -> ctx.eng.custom_error id error; None
   | Ok plan ->
       let convert (f : C.frame) : Lui_flex.rect =
@@ -1544,8 +1547,6 @@ let rec index_flow_children ctx root parent =
     Hashtbl.replace ctx.sparent child parent;
     Hashtbl.replace ctx.eng.flow_owners child root;
     index_flow_children ctx root child) children
-
-exception Missing_text_flow of int
 
 let retained_flow ctx id width =
   match ctx.text_flow id width with

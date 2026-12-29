@@ -2284,6 +2284,7 @@ and try_custom_layout node plan available_width available_height parent_directio
   let children = node.children in
   let supported child =
     ignore (resolve_specs child ~owner_w:width ~owner_h:height ~owner_main:height);
+    reset_auto_margins child;
     child.style.position_type <> Absolute
   in
   if not (width > zero && Float.is_finite width && Array.for_all supported children)
@@ -2321,7 +2322,10 @@ and try_custom_layout node plan available_width available_height parent_directio
         let child = children.(i) in
         let fits axis size =
           let border = size -. get_margin_axis child axis in
-          bound_axis child axis border = border
+          let accepted = bound_axis child axis border in
+          (* A logical minimum and a scaled margin box can differ by a few ulps. *)
+          border >= 0. && Float.abs (accepted -. border) <=
+            8. *. Float.epsilon *. Float.max 1. (Float.abs size)
         in
         r.x >= zero && r.y >= zero && r.w > zero && r.h >= zero
         && r.x +. r.w <= width +. 1e-6 && r.y +. r.h <= content_height +. 1e-6

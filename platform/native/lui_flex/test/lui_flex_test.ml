@@ -397,6 +397,17 @@ let test_percent_flex_basis () =
 
 (* -- auto margins --------------------------------------------------------- *)
 
+let test_custom_margin_bounds () =
+  let child = leaf ~style:{ default_style with width = Pt 40.; height = Pt 20.;
+    min_width = Pt 40.; margin = { edges_auto with left = Auto } } () in
+  let root = box [child] in
+  set_custom_layout root (Some (fun ~width ~count:_ ~natural_width:_ ~height_at:_ ->
+    if width < 150. then None
+    else Some (20., [|r 8. 0. (Float.pred 40.) 20.|], (fun _ -> Alcotest.fail "valid offer"))));
+  run root;
+  run ~w:200. root;
+  check_rect "clear resolved auto margin and tolerate rounding" (r 8. 0. 40. 20.) child
+
 let test_auto_margin_main () =
   let c0 =
     leaf ~style:{ default_style with width = Pt 10.; height = Pt 10.;
@@ -935,6 +946,7 @@ let () =
         Alcotest.test_case "percent_margin" `Quick test_percent_margin;
         Alcotest.test_case "auto_container" `Quick test_auto_container;
         Alcotest.test_case "percent_basis" `Quick test_percent_flex_basis;
+        Alcotest.test_case "custom margin bounds" `Quick test_custom_margin_bounds;
         Alcotest.test_case "auto_margin_main" `Quick test_auto_margin_main;
         Alcotest.test_case "auto_margin_split" `Quick test_auto_margin_split ];
       "align",
