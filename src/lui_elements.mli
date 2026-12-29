@@ -9,6 +9,7 @@
 module Tokens = Lui_tokens
 module Layout = Lui_layout_spec
 module Responsive = Lui_responsive
+module Tailwind = Lui_tailwind
 
 type text_role = [ `display | `title | `headline | `subheadline | `body | `caption | `footnote | `code ]
 
@@ -813,6 +814,10 @@ val container : ?name:string -> 'kind el -> 'kind el
 
 val responsive : Responsive.rule list -> 'kind el -> 'kind el
 (** Apply changes from matching ancestor queries without remounting the node. *)
+
+val tw : ?class_list:(string * bool) list -> string -> 'kind el -> 'kind el
+(** Apply Tailwind utilities and container queries. Enabled entries follow the class
+    string. Raises [Invalid_argument] for unsupported classes. *)
 
 (** Set the spans of a grid child without adding a wrapper node. *)
 val grid_span : ?columns:int -> ?rows:int -> t -> t

@@ -8,7 +8,7 @@ type change =
   | Main of [ `start | `center | `end_ | `space_between ]
   | Cross of [ `start | `center | `end_ | `stretch ]
   | Wrap of bool | Show of bool
-  | Width of int | Height of int | Basis of int
+  | Width of int | Height of int | Basis of int | Auto_basis
   | Column_span of int | Row_span of int | Order of int
   | Font_size of string | Line_height of string
   | Foreground of string | Background of string
@@ -128,6 +128,7 @@ let apply ?(authored = P.Property_map.empty) kind result change =
   | Width n -> int P.WidthValue n result
   | Height n -> int P.HeightValue n result
   | Basis n -> int P.FlexBasis n result
+  | Auto_basis -> set P.FlexBasis None result
   | Column_span n -> int P.GridColumnSpan n result
   | Row_span n -> int P.GridRowSpan n result
   | Order order -> { result with order }
@@ -202,8 +203,13 @@ let resolve_cascade ?viewport_width ?(dark = false) ~kind ~authored ~lookup ~con
           | None -> false
     in
     if not active then result else
-      let authored = if rule.layer = Utility then P.Property_map.empty else authored in
-      List.fold_left (apply ~authored kind) result rule.changes
+      let base = if rule.layer = Utility then P.Property_map.empty else authored in
+      List.fold_left (fun result change ->
+        match change with
+        | (Columns _ | Template _) when rule.layer = Utility &&
+            (P.Property_map.mem P.GridColumns authored ||
+             P.Property_map.mem P.GridTemplateColumns authored) -> result
+        | _ -> apply ~authored:base kind result change) result rule.changes
   in
   let rec defaults result = function
     | { layer = Utility; _ } as rule :: rest -> defaults (apply_rule result rule) rest

@@ -408,7 +408,9 @@ and actions_of ~emit nodes : E.input_group_actions_el option =
         for name, _, call, param in variants:
             out.append(f'and build_{name} ~emit props {param} : E.{result} =\n'
                        '  let s = sty_of props in\n')
-            out.append('  responsive_props props @@\n')
+            # Dropdown menus can be standalone or nested. Each caller decorates once.
+            if name != 'dropdown_menu':
+                out.append('  responsive_props props @@\n')
             out.append(f'  {call}\n' if result in dedicated else f'{call}\n\n')
 
     for result, variants in shared.items():
@@ -929,18 +931,19 @@ TRAILER = '''and list_context_menu_item_el ~emit nodes : E.context_menu_item_el 
   List.filter_map (function
     | Obj fields when kind_of_node fields = "menu-item" ->
       let props = props_of fields in
-      Some (E.context_menu_item ?text:(v_str props "text") ?icon:(icon_prop props "icon")
+      Some (responsive_props props @@ E.context_menu_item ?text:(v_str props "text") ?icon:(icon_prop props "icon")
         ?foreground:(v_str props "foreground") ?variant:(variant_opt (v_str props "variant"))
         ?selected:(v_bool props "selected") ?checked:(v_bool props "checked")
         ?disabled:(v_bool props "disabled") ?accessibility_identifier:(v_str props "accessibility-identifier")
         ~on_press:(required "context-menu-item.on_press" (ev "press" emit props)) ())
     | Obj fields when List.mem (kind_of_node fields) ["divider"; "separator"] ->
-      Some (E.context_menu_separator ())
+      Some (responsive_props (props_of fields) (E.context_menu_separator ()))
     | _ -> None) nodes
 
 and single_dropdown_menu ~emit = function
   | [Obj fields] when kind_of_node fields = "dropdown-menu" ->
-    build_dropdown_menu ~emit (props_of fields)
+    let props = props_of fields in
+    responsive_props props @@ build_dropdown_menu ~emit props
       (match get fields "children" with Some (Arr nodes) -> nodes | _ -> [])
   | _ -> invalid_arg "menu-trigger requires one dropdown-menu child"
 
@@ -1065,6 +1068,19 @@ let responsive_props props child =
     | Some (Str "light") -> E.themed ~mode:`light child
     | Some (Str "system") -> E.themed ~mode:`system child
     | _ -> responsive_error "theme-mode" in
+  let child = match get props "class", get props "classList" with
+    | None, None -> child
+    | classes, toggles ->
+        let classes = match classes with
+          | None -> "" | Some (Str s) -> s
+          | _ -> responsive_error "class" in
+        let class_list = match toggles with
+          | None -> []
+          | Some (Obj entries) -> List.map (function
+              | name, Bool enabled -> name, enabled
+              | _ -> responsive_error "classList") entries
+          | _ -> responsive_error "classList" in
+        E.tw ~class_list classes child in
   let child = match get props "container-name" with
     | None -> child
     | Some (Str name) -> E.container ~name child

@@ -8,8 +8,34 @@ events should send `pointerdown`, `pointermove` and `pointerup` with the same
 `pointerId`. The resize callback, keyboard controls and controlled collapse
 behavior are unchanged.
 
-## Host environment and full-width sizing
+## Full width, dark appearance and viewport breakpoints
 
+Use `w-full` for the available width of the parent or grid cell. Change
+`@md:` to `md:` only when the window should control the breakpoint.
+Both may appear in one class list.
+
+```json
+{
+  "kind": "column",
+  "class": "@container/pane w-full p-4 bg-white dark:bg-zinc-900",
+  "children": [{
+    "kind": "column",
+    "class": "w-full gap-1 md:gap-2 @md/pane:gap-4 dark:md:@md/pane:bg-black"
+  }]
+}
+```
+
+`md:` starts at 768 logical units of viewport width. `@md/pane:` starts at
+448 units of pane content. `max-md:` ends strictly below 768. Combine
+`sm:max-lg:` or use custom bounds like `min-[700px]:max-[60rem]:`.
+`dark:` follows the host appearance by default. To force a subtree, use
+``themed ~mode:`dark (tw "bg-white dark:bg-black" (column []))`` in OCaml
+or set `"theme-mode": "dark"` on a JSON container. A nested `"system"`
+mode restores the host setting. The OCaml `themed` decorator now preserves
+the child's slot type. Existing `{"kind":"themed","children":[...]}` views
+retain their body-child handling.
+
+Upgrade the renderer and runtime together before using the new classes.
 Widths accept the additional wire value `"100%"`. The runtime sets
 `environment-enabled` on the presentation root while needed. A host must
 report `EnvironmentChanged (root, width, dark)` after mounting and when
@@ -22,6 +48,73 @@ switches should forward both events. Swift callback code 27 carries
 corresponding JNI bridge. Older hosts may reject the new properties.
 Standalone calls to `Lui_responsive.resolve` can pass `~viewport_width`
 and `~dark` to evaluate these variants without a host.
+
+## Tailwind utilities in plugin views
+
+Use `Lui_elements.tw` to decorate an existing element. In JSON use `class` and
+an optional `classList` object with boolean values. Both forms use the same
+OCaml parser on native and Web. No plugin CSS build is needed.
+
+```ocaml
+open Lui_elements
+
+let toolbar compact =
+  tw "@container/pane p-4" (column [
+    tw ~class_list:["gap-1", compact]
+      "flex flex-col gap-2 @md/pane:flex-row @md/pane:gap-4"
+      (column [
+        tw "@max-md:hidden text-sm font-semibold" (text ~value:"Save" []);
+        input []])])
+```
+
+```json
+{
+  "kind": "column", "class": "@container/pane p-4",
+  "children": [{
+    "kind": "column",
+    "class": "flex flex-col gap-2 @md/pane:flex-row @md/pane:gap-4",
+    "classList": {"gap-1": true},
+    "children": [
+      {"kind": "text", "value": "Save", "class": "@max-md:hidden text-sm font-semibold"},
+      {"kind": "input"}
+    ]
+  }]
+}
+```
+
+Here the toolbar switches at an outer width of 480 logical units. The two
+16-unit padding edges leave 448 for `@md`. Keep the pane externally sized.
+Existing `responsive` rules still use the entire frame and inclusive maxima.
+Use either `@container/pane` or `"container-name": "pane"` on a given node.
+Both declarations make the same source available to both query syntaxes.
+
+Existing `style_class` and `style-class` continue to pass through to the host.
+Move only recognized utility tokens to `tw` or `class`. For example, replace
+`"style-class": "toolbar p-4"` with `"style-class": "toolbar", "class": "p-4"`.
+Older JSON renderers ignore the new class fields. Container changes reuse
+frame events and update retained nodes.
+
+Use `flex-1 md:flex-none` to return to natural sizing at the breakpoint.
+The new `Auto_basis` responsive change clears the active basis. Exhaustive
+matches on `Lui_responsive.change` should handle it alongside `Basis n`.
+In `flex-col md:flex`, the explicit column direction remains in effect.
+
+An authored column count or template takes precedence over an ordinary
+column class. A local query alone leaves the class as its fallback. For
+example, `"class":"grid-cols-1"` and `"container-query":"448:0:3"`
+select one column below 448 and three columns at or above it.
+
+Enabled `classList` entries follow `class`. At equal priority the last value
+wins. Container variants outrank plain utilities. Explicit element properties
+override ordinary classes, matching `responsive` rules override those properties,
+and important classes (`!p-0` or `p-0!`) win last. To migrate `gap: 4` to
+`gap-1 @md:gap-4`, remove the explicit `gap` field.
+
+`Lui.Tailwind.parse ?class_list classes` returns `Ok {container; rules}` or
+`Error tokens` in source order. `parse_exn`, `tw` and JSON rendering raise
+`Invalid_argument` for invalid input. The target node must admit each property
+even when its variant is inactive. See [ADR 0015](adr/0015-responsive-native-layout.md#tailwind-utilities)
+for the supported subset, query ranges and host limitations.
 
 ## Responsive grid identity
 

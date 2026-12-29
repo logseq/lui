@@ -2333,6 +2333,250 @@ let test_responsive_properties () =
   invalid (fun () -> R.validate Text [R.at [Columns 2]]);
   invalid (fun () -> R.validate Grid [R.at [Rows [Fr 0]]])
 
+let test_tailwind_classes () =
+  let open Lui_protocol in
+  let module T = Lui_tailwind in
+  let module R = Lui_responsive in
+  let resolve ?(lookup = fun _ -> None) ?class_list kind classes =
+    let parsed = T.parse_exn ?class_list classes in
+    R.validate kind parsed.rules;
+    R.resolve ~kind ~lookup parsed.rules in
+  let check = Alcotest.(check bool) in
+  let expect (result : R.result) props =
+    List.iter (fun (key, value) ->
+      check (Lui_wire_schema.property_name key) true
+        (Property_map.find_opt key result.props = Some (Some value))) props in
+  let base = resolve ~class_list:["p-4", true; "unsupported", false; "pl-1.5", true]
+    Column "p-1 px-3 p-2\t-mt-0.5 w-[1.5rem] h-px gap-[13px] bg-blue-500/50 rounded-lg" in
+  expect base [PaddingValue, IntValue 16; PaddingLeft, IntValue 6; MarginTop, IntValue (-2);
+    WidthValue, IntValue 24; HeightValue, IntValue 1; Gap, IntValue 13;
+    BackgroundValue, StringValue "#3080ff80"; CornerRadius, IntValue 8];
+  check "shorthand clears earlier axis" false (Property_map.mem PaddingHorizontal base.props);
+  expect (resolve Text "text-lg/1.5") [LineHeight, StringValue "6px"];
+  expect (resolve Text "text-lg/6 text-[#abc] italic font-semibold underline text-center")
+    [FontSize, StringValue "18px"; LineHeight, StringValue "24px";
+     ForegroundValue, StringValue "#aabbcc"; FontStyle, StringValue "italic";
+     FontWeight, IntValue 600; TextAlignment, StringValue "center"];
+  expect (resolve Button "hover:bg-primary active:bg-black disabled:opacity-50")
+    [HoverBackground, StringValue "primary"; PressedBackground, StringValue "#000000";
+     DisabledOpacity, FloatValue 0.5];
+  expect (resolve Text "truncate") [WhiteSpace, StringValue "nowrap";
+    TextOverflow, StringValue "ellipsis"; Overflow, StringValue "hidden"];
+  expect (resolve Column "p-.5 m-[0.03125rem] h-[0.49px]") [PaddingValue, IntValue 2;
+    MarginValue, IntValue 1; HeightValue, IntValue 0];
+  let grid = resolve Grid "grid grid-cols-[auto_2fr] grid-rows-2" in
+  expect grid [GridTemplateColumns, StringValue "auto 2fr"; GridTemplateRows, StringValue "1fr 1fr"];
+  let span = resolve Box "col-span-3 row-span-2 -order-2" in
+  expect span [GridColumnSpan, IntValue 3; GridRowSpan, IntValue 2];
+  Alcotest.(check int) "order" (-2) span.order;
+  let at width height =
+    resolve Column ~lookup:(function Some "pane" -> Some (width, height) | _ -> None)
+      "@lg/pane:gap-8 @md/pane:gap-4 @sm/pane:gap-2 gap-1 @md/other:gap-9 \
+       @max-md/pane:p-1 @max-lg/pane:p-2 @sm/pane:@max-lg/pane:w-5 \
+       @min-h-[200px]/pane:@min-ratio-[2/1]/pane:h-9 \
+       @min-[28rem]/pane:mt-2 @max-ratio-[2/1]/pane:ml-4" in
+  expect (at 447.5 240.) [Gap, IntValue 8; PaddingValue, IntValue 4; WidthValue, IntValue 20;
+    MarginLeft, IntValue 16];
+  expect (at 448. 224.) [Gap, IntValue 16; PaddingValue, IntValue 8; HeightValue, IntValue 36;
+    MarginTop, IntValue 8];
+  check "ratio max exclusive" false (Property_map.mem MarginLeft (at 448. 224.).props);
+  let wide = at 512. 199. in
+  expect wide [Gap, IntValue 32];
+  List.iter (fun key -> check "outside range" false (Property_map.mem key wide.props))
+    [PaddingValue; WidthValue; HeightValue];
+  expect (resolve Column "@md:gap-2 gap-1 @max-md:gap-4") [Gap, IntValue 4];
+  let invalid = ["bad"; "@sm/a:@md/b:gap-1"; "@md:@max-md:p-1"; "hover:p-2";
+    "p-[1e2px]"; "p-[nanpx]"; "p-999999999999"; "p-1..2"; "bg-[#abcde]";
+    "grid-cols-[0fr]"; "opacity-101"; "@min-ratio-[1/0]:p-0"] in
+  check "all errors in source order" true (T.parse (String.concat " " invalid) = Error invalid);
+  check "token limit" true (Result.is_error (T.parse (String.concat " " (List.init 1025 (fun _ -> "p-1")))));
+  check "byte limit" true (Result.is_error (T.parse (String.make 65537 ' ')))
+
+let test_tailwind_runtime () =
+  let open Lui_protocol in
+  let module E = Lui_elements in
+  let typed () =
+    let open E in
+    tw "@container/pane p-2 border" (column [
+      tw "@container/inner" (row [
+        responsive Responsive.[at ~min_width:200 [Gap 7; Padding 5]]
+          (tw ~class_list:["@md/pane:gap-4!", true; "bad", false]
+             "gap-1 p-2 @md/pane:max-w-12 @md/pane:!p-4 @md/pane:mt-2 @md:ml-2" (column ~gap:3 ~width:96 []))])]) in
+  let json () =
+    let json = {|{"kind":"column","class":"@container/pane p-2 border","children":[
+      {"kind":"row","class":"@container/inner","children":[
+        {"kind":"column","gap":3,"width":96,"class":"gap-1 p-2 @md/pane:max-w-12 @md/pane:!p-4 @md/pane:mt-2 @md:ml-2",
+         "classList":{"@md/pane:gap-4!":true,"bad":false},
+         "responsive":[{"min-width":200,"set":{"gap":7,"padding":5}}]}]}]}|} in
+    Lui_json_view.render ~on_event:(fun ~id:_ ~kind:_ ~fields:_ -> ())
+      (Result.get_ok (Lui_json_view_parse.parse json)) in
+  List.iter (fun view ->
+    batches := [];
+    let app = Lui_app.create (recording_backend ()) () (fun () () -> ()) (fun _ _ _ -> view ()) in
+    flush_app app;
+    let runtime = Lui_app.runtime app in
+    let pane = Lui_app.root_node app in
+    let first node = List.hd (Lui_runtime.children runtime node) in
+    let inner = first pane in
+    let target = first inner in
+    let check = Alcotest.(check bool) in
+    let emitted op = List.mem op (all_ops ()) in
+    let prop key n = check (Lui_wire_schema.property_name key) true
+      (emitted (SetProp (target, key, IntValue n))) in
+    let frame node w =
+      batches := [];
+      check "measured" true (Lui_app.dispatch_event app (FrameChanged (node, 0., 0., w, 100.)));
+      flush_app app in
+    prop Gap 3;
+    prop PaddingValue 8;
+    frame inner 200.;
+    prop Gap 7;
+    prop PaddingValue 5;
+    frame pane 465.5;
+    check "subtract padding and border" true (all_ops () = []);
+    frame pane 466.;
+    prop Gap 16;
+    prop PaddingValue 16;
+    prop WidthValue 48;
+    prop MarginTop 8;
+    check "nearest does not fall through" false (emitted (SetProp (target, MarginLeft, IntValue 8)));
+    batches := [];
+    Lui_runtime.set_prop runtime target Gap (IntValue 6);
+    flush_app app;
+    check "important masks update" true (all_ops () = []);
+    batches := [];
+    Lui_runtime.set_prop runtime pane PaddingValue (IntValue 9);
+    flush_app app;
+    prop Gap 7;
+    prop PaddingValue 5;
+    prop WidthValue 96;
+    check "updated content width" true (emitted (RemoveProp (target, MarginTop)));
+    frame inner 199.;
+    prop Gap 6;
+    prop PaddingValue 8;
+    ignore (Lui_app.dispose app)) [typed; json]
+
+let test_tailwind_slots_and_grids () =
+  let open Lui_protocol in
+  let run json check =
+    let view = Lui_json_view.render ~on_event:(fun ~id:_ ~kind:_ ~fields:_ -> ())
+      (Result.get_ok (Lui_json_view_parse.parse json)) in
+    batches := [];
+    let app = Lui_app.create (recording_backend ()) () (fun () () -> ()) (fun _ _ _ -> view) in
+    Fun.protect ~finally:(fun () -> ignore (Lui_app.dispose app)) (fun () ->
+      flush_app app;
+      check (all_ops ())) in
+  let check = Alcotest.(check bool) in
+  run {|{"kind":"dropdown-menu","class":"@container/pane","children":[]}|}
+    (fun ops -> check "standalone menu decorated once" true
+      (List.exists (function CreateNode (_, DropdownMenu) -> true | _ -> false) ops));
+  run {|{"kind":"column","children":[{"kind":"context-menu","children":[
+          {"kind":"menu-item","id":"edit","text":"Edit","class":"text-[#123456]"}]}]}|}
+    (fun ops -> check "context menu style" true
+      (List.exists (function SetProp (_, ForegroundValue, StringValue "#123456") -> true | _ -> false) ops));
+  run {|{"kind":"grid","container-query":"400:0:3","class":"grid-cols-1"}|}
+    (fun ops ->
+      check "class provides the local query fallback" true
+        (List.exists (function SetProp (_, GridColumns, IntValue 1) -> true | _ -> false) ops);
+      check "local query remains active" true
+        (List.exists (function SetProp (_, ContainerQuery, StringValue "400:0:3") ->
+          true | _ -> false) ops);
+      check "query is not masked" false
+        (List.exists (function RemoveProp (_, ContainerQuery) -> true | _ -> false) ops));
+  run {|{"kind":"grid","columns":2,"class":"grid-cols-[80px_1fr]"}|}
+    (fun ops -> check "authored count excludes utility template" false
+      (List.exists (function SetProp (_, GridTemplateColumns, _) -> true | _ -> false) ops));
+  run {|{"kind":"grid","class":"grid-cols-1 md:grid-cols-2","children":[
+          {"kind":"box","class":"col-span-2"}]}|}
+    (fun ops -> check "numeric grid classes stay on the spanning layout path" true
+      (List.exists (function SetProp (_, GridTemplateRows, StringValue "auto") -> true | _ -> false) ops))
+
+let test_tailwind_environment () =
+  let open Lui_protocol in
+  let module R = Lui_responsive in
+  let module T = Lui_tailwind in
+  let check = Alcotest.(check bool) in
+  let resolve ?viewport_width ?dark ?(pane = 500.) classes =
+    let style = T.parse_exn classes in
+    let lookup _ = Some (pane, 200.) in
+    (R.resolve ?viewport_width ?dark ~kind:Column ~lookup style.rules).props in
+  let gap props n =
+    check ("gap " ^ string_of_int n) true (Property_map.find_opt Gap props = Some (Some (IntValue n))) in
+  List.iter (fun (prefix, size) ->
+    let classes = "max-" ^ prefix ^ ":gap-1 " ^ prefix ^ ":gap-2 gap-0" in
+    gap (resolve classes) 0;
+    gap (resolve ~viewport_width:(size -. 0.5) classes) 4;
+    gap (resolve ~viewport_width:size classes) 8)
+    ["sm", 640.; "md", 768.; "lg", 1024.; "xl", 1280.; "2xl", 1536.];
+  let flex = "flex-1 md:flex-none" in
+  check "flex one starts at zero" true
+    (Property_map.find_opt FlexBasis (resolve flex) = Some (Some (IntValue 0)));
+  check "flex none restores natural sizing" true
+    (Property_map.find_opt FlexBasis (resolve ~viewport_width:768. flex) = Some None);
+  check "default direction does not override an explicit direction" true
+    (Property_map.find_opt ContainerQuery (resolve ~viewport_width:768. "flex-col md:flex") =
+      Some (Some (StringValue "0:0:column")));
+  let mixed = "dark:md:@md:gap-5 dark:gap-4 @md:gap-3 lg:gap-2 md:gap-1 gap-0" in
+  gap (resolve ~viewport_width:1024. ~pane:400. mixed) 8;
+  gap (resolve ~viewport_width:1024. mixed) 12;
+  gap (resolve ~viewport_width:767. ~dark:true mixed) 16;
+  gap (resolve ~viewport_width:768. ~dark:true mixed) 20;
+  gap (resolve ~viewport_width:768. ~dark:true ~pane:400. mixed) 16;
+  let range = "gap-0 min-[48rem]:max-[900px]:gap-2" in
+  gap (resolve ~viewport_width:768. range) 8;
+  gap (resolve ~viewport_width:900. range) 0;
+  List.iter (fun s -> check s true (Result.is_error (T.parse s)))
+    ["md:max-md:p-2"; "max-[0px]:p-1"; "xs:gap-4"; "min-[xx]:p-2"; "w-fuller"];
+  let json = {|{"kind":"themed","children":[{"kind":"column","children":[
+    {"kind":"column","class":"w-full md:w-20 dark:md:w-full"},
+    {"kind":"column","theme-mode":"light","class":"gap-1 dark:gap-2"},
+    {"kind":"column","theme-mode":"system","class":"gap-1 dark:gap-2"}
+  ]}]}|} in
+  let view () = Lui_json_view.render ~on_event:(fun ~id:_ ~kind:_ ~fields:_ -> ())
+    (Result.get_ok (Lui_json_view_parse.parse json)) in
+  batches := [];
+  let app = Lui_app.create (recording_backend ()) () (fun () () -> ()) (fun _ _ _ -> view ()) in
+  let root = Lui_app.root_node app and runtime = Lui_app.runtime app in
+  flush_app app;
+  let target, light, system = match Lui_runtime.children runtime root with
+    | [a; b; c] -> a, b, c | _ -> Alcotest.fail "expected three children" in
+  let emitted op = List.mem op (all_ops ()) in
+  let width v = check "resolved width" true (emitted (SetProp (target, WidthValue, v))) in
+  let full = StringValue "100%" in
+  width full;
+  check "one root subscription" true
+    (List.filter (function SetProp (_, EnvironmentEnabled, _) -> true | _ -> false) (all_ops ())
+     = [SetProp (root, EnvironmentEnabled, BoolValue true)]);
+  let update node w dark = Lui_app.dispatch_event app (EnvironmentChanged (node, w, dark)) in
+  check "unsubscribed node" false (update target 900. true);
+  check "invalid width" false (update root nan true);
+  let report w dark =
+    batches := [];
+    check "accepted" true (update root w dark);
+    flush_app app in
+  report 768. false;
+  width (IntValue 80);
+  report 768. false;
+  check "duplicate report" true (all_ops () = []);
+  report 768. true;
+  width full;
+  check "local light" false (emitted (SetProp (light, Gap, IntValue 8)));
+  check "system dark" true (emitted (SetProp (system, Gap, IntValue 8)));
+  batches := [];
+  Lui_app.set_theme_mode app `light;
+  flush_app app;
+  width (IntValue 80);
+  check "system ignores parent" false (emitted (SetProp (system, Gap, IntValue 4)));
+  report 768. false;
+  check "system light" true (emitted (SetProp (system, Gap, IntValue 4)));
+  batches := [];
+  Lui_app.set_theme_mode app `dark;
+  flush_app app;
+  width full;
+  report 767. false;
+  check "no remount" false (List.exists (function CreateNode _ | DropNode _ -> true | _ -> false) (all_ops ()));
+  ignore (Lui_app.dispose app)
+
 let test_shrink_contract () =
   let open Lui_protocol in
   let shrink = Lui_wire.property_of_name "shrink" in
@@ -7308,6 +7552,10 @@ let () =
           Alcotest.test_case "responsive layout" `Quick test_responsive_layout;
           Alcotest.test_case "retained container size" `Quick test_retained_container_size;
           Alcotest.test_case "responsive overrides" `Quick test_responsive_overrides;
+          Alcotest.test_case "Tailwind classes" `Quick test_tailwind_classes;
+          Alcotest.test_case "Tailwind slots and grids" `Quick test_tailwind_slots_and_grids;
+          Alcotest.test_case "Tailwind environment" `Quick test_tailwind_environment;
+          Alcotest.test_case "Tailwind runtime" `Quick test_tailwind_runtime;
           Alcotest.test_case "clearing absent properties" `Quick test_clear_absent_properties;
           Alcotest.test_case "responsive properties" `Quick test_responsive_properties;
           Alcotest.test_case "shrink contract" `Quick test_shrink_contract;
