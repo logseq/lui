@@ -533,7 +533,7 @@ and apply_roots ?(detached = false) fuel scope fn args =
             [ (kind, fn.pexp_loc) ]
         | None -> (
             match (dsl_name scope fn, positional args) with
-            | Some ("align" | "grid_span" | "themed" | "responsive" | "container"), values ->
+            | Some ("align" | "grid_span" | "themed" | "responsive" | "container" | "tw"), values ->
                 Option.fold ~none:[]
                   ~some:(value_roots ~detached fuel)
                   (last values)

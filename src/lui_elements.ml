@@ -6,6 +6,7 @@ open Lui_protocol
 module Tokens = Lui_tokens
 module Layout = Lui_layout_spec
 module Responsive = Lui_responsive
+module Tailwind = Lui_tailwind
 
 type text_role = [ `display | `title | `headline | `subheadline | `body | `caption | `footnote | `code ]
 
@@ -1358,6 +1359,11 @@ let responsive rules (child : 'kind el) : 'kind el =
   Lui_responsive_runtime.target context.ui_application.runtime_responsive
     context.ui_scope node (Lui_ui.node_kind context node) rules;
   node
+
+let tw ?class_list classes (child : 'kind el) : 'kind el =
+  let style = Tailwind.parse_exn ?class_list classes in
+  let child = match style.container with None -> child | Some name -> container ~name child in
+  match style.rules with [] -> child | rules -> responsive rules child
 
 let grid_span ?columns ?rows (child : t) : t =
  fun context parent ->

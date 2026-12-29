@@ -1065,6 +1065,19 @@ let responsive_props props child =
     | Some (Str "light") -> E.themed ~mode:`light child
     | Some (Str "system") -> E.themed ~mode:`system child
     | _ -> responsive_error "theme-mode" in
+  let child = match get props "class", get props "classList" with
+    | None, None -> child
+    | classes, toggles ->
+        let classes = match classes with
+          | None -> "" | Some (Str s) -> s
+          | _ -> responsive_error "class" in
+        let class_list = match toggles with
+          | None -> []
+          | Some (Obj entries) -> List.map (function
+              | name, Bool enabled -> name, enabled
+              | _ -> responsive_error "classList") entries
+          | _ -> responsive_error "classList" in
+        E.tw ~class_list classes child in
   let child = match get props "container-name" with
     | None -> child
     | Some (Str name) -> E.container ~name child

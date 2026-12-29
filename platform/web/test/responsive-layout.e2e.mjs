@@ -298,13 +298,19 @@ test("grid queries override templates, removal restores fallbacks, unbounded wid
   }, { grid: ids.grid, hostRow: ids.hostRow })
 })
 
-test("plugin rules preserve child identity on a named pane resize", async () => {
+for (const useClasses of [false, true]) {
+  const syntax = useClasses ? "class and classList" : "responsive"
+  test(`plugin rules preserve child identity on a named pane resize with ${syntax}`, () => checkPluginResize(useClasses))
+}
+
+async function checkPluginResize(useClasses) {
+  if (useClasses) await page.emulateMedia({colorScheme: "light"})
   await openFixture(900, 600)
   const errors = []
   const onError = error => errors.push(error.message)
   page.on("pageerror", onError)
   try {
-    await page.evaluate(async () => {
+    await page.evaluate(async useClasses => {
       const Web = await import("lui.web.dom/shell/lui_web.js")
       const App = await import("lui/lui_app.js")
       const View = await import("lui/lui_json_view.js")
@@ -329,6 +335,23 @@ test("plugin rules preserve child identity on a named pane resize", async () => 
           ]
         }]
       }
+      if (useClasses) {
+        delete config["container-name"]
+        config.class = "@container/pane p-4 items-start"
+        const tools = config.children[0]
+        delete tools.gap
+        delete tools.responsive
+        tools.class = "w-full flex flex-col gap-1 @md/pane:flex-row @md/pane:p-2 @md/pane:flex-wrap"
+        tools.classList = {"@md/pane:gap-4": true, "gap-8!": false}
+        const caption = tools.children[0]
+        delete caption.responsive
+        caption.class = "@max-md:hidden @md:order-1 @md:text-xl"
+        config.children.push({
+          kind: "grid", "style-class": "cards",
+          class: "grid grid-cols-1 @md/pane:grid-cols-[80px_1fr] bg-blue-500/50 dark:md:@md/pane:bg-black",
+          children: [{kind: "text", value: "First"}, {kind: "text", value: "Second"}]
+        })
+      }
       const tree = json(config)
       const host = document.querySelector("#host")
       host.replaceChildren()
@@ -348,7 +371,7 @@ test("plugin rules preserve child identity on a named pane resize", async () => 
       window.pane = pane
       window.editor = pane.querySelector("input")
       window.editor.value = "draft"
-    })
+    }, useClasses)
     const read = () => page.evaluate(() => {
       const tools = window.pane.querySelector(".tools")
       const caption = tools.querySelector(".caption")
@@ -369,19 +392,41 @@ test("plugin rules preserve child identity on a named pane resize", async () => 
     assert.equal(narrow.visible, false)
     assert.equal(narrow.gap, "4px")
     assert.equal(narrow.first, true)
+    if (useClasses) assert.equal(narrow.columns, 1)
     await page.evaluate(() => { window.pane.style.width = "480px" })
     await settle()
     const wide = await read()
     assert.deepEqual(wide, { visible: true, direction: "row", gap: "16px", padding: "8px",
-      size: "20px", first: false, retained: true })
+      size: "20px", first: false, retained: true,
+      ...(useClasses ? {columns: 2, background: "rgba(48, 128, 255, 0.5)"} : {}) })
+    if (useClasses) {
+      const metrics = () => page.evaluate(() => {
+        const tools = window.pane.querySelector(".tools")
+        return [tools.getBoundingClientRect().width, getComputedStyle(tools).paddingRight]
+      })
+      assert.deepEqual(await metrics(), [448, "8px"])
+      await page.emulateMedia({colorScheme: "dark"})
+      await settle()
+      assert.equal((await read()).background, "rgb(0, 0, 0)")
+      await page.setViewportSize({width: 767, height: 600})
+      await settle()
+      assert.deepEqual(await read(), wide)
+      await page.setViewportSize({width: 768, height: 600})
+      await settle()
+      assert.equal((await read()).background, "rgb(0, 0, 0)")
+      await page.emulateMedia({colorScheme: "light"})
+      await settle()
+      assert.deepEqual(await read(), wide)
+    }
     await page.evaluate(() => { window.pane.style.width = "479px" })
     await settle()
     assert.deepEqual(await read(), narrow)
     assert.deepEqual(errors, [])
   } finally {
     page.off("pageerror", onError)
+    if (useClasses) await page.emulateMedia({colorScheme: null})
   }
-})
+}
 
 test("row-only templates follow child count and fractional widths survive refresh", async () => {
   await openFixture(999, 600)

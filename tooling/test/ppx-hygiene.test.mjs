@@ -34,6 +34,7 @@ test("PPX nesting diagnostics reject static illegal edges without guessing opaqu
       ["context_menu [reactive (fun _ -> button ~text:{|Action|} []) source]", "context-menu", "button"],
       ["context_menu [keyed ~source:items ~key:Fun.id ~cmp:compare ~mount:(fun _ -> button ~text:{|Action|} [])]", "context-menu", "button"],
       ["context_menu [container (button ~text:{|Action|} [])]", "context-menu", "button"],
+      ["context_menu [tw {|p-2|} (button ~text:{|Action|} [])]", "context-menu", "button"],
       ["context_menu [responsive [] (button ~text:{|Action|} [])]", "context-menu", "button"],
       ["context_menu [grid_span ~columns:2 (button ~text:{|Action|} [])]", "context-menu", "button"],
       ["context_menu [align `center (button ~text:{|Action|} [])]", "context-menu", "button"],

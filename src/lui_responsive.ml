@@ -8,7 +8,7 @@ type change =
   | Main of [ `start | `center | `end_ | `space_between ]
   | Cross of [ `start | `center | `end_ | `stretch ]
   | Wrap of bool | Show of bool
-  | Width of int | Height of int | Basis of int
+  | Width of int | Height of int | Basis of int | Auto_basis
   | Column_span of int | Row_span of int | Order of int
   | Font_size of string | Line_height of string
   | Foreground of string | Background of string
@@ -121,6 +121,7 @@ let apply ?(authored = P.Property_map.empty) kind result change =
   | Width n -> int P.WidthValue n result
   | Height n -> int P.HeightValue n result
   | Basis n -> int P.FlexBasis n result
+  | Auto_basis -> set P.FlexBasis None result
   | Column_span n -> int P.GridColumnSpan n result
   | Row_span n -> int P.GridRowSpan n result
   | Order order -> { result with order }

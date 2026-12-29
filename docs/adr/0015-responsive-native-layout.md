@@ -120,6 +120,98 @@ Keep authored properties and logical child order in the runtime so a signal
 update under a mask is restored when the rule stops matching. Disposing a
 scope releases its registrations.
 
+### Tailwind utilities
+
+The optional `Lui_tailwind` parser follows the [nsh utility model](https://nsh.dev/docs/tailwind)
+and [Tailwind container scale](https://tailwindcss.com/docs/responsive-design#container-queries).
+`tw` and JSON `class` lower into the same responsive changes and property
+validation as the typed API. Hosts keep receiving ordinary property patches
+and child moves. `style-class` remains an independent host hook. The parser
+caches short compiled tokens in a bounded table. It never generates CSS.
+
+Use `w-full` to fill the available parent content width. The protocol accepts
+the exact string `"100%"` for width. Each backend resolves the size during
+layout, including a grid item's allocated track span. Existing min/max
+constraints and flex sizing still apply. No frame listener is needed.
+
+Viewport variants use the hosting window or presentation width in logical
+units. Follow the [Tailwind viewport scale](https://tailwindcss.com/docs/responsive-design)
+with `sm:` at 640, `md:` at 768, `lg:` at 1024, `xl:` at 1280 and `2xl:` at
+1536. Support `min-md:`, `max-md:`, `min-[720px]:` and `max-[60rem]:`. As
+with containers, a minimum includes equality and a maximum excludes it.
+`md:max-lg:` selects the half-open interval from 768 to 1024.
+
+`dark:` uses the nearest `theme-mode` on the target or its ancestors.
+`light` and `dark` force that appearance. `system` uses the host appearance
+even inside a forced scope. Web uses `prefers-color-scheme`, SwiftUI reads
+the presentation's color scheme, Compose reads the host palette and the
+self-drawn desktop renderer uses its dark palette. A root subscribes once
+while any descendant or the root uses a viewport or dark variant. Before
+its first report, viewport tests fail and system appearance defaults to
+light. An explicit mode is effective immediately.
+
+Combine these conditions independently. `dark:md:@md/pane:bg-black` needs
+dark appearance, a window at least 768 wide and a named pane with at least
+448 content units. Window variants outrank plain utilities, container
+variants outrank window variants, and dark ranks highest. Native interaction
+variants still map to state-specific properties.
+
+Use `@container` to measure the nearest marked ancestor, or `@container/pane`
+and `@md/pane:gap-4` to select a named ancestor. `@container-size` also
+marks both axes. A class query subtracts the effective LUI padding and
+twice the border width from the reported frame, clamping at zero. Ancestor
+rules resolve first, so changing padding can change the query result even
+with a constant frame. External CSS insets are invisible to the runtime.
+
+| Prefix | Content width in logical units |
+| --- | --- |
+| `@3xs`, `@2xs`, `@xs` | 256, 288, 320 |
+| `@sm`, `@md`, `@lg`, `@xl` | 384, 448, 512, 576 |
+| `@2xl`, `@3xl`, `@4xl` | 672, 768, 896 |
+| `@5xl`, `@6xl`, `@7xl` | 1024, 1152, 1280 |
+
+Minimums are inclusive. `@md` and `@min-md` are equivalent. `@max-md`
+matches strictly below 448, including 447.5. `@[480px]` and `@max-[30rem]`
+accept custom lengths. Chain prefixes for an intersection on one source,
+as in `@sm/pane:@max-lg/pane:gap-4`. LUI also supports height and aspect
+ratio bounds, for example `@min-h-[200px]:@max-ratio-[3/2]:p-2`. Ratios use
+width divided by height and require positive height. Empty ranges and
+different explicit names in a single chain are errors.
+
+| Family | Supported forms and examples |
+| --- | --- |
+| Spacing and sizing | `p-4`, `mx-2`, `-mt-1`, all x/y and physical edges, `gap-1.5`, `size-8`, `w-auto`, `h-px`, `min-w-0`, `max-w-lg`, `h-[2rem]` |
+| Flow | `flex` on a row or column, `flex-row`, `flex-col`, `flex-wrap`, `flex-nowrap`, `flex-1`, `flex-none`, `grow`, `shrink-0`, `basis-12`, `justify-start/center/end/between`, `items-start/center/end/stretch` |
+| Visibility and order | `hidden`, `block` to restore visibility, `order-first`, `order-last`, `order-none`, `-order-2` |
+| Grid | `grid` on a grid node, `grid-cols-3`, `grid-rows-2`, `grid-cols-[auto_2fr_120px]`, `grid-cols-[adaptive(180)]`, `col-span-2`, `row-span-3` |
+| Text | `text-xs` through `text-9xl`, `text-lg/6`, `text-[15px]`, `leading-tight`, `font-semibold`, `italic`, `underline`, `text-center`, `truncate`, `text-ellipsis`, `whitespace-nowrap` |
+| Appearance | `bg-blue-500/50`, `text-muted-foreground`, `border`, `border-[#abc]`, `rounded-lg`, `shadow-md`, `opacity-75`, `overflow-hidden` |
+| Interaction | `hover:` background, text color, border color, shadow and opacity. `active:` background, shadow and opacity. `focus:` shadow. `focus-within:` background and border color. `disabled:` opacity. Each can follow a container query. |
+
+Spacing uses four logical units per step. One `rem` is 16 units. Lengths
+round to the nearest integer, with halves rounded up. The Web lockfile pins
+the Tailwind palette. Run `node tooling/generate_tailwind_colors.mjs` after
+changing it and use `--check` to confirm the generated sRGB table. Theme
+tokens stay symbolic. Numeric color alpha applies to opaque hex and palette
+colors. Shadows are single-layer approximations. Native interaction feedback
+depends on the host's support for the corresponding state properties.
+
+Append enabled `classList` entries in input order. Sort maximum variants
+widest first and minimum variants narrowest first. Compare chained variants
+by strongest condition first. More specific chains win ties, then later
+utilities win. An explicit flex direction takes precedence over the default
+direction of `flex`. A later spacing shorthand replaces the earlier edges
+it covers. Apply ordinary utilities, authored element properties, matching
+typed or JSON `responsive` rules, then important utilities. A resize restores
+the current underlying values and does not remount the target.
+
+The parser accepts up to 1024 active tokens and 65536 bytes per class list,
+with up to 12 prefixes per token. The combined rule limit per target remains
+1024. Unsupported tokens fail together. Invalid targets fail at mount.
+Use the appropriate LUI element kind, as utilities cannot convert a box to
+a grid or extend host property support. Other percentage widths, selector
+syntax, arbitrary CSS and custom theme configuration are outside this subset.
+
 ### Wire format
 
 Append properties to preserve existing property indices. Use these spellings.
