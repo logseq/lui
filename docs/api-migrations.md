@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+### Native Escape focus fallback
+
+Native hosts can call `Lui_window.Ui.set_escape_blurs_focus ui false`
+after creating a `Ui` to keep the focused control when no interaction or
+layer handles Escape. Escape still dismisses the top active layer as
+before. The default is `true`, which preserves the existing focus-clearing
+behavior. No call-site or wire migration is required.
+
 ### Nested popup horizontal collision
 
 Popovers, dropdown menus, and context menus anchored to `left` or `right`
