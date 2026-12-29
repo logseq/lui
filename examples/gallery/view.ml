@@ -37,6 +37,16 @@ let column_section : t =
         ]
     ]
 
+let grid_cards () =
+  List.map (fun (name, title) ->
+    row ~gap:8 ~padding:12 ~cross:`center ~min_width:0
+      ~background:"card" ~border_color:"border" ~border_width:1 ~corner_radius:10
+      [ icon ~name ~size:`sm []
+      ; text_field ~grow:1. ~min_width:0 ~padding:0 ~border_width:0
+          ~label:title ~text:title [] ])
+    [ `eye, "Review"; `file_text, "Plan"; `wrench, "Build"
+    ; `check_circle, "Test"; `edit, "Document"; `send, "Ship" ]
+
 let grid_section : t =
   section "Grid"
     [ grid ~columns:2 ~gap:12
@@ -2077,3 +2087,37 @@ let view context model_source send : t =
   match Lui_ui.host context with
   | GenericHost -> scroll ~grow:1. [ column sections ]
   | WebHost | SwiftUIHost | KotlinHost -> column sections
+
+(* The inspector edits this value. Width changes are deliberately absent:
+   they reach the mounted examples through the host's normal frame events. *)
+module Playground = struct
+  type example =
+    | Fixed of int * int
+    | Button of variant
+    | Split
+    | Fit
+
+  type model = { example : example; disabled : bool; fraction : float }
+
+  let view _ source send =
+    let render model =
+      match model.example with
+      | Fixed (columns, gap) -> grid ~columns ~gap (grid_cards ())
+      | Button variant ->
+          button ~text:"Apply" ~variant
+            ~disabled:(reactive (fun state -> state.disabled) source)
+            ~on_press:(fun () -> ignore (send `Press)) []
+      | Split ->
+          split ~height:180 ~gap:8 ~label:"Workspace"
+            ~sizing:(reactive (fun state -> Fraction state.fraction) source)
+            ~on_resize:(fun value -> ignore (send (`Resize value)))
+            (panel ~min_width:64 ~padding:12 [text ~value:"List" []])
+            (panel ~min_width:64 ~padding:12 [text ~value:"Editor" []])
+      | Fit ->
+          view_that_fits
+            [ card ~width:420 ~padding:16 [text ~value:"Review   /   Plan   /   Build" []]
+            ; card ~padding:16 [text ~value:"Tasks" []] ]
+    in
+    column ~min_width:0 ~cross:`stretch
+      [ reactive ~equal:(fun a b -> a.example = b.example) render source ]
+end
