@@ -73,6 +73,13 @@ let popup_pointer_coordinates () = with_windows (fun first _ ->
     let e = Host.Event.(of_event (make ~window_id
       (Mouse_button_down { x = 3.; y = 5.; clicks = 2; button = 1 }))) in
     let routed = Host.Event.map_pointer (fun x y -> 20. +. x, 30. +. y) e in
+    let raw = Ctypes.(from_voidp Types.event_raw (ptr_of_raw_address (Host.Event.unsafe_ptr routed))) in
+    let b = Raw.Event.(get raw button) in
+    Alcotest.(check bool) "native consumers see the mapped click" true
+      Types.MouseButtonEvent.(get b typ = Raw.event_mouse_button_down && get b down
+        && get b window_id = Host.get_window_id (Option.value popup ~default:first)
+        && get b x = 23. && get b y = 35. && get b clicks = 2 && get b button = 1);
+    ignore (Sys.opaque_identity routed);
     Alcotest.(check bool) "pointer reaches parent coordinates" true
       ((Host.Event.value routed).kind =
         Host.Event.Mouse_button_down { x = 23.; y = 35.; clicks = 2; button = 1 });
