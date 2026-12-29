@@ -55,8 +55,7 @@ let grid_section : t =
         ; card ~padding:12 [ text ~value:"Three" [] ]
         ; card ~padding:12 [ text ~value:"Four" [] ]
         ]
-    ; heading ~level:`h3 ~value:"Adaptive columns" []
-    ; paragraph ~value:"Edit a card, then resize the grid. Each track needs 240 points." []
+    ; paragraph ~value:"Edit a card, then resize the grid. Adaptive columns fit as many 240-point cards as the available width allows." []
     ; adaptive_grid ~min_column_width:240 ~gap:6 (grid_cards ())
     ]
 
