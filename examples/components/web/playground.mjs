@@ -1,23 +1,26 @@
 // The inspector owns shareable controls. The preview is mounted by web_main.ml.
 const stories = {
+  "grid/adaptive": ["Adaptive grid", "Resize the preview to see when another column fits.", ["minimum", "gap"]],
   "grid/fixed": ["Fixed grid", "Change the column count or resize the preview to compare card widths.", ["columns", "gap"]],
   "button": ["Button", "Switch variants, disable the action or press it to inspect events.", ["variant", "disabled"]],
   "split": ["Split", "Drag the divider or focus it and use the arrow keys.", ["fraction"]],
   "fit": ["View that fits", "Widen the preview to 420 pixels to reveal the full toolbar.", []],
+  "rail": ["Themed rail", "Resize the rail between 96 and 228 pixels. Change the theme to mix a new tint.", []],
+  "day": ["Local width", "The task inset changes from ten to five pixels at 160px.", []],
 }
 const defaults = {
-  width: 486, gap: 6, columns: 2, variant: "primary",
+  width: 486, gap: 6, minimum: 240, columns: 2, variant: "primary",
   disabled: false, fraction: 0.35, theme: "light",
 }
 const numbers = {
   width: ["Frame width", 144, 1440], gap: ["Gap", 0, 48],
-  columns: ["Columns", 1, 6],
+  minimum: ["Min. column width", 120, 480], columns: ["Columns", 1, 6],
   fraction: ["First pane", 0, 1, 0.01],
 }
 const source = "https://github.com/logseq/lui/blob/main/examples/gallery/view.ml"
 function readSettings(hash, variants) {
   const [id, query] = hash.slice(1).split("?")
-  const story = Object.hasOwn(stories, id) ? id : "grid/fixed"
+  const story = Object.hasOwn(stories, id) ? id : "grid/adaptive"
   const settings = { ...defaults, story, width: Math.max(144, Math.min(defaults.width, window.innerWidth - 76)) }
   const params = new URLSearchParams(query)
   for (const key of ["width", "theme", ...stories[story][2]]) {
@@ -38,7 +41,13 @@ function readSettings(hash, variants) {
 
 function snippet(s, css) {
   if (s.story.startsWith("grid/")) {
-    if (css) return `.tray {\n  display: grid;\n  grid-template-columns: repeat(${s.columns}, minmax(0, 1fr));\n  gap: ${s.gap}px;\n}`
+    const fixed = s.story === "grid/fixed"
+    if (css) {
+      const tracks = fixed ? s.columns + ", minmax(0, 1fr)" :
+        `auto-fill, minmax(min(${s.minimum}px, 100%), 1fr)`
+      return `.tray {\n  display: grid;\n  grid-template-columns: repeat(${tracks});\n  gap: ${s.gap}px;\n}`
+    }
+    const grid = fixed ? "grid ~columns:" + s.columns : "adaptive_grid ~min_column_width:" + s.minimum
     return `open Lui_elements
 
 let cards =
@@ -51,7 +60,7 @@ let cards =
     [ \`eye, "Review"; \`file_text, "Plan"; \`wrench, "Build"
     ; \`check_circle, "Test"; \`edit, "Document"; \`send, "Ship" ]
 
-let preview = grid ~columns:${s.columns} ~gap:${s.gap} cards`
+let preview = ${grid} ~gap:${s.gap} cards`
   }
   if (s.story === "button") return `open Lui_elements
 
@@ -65,6 +74,31 @@ let preview on_resize =
     ~sizing:(Fraction ${Number.isInteger(s.fraction) ? s.fraction.toFixed(1) : s.fraction}) ~on_resize
     (panel ~min_width:64 ~padding:12 [text ~value:"List" []])
     (panel ~min_width:64 ~padding:12 [text ~value:"Editor" []])`
+  if (s.story === "rail") {
+    const base = s.theme === "dark" ? "171923" : "ffffff"
+    if (css) return `.rail {
+  width: clamp(96px, 32%, 228px);
+  background: color-mix(in srgb, #6255ee 18%, #${base});
+}`
+    return `open Lui_elements
+
+let preview =
+  let tint = Tokens.color_value (Tokens.mix_srgb ~first:0.18 0x6255ee 0x${base}) in
+  width_container (fun width ->
+    row ~gap:8
+      [ column ~width:(reactive (fun w -> Int.max 96 (Int.min 228 (w * 32 / 100))) width)
+          ~background:tint ~padding:12 [text ~value:"Rail" []]
+      ; column ~grow:1. ~min_width:0 [text ~value:"List" []] ])`
+  }
+  if (s.story === "day") return css ?
+    ".day { container-type: inline-size; }\n.task { padding-inline: 10px; }\n@container (max-width: 160px) {\n  .task { padding-inline: 5px; }\n}" :
+    `open Lui_elements
+
+let preview =
+  width_container (fun width ->
+    column ~padding_horizontal:(reactive (fun w -> if w <= 160 then 5 else 10) width)
+      ~background:"secondary" ~padding_vertical:10
+      [text_field ~label:"Task" ~text:"Review" []])`
   return `open Lui_elements
 
 let preview =
@@ -91,10 +125,13 @@ function highlight(code, source) {
 }
 
 const symbols = {
+  "grid/adaptive": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17.5h7m-3.5-3.5v7",
   "grid/fixed": "M3 3h18v18H3zM3 12h18M12 3v18",
   button: "M4 3l16 8-7 2-2 7zM14 14l6 6",
   split: "M3 4h18v16H3zM12 4v16",
   fit: "M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5",
+  rail: "M3 4h18v16H3zM9 4v16M6 8v3",
+  day: "M3 5v14M21 5v14M7 12h10m-7-3-3 3 3 3m4-6 3 3-3 3",
 }
 const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`
 
@@ -215,7 +252,7 @@ class Playground extends HTMLElement {
     document.title = title + " · LUI Playground"
     this.find(".description").textContent = description
     this.find(".stage-bar select").value = s.theme
-    this.find(".css").hidden = !(s.story.startsWith("grid/"))
+    this.find(".css").hidden = !(s.story.startsWith("grid/") || s.story === "day" || s.story === "rail")
     for (const entry of this.querySelectorAll(".examples a")) {
       entry.setAttribute("aria-current", entry.dataset.story === s.story ? "page" : "false")
     }
