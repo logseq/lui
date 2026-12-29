@@ -422,6 +422,11 @@ module Ui : sig
       default [false], where Control remains a primary modifier. *)
   val set_cocoa_text_keys : t -> bool -> unit
 
+  (** Whether an unhandled Escape clears focus. The default is [true].
+      Set to [false] to preserve focus when no interaction or layer
+      handles Escape. *)
+  val set_escape_blurs_focus : t -> bool -> unit
+
   (** Text as the app sees it: the store prop lags one frame behind
       dispatched edits, so the caret offset is defined against this
       shadow value. *)

@@ -534,6 +534,7 @@ module Ui = struct
     mutable pending_picker : (int * Input.key) option;
     mutable keyboard_input : bool;
     mutable cocoa_text_keys : bool;
+    mutable escape_blurs_focus : bool;
     mutable overlay_edit : Lui_text_input.state option;
     (* Space activation may dispose the menu before its text commit arrives. *)
     mutable suppress_space_commit : bool;
@@ -606,7 +607,7 @@ module Ui = struct
       menu_scope = 0; menu_lineage = []; menu_typeahead_deadline = 0.; menu_reveal = 0; menu_picker = 0; pending_picker = None;
       suppress_space_commit = false; suppress_return_commit = false;
       held_text_activation_keys = []; keyboard_input = true;
-      cocoa_text_keys = false; overlay_edit = None;
+      cocoa_text_keys = false; escape_blurs_focus = true; overlay_edit = None;
       scrolled = Hashtbl.create 8;
       scroll_metrics = Hashtbl.create 8;
       paint_snap =
@@ -617,6 +618,7 @@ module Ui = struct
 
   let set_scale t s = t.scale <- s
   let set_cocoa_text_keys t enabled = t.cocoa_text_keys <- enabled
+  let set_escape_blurs_focus t enabled = t.escape_blurs_focus <- enabled
   let set_measure t f = t.measure <- f
   let set_hit_text t f = t.hit_text <- Some f
   let set_caret_ops t f = t.caret_ops <- Some f
@@ -2200,7 +2202,7 @@ module Ui = struct
                  acts := Dispatch (Dismiss oid) :: !acts
                | `Blocked -> on_component_input ()
                | `Pass ->
-                 if Lui_focus.focused t.focus <> 0 then begin
+                 if t.escape_blurs_focus && Lui_focus.focused t.focus <> 0 then begin
                    focus_move t store 0;
                    acts := Focus_changed 0 :: !acts
                  end)

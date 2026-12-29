@@ -3406,6 +3406,18 @@ let test_overlay_close () =
    | [ Dispatch (Dismiss 4) ] -> ()
    | _ -> Alcotest.fail "esc dialog")
 
+let test_escape_preserves_focus () =
+  let store, rects = ui_store_fresh () in
+  let ui = Ui.create () in
+  Ui.set_escape_blurs_focus ui false;
+  Ui.set_focused ~kbd:true ui store 4;
+  (match Ui.handle ui store rects (key Input.Escape) with
+   | [] -> ()
+   | _ -> Alcotest.fail "idle Escape should emit no actions");
+  Alcotest.(check int) "idle Escape keeps field focus" 4 (Ui.focused ui);
+  Alcotest.(check bool) "idle Escape keeps keyboard focus visible" true
+    (Ui.focus_visible ui)
+
 let test_retained_anchor_scroll_shift () =
   let store =
     store_of
@@ -4710,6 +4722,42 @@ let test_nested_popover_focus_return () =
         "outer close still retains the original available trigger" 2
         (Ui.focused ui))
     [ Popover; Dialog ]
+
+let test_escape_dismisses_layers_without_blur () =
+  let asm =
+    assembly_of
+      [ CreateNode (1, Root); CreateNode (2, Button); InsertChild (1, 2, 0) ]
+  in
+  let store = Assembly.store asm and ui = Assembly.ui asm in
+  let apply generation ops =
+    Lui_store.apply_batch store { generation; ops };
+    ignore (Assembly.store_changed asm)
+  in
+  Ui.set_escape_blurs_focus ui false;
+  Ui.set_focused ~kbd:true ui store 2;
+  apply 2
+    [ CreateNode (3, Dialog); InsertChild (1, 3, 1);
+      CreateNode (4, Button); InsertChild (3, 4, 0);
+      SetProp (4, Autofocus, BoolValue true);
+      SetProp (4, AccessibilityIdentifier, StringValue "dialog-trigger") ];
+  apply 3
+    [ CreateNode (5, Popover); InsertChild (3, 5, 1);
+      SetProp (5, AnchorValue, StringValue "below");
+      SetProp (5, AnchorTarget, StringValue "dialog-trigger") ];
+  let expect_dismiss id =
+    match press_actions (Assembly.handle asm (key Input.Escape)) with
+    | [ Dismiss target ] -> Alcotest.(check int) "dismiss one layer" id target
+    | _ -> Alcotest.fail "Escape should dispatch exactly one dismissal"
+  in
+  expect_dismiss 5;
+  apply 4 [ DropNode 5 ];
+  expect_dismiss 3;
+  apply 5 [ DropNode 3 ];
+  Alcotest.(check int) "dialog returns focus to its trigger" 2 (Ui.focused ui);
+  (match Assembly.handle asm (key Input.Escape) with
+   | [] -> ()
+   | _ -> Alcotest.fail "Escape after dismissing all layers should emit no actions");
+  Alcotest.(check int) "idle Escape keeps trigger focus" 2 (Ui.focused ui)
 
 let test_async_popover_focus_return () =
   let asm=assembly_of
@@ -6287,6 +6335,8 @@ let () =
             test_click_release_elsewhere;
           Alcotest.test_case "focus" `Quick test_click_focus;
           Alcotest.test_case "text+keys" `Quick test_text_input_and_keys;
+          Alcotest.test_case "idle Escape preserves focus when configured" `Quick
+            test_escape_preserves_focus;
           Alcotest.test_case "programmatic set_selection" `Quick
             test_set_selection_programmatic;
           Alcotest.test_case "caret ops" `Quick test_caret_ops_wiring;
@@ -6402,6 +6452,8 @@ let () =
           Alcotest.test_case "toast duration dismiss" `Quick
             test_toast_duration_dismiss;
           Alcotest.test_case "modal+esc" `Quick test_overlay_close;
+          Alcotest.test_case "Escape dismisses layers without blur when configured" `Quick
+            test_escape_dismisses_layers_without_blur;
           Alcotest.test_case "retained anchor scroll shift" `Quick test_retained_anchor_scroll_shift;
           Alcotest.test_case "retained popover input" `Quick test_retained_popover_input;
           Alcotest.test_case "light dismiss" `Quick test_light_dismiss;
