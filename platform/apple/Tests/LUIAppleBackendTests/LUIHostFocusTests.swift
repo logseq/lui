@@ -7,6 +7,58 @@ import Testing
 @MainActor
 @Suite("Standard input focus lifecycle", .serialized)
 struct LUIHostFocusTests {
+    @Test("Switching layout policy keeps the native field editor and its unsent draft", arguments: ["row", "column", "grid"])
+    func responsiveFocus(_ kind: String) async throws {
+        _ = NSApplication.shared
+        let backend = LUIAppleBackend()
+        backend.coalescesCommits = true
+        let rows = kind == "grid" ? #"{"op":"set-prop","id":1,"property":"grid-template-rows","value":"auto"},"# : ""
+        try backend.apply(json: """
+        {"generation":1,"ops":[
+          {"op":"create-node","id":1,"kind":"\(kind)"},
+          \(rows)
+          {"op":"create-node","id":2,"kind":"input"},
+          {"op":"set-prop","id":2,"property":"text","value":"alpha"},
+          {"op":"insert-child","parent":1,"child":2,"index":0}
+        ]}
+        """)
+        #expect(backend.requestFocus(nodeID: 2))
+        #expect(backend.focusedNodeID == nil)
+        let host = NSHostingView(rootView: LUISwiftUIRoot(backend: backend, rootID: 1))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(x: -10_000, y: 0, width: 220, height: 180),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        func settle() async throws {
+            for _ in 0..<25 {
+                host.layoutSubtreeIfNeeded()
+                window.display()
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        try await settle()
+        #expect(backend.focusedNodeID == 2)
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil)
+        editor.insertText("unsent draft", replacementRange: editor.selectedRange())
+        for (generation, operation) in [(2, "set-prop"), (3, "remove-prop")] {
+            let property = kind == "grid" ? "grid-template-columns" : "flex-wrap"
+            let setting = kind == "grid" ? "1fr 1fr" : "wrap"
+            let value = generation == 2 ? #","value":"\#(setting)""# : ""
+            try backend.apply(json: """
+            {"generation":\(generation),"ops":[
+              {"op":"\(operation)","id":1,"property":"\(property)"\(value)}
+            ]}
+            """)
+            try await settle()
+            #expect(window.firstResponder === editor)
+            #expect(editor.string == "unsent draft")
+            #expect(backend.focusedNodeID == 2)
+        }
+    }
+
     @Test("Focus requests survive mounting and cannot transfer to a replacement node")
     func mountedFocus() async throws {
         _ = NSApplication.shared

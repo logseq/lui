@@ -204,13 +204,13 @@ private fun layoutItemData(node: LuiNodeLike?): LuiLayoutItemData {
 }
 
 @Composable
-private fun LuiLayoutChild(backend: LuiBackend, childId: Long) {
+private fun LuiLayoutChild(backend: LuiBackend, childId: Long, content: LuiLayoutContent) {
     val child = backend.node(childId)
     val item = Modifier.luiLayoutItem(layoutItemData(child))
     // The outer box owns the slot in the container's coordinate system.
     val modifier = if (child == null) item else item.luiFrameReport(backend, child, childId)
     Box(modifier, propagateMinConstraints = true) {
-        LuiNodeView(backend, childId, frameReportedByParent = true)
+        content(true)
     }
 }
 
@@ -606,6 +606,7 @@ internal fun LuiResponsiveFlex(
     node: LuiNodeLike,
     modifier: Modifier,
     children: List<Long>,
+    contents: Map<Long, LuiLayoutContent>,
     horizontal: Boolean,
 ) {
     val query = node.propString("container-query")
@@ -621,7 +622,7 @@ internal fun LuiResponsiveFlex(
     )
     Layout(
         content = {
-            children.forEachNode { childId -> LuiLayoutChild(backend, childId) }
+            children.forEachNode { childId -> LuiLayoutChild(backend, childId, contents.getValue(childId)) }
         },
         modifier = modifier,
         measurePolicy = policy,
@@ -653,6 +654,11 @@ private data class LuiGridPlacement(
     val columnSpan: Int,
 )
 
+// Round the offered width once, never each track independently.
+internal fun adaptiveCount(widthPx: Int, density: Float, minimum: Int, gap: Int): Int =
+    floor(((widthPx / density).roundToInt() + gap.toDouble()) / (minimum.toDouble() + gap))
+        .toInt().coerceIn(1, 1_000_000)
+
 private class LuiGridMeasurePolicy(
     private val requestedColumns: Int,
     private val gap: Int,
@@ -676,7 +682,7 @@ private class LuiGridMeasurePolicy(
         }
         val items = measurables.map { it.layoutItem() }
         val gapPx = gap.dp.roundToPx()
-        val columnTracks = columnTracks(measurables.size, constraints, gapPx)
+        val columnTracks = columnTracks(measurables.size, constraints)
         val columnCount = columnTracks.size
         val placements = placeItems(items, columnCount)
 
@@ -684,7 +690,7 @@ private class LuiGridMeasurePolicy(
             (track as? LuiLayoutTrack.Px)?.value?.dp?.roundToPx() ?: 0
         }
         val columnContributions = IntArray(columnCount)
-        for (placement in placements) {
+        for (placement in placements.sortedBy { it.columnSpan }) {
             if (!needsIntrinsicSize(columnTracks, placement.column, placement.columnSpan, constraints.hasBoundedWidth)) continue
             addTrackContribution(
                 contribution = items[placement.index].width?.dp?.roundToPx()
@@ -714,7 +720,7 @@ private class LuiGridMeasurePolicy(
         }
         val placeables = arrayOfNulls<Placeable>(measurables.size)
         val rowContributions = IntArray(rowCount)
-        for (placement in placements) {
+        for (placement in placements.sortedBy { it.rowSpan }) {
             if (!needsIntrinsicSize(rowTracks, placement.row, placement.rowSpan, constraints.hasFixedHeight)) continue
             val item = items[placement.index]
             val width = item.width?.dp?.roundToPx() ?: spanSize(columnWidths, placement.column, placement.columnSpan, gapPx)
@@ -791,7 +797,6 @@ private class LuiGridMeasurePolicy(
     private fun MeasureScope.columnTracks(
         childCount: Int,
         constraints: Constraints,
-        gapPx: Int,
     ): List<LuiLayoutTrack> {
         val queryTarget = queryTarget(queryRules, borderWidth, constraints)
         val queryColumns = (queryTarget as? LuiLayoutQueryTarget.Columns)?.count
@@ -804,14 +809,9 @@ private class LuiGridMeasurePolicy(
         return when (policy) {
             is LuiLayoutColumns.Tracks -> policy.tracks
             is LuiLayoutColumns.Adaptive -> {
-                val minimum = policy.minimum.dp.roundToPx().coerceAtLeast(1)
                 val count = if (constraints.hasBoundedWidth) {
-                    floor(
-                        (constraints.maxWidth + gapPx).toDouble() / (minimum + gapPx).coerceAtLeast(1),
-                    ).toInt().coerceAtLeast(1)
-                } else {
-                    1
-                }
+                    adaptiveCount(constraints.maxWidth, density, policy.minimum, gap)
+                } else 1
                 List(count) { LuiLayoutTrack.Fr(1) }
             }
         }
@@ -870,10 +870,10 @@ private class LuiGridMeasurePolicy(
         val fixed = (start until end).sumOf { index -> fixedTrackPx[index] }
         val flexible = (start until end).filter { tracks[it] !is LuiLayoutTrack.Px }
         if (flexible.isEmpty()) return
-        val share = ((contribution - innerGaps - fixed).coerceAtLeast(0).toDouble() / flexible.size)
-        val roundedShare = ceil(share).toInt()
-        for (index in flexible) {
-            contributions[index] = maxOf(contributions[index], roundedShare)
+        val existing = flexible.sumOf { contributions[it] }
+        val deficit = (contribution - innerGaps - fixed - existing).coerceAtLeast(0)
+        flexible.forEachIndexed { offset, index ->
+            contributions[index] += deficit / flexible.size + if (offset < deficit % flexible.size) 1 else 0
         }
     }
 
@@ -962,6 +962,7 @@ internal fun LuiResponsiveGrid(
     node: LuiNodeLike,
     modifier: Modifier,
     children: List<Long>,
+    contents: Map<Long, LuiLayoutContent>,
 ) {
     val columnsValue = node.propString("grid-template-columns")
     val rowsValue = node.propString("grid-template-rows")
@@ -979,7 +980,7 @@ internal fun LuiResponsiveGrid(
     )
     Layout(
         content = {
-            children.forEachNode { childId -> LuiLayoutChild(backend, childId) }
+            children.forEachNode { childId -> LuiLayoutChild(backend, childId, contents.getValue(childId)) }
         },
         modifier = modifier,
         measurePolicy = policy,
