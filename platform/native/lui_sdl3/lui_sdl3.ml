@@ -436,6 +436,7 @@ end
 module Touch = struct
   type action =
     | Mouse of Event.event
+    | Drag of { phase : [ `Begin | `Update | `End ]; x : float; y : float }
     | Tap of { x : float; y : float }
     | Scroll of { x : float; y : float; dx : float; dy : float }
     | Pinch of { phase : [ `Begin | `Update | `End ]; x : float; y : float; scale : float }
@@ -451,7 +452,8 @@ module Touch = struct
   }
   type state =
     | Idle
-    | Drag of drag
+    | Pan of drag
+    | Captured of contact
     | Pair of contact * contact option
     | Coast of point * point * int64
 
@@ -466,6 +468,7 @@ module Touch = struct
   let speed v = Float.hypot v.x v.y
   let mul k v = { x = k *. v.x; y = k *. v.y }
   let scroll p d = Scroll { x = p.x; y = p.y; dx = d.x; dy = d.y }
+  let pointer phase c = Drag { phase; x = c.point.x; y = c.point.y }
   let pinch phase a b scale =
     Pinch { phase; x = (a.point.x +. b.point.x) /. 2.;
                    y = (a.point.y +. b.point.y) /. 2.; scale }
@@ -475,7 +478,10 @@ module Touch = struct
     (* An indirect press already reached the host; forward its release too. *)
     if t.mouse <> Indirect then t.mouse <- Waiting None;
     t.state <- Idle;
-    match old with Pair (a,Some b) -> [pinch `End a b 1.] | _ -> []
+    match old with
+    | Captured c -> [pointer `End c]
+    | Pair (a,Some b) -> [pinch `End a b 1.]
+    | _ -> []
 
   (* Integrate exponential decay over real time, not the number of frames. *)
   let tick t ~now_ns =
@@ -503,7 +509,7 @@ module Touch = struct
           Some { x = v.x +. weight *. (sample.x -. v.x);
                  y = v.y +. weight *. (sample.y -. v.y) }
         | _ -> Some sample in
-    t.state <- (if not up then Drag { d with last = next; time = now; velocity; tapping }
+    t.state <- (if not up then Pan { d with last = next; time = now; velocity; tapping }
       else match velocity with
       | Some v when not tapping && dt < 0.04 && speed v >= 50. ->
         Coast (d.origin, mul (min 1. (8000. /. speed v)) v, now)
@@ -515,24 +521,38 @@ module Touch = struct
         else delta in
       if speed movement = 0. then [] else [scroll d.origin movement]
 
-  let contact t device next now typ =
+  let contact ~drag_at t device next now typ =
     let down = typ = S.event_finger_down and up = typ = S.event_finger_up in
     let canceled = typ = S.event_finger_canceled in
     match t.state with
     | Idle | Coast _ when down ->
       t.device <- device;
-      t.state <- Drag { origin = next.point; last = next; time = now;
-                        velocity = None; tapping = true };
-      []
+      if drag_at ~x:next.point.x ~y:next.point.y then begin
+        t.state <- Captured next;
+        [pointer `Begin next]
+      end else begin
+        t.state <- Pan { origin = next.point; last = next; time = now;
+                         velocity = None; tapping = true };
+        []
+      end
     | Idle | Coast _ -> []
     | _ when t.device <> device -> []
-    | Drag d when next.id <> d.last.id ->
+    | Captured c when next.id <> c.id ->
+      if not down then [] else begin
+        t.state <- Pair (c, Some next);
+        [pointer `End c; pinch `Begin c next 1.]
+      end
+    | Captured _ when canceled -> cancel t
+    | Captured _ ->
+      t.state <- (if up then Idle else Captured next);
+      [pointer (if up then `End else `Update) next]
+    | Pan d when next.id <> d.last.id ->
       if not down then [] else begin
         t.state <- Pair (d.last, Some next);
         [pinch `Begin d.last next 1.]
       end
-    | Drag _ when canceled -> cancel t
-    | Drag d -> drag t d next now up
+    | Pan _ when canceled -> cancel t
+    | Pan d -> drag t d next now up
     | Pair (a,None) ->
       (* The surviving finger may resume a pinch but never starts a tap or fling. *)
       if next.id = a.id then begin
@@ -554,7 +574,7 @@ module Touch = struct
       if before < 1. || after < 1. then [] else [pinch `Update a' b' (after /. before)]
     | Pair _ -> []
 
-  let handle t ~width ~height event =
+  let handle ?(drag_at = fun ~x:_ ~y:_ -> false) t ~width ~height event =
     let e = Event.value event in
     let raw = event.Event.raw in
     let synthetic = 0xffffffff in
@@ -578,7 +598,7 @@ module Touch = struct
           if replay = [] then None else Some replay
         end else
         let point = { x = get Finger.x *. width; y = get Finger.y *. height } in
-        Some (contact t device { id = get Finger.id; point } e.timestamp_ns typ)
+        Some (contact ~drag_at t device { id = get Finger.id; point } e.timestamp_ns typ)
       end
     | Mouse_motion _ when S.Event.(get raw typ) = S.event_mouse_motion
       && T.MouseMotionEvent.(get S.Event.(get raw motion) which) = synthetic ->

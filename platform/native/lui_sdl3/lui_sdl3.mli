@@ -234,19 +234,23 @@ module Touch : sig
   type t
   type action =
     | Mouse of Event.event
+    | Drag of { phase : [ `Begin | `Update | `End ]; x : float; y : float }
     | Tap of { x : float; y : float }
     | Scroll of { x : float; y : float; dx : float; dy : float }
     | Pinch of { phase : [ `Begin | `Update | `End ]; x : float; y : float; scale : float }
 
   val create : unit -> t
-  val handle : t -> width:float -> height:float -> Event.t -> action list option
+  val handle : ?drag_at:(x:float -> y:float -> bool) ->
+    t -> width:float -> height:float -> Event.t -> action list option
   (** Pass the original polled event before pointer mapping and the logical
       viewport dimensions. [None] continues normal dispatch. [Some actions]
       replaces it, including [Some []] for emulated mouse events. Scroll
       deltas follow the finger in logical pixels at the initial hit point.
       Pinch scale is incremental about the current midpoint. Dispatch
       [Mouse e] via [Event.of_event e] on the ordinary mouse path, without
-      re-entering [handle], to preserve indirect touchpad clicks. *)
+      re-entering [handle], to preserve indirect touchpad clicks.
+      [drag_at] selects controls on first contact for immediate [Drag]
+      instead of tap/scroll. Cancellation and pinch takeover end the drag. *)
 
   val active : t -> bool
   (** True while inertia needs frames. *)
