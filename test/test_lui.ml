@@ -2474,6 +2474,15 @@ let test_tailwind_slots_and_grids () =
           {"kind":"menu-item","id":"edit","text":"Edit","class":"text-[#123456]"}]}]}|}
     (fun ops -> check "context menu style" true
       (List.exists (function SetProp (_, ForegroundValue, StringValue "#123456") -> true | _ -> false) ops));
+  run {|{"kind":"grid","container-query":"400:0:3","class":"grid-cols-1"}|}
+    (fun ops ->
+      check "class provides the local query fallback" true
+        (List.exists (function SetProp (_, GridColumns, IntValue 1) -> true | _ -> false) ops);
+      check "local query remains active" true
+        (List.exists (function SetProp (_, ContainerQuery, StringValue "400:0:3") ->
+          true | _ -> false) ops);
+      check "query is not masked" false
+        (List.exists (function RemoveProp (_, ContainerQuery) -> true | _ -> false) ops));
   run {|{"kind":"grid","columns":2,"class":"grid-cols-[80px_1fr]"}|}
     (fun ops -> check "authored count excludes utility template" false
       (List.exists (function SetProp (_, GridTemplateColumns, _) -> true | _ -> false) ops));

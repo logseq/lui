@@ -347,6 +347,10 @@ async function checkPluginResize(useClasses) {
         delete caption.responsive
         caption.class = "@max-md:hidden @md:order-1 @md:text-xl"
         config.children.push({
+          kind: "grid", "style-class": "fallback", class: "w-full grid-cols-1",
+          "container-query": "448:0:3",
+          children: ["One", "Two", "Three"].map(value => ({kind: "text", value}))
+        }, {
           kind: "grid", "style-class": "cards",
           class: "grid grid-cols-1 @md/pane:grid-cols-[80px_1fr] bg-blue-500/50 dark:md:@md/pane:bg-black",
           children: [{kind: "text", value: "First"}, {kind: "text", value: "Second"}]
@@ -392,7 +396,12 @@ async function checkPluginResize(useClasses) {
     assert.equal(narrow.visible, false)
     assert.equal(narrow.gap, "4px")
     assert.equal(narrow.first, true)
-    if (useClasses) assert.equal(narrow.columns, 1)
+    const fallbackColumns = () => page.locator(".fallback").evaluate(grid =>
+      getComputedStyle(grid).gridTemplateColumns.split(" ").length)
+    if (useClasses) {
+      assert.equal(narrow.columns, 1)
+      assert.equal(await fallbackColumns(), 1)
+    }
     await page.evaluate(() => { window.pane.style.width = "480px" })
     await settle()
     const wide = await read()
@@ -400,6 +409,7 @@ async function checkPluginResize(useClasses) {
       size: "20px", first: false, retained: true,
       ...(useClasses ? {columns: 2, background: "rgba(48, 128, 255, 0.5)"} : {}) })
     if (useClasses) {
+      assert.equal(await fallbackColumns(), 3)
       const metrics = () => page.evaluate(() => {
         const tools = window.pane.querySelector(".tools")
         return [tools.getBoundingClientRect().width, getComputedStyle(tools).paddingRight]

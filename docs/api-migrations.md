@@ -91,6 +91,11 @@ The new `Auto_basis` responsive change clears the active basis. Exhaustive
 matches on `Lui_responsive.change` should handle it alongside `Basis n`.
 In `flex-col md:flex`, the explicit column direction remains in effect.
 
+An authored column count or template takes precedence over an ordinary
+column class. A local query alone leaves the class as its fallback. For
+example, `"class":"grid-cols-1"` and `"container-query":"448:0:3"`
+select one column below 448 and three columns at or above it.
+
 Enabled `classList` entries follow `class`. At equal priority the last value
 wins. Container variants outrank plain utilities. Explicit element properties
 override ordinary classes, matching `responsive` rules override those properties,

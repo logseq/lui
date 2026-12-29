@@ -208,8 +208,7 @@ let resolve_cascade ?viewport_width ?(dark = false) ~kind ~authored ~lookup ~con
         match change with
         | (Columns _ | Template _) when rule.layer = Utility &&
             (P.Property_map.mem P.GridColumns authored ||
-             P.Property_map.mem P.GridTemplateColumns authored ||
-             P.Property_map.mem P.ContainerQuery authored) -> result
+             P.Property_map.mem P.GridTemplateColumns authored) -> result
         | _ -> apply ~authored:base kind result change) result rule.changes
   in
   let rec defaults result = function
