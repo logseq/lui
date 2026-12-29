@@ -385,6 +385,10 @@ type ilayout = {
 
 type fit_axis = Horizontal | Vertical
 
+type custom_layout =
+  width:float -> count:int -> natural_width:(int -> float) ->
+  height_at:(int -> width:float -> float) -> (float * rect array * (int -> unit)) option
+
 type node = {
   mutable spec : style;
   mutable style : istyle;
@@ -487,6 +491,7 @@ type node = {
   (* Retained-renderer inputs that cannot be expressed in the classic
      flex style record. They are installed after node creation and
      preserved across ordinary restyles. *)
+  mutable custom_layout : custom_layout option;
   mutable grid_config : grid_config option;
   mutable query_rules : query_rule list option;
   mutable grid_column_span : int;
@@ -808,6 +813,7 @@ let rec null_node : node = {
   prev_b_set = false;
   prev_b_w = zero;
   prev_b_h = zero;
+  custom_layout = None;
   grid_config = None;
   query_rules = None;
   grid_column_span = 1;
@@ -1301,7 +1307,7 @@ let rec owner_independent (n : node) =
   | None ->
     (* A fitting subtree can choose a different intrinsic size under a
        different offer even when all lengths are absolute. *)
-    let independent = n.fit_axis = None
+    let independent = n.fit_axis = None && Option.is_none n.custom_layout
       && not (spec_uses_owner n.spec)
       && Array.for_all owner_independent n.children in
     n.owner_independent <- Some independent;
@@ -2253,6 +2259,11 @@ and layout_node_impl
         node.children_count <- 1;
         layout_flex_node node available_width available_height parent_direction
           width_measure_mode height_measure_mode perform_layout)
+  | _ when (match node.custom_layout with
+      | Some plan when node.children_count > 0 && is_defined available_width ->
+          try_custom_layout node plan available_width available_height parent_direction
+            height_measure_mode perform_layout
+      | _ -> false) -> ()
   | _ ->
     if needs_grid_placement node then
       layout_grid_node node available_width available_height parent_direction
@@ -2260,6 +2271,101 @@ and layout_node_impl
     else
       layout_flex_node node available_width available_height parent_direction
         width_measure_mode height_measure_mode perform_layout
+
+and try_custom_layout node plan available_width available_height parent_direction
+    height_mode perform_layout =
+  let direction = resolve_direction node parent_direction in
+  let inner axis available =
+    if is_undefined available then undefined
+    else bound_axis node axis (available -. get_margin_axis node axis)
+      -. get_padding_and_border_axis node axis
+  in
+  let width = inner Row available_width in
+  let height = inner Column available_height in
+  let children = node.children in
+  let supported child =
+    ignore (resolve_specs child ~owner_w:width ~owner_h:height ~owner_main:height);
+    reset_auto_margins child;
+    child.style.position_type <> Absolute
+  in
+  if not (width > zero && Float.is_finite width && Array.for_all supported children)
+  then false
+  else
+    let natural_width i =
+      let child = children.(i) in
+      let w =
+        if is_style_dim_defined child Row then bound_axis child Row child.style.width
+        else begin
+          ignore (layout_node_internal child undefined undefined direction
+                    Measure_undefined Measure_undefined false);
+          child.layout.floats.lf_measured_width
+        end
+      in
+      w +. get_margin_axis child Row
+    and height_at i ~width =
+      let child = children.(i) in
+      let h =
+        if is_style_dim_defined child Column then bound_axis child Column child.style.height
+        else begin
+          ignore (layout_node_internal child width undefined direction
+                    Measure_exactly Measure_undefined false);
+          child.layout.floats.lf_measured_height
+        end
+      in
+      h +. get_margin_axis child Column
+    in
+    match plan ~width ~count:node.children_count ~natural_width ~height_at with
+    | None -> false
+    | Some (content_height, frames, reject) ->
+      (* Reject the entire offer before placing any child. Min/max and
+         padding can prevent a child from accepting an exact allocation. *)
+      let accepts i (r : rect) =
+        let child = children.(i) in
+        let fits axis size =
+          let border = size -. get_margin_axis child axis in
+          let accepted = bound_axis child axis border in
+          (* A logical minimum and a scaled margin box can differ by a few ulps. *)
+          border >= 0. && Float.abs (accepted -. border) <=
+            8. *. Float.epsilon *. Float.max 1. (Float.abs size)
+        in
+        r.x >= zero && r.y >= zero && r.w > zero && r.h >= zero
+        && r.x +. r.w <= width +. 1e-6 && r.y +. r.h <= content_height +. 1e-6
+        && fits Row r.w && fits Column r.h
+      in
+      let rec valid i =
+        if i = node.children_count then true
+        else if accepts i frames.(i) then valid (i + 1)
+        else (reject i; false)
+      in
+      if not (Float.is_finite content_height && content_height >= zero &&
+              Array.length frames = node.children_count && valid 0)
+      then false
+      else begin
+        let h = match height_mode with
+          | Measure_exactly -> height
+          | Measure_at_most -> Float.min content_height height
+          | Measure_undefined -> content_height
+          | Measure_invalid -> invalid_arg "Invalid custom height measure mode"
+        in
+        node.layout.direction <- direction;
+        node.layout.floats.lf_measured_width <-
+          bound_axis node Row (width +. get_padding_and_border_axis node Row);
+        node.layout.floats.lf_measured_height <-
+          bound_axis node Column (h +. get_padding_and_border_axis node Column);
+        if perform_layout then begin
+          let left = get_leading_padding_and_border node Row in
+          let top = get_leading_padding_and_border node Column in
+          Array.iteri (fun i (r : rect) ->
+            let child = children.(i) in
+            set_position child (resolve_direction child direction);
+            ignore (layout_node_internal child r.w r.h direction
+                      Measure_exactly Measure_exactly true);
+            child.layout.floats.lf_left <- left +. r.x +. get_leading_margin child Row;
+            child.layout.floats.lf_top <- top +. r.y +. get_leading_margin child Column)
+            frames
+        end;
+        true
+      end
 
 and layout_grid_node
     (node : node)
@@ -3826,6 +3932,13 @@ let set_measure (n : node) (m : measure option) : unit =
     invalid_arg "Lui_flex.set_measure: a measure callback is only allowed on leaf nodes";
   n.measure <- m;
   mark_dirty_internal n
+
+let set_custom_layout (n : node) plan =
+  if n.custom_layout != plan then begin
+    n.custom_layout <- plan;
+    invalidate_owner_independent n;
+    mark_dirty_internal n
+  end
 
 let set_grid_config (n : node) (config : grid_config option) : unit =
   if n.grid_config <> config then begin

@@ -139,7 +139,14 @@ type placement_entry = {
   mutable pe_placement : Lui_paint.placement;
 }
 
+type custom_layout = {
+  sizing : int -> Lui_custom_layout.sizing;
+  algorithm : int array -> Lui_custom_layout.algorithm;
+}
+
 type t = {
+  mutable custom_provider : (int -> custom_layout option) option;
+  mutable custom_error : int -> Lui_custom_layout.error -> unit;
   fit_hidden_snapshot : (int, unit) Hashtbl.t;
   mutable root : Lui_flex.node option;
   (* The mirror is persistent: maps below live across syncs and the
@@ -207,7 +214,9 @@ type t = {
 }
 
 let create () =
-  { fit_hidden_snapshot = Hashtbl.create 4;
+  { custom_provider = None;
+    custom_error = (fun _ _ -> ());
+    fit_hidden_snapshot = Hashtbl.create 4;
     root = None;
     nodes = Hashtbl.create 64;
     applied = Hashtbl.create 64;
@@ -245,6 +254,11 @@ let create () =
     stat_steps = 0 }
 
 let invalidate (t : t) = t.synced_rev <- -1
+let set_custom_layout_provider t ?(on_error = fun _ _ -> ()) provider =
+  t.custom_provider <- provider;
+  t.custom_error <- on_error;
+  invalidate t
+
 let discard_mirror (t : t) =
   if Option.is_some t.root then begin
     let remember_hidden id node =
@@ -1456,7 +1470,48 @@ let produced_children ctx id =
   List.fold_left (fun acc entry -> List.rev_append entry.gens acc)
     [] (pkids_of ctx id) |> List.rev |> Array.of_list
 
+exception Missing_text_flow of int
+
+let custom_plan ctx id spec ~width ~count ~natural_width ~height_at =
+  let module C = Lui_custom_layout in
+  let scale = ctx.scale in
+  let result =
+    if count > C.max_children then Error C.Too_many_children
+    else
+      let ids = produced_children ctx id in
+      if Array.length ids <> count then Error C.Invalid_count
+      else
+        try
+          let children = Array.map spec.sizing ids in
+          C.plan ~width:(width /. scale) ~children
+            ~natural_width:(fun i -> natural_width i /. scale)
+            ~height_at:(fun i ~width -> height_at i ~width:(width *. scale) /. scale)
+            (spec.algorithm ids)
+        with
+        | (Out_of_memory | Stack_overflow | Sys.Break) as exn -> raise exn
+        | exn -> Error (C.Callback_failed exn)
+  in
+  match result with
+  | Error (C.Callback_failed (Missing_text_flow _ as exn)) -> raise exn
+  | Error error -> ctx.eng.custom_error id error; None
+  | Ok plan ->
+      let convert (f : C.frame) : Lui_flex.rect =
+        { x = f.x *. scale; y = f.y *. scale;
+          w = f.width *. scale; h = f.height *. scale }
+      in
+      let reject i = ctx.eng.custom_error id (C.Invalid_frame i) in
+      Some (plan.height *. scale, Array.map convert plan.frames, reject)
+
 let register ctx id kind node style =
+  (match ctx.eng.custom_provider with
+   | Some provider when kind = "column" ->
+       let spec =
+         try provider id with
+         | (Out_of_memory | Stack_overflow | Sys.Break) as exn -> raise exn
+         | exn -> ctx.eng.custom_error id (Lui_custom_layout.Callback_failed exn); None
+       in
+       Lui_flex.set_custom_layout node (Option.map (custom_plan ctx id) spec)
+   | _ -> ());
   Lui_flex.set_overlay_origin node (overlay_origin ~scale:ctx.scale ctx.store id);
   Lui_flex.set_grid_spans node
     ~column:(positive_span_prop ctx.store id "grid-column-span")
@@ -1492,8 +1547,6 @@ let rec index_flow_children ctx root parent =
     Hashtbl.replace ctx.sparent child parent;
     Hashtbl.replace ctx.eng.flow_owners child root;
     index_flow_children ctx root child) children
-
-exception Missing_text_flow of int
 
 let retained_flow ctx id width =
   match ctx.text_flow id width with
@@ -3167,17 +3220,6 @@ let vlists_update (t : t) ~vport =
     | None -> ()
 
 
-let compute t ~width ~height =
-  match t.root with
-  | None -> ()
-  | Some root ->
-    t.extent <- layout_frame root ~width ~height;
-    collect t;
-    Option.iter (fun saved -> collect_text_flows (ctx_of_saved t saved)) t.vctx;
-    (* The rects now reflect a frame the memo never synced at — a
-       later {!sync} at the memoized size would wrongly reuse them. *)
-    invalidate t
-
 (* ---------- incremental mirror ----------
 
    Between syncs the mirror is persistent: [changes_since] replays the
@@ -4067,6 +4109,33 @@ let sync ?scale ?measure ?(text_flow = no_text_flow) ?image_measure ?hidden
           ?ctx_anchor ?vport ?anchor_shift ~width ~height t store
       with Missing_text_flow next -> rebuild_without next in
     rebuild_without root
+
+let compute t ~width ~height =
+  match t.root with
+  | None -> ()
+  | Some root ->
+    (try
+       t.extent <- layout_frame root ~width ~height;
+       collect t;
+       Option.iter (fun saved -> collect_text_flows (ctx_of_saved t saved)) t.vctx
+     with Missing_text_flow _ as declined ->
+       (* Only a declined width needs a rebuild. Reuse the original host
+          callbacks so sync can retry with ordinary measurement. *)
+       match t.vctx with
+       | None -> raise declined
+       | Some sc ->
+           let windows = Hashtbl.create (Hashtbl.length t.vlists) in
+           Hashtbl.iter (fun id list ->
+             if list.windowed then Hashtbl.add windows id (list.vs, list.ve)) t.vlists;
+           invalidate t;
+           sync ~scale:sc.sc_scale ~measure:sc.sc_tm ~text_flow:sc.sc_text_flow
+             ~image_measure:sc.sc_image_measure ~hidden:sc.sc_hidden
+             ?ctx_anchor:sc.sc_anchor ~vport:(Hashtbl.find_opt windows)
+             ~anchor_shift:t.anchor_shift
+             ~width ~height t sc.sc_store);
+    (* The rects now reflect a frame the memo never synced at — a
+       later {!sync} at the memoized size would wrongly reuse them. *)
+    invalidate t
 
 (* ---------- virtual-list queries ---------- *)
 

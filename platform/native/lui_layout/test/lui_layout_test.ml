@@ -70,6 +70,133 @@ let table_measure scale _id text offered_w _offered_h =
     then min natural offered_w else natural in
   Some (width, 20. *. scale *. ceil (natural /. max 1. width))
 
+module Custom = Lui_custom_layout
+
+let custom_store labels =
+  let store = Lui_store.create () in
+  apply store [ CreateNode (1, Root); CreateNode (2, Column);
+                InsertChild (1, 2, 0); SetProp (2, PaddingValue, IntValue 10) ];
+  List.iteri (fun i text ->
+    let id = i + 3 in
+    apply store [CreateNode (id, Text); SetProp (id, TextValue, StringValue text);
+                 InsertChild (2, id, i)]) labels;
+  store
+
+let custom_row ~width:_ ~(sizes : Custom.size array) =
+  let height = Array.fold_left (fun h (s : Custom.size) -> max h s.height) 0. sizes in
+  let x = ref 0. in
+  let frames = Array.map (fun (s : Custom.size) ->
+    let f : Custom.frame = { x = !x; y = 0.; width = s.width; height } in
+    x := !x +. s.width;
+    f) sizes in
+  { Custom.height; frames }
+
+let test_custom_cards () =
+  List.iter (fun scale ->
+    let store = custom_store ["20"; "120"] in
+    let layout = Lui_layout.create () in
+    let measure = table_measure scale in
+    let calls = ref 0 and ids = ref [||] and errors = ref [] in
+    let algorithm order =
+      ids := order;
+      { Custom.widths = (fun ~width ~ideal ->
+          incr calls;
+          Array.make (Array.length ideal) (width /. float_of_int (Array.length ideal)));
+        layout = custom_row }
+    in
+    let provider = function
+      | 2 -> Some { Lui_layout.sizing = (fun _ -> Custom.Constrained); algorithm }
+      | _ -> None
+    in
+    let sync w = Lui_layout.sync ~scale ~measure ~width:(scale *. w)
+        ~height:(300. *. scale) layout store in
+    let cell id x y w h = check_some_rect "custom child" (x *. scale)
+      (y *. scale) (w *. scale) (h *. scale) (Lui_layout.rect layout id) in
+    Lui_layout.set_custom_layout_provider layout
+      ~on_error:(fun _ e -> errors := e :: !errors) (Some provider);
+    sync 200.;
+    cell 3 10. 10. 90. 40.;
+    cell 4 100. 10. 90. 40.;
+    check (array int) "source order" [|3;4|] !ids;
+    let before = !calls in
+    sync 200.;
+    check int "memo hit" before !calls;
+    sync 100.;
+    cell 4 50. 10. 40. 60.;
+    apply store [SetProp (4, TextValue, StringValue "20")];
+    sync 100.;
+    cell 3 10. 10. 40. 20.;
+    apply store [MoveChild (2,4,0)];
+    sync 100.;
+    check (array int) "moved order" [|4;3|] !ids;
+    cell 3 50. 10. 40. 20.;
+    apply store [SetProp (4, DisplayValue, StringValue "none")];
+    sync 100.;
+    check (array int) "visible order" [|3|] !ids;
+    cell 3 10. 10. 80. 20.;
+    apply store [RemoveProp (4, DisplayValue)];
+    sync 100.;
+    cell 3 50. 10. 40. 20.;
+    check int "valid plans" 0 (List.length !errors);
+    apply store [SetProp (3, MinWidth, IntValue 60)];
+    sync 100.;
+    check bool "reject a frame below the child minimum" true
+      (List.exists (function Custom.Invalid_frame 1 -> true | _ -> false) !errors);
+    cell 3 10. 30. 80. 20.;
+    apply store [RemoveProp (3, MinWidth)];
+    Lui_layout.set_custom_layout_provider layout None;
+    sync 100.;
+    cell 3 10. 30. 80. 20.) [1.; 2.]
+
+let test_custom_table_and_tags () =
+  let store = custom_store ["100";"20";"30";"50"] in
+  let engine = Lui_layout.create () in
+  let measure = table_measure 1. in
+  let sync () = Lui_layout.sync ~measure ~width:140. ~height:300. engine store in
+  let cell id x y w h = check_some_rect "allocated cell" x y w h (Lui_layout.rect engine id) in
+  let errors = ref [] in
+  let bind widths layout =
+    let algorithm _ = { Custom.widths; layout } in
+    let spec = { Lui_layout.sizing = (fun _ -> Custom.Intrinsic); algorithm } in
+    Lui_layout.set_custom_layout_provider engine
+      ~on_error:(fun id e -> errors := (id,e) :: !errors)
+      (Some (fun id -> if id = 2 then Some spec else None));
+    sync ()
+  in
+  let rows ~width ~(sizes : Custom.size array) =
+    let x = ref 0. and y = ref 0. and line = ref 0. in
+    let frames = Array.map (fun (s : Custom.size) ->
+      if !x +. s.width > width then (x := 0.; y := !y +. !line; line := 0.);
+      let r : Custom.frame = {x = !x; y = !y; width=s.width; height=s.height} in
+      x := !x +. s.width; line := max !line s.height;
+      r) sizes in
+    { Custom.frames; height = !y +. !line }
+  in
+  bind (fun ~width:_ ~ideal -> Array.map Option.get ideal) rows;
+  cell 3 10. 10. 100. 20.;
+  cell 4 110. 10. 20. 20.;
+  cell 5 10. 30. 30. 20.;
+  cell 6 40. 30. 50. 20.;
+  bind (fun ~width ~ideal ->
+    let last = max (Option.get ideal.(1)) (Option.get ideal.(3)) in
+    [|width -. last; last; width -. last; last|]) rows;
+  cell 3 10. 10. 70. 40.;
+  cell 4 80. 10. 50. 20.;
+  cell 5 10. 50. 70. 20.;
+  cell 6 80. 50. 50. 20.;
+  check int "no rejected plans" 0 (List.length !errors);
+  bind (fun ~width:_ ~ideal -> Array.map Option.get ideal)
+    (fun ~width ~sizes ->
+       let p = rows ~width ~sizes in
+       p.frames.(3) <- {p.frames.(3) with x = Float.nan};
+       p);
+  check bool "invalid final item reported" true
+    (List.exists (function (2, Custom.Invalid_frame 3) -> true | _ -> false) !errors);
+  cell 3 10. 10. 120. 20.;
+  cell 6 10. 70. 120. 20.;
+  bind (fun ~width:_ ~ideal:_ -> failwith "plugin unavailable") rows;
+  cell 4 10. 30. 120. 20.
+
 let check_table_columns layout scale first second =
   let rect id = Option.get (Lui_layout.rect layout id) in
   let a = rect 21 and b = rect 22 and c = rect 31 and d = rect 32 in
@@ -2004,6 +2131,42 @@ let test_disappearing_text_flow_falls_back () =
   run false;
   run true
 
+let test_custom_text_retry () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  let text_flow id width =
+    if id = 2 && (Float.is_nan width || width >= 150.) then
+      Some { Lui_paint.flow_width = 30.; flow_height = 10.; flow_rects = [] }
+    else None in
+  apply store
+    [ CreateNode (1,Column); CreateNode (2,Column); CreateNode (3,Text);
+      InsertChild (1,2,0); InsertChild (2,3,0);
+      SetProp (3,HeightValue,IntValue 10) ];
+  Lui_layout.set_custom_layout_provider layout
+    ~on_error:(fun _ _ -> fail "a declined text measurement must retry")
+    (Some (function
+      | 1 -> Some { Lui_layout.sizing = (fun _ -> Custom.Constrained);
+          algorithm = (fun _ -> { Custom.widths = (fun ~width ~ideal:_ -> [|width *. 0.4|]);
+            layout = custom_row }) }
+      | _ -> None));
+  Lui_layout.sync ~text_flow ~width:200. ~height:100. layout store;
+  check_some_rect "retry in custom column" 0. 0. 80. 10. (Lui_layout.rect layout 3);
+  Lui_layout.sync ~text_flow ~width:500. ~height:100. layout store;
+  check (option reject) "wide allocation accepts shaping" None (Lui_layout.rect layout 3);
+  Lui_layout.compute layout ~width:250. ~height:100.;
+  check_some_rect "frame-only resize retries shaping" 0. 0. 100. 10. (Lui_layout.rect layout 3);
+  let rows = vlist_store ~n:100 () and engine = Lui_layout.create () in
+  apply rows [ CreateNode (200,Column); CreateNode (201,Text);
+               InsertChild (16,200,0); InsertChild (200,201,0);
+               SetProp (201,HeightValue,IntValue 10) ];
+  let shape id w = if id = 200 then text_flow 2 w else None in
+  let sync y = Lui_layout.sync ~text_flow:shape ~width:400. ~height:800.
+      ~vport:(vport y 200.) engine rows in
+  sync 0.;
+  sync 100.;
+  Lui_layout.compute engine ~width:100. ~height:800.;
+  check (option (pair (float eps) (float eps))) "retain latest scrolled window"
+    (Some (100., 200.)) (Lui_layout.virtual_view engine 2)
+
 let test_width_dependent_text_flow () =
   let store = Lui_store.create () and layout = Lui_layout.create () in
   let text_flow id width =
@@ -3313,7 +3476,10 @@ let test_flex_basis_wire_and_iterative_minima () =
 let () =
   run "lui_layout"
     [ ("layout",
-       [ test_case "surface vertical defaults" `Quick test_surface_defaults;
+       [ test_case "custom text flow retry" `Quick test_custom_text_retry;
+         test_case "custom cards and updates" `Quick test_custom_cards;
+         test_case "custom table tags and fallback" `Quick test_custom_table_and_tags;
+         test_case "surface vertical defaults" `Quick test_surface_defaults;
          test_case "table shared columns" `Quick test_table_shared_columns;
          test_case "table structure and memo" `Quick test_table_structure_and_memo;
          test_case "nested table and empty cells" `Quick test_table_nested_and_empty_cells;

@@ -7214,9 +7214,82 @@ let test_tab_strip_drag_cancel () =
   flush_app app;
   Alcotest.(check bool) "cancelled drag commits nothing" true (!events = [])
 
+let test_custom_layout_capabilities () =
+  let open Lui_custom_layout in
+  let widths_seen = ref [] and heights_seen = ref [] in
+  let natural_width i = widths_seen := i :: !widths_seen; 23. in
+  let height_at i ~width = heights_seen := (i,width) :: !heights_seen; 8. in
+  let children = [|Intrinsic; Constrained; Fixed {width=20.;height=15.}; Aspect_ratio 2.|] in
+  let observed = ref [||] in
+  let widths ~width:_ ~ideal =
+    observed := ideal;
+    [|23.;17.;20.;40.|]
+  in
+  let layout ~width:_ ~(sizes : size array) =
+    let x = ref 0. in
+    let frames = Array.map (fun (s : size) ->
+      let f = {x= !x; y=0.; width=s.width; height=s.height} in
+      x := !x +. s.width;
+      f) sizes in
+    {height=20.;frames}
+  in
+  let output = Result.get_ok (plan ~width:100. ~children ~natural_width ~height_at
+      {widths;layout}) in
+  let open Alcotest in
+  check (array (option (float 0.))) "absent versus known"
+    [|Some 23.;None;Some 20.;None|] !observed;
+  check (list int) "only intrinsic width" [0] !widths_seen;
+  check (list (pair int (float 0.))) "no probing opaque children"
+    [1,17.;0,23.] !heights_seen;
+  check (array (float 0.)) "height sources" [|8.;8.;15.;20.|]
+    (Array.map (fun (r : frame) -> r.height) output.frames)
+
+let test_custom_layout_validation () =
+  let open Lui_custom_layout in
+  let queries = ref 0 in
+  let run ?(width=100.) ?(children=[|Constrained|]) ?(h=10.)
+      ?(widths=fun ~width ~ideal -> Array.make (Array.length ideal) width)
+      layout =
+    plan ~width ~children ~natural_width:(fun _ -> 1.)
+      ~height_at:(fun _ ~width:_ -> incr queries; h) {widths;layout}
+  in
+  let bad label result = Alcotest.(check bool) label true (Result.is_error result) in
+  let frame = { x=0.; y=0.; width=100.; height=10. } in
+  let single f ~width:_ ~sizes:_ = {height=10.;frames=[|f|]} in
+  let unreachable ~width:_ ~sizes:_ = failwith "unexpected layout" in
+  let empty = Result.get_ok (run ~children:[||]
+      ~widths:(fun ~width:_ ~ideal:_ -> failwith "unexpected widths") unreachable) in
+  Alcotest.(check int) "empty" 0 (Array.length empty.frames);
+  bad "limit" (run ~children:(Array.make (max_children+1) Constrained) unreachable);
+  bad "invalid constraint" (run ~width:infinity unreachable);
+  bad "ratio" (run ~children:[|Aspect_ratio 0.|] unreachable);
+  bad "fixed width changed" (run ~children:[|Fixed {width=20.;height=10.}|] unreachable);
+  bad "wrong width count" (run ~widths:(fun ~width:_ ~ideal:_ -> [||]) unreachable);
+  let invalid = run ~children:[|Intrinsic;Constrained|]
+      ~widths:(fun ~width:_ ~ideal:_ -> [|5.;Float.nan|]) unreachable in
+  Alcotest.(check bool) "invalid last width" true (invalid = Error (Invalid_allocation 1));
+  Alcotest.(check int) "no partial measurements" 0 !queries;
+  let fraction = run ~width:0.3 ~widths:(fun ~width:_ ~ideal:_ -> [|0.2|])
+    (single {frame with x=0.1; width=0.2}) in
+  Alcotest.(check bool) "fractional edge" true (Result.is_ok fraction);
+  bad "invalid measurement" (run ~h:Float.nan (single frame));
+  bad "missing frame" (run (fun ~width:_ ~sizes:_ -> {height=0.;frames=[||]}));
+  bad "invalid content height" (run (fun ~width:_ ~sizes:_ -> {height=infinity;frames=[|frame|]}));
+  bad "callback error" (run unreachable);
+  bad "fixed stretch" (run ~children:[|Fixed {width=100.;height=8.}|] (single frame));
+  bad "mutated input" (run (fun ~width:_ ~sizes ->
+    sizes.(0) <- {width=1.;height=1.};
+    {height=10.;frames=[|{frame with width=1.}|]}));
+  List.iter (fun f -> bad "invalid rectangle" (run (single f)))
+    [{frame with x=1.};{frame with x=(-1.)};{frame with y=1.};
+     {frame with height=9.};{frame with width=99.};{frame with y=Float.nan}]
+
 let () =
   Alcotest.run "lui"
     [
+      ("custom layout", [
+        Alcotest.test_case "measurement capabilities" `Quick test_custom_layout_capabilities;
+        Alcotest.test_case "validation" `Quick test_custom_layout_validation ]);
       ("clock", List.map (fun (name, test) ->
         Alcotest.test_case name `Quick test) Test_clock.tests);
       ("agent", Test_agent.tests);

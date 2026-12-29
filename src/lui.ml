@@ -4,6 +4,7 @@
 
 module Navigation = Lui_navigation
 module Elements = Lui_elements
+module Custom_layout = Lui_custom_layout
 module Raw = Lui_ui
 module Ui = Lui_ui_composites
 module Tokens = Lui_tokens
