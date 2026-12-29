@@ -472,7 +472,8 @@ module Touch = struct
 
   let cancel t =
     let old = t.state in
-    t.mouse <- Waiting None;
+    (* An indirect press already reached the host; forward its release too. *)
+    if t.mouse <> Indirect then t.mouse <- Waiting None;
     t.state <- Idle;
     match old with Pair (a,Some b) -> [pinch `End a b 1.] | _ -> []
 
