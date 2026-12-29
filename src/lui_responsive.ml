@@ -43,6 +43,13 @@ type rule = {
 let utility ?viewport ?(dark = false) ~important ~container ~bounds changes =
   { layer = (if important then Important else Utility); container; bounds; viewport; dark; changes }
 
+let affects_grid rule =
+  List.exists (function Grid_layout | Columns _ | Template _ | Rows _ -> true | _ -> false)
+    rule.changes
+
+let affects_span rule =
+  List.exists (function Column_span _ | Row_span _ -> true | _ -> false) rule.changes
+
 let needs_environment rule = rule.dark || Option.is_some rule.viewport
 
 let cascade rules =
