@@ -25,6 +25,10 @@ these actions replay them only for indirect devices such as X11 touchpads.
 `Event.of_event` and `Event.map_pointer` now populate the raw SDL motion
 and button fields for synchronous native consumers such as webviews.
 Device ID and motion button state are not in the snapshot and default to zero.
+For resize grips or scrollbar thumbs pass `~drag_at:(fun ~x ~y -> hit_grip x y)`
+to `Touch.handle`. A first contact on a matching control immediately emits
+`Drag` instead of tap/scroll. Send pointer down, move and up for its begin,
+update and end phases respectively, including end on cancel or pinch takeover.
 Send a single click for `Tap` on release. At 8 logical pixels, motion
 becomes `Scroll`: hit-test the origin and move content by the signed delta
 without wheel acceleration. Schedule frames while `Touch.active touch`.

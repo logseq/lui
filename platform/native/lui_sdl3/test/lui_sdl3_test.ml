@@ -89,7 +89,7 @@ let popup_pointer_coordinates () = with_windows (fun first _ ->
 let touchscreen () = with_windows (fun first _ ->
   let open Host.Touch in
   let t = create () in
-  let handle = handle t ~width:200. ~height:100. in
+  let handle = handle ~drag_at:(fun ~x ~y -> x = 0. && y = 50.) t ~width:200. ~height:100. in
   let window_id = Host.get_window_id first in
   let e = Host.Event.create () in
   Raw.Event.flushs 0 65535;
@@ -144,6 +144,15 @@ let touchscreen () = with_windows (fun first _ ->
   expect "cancel pinch" [Pinch {phase=`End; x=100.; y=25.; scale=1.}]
     (finger Raw.event_finger_canceled second 123L 0.75 0.25);
   expect "no trailing click" [] (up 1L 125L 0.5 0.25);
+  expect "grip captures" [Drag {phase=`Begin; x=0.; y=50.}] (down 1L 130L 0. 0.5);
+  expect "drag outside grip" [Drag {phase=`Update; x=50.; y=50.}] (move 1L 140L 0.25 0.5);
+  expect "release grip before pinch"
+    [Drag {phase=`End; x=50.; y=50.}; Pinch {phase=`Begin; x=100.; y=50.; scale=1.}]
+    (down second 150L 0.75 0.5);
+  ignore (cancel t);
+  ignore (down 1L 160L 0. 0.5);
+  expect "release on focus loss" [Drag {phase=`End; x=0.; y=50.}] (cancel t);
+  expect "no duplicate release" [] (up 1L 170L 0. 0.5);
   expect "no trailing inertia" false (active t))
 
 let () = Alcotest.run "lui_sdl3" [
