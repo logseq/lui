@@ -1,5 +1,32 @@
 # LUI API migration guide
 
+## Direct touch in SDL hosts
+
+Finger events remain `Event.Other` but now carry their SDL window ID
+instead of zero. Existing hosts keep SDL mouse emulation. Linux and Windows
+hosts can opt into gestures without changing SDL hints or the wire protocol:
+
+```ocaml
+module Touch = Lui_sdl3.Touch
+let touch = Touch.create () (* one per window *)
+let route ~width ~height event =
+  match Touch.handle touch ~width ~height event with
+  | None -> dispatch_as_before event
+  | Some actions -> List.iter dispatch_gesture actions
+let frame () =
+  Touch.tick touch ~now_ns:(Lui_sdl3.get_ticks_ns ()) |> List.iter dispatch_gesture
+```
+
+Route original events before pointer mapping. Use logical viewport dimensions.
+Do not also dispatch emulated mouse events when the result is `Some []`.
+Send a single click for `Tap` on release. At 8 logical pixels, motion
+becomes `Scroll`: hit-test the origin and move content by the signed delta
+without wheel acceleration. Schedule frames while `Touch.active touch`.
+On a second finger, stop scrolling and route `Pinch` to the viewer at
+the midpoint, multiplying its zoom by each update's incremental scale.
+On focus loss, dispatch `Touch.cancel touch` and still process the window
+event. Native trackpad handling stays separate.
+
 ### Native Escape focus fallback
 
 Native hosts can call `Lui_window.Ui.set_escape_blurs_focus ui false`

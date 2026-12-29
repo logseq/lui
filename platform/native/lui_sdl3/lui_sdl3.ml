@@ -267,6 +267,27 @@ let render_copy renderer texture = S.render_texture renderer texture None None
 let render_debug_text renderer ~x ~y text = S.render_debug_text renderer x y text
 let render_present renderer = require (S.Renderer.present renderer)
 
+(* The pinned binding uses C unsigned long for both IDs in tfinger.
+   SDL uses Uint64 even on Windows (LLP64); otherwise x and windowID
+   would be read eight bytes too early. *)
+module Finger = struct
+  open Ctypes
+  type tag
+  let layout : tag structure typ = structure "SDL_TouchFingerEvent"
+  let _common = field layout "common" T.CommonEvent.t
+  let device = field layout "touchID" T.int64_as_uint64
+  let id = field layout "fingerID" T.int64_as_uint64
+  let x = field layout "x" float
+  let y = field layout "y" float
+  let _dx = field layout "dx" float
+  let _dy = field layout "dy" float
+  let _pressure = field layout "pressure" float
+  let window_id = field layout "windowID" T.int_as_uint
+  let () = seal layout
+  let read raw = !@(from_voidp layout (to_voidp raw))
+  let is_finger typ = typ >= S.event_finger_down && typ <= S.event_finger_canceled
+end
+
 module Event = struct
   type window_change =
     | Resized | Pixel_size_changed | Display_scale_changed | Display_changed
@@ -294,7 +315,7 @@ module Event = struct
   type t = {raw : T.event; mutable event : event}
   let make ?(timestamp_ns=0L) ?(window_id=0) kind = {timestamp_ns; window_id; kind}
   let create () = {raw=S.Event.create (); event=make (Other 0)}
-  let of_event event = {raw=S.Event.create (); event}
+  let of_event event = {raw=S.Event.create ~typ:0 (); event}
   let value event = event.event
   let unsafe_ptr event = Ctypes.(raw_address_of_ptr (to_voidp event.raw))
   let map_pointer f event =
@@ -355,6 +376,7 @@ module Event = struct
         let edit_event = S.Event.(get raw edit) in
         T.TextEditingEvent.(get edit_event window_id),
         Text_editing (T.TextEditingEvent.(get edit_event text), T.TextEditingEvent.(get edit_event start), T.TextEditingEvent.(get edit_event length))
+      else if Finger.is_finger typ then Ctypes.getf (Finger.read raw) Finger.window_id, Other typ
       else if typ = S.event_mouse_motion then
         let motion_event = S.Event.(get raw motion) in
         T.MouseMotionEvent.(get motion_event window_id), Mouse_motion {
@@ -382,6 +404,151 @@ module Event = struct
         T.UserEvent.(get user_event window_id), User T.UserEvent.(get user_event code)
       else 0, Other typ in
     {timestamp_ns; window_id; kind}
+end
+
+module Touch = struct
+  type action =
+    | Tap of { x : float; y : float }
+    | Scroll of { x : float; y : float; dx : float; dy : float }
+    | Pinch of { phase : [ `Begin | `Update | `End ]; x : float; y : float; scale : float }
+
+  type point = { x : float; y : float }
+  type contact = { id : int64; point : point }
+  type drag = {
+    origin : point;
+    last : contact;
+    time : int64;
+    velocity : point option;
+    tapping : bool;
+  }
+  type state =
+    | Idle
+    | Drag of drag
+    | Pair of contact * contact option
+    | Coast of point * point * int64
+
+  type t = { mutable state : state; mutable device : int64 }
+  let create () = { state = Idle; device = 0L }
+  let active t = match t.state with Coast _ -> true | _ -> false
+  let elapsed now start = Int64.to_float (Int64.sub now start) /. 1e9
+  let distance a b = Float.hypot (a.x -. b.x) (a.y -. b.y)
+  let speed v = Float.hypot v.x v.y
+  let mul k v = { x = k *. v.x; y = k *. v.y }
+  let scroll p d = Scroll { x = p.x; y = p.y; dx = d.x; dy = d.y }
+  let pinch phase a b scale =
+    Pinch { phase; x = (a.point.x +. b.point.x) /. 2.;
+                   y = (a.point.y +. b.point.y) /. 2.; scale }
+
+  let cancel t =
+    let old = t.state in
+    t.state <- Idle;
+    match old with Pair (a,Some b) -> [pinch `End a b 1.] | _ -> []
+
+  (* Integrate exponential decay over real time, not the number of frames. *)
+  let tick t ~now_ns =
+    match t.state with
+    | Coast (origin, velocity, time) when now_ns > time ->
+      let rate = -.1000. *. log 0.998 in
+      let duration = log (speed velocity /. 20.) /. rate in
+      let dt = elapsed now_ns time in
+      let factor = exp (-.rate *. min duration dt) in
+      t.state <- (if dt >= duration then Idle else Coast (origin, mul factor velocity, now_ns));
+      [scroll origin (mul ((1. -. factor) /. rate) velocity)]
+    | _ -> []
+
+  let drag t d next now up =
+    let tapping = d.tapping && distance d.origin next.point < 8. in
+    let delta = { x = next.point.x -. d.last.point.x; y = next.point.y -. d.last.point.y } in
+    let dt = elapsed now d.time in
+    let velocity =
+      if up || dt <= 0. then d.velocity
+      else
+        let sample = mul (1. /. max 0.004 dt) delta in
+        match d.velocity with
+        | Some v when dt < 0.04 ->
+          let weight = 1. -. exp (-.dt /. 0.03) in
+          Some { x = v.x +. weight *. (sample.x -. v.x);
+                 y = v.y +. weight *. (sample.y -. v.y) }
+        | _ -> Some sample in
+    t.state <- (if not up then Drag { d with last = next; time = now; velocity; tapping }
+      else match velocity with
+      | Some v when not tapping && dt < 0.04 && speed v >= 50. ->
+        Coast (d.origin, mul (min 1. (8000. /. speed v)) v, now)
+      | _ -> Idle);
+    if tapping then (if up then [Tap { x = d.origin.x; y = d.origin.y }] else [])
+    else
+      let movement = if d.tapping then
+          { x = next.point.x -. d.origin.x; y = next.point.y -. d.origin.y }
+        else delta in
+      if speed movement = 0. then [] else [scroll d.origin movement]
+
+  let contact t device next now typ =
+    let down = typ = S.event_finger_down and up = typ = S.event_finger_up in
+    let canceled = typ = S.event_finger_canceled in
+    match t.state with
+    | Idle | Coast _ when down ->
+      t.device <- device;
+      t.state <- Drag { origin = next.point; last = next; time = now;
+                        velocity = None; tapping = true };
+      []
+    | Idle | Coast _ -> []
+    | _ when t.device <> device -> []
+    | Drag d when next.id <> d.last.id ->
+      if not down then [] else begin
+        t.state <- Pair (d.last, Some next);
+        [pinch `Begin d.last next 1.]
+      end
+    | Drag _ when canceled -> cancel t
+    | Drag d -> drag t d next now up
+    | Pair (a,None) ->
+      (* The surviving finger may resume a pinch but never starts a tap or fling. *)
+      if next.id = a.id then begin
+        t.state <- (if up || canceled then Idle else Pair (next,None));
+        []
+      end else if down then begin
+        t.state <- Pair (a,Some next);
+        [pinch `Begin a next 1.]
+      end else []
+    | Pair (a,Some b) when next.id = a.id || next.id = b.id ->
+      if up || canceled then begin
+        let remaining = if next.id = a.id then b else a in
+        t.state <- Pair (remaining,None);
+        [pinch `End a b 1.]
+      end else
+      let a', b' = if next.id = a.id then next, b else a, next in
+      let before = distance a.point b.point and after = distance a'.point b'.point in
+      t.state <- Pair (a', Some b');
+      if before < 1. || after < 1. then [] else [pinch `Update a' b' (after /. before)]
+    | Pair _ -> []
+
+  let handle t ~width ~height event =
+    let e = Event.value event in
+    let raw = event.Event.raw in
+    let synthetic = 0xffffffff in
+    match e.kind with
+    | Other typ when Finger.is_finger typ && S.Event.(get raw typ_) = typ ->
+      let finger = Finger.read raw in
+      let get field = Ctypes.getf finger field in
+      let device = get Finger.device in
+      if device = -1L || device = -2L then Some []
+      else if typ = S.event_finger_down &&
+        (let kind = S.Touch.get_device_type device in
+         kind = S.touch_device_indirect_absolute || kind = S.touch_device_indirect_relative)
+      then None
+      else
+        let point = { x = get Finger.x *. width; y = get Finger.y *. height } in
+        Some (contact t device { id = get Finger.id; point } e.timestamp_ns typ)
+    | Mouse_motion _ when S.Event.(get raw typ) = S.event_mouse_motion
+      && T.MouseMotionEvent.(get S.Event.(get raw motion) which) = synthetic ->
+      Some []
+    | (Mouse_button_down _ | Mouse_button_up _)
+      when S.Event.(get raw typ) <> 0 &&
+           T.MouseButtonEvent.(get S.Event.(get raw button) which) = synthetic ->
+      Some []
+    | Mouse_button_down _ | Mouse_wheel _ | Key_down _ ->
+      if active t then t.state <- Idle;
+      None
+    | _ -> None
 end
 
 let receive_event receive event =
