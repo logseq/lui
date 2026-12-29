@@ -315,7 +315,34 @@ module Event = struct
   type t = {raw : T.event; mutable event : event}
   let make ?(timestamp_ns=0L) ?(window_id=0) kind = {timestamp_ns; window_id; kind}
   let create () = {raw=S.Event.create (); event=make (Other 0)}
-  let of_event event = {raw=S.Event.create ~typ:0 (); event}
+  let of_event event =
+    let raw = S.Event.create ~typ:0 () in
+    let set_button pressed (b : button) =
+      let dst = S.Event.(get raw button) in
+      let open T.MouseButtonEvent in
+      set dst typ (if pressed then S.event_mouse_button_down else S.event_mouse_button_up);
+      set dst timestamp event.timestamp_ns;
+      set dst window_id event.window_id;
+      set dst down pressed;
+      set dst button b.button;
+      set dst clicks b.clicks;
+      set dst x b.x;
+      set dst y b.y in
+    (match event.kind with
+     | Mouse_button_down b -> set_button true b
+     | Mouse_button_up b -> set_button false b
+     | Mouse_motion m ->
+       let dst = S.Event.(get raw motion) in
+       let open T.MouseMotionEvent in
+       set dst typ S.event_mouse_motion;
+       set dst timestamp event.timestamp_ns;
+       set dst window_id event.window_id;
+       set dst x m.x;
+       set dst y m.y;
+       set dst xrel m.xrel;
+       set dst yrel m.yrel
+     | _ -> ());
+    {raw; event}
   let value event = event.event
   let unsafe_ptr event = Ctypes.(raw_address_of_ptr (to_voidp event.raw))
   let map_pointer f event =
