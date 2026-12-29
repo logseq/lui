@@ -2108,7 +2108,9 @@ module Playground = struct
   let view _ source send =
     let render model =
       match model.example with
-      | Fixed (columns, gap) -> grid ~columns ~gap (grid_cards ())
+      | Fixed (columns, gap) ->
+          let key = Printf.sprintf "fixed-%d-%d" columns gap in
+          grid ~key ~columns ~gap (grid_cards ())
       | Adaptive (min_column_width, gap) ->
           let key = Printf.sprintf "adaptive-%d-%d" min_column_width gap in
           adaptive_grid ~key ~min_column_width ~gap (grid_cards ())
