@@ -1,5 +1,13 @@
 # LUI API migration guide
 
+## Web split divider input
+
+The Web divider accepts mouse, pen and touch through Pointer Events. It tracks
+one pointer until release or cancellation. Tests dispatching synthetic mouse
+events should send `pointerdown`, `pointermove` and `pointerup` with the same
+`pointerId`. The resize callback, keyboard controls and controlled collapse
+behavior are unchanged.
+
 ## Host environment and full-width sizing
 
 Widths accept the additional wire value `"100%"`. The runtime sets
