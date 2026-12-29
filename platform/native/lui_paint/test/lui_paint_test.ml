@@ -791,6 +791,90 @@ let test_scroll_surface_shadow_clip () =
       check bool "clip stack is balanced" true (!clips = []))
     [ 1.; 2. ]
 
+let test_popover_overflow_clip_parity () =
+  List.iter
+    (fun scale ->
+      let r x y w h = rect (x *. scale) (y *. scale) (w *. scale) (h *. scale) in
+      let parent = r 197. 200. 280. 414. and child = r 8. 210. 185. 410. in
+      let t = store () in
+      apply t
+        [ Lui_protocol.CreateNode (1, Column);
+          CreateNode (2, Popover);
+          CreateNode (3, Box);
+          CreateNode (4, Popover);
+          CreateNode (5, Box);
+          InsertChild (1, 2, 0);
+          InsertChild (2, 3, 0);
+          InsertChild (3, 4, 0);
+          InsertChild (4, 5, 0);
+          SetProp (5, BackgroundValue, StringValue "#ff0000") ];
+      let layout id =
+        Lui_paint.placement_of_rect
+          (match id with
+           | 1 -> r 0. 0. 640. 620.
+           | 2 -> parent
+           | 3 -> r 197. 200. 0. 0.
+           | 4 -> child
+           | _ -> r 8. 210. 382. 410.)
+      in
+      let painted =
+        paint_with (hooks ~layout ()) t
+          ~width:(int_of_float (640. *. scale))
+          ~height:(int_of_float (620. *. scale))
+          ~scale ()
+      in
+      let clips = ref [] and child_clips = ref None in
+      List.iter
+        (function
+          | Push_clip c -> clips := c.crect :: !clips
+          | Pop_clip -> clips := List.tl !clips
+          | Fill f when f.fcolor = color 255 0 0 255 ->
+              child_clips := Some !clips
+          | _ -> ())
+        painted.ops;
+      (match !child_clips with
+       | Some clips ->
+           check bool "nested popover content uses its own surface clip" true
+             (List.mem child clips);
+           check bool "nested popover escapes the parent surface clip" false
+             (List.mem parent clips)
+       | None -> fail "expected the nested popover child fill");
+
+      let visible = store () in
+      apply visible
+        [ Lui_protocol.CreateNode (1, Column);
+          CreateNode (2, Popover);
+          CreateNode (3, Box);
+          InsertChild (1, 2, 0);
+          InsertChild (2, 3, 0);
+          SetProp (2, Overflow, StringValue "visible");
+          SetProp (3, BackgroundValue, StringValue "#ff0000") ];
+      let layout id =
+        Lui_paint.placement_of_rect
+          (match id with
+           | 1 -> r 0. 0. 640. 620.
+           | 2 -> child
+           | _ -> r 8. 210. 382. 410.)
+      in
+      let painted =
+        paint_with (hooks ~layout ()) visible
+          ~width:(int_of_float (640. *. scale))
+          ~height:(int_of_float (620. *. scale))
+          ~scale ()
+      in
+      let clips = ref [] and explicitly_visible = ref None in
+      List.iter
+        (function
+          | Push_clip c -> clips := c.crect :: !clips
+          | Pop_clip -> clips := List.tl !clips
+          | Fill f when f.fcolor = color 255 0 0 255 ->
+              explicitly_visible := Some (List.mem child !clips)
+          | _ -> ())
+        painted.ops;
+      check bool "an explicit visible overflow opt-out is preserved" true
+        (!explicitly_visible = Some false))
+    [ 1.; 2. ]
+
 let test_modal_scrim_escapes_card_overflow () =
   let t = store () in
   apply t
@@ -1179,8 +1263,8 @@ let test_popup_xy () =
   (* Popup x/y are anchor inputs the layout engine resolves into the
      node's rect — paint must not re-apply them over the layout
      result (the default hook reports (0,0 100x40)). *)
-  match List.rev s.ops with
-  | Fill f :: _ ->
+  match List.filter_map (function Fill f -> Some f | _ -> None) s.ops with
+  | [f] ->
     check bool "popup" true (f.frect.x = 0. && f.frect.y = 0.)
   | _ -> fail "expected popup fill"
 
@@ -2399,7 +2483,9 @@ let () =
          test_case "cull: popup escapes dead clip" `Quick
            test_cull_dead_clip_popup;
          test_case "modal scrim escapes card overflow" `Quick
-           test_modal_scrim_escapes_card_overflow ]);
+           test_modal_scrim_escapes_card_overflow;
+         test_case "popover overflow clip parity" `Quick
+           test_popover_overflow_clip_parity ]);
       ("placement",
        [ test_case "absolute" `Quick test_position_absolute;
          test_case "relative" `Quick test_position_relative;

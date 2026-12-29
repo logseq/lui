@@ -3827,6 +3827,48 @@ module Fake_layout = struct
     m
 end
 
+(* Controlled geometry for the promoted-popup scroll regression: the
+   nested popup and its content explicitly extend beyond the parent's
+   right and bottom edges, while the parent's own first item exactly fits. *)
+module Promoted_popup_layout = struct
+  type t = Fake_layout.t
+
+  let create = Fake_layout.create
+
+  let sync ?scale:_ ?measure:_ ?text_flow:_ ?image_measure:_ ?hidden:_ ?ctx_anchor:_ ?vport:_ ?anchor_shift:_
+      ~width ~height t store =
+    Hashtbl.reset t;
+    List.iter
+      (fun id ->
+        let r =
+          match id with
+          | 1 -> rect 0. 0. width height
+          | 2 -> rect 0. 0. 100. 100.
+          | 3 -> rect 0. 0. 100. 100.
+          | 4 -> rect 110. 110. 90. 80.
+          | 5 -> rect 110. 110. 90. 200.
+          | 6 -> rect 0. 100. 100. 40.
+          | _ -> rect 0. 0. 0. 0.
+        in
+        Hashtbl.replace t id r)
+      (Lui_store.preorder store)
+
+  let invalidate = Fake_layout.invalidate
+  let layout_hook = Fake_layout.layout_hook
+  let rect = Fake_layout.rect
+  let fit_child_hidden = Fake_layout.fit_child_hidden
+  let vlists = Fake_layout.vlists
+  let mounted_range = Fake_layout.mounted_range
+  let mounted_children = Fake_layout.mounted_children
+  let virtual_extent = Fake_layout.virtual_extent
+  let virtual_item_rect = Fake_layout.virtual_item_rect
+  let virtual_index_of_key = Fake_layout.virtual_index_of_key
+  let virtual_index_of_id = Fake_layout.virtual_index_of_id
+  let virtual_view = Fake_layout.virtual_view
+  let virtual_take_drift = Fake_layout.virtual_take_drift
+  let take_rect_changes = Fake_layout.take_rect_changes
+end
+
 let assembly_text : Assembly.text =
   { measure = (fun _ s -> (float (String.length s) *. 8., 16.));
     text_ops = (fun _ _ _ _ -> []);
@@ -3906,6 +3948,37 @@ let test_assembly_scroll_caps () =
      scroll now hits item 4 where it slid in *)
   Alcotest.(check (option int)) "scrolled hit" (Some 4)
     (hit (Assembly.store asm) (Assembly.rects asm) ~x:10. ~y:90.)
+
+let test_assembly_promoted_popup_scroll_caps () =
+  (* Promoted popups paint outside their ancestor's clip. They are not
+     in-flow content, so their rectangle and descendants must not create
+     phantom scroll range in the parent surface. The controlled layout
+     explicitly places node 4 beyond node 2's right and bottom edges. *)
+  let asm =
+    assembly_of ~layout:(module Promoted_popup_layout : Lui_host.LAYOUT_ENGINE)
+      [ CreateNode (1, Root); CreateNode (2, Popover);
+        CreateNode (3, MenuItem); CreateNode (4, Popover);
+        CreateNode (5, Box);
+        InsertChild (1, 2, 0); InsertChild (2, 3, 0);
+        InsertChild (2, 4, 1); InsertChild (4, 5, 0) ]
+  in
+  let ui = Assembly.ui asm in
+  Alcotest.(check (float 0.001)) "promoted child adds no vertical range" 0.
+    (Ui.scroll_cap ui 2);
+  Alcotest.(check (float 0.001)) "promoted child adds no horizontal range" 0.
+    (Ui.scroll_cap_x ui 2);
+  (* Ordinary in-flow overflow still creates and consumes range. *)
+  Lui_store.apply_batch (Assembly.store asm)
+    { generation = 2;
+      ops = [ CreateNode (6, Box); InsertChild (2, 6, 2) ] };
+  ignore (Assembly.store_changed asm);
+  ignore (Assembly.repaint asm);
+  Alcotest.(check (float 0.001)) "ordinary overflow creates vertical range" 40.
+    (Ui.scroll_cap ui 2);
+  ignore (Assembly.handle asm (Input.Move (10., 10.)));
+  ignore (Assembly.handle asm (Input.Wheel (0., -1.)));
+  Alcotest.(check (float 0.001)) "ordinary overflow scrolls the parent" 40.
+    (Ui.scroll_offset ui 2)
 
 let test_assembly_sticky_scroll () =
   let asm = assembly_of
@@ -6368,6 +6441,8 @@ let () =
           Alcotest.test_case "native IME marked position" `Quick test_native_ime_marked_position;
           Alcotest.test_case "scroll caps" `Quick
             test_assembly_scroll_caps;
+          Alcotest.test_case "promoted popup scroll caps" `Quick
+            test_assembly_promoted_popup_scroll_caps;
           Alcotest.test_case "sticky scroll" `Quick test_assembly_sticky_scroll;
           Alcotest.test_case "focus under sticky header" `Quick
             test_assembly_focus_under_sticky_header;

@@ -24,9 +24,14 @@ let content_bounds ~store ~rect_of id =
       bottom = -.Float.max_float;
     }
   in
+  let promoted_popup child =
+    child <> id
+    && Lui_paint.promotes store child (Lui_store.kind store child)
+  in
   Lui_store.iter_preorder ~root:id
     ~descend:(fun child ->
       Lui_paint.node_shown store child
+      && not (promoted_popup child)
       && (child = id
          || Lui_paint.unboxed store child
          || not (Lui_paint.clips (Lui_store.kind store child) store child)))
@@ -36,6 +41,7 @@ let content_bounds ~store ~rect_of id =
         child <> id
         && Lui_paint.node_shown store child
         && not (Lui_paint.unboxed store child)
+        && not (promoted_popup child)
       then begin
         let r : Lui_scene.rect = rect_of child in
         bounds.left <- Float.min bounds.left r.x;
