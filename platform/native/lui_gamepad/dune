@@ -24,4 +24,4 @@
  (target c_flags.sexp)
  (action
   (with-stdout-to %{target}
-   (bash "case '%{system}' in mingw*|win32) printf '()';; *) flags=$(pkg-config --cflags sdl3) || exit; printf '(%s)' \"$flags\";; esac"))))
+   (bash "case '%{os_type}' in Win32) printf '()';; *) flags=$(pkg-config --cflags sdl3) || exit; printf '(%s)' \"$flags\";; esac"))))
