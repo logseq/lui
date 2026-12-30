@@ -91,11 +91,12 @@ module Texture = struct let access_streaming = S.textureaccess_streaming end
 
 let work_event = ref 0
 
-let init flags =
+let request_scroll_momentum () =
   (* Cocoa registers AppleMomentumScrollSupported during video init. *)
-  if flags land Init.video <> 0 then
-    ignore (S.Hint.set_with_priority S.hint_mac_scroll_momentum "1"
-              T.(hint_priority_to_enum HINT_DEFAULT));
+  ignore (S.Hint.set_with_priority S.hint_mac_scroll_momentum "1"
+            T.(hint_priority_to_enum HINT_DEFAULT))
+
+let init flags =
   match S.init flags with
   | Ok () when !work_event = 0 ->
     let event = S.Event.registers 1 in

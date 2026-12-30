@@ -7156,7 +7156,9 @@ continue with the next pump and avoid replaying the batch.
 
 ## SDL wheel input
 
-SDL video initialization now requests system momentum on macOS. Set
+Hosts that normalize precise input can request macOS system momentum with
+`Lui_sdl3.request_scroll_momentum ()` before `Lui_sdl3.init`. Other hosts
+retain SDL's default behavior. Set
 `SDL_MAC_SCROLL_MOMENTUM=0` before startup to opt out. Scripted
 `Input.Wheel` events still use 44 logical points per unit.
 
