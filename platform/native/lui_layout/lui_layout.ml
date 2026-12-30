@@ -139,7 +139,14 @@ type placement_entry = {
   mutable pe_placement : Lui_paint.placement;
 }
 
+type custom_layout = {
+  sizing : int -> Lui_custom_layout.sizing;
+  algorithm : int array -> Lui_custom_layout.algorithm;
+}
+
 type t = {
+  mutable custom_provider : (int -> custom_layout option) option;
+  mutable custom_error : int -> Lui_custom_layout.error -> unit;
   fit_hidden_snapshot : (int, unit) Hashtbl.t;
   mutable root : Lui_flex.node option;
   (* The mirror is persistent: maps below live across syncs and the
@@ -207,7 +214,9 @@ type t = {
 }
 
 let create () =
-  { fit_hidden_snapshot = Hashtbl.create 4;
+  { custom_provider = None;
+    custom_error = (fun _ _ -> ());
+    fit_hidden_snapshot = Hashtbl.create 4;
     root = None;
     nodes = Hashtbl.create 64;
     applied = Hashtbl.create 64;
@@ -245,6 +254,11 @@ let create () =
     stat_steps = 0 }
 
 let invalidate (t : t) = t.synced_rev <- -1
+let set_custom_layout_provider t ?(on_error = fun _ _ -> ()) provider =
+  t.custom_provider <- provider;
+  t.custom_error <- on_error;
+  invalidate t
+
 let discard_mirror (t : t) =
   if Option.is_some t.root then begin
     let remember_hidden id node =
@@ -556,6 +570,79 @@ let overflow_of ~store ~id kind : Lui_flex.overflow =
     then Scroll
     else Visible
 
+(* ---------- responsive layout translation ---------- *)
+
+let flex_track scale = function
+  | Lui_layout_spec.Auto -> Grid_auto
+  | Lui_layout_spec.Px n -> Grid_px (float_of_int n *. scale)
+  | Lui_layout_spec.Fr n -> Grid_fr (float_of_int n)
+
+let grid_template_columns ~scale store id =
+  match pstr store id "grid-template-columns" with
+  | None -> None
+  | Some value -> (
+    match Lui_layout_spec.parse_columns value with
+    | Some (Lui_layout_spec.Adaptive minimum) ->
+      Some (Grid_adaptive (float_of_int minimum *. scale))
+    | Some (Lui_layout_spec.Tracks tracks) ->
+      Some (Grid_tracks (List.map (flex_track scale) tracks))
+    | None -> None)
+
+let grid_template_rows ~scale store id =
+  match pstr store id "grid-template-rows" with
+  | None -> None
+  | Some value ->
+    Option.map
+      (fun tracks -> List.map (flex_track scale) tracks)
+      (Lui_layout_spec.parse_tracks value)
+
+let query_rules ~scale store id kind =
+  match pstr store id "container-query" with
+  | None -> None
+  | Some value -> (
+    match Lui_layout_spec.parse_query value with
+    | None -> None
+    | Some rules ->
+      let compatible rule =
+        match rule.Lui_layout_spec.target with
+        | Lui_layout_spec.Columns _ -> kind = "grid"
+        | Lui_layout_spec.Row | Lui_layout_spec.Column ->
+          kind = "row" || kind = "column"
+      in
+      let translate rule =
+        let target =
+          match rule.Lui_layout_spec.target with
+          | Lui_layout_spec.Row -> Query_row
+          | Lui_layout_spec.Column -> Query_column
+          | Lui_layout_spec.Columns count -> Query_columns count
+        in
+        { query_min_width = float_of_int rule.Lui_layout_spec.min_width *. scale;
+          query_min_height = float_of_int rule.Lui_layout_spec.min_height *. scale;
+          query_target = target }
+      in
+      let rules = List.map translate (List.filter compatible rules) in
+      if rules = [] then None else Some rules)
+
+let advanced_grid store id =
+  has_prop store id "grid-template-columns"
+  || has_prop store id "grid-template-rows"
+  || has_prop store id "container-query"
+
+let grid_config ~scale store id =
+  let legacy_columns =
+    match Lui_store.int_prop store id "columns" with
+    | Some n when n > 0 -> Some n
+    | _ -> None
+  in
+  Some { template_columns = grid_template_columns ~scale store id;
+         template_rows = grid_template_rows ~scale store id;
+         legacy_columns }
+
+let positive_span_prop store id name =
+  match Lui_store.int_prop store id name with
+  | Some n when n > 0 -> n
+  | _ -> 1
+
 (* container-relative-frame(+ -inset): fills the container along the
    named axes (min-* variants floor it instead); the inset becomes a
    margin on the filled axes. *)
@@ -605,6 +692,17 @@ let style_of ?(scale = 1.) ?(viewport = (0., 0.)) store id : Lui_flex.style =
     match pnum store id "grow" with
     | Some g -> g
     | None -> if kind = "spacer" then 1. else d.flex_grow
+  in
+  let flex_child_kind = kind = "row" || kind = "column" || kind = "box" in
+  let shrink =
+    match pnum store id "shrink" with
+    | Some value when flex_child_kind && Float.is_finite value && value >= 0. -> value
+    | _ -> d.flex_shrink
+  in
+  let flex_basis =
+    match pnum store id "flex-basis" with
+    | Some value when flex_child_kind && value >= 0. -> Pt (value *. scale)
+    | _ -> d.flex_basis
   in
   (* Contract default gaps when the view leaves [gap] unset. *)
   let gap =
@@ -705,6 +803,8 @@ let style_of ?(scale = 1.) ?(viewport = (0., 0.)) store id : Lui_flex.style =
          | _ -> if kind = "grid" || kind = "text" then Wrap else No_wrap);
       overflow = overflow_of ~store ~id kind;
       flex_grow = grow;
+      flex_shrink = shrink;
+      flex_basis;
       width =
         (match viewport_len ~viewport store id ~name:"width-viewport" ~horizontal:true with
          | Unset -> (
@@ -809,8 +909,15 @@ let adjust ~scale ~pkind ~pid ~index store id (style : Lui_flex.style) : Lui_fle
         position = overlay_edges store id }
     else style
   in
+  (* A grid item fills its allocated tracks. Resolving 100% against the
+     parent before placement would give every item the entire grid width. *)
   let style =
-    if pkind = "grid" then
+    if pkind = "grid" && style.width = Lui_flex.Percent 100. then
+      { style with width = Unset }
+    else style
+  in
+  let style =
+    if pkind = "grid" && not (advanced_grid store pid) then
       let basis =
         match pnum store pid "columns" with
         | Some n when n > 0. ->
@@ -847,17 +954,16 @@ let adjust ~scale ~pkind ~pid ~index store id (style : Lui_flex.style) : Lui_fle
        || (Lui_store.kind store id = "text" && text_nowrap store id
            && direction_of ~store ~id:pid pkind = Lui_flex.Row
            && style.min_width = Lui_flex.Unset && style.overflow = Lui_flex.Visible) then
-      (* Nonwrapping inline ink keeps its natural width. A row label can
-         opt into shrinking with an explicit minimum or clipped overflow. *)
-      { style with flex_shrink = 0. }
+      (* Nonwrapping inline ink keeps its natural width unless the child
+         explicitly opts into flexible shrinking. *)
+      if has_prop store id "shrink" then style else { style with flex_shrink = 0. }
     else style
   in
   let style =
     if scroll_kind pkind || Lui_paint.menu_kind store pid pkind then
-      (* A scroller's content keeps its natural main size so it
-         overflows and scrolls — the default flex_shrink=1 would
-         compress children into the clipped viewport instead. *)
-      { style with flex_shrink = 0. }
+      (* A scroller's content keeps its natural main size unless it
+         explicitly opts into flexible shrinking. *)
+      if has_prop store id "shrink" then style else { style with flex_shrink = 0. }
     else style
   in
   let style =
@@ -1360,12 +1466,67 @@ let measure_for ctx id ~kids : Lui_flex.measure option =
       else Some (measure_of ctx.tm ~id ~text:t)
   | _ -> None
 
+let produced_children ctx id =
+  List.fold_left (fun acc entry -> List.rev_append entry.gens acc)
+    [] (pkids_of ctx id) |> List.rev |> Array.of_list
+
+exception Missing_text_flow of int
+
+let custom_plan ctx id spec ~width ~count ~natural_width ~height_at =
+  let module C = Lui_custom_layout in
+  let scale = ctx.scale in
+  let result =
+    if count > C.max_children then Error C.Too_many_children
+    else
+      let ids = produced_children ctx id in
+      if Array.length ids <> count then Error C.Invalid_count
+      else
+        try
+          let children = Array.map spec.sizing ids in
+          C.plan ~width:(width /. scale) ~children
+            ~natural_width:(fun i -> natural_width i /. scale)
+            ~height_at:(fun i ~width -> height_at i ~width:(width *. scale) /. scale)
+            (spec.algorithm ids)
+        with
+        | (Out_of_memory | Stack_overflow | Sys.Break) as exn -> raise exn
+        | exn -> Error (C.Callback_failed exn)
+  in
+  match result with
+  | Error (C.Callback_failed (Missing_text_flow _ as exn)) -> raise exn
+  | Error error -> ctx.eng.custom_error id error; None
+  | Ok plan ->
+      let convert (f : C.frame) : Lui_flex.rect =
+        { x = f.x *. scale; y = f.y *. scale;
+          w = f.width *. scale; h = f.height *. scale }
+      in
+      let reject i = ctx.eng.custom_error id (C.Invalid_frame i) in
+      Some (plan.height *. scale, Array.map convert plan.frames, reject)
+
 let register ctx id kind node style =
+  (match ctx.eng.custom_provider with
+   | Some provider when kind = "column" ->
+       let spec =
+         try provider id with
+         | (Out_of_memory | Stack_overflow | Sys.Break) as exn -> raise exn
+         | exn -> ctx.eng.custom_error id (Lui_custom_layout.Callback_failed exn); None
+       in
+       Lui_flex.set_custom_layout node (Option.map (custom_plan ctx id) spec)
+   | _ -> ());
   Lui_flex.set_overlay_origin node (overlay_origin ~scale:ctx.scale ctx.store id);
+  Lui_flex.set_grid_spans node
+    ~column:(positive_span_prop ctx.store id "grid-column-span")
+    ~row:(positive_span_prop ctx.store id "grid-row-span");
+  Lui_flex.set_container_query node
+    (if kind = "row" || kind = "column" || kind = "grid"
+     then query_rules ~scale:ctx.scale ctx.store id kind
+     else None);
+  if kind = "grid" then
+    Lui_flex.set_grid_config node
+      (grid_config ~scale:ctx.scale ctx.store id);
   (if kind = "table" then
      Hashtbl.replace ctx.eng.tables id
        { rows = [||]; natural = None; minima = [||]; assigned_width = Float.nan });
-  (if kind = "grid" then
+  (if kind = "grid" && not (advanced_grid ctx.store id) then
      match pnum ctx.store id "columns" with
      | Some n when n > 0. ->
        ctx.grids := (id, node, style, n) :: !(ctx.grids)
@@ -1386,8 +1547,6 @@ let rec index_flow_children ctx root parent =
     Hashtbl.replace ctx.sparent child parent;
     Hashtbl.replace ctx.eng.flow_owners child root;
     index_flow_children ctx root child) children
-
-exception Missing_text_flow of int
 
 let retained_flow ctx id width =
   match ctx.text_flow id width with
@@ -1492,10 +1651,6 @@ and expand_children ctx ~owner ~pkind ~pid ~raw_parent ~first cids =
 (* A table owns its column widths. Row-local flex sizing would move each
    boundary according to the contents of that particular row. Natural widths
    are measured only when a table subtree changes, then retained on resize. *)
-let table_children ctx id =
-  List.fold_left (fun acc entry -> List.rev_append entry.gens acc)
-    [] (pkids_of ctx id) |> List.rev |> Array.of_list
-
 let ordered_tables ctx =
   let depths = Hashtbl.create 8 in
   let rec depth id =
@@ -1523,7 +1678,7 @@ let set_table_columns ctx table widths =
 let prepare_tables ctx tables =
   List.iter (fun (_, id, table) ->
     if table.natural = None then begin
-      table.rows <- Array.map (table_children ctx) (table_children ctx id);
+      table.rows <- Array.map (produced_children ctx) (produced_children ctx id);
       let count = Array.fold_left (fun n row -> max n (Array.length row))
         0 table.rows in
       let natural = Array.make count 0. in
@@ -3065,17 +3220,6 @@ let vlists_update (t : t) ~vport =
     | None -> ()
 
 
-let compute t ~width ~height =
-  match t.root with
-  | None -> ()
-  | Some root ->
-    t.extent <- layout_frame root ~width ~height;
-    collect t;
-    Option.iter (fun saved -> collect_text_flows (ctx_of_saved t saved)) t.vctx;
-    (* The rects now reflect a frame the memo never synced at — a
-       later {!sync} at the memoized size would wrongly reuse them. *)
-    invalidate t
-
 (* ---------- incremental mirror ----------
 
    Between syncs the mirror is persistent: [changes_since] replays the
@@ -3965,6 +4109,33 @@ let sync ?scale ?measure ?(text_flow = no_text_flow) ?image_measure ?hidden
           ?ctx_anchor ?vport ?anchor_shift ~width ~height t store
       with Missing_text_flow next -> rebuild_without next in
     rebuild_without root
+
+let compute t ~width ~height =
+  match t.root with
+  | None -> ()
+  | Some root ->
+    (try
+       t.extent <- layout_frame root ~width ~height;
+       collect t;
+       Option.iter (fun saved -> collect_text_flows (ctx_of_saved t saved)) t.vctx
+     with Missing_text_flow _ as declined ->
+       (* Only a declined width needs a rebuild. Reuse the original host
+          callbacks so sync can retry with ordinary measurement. *)
+       match t.vctx with
+       | None -> raise declined
+       | Some sc ->
+           let windows = Hashtbl.create (Hashtbl.length t.vlists) in
+           Hashtbl.iter (fun id list ->
+             if list.windowed then Hashtbl.add windows id (list.vs, list.ve)) t.vlists;
+           invalidate t;
+           sync ~scale:sc.sc_scale ~measure:sc.sc_tm ~text_flow:sc.sc_text_flow
+             ~image_measure:sc.sc_image_measure ~hidden:sc.sc_hidden
+             ?ctx_anchor:sc.sc_anchor ~vport:(Hashtbl.find_opt windows)
+             ~anchor_shift:t.anchor_shift
+             ~width ~height t sc.sc_store);
+    (* The rects now reflect a frame the memo never synced at — a
+       later {!sync} at the memoized size would wrongly reuse them. *)
+    invalidate t
 
 (* ---------- virtual-list queries ---------- *)
 

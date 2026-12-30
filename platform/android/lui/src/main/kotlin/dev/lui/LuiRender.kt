@@ -169,6 +169,7 @@ internal fun Modifier.luiChrome(node: LuiNodeLike): Modifier {
             maxHeight = if (maxHeight == Int.MAX_VALUE) Dp.Infinity else maxHeight.dp,
         )
     }
+    if (node.prop("width")?.stringValue == "100%") modifier = modifier.fillMaxWidth()
     val isSurface = LuiKindRules.isOverlaySurface(node.kind)
     val padding = node.prop("padding")?.intValue ?: defaultPadding(node.kind)
     val paddingH = node.prop("padding-horizontal")?.intValue ?: padding

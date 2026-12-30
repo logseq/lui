@@ -48,6 +48,12 @@ let prop_coverage =
     ("grow", Layout);
     ("columns", Layout);
     ("grid-column-span", Layout);
+    ("grid-row-span", Layout);
+    ("grid-template-columns", Layout);
+    ("grid-template-rows", Layout);
+    ("container-query", Layout);
+    ("flex-basis", Layout);
+    ("flex-layout", Layout);
     ("padding", Layout);
     ("padding-horizontal", Layout);
     ("padding-vertical", Layout);
@@ -103,6 +109,7 @@ let prop_coverage =
     ("navigation-key-enabled", Host);
     ("double-press-enabled", Host);
     ("appear-enabled", Host);
+    ("environment-enabled", Host);
     ("frame-enabled", Host);
     ("image", Painted_by_image);
     ("surface", Painted_by_image);

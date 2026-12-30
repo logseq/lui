@@ -37,6 +37,16 @@ let column_section : t =
         ]
     ]
 
+let grid_cards () =
+  List.map (fun (name, title) ->
+    row ~gap:8 ~padding:12 ~cross:`center ~min_width:0
+      ~background:"card" ~border_color:"border" ~border_width:1 ~corner_radius:10
+      [ icon ~name ~size:`sm []
+      ; text_field ~grow:1. ~min_width:0 ~padding:0 ~border_width:0
+          ~label:title ~text:title [] ])
+    [ `eye, "Review"; `file_text, "Plan"; `wrench, "Build"
+    ; `check_circle, "Test"; `edit, "Document"; `send, "Ship" ]
+
 let grid_section : t =
   section "Grid"
     [ grid ~columns:2 ~gap:12
@@ -45,6 +55,8 @@ let grid_section : t =
         ; card ~padding:12 [ text ~value:"Three" [] ]
         ; card ~padding:12 [ text ~value:"Four" [] ]
         ]
+    ; paragraph ~value:"Edit a card, then resize the grid. Adaptive columns fit as many 240-point cards as the available width allows." []
+    ; adaptive_grid ~min_column_width:240 ~gap:6 (grid_cards ())
     ]
 
 let text_section : t =
@@ -1903,6 +1915,7 @@ let event_payload = function
   | LongPress _ -> "long-press"
   | DoublePress _ -> "double-press"
   | Appear _ -> "appear"
+  | EnvironmentChanged (_, width, dark) -> Printf.sprintf "environment:%.2f:%b" width dark
   | FrameChanged (_, x, y, width, height) -> Printf.sprintf "frame:%.2f:%.2f:%.2f:%.2f" x y width height
   | TextChanged (_, value) -> "text-changed:" ^ value
   | Submit _ -> "submit"
@@ -2076,3 +2089,60 @@ let view context model_source send : t =
   match Lui_ui.host context with
   | GenericHost -> scroll ~grow:1. [ column sections ]
   | WebHost | SwiftUIHost | KotlinHost -> column sections
+
+(* The inspector edits this value. Width changes are deliberately absent:
+   they reach the mounted examples through the host's normal frame events. *)
+module Playground = struct
+  type example =
+    | Fixed of int * int
+    | Adaptive of int * int
+    | Button of variant
+    | Split
+    | Fit
+    | Day
+    | Rail
+
+  type model = { example : example; disabled : bool; fraction : float; dark : bool }
+
+  let view _ source send =
+    let render model =
+      match model.example with
+      | Fixed (columns, gap) ->
+          let key = Printf.sprintf "fixed-%d-%d" columns gap in
+          grid ~key ~columns ~gap (grid_cards ())
+      | Adaptive (min_column_width, gap) ->
+          let key = Printf.sprintf "adaptive-%d-%d" min_column_width gap in
+          adaptive_grid ~key ~min_column_width ~gap (grid_cards ())
+      | Button variant ->
+          button ~text:"Apply" ~variant
+            ~disabled:(reactive (fun state -> state.disabled) source)
+            ~on_press:(fun () -> ignore (send `Press)) []
+      | Split ->
+          split ~height:180 ~gap:8 ~label:"Workspace"
+            ~sizing:(reactive (fun state -> Fraction state.fraction) source)
+            ~on_resize:(fun value -> ignore (send (`Resize value)))
+            (panel ~min_width:64 ~padding:12 [text ~value:"List" []])
+            (panel ~min_width:64 ~padding:12 [text ~value:"Editor" []])
+      | Fit ->
+          view_that_fits
+            [ card ~width:420 ~padding:16 [text ~value:"Review   /   Plan   /   Build" []]
+            ; card ~padding:16 [text ~value:"Tasks" []] ]
+      | Rail ->
+          let tint state =
+            let base = if state.dark then 0x171923 else 0xffffff in
+            Tokens.color_value (Tokens.mix_srgb ~first:0.18 0x6255ee base)
+          in
+          width_container (fun width ->
+            row ~gap:8
+              [ column ~width:(reactive (fun w -> Int.max 96 (Int.min 228 (w * 32 / 100))) width)
+                  ~background:(reactive tint source) ~padding:12 [text ~value:"Rail" []]
+              ; column ~grow:1. ~min_width:0 [text ~value:"List" []] ])
+      | Day ->
+          width_container (fun width ->
+            column ~padding_horizontal:(reactive (fun w -> if w <= 160 then 5 else 10) width)
+              ~background:"secondary" ~padding_vertical:10
+              [text_field ~label:"Task" ~text:"Review" []])
+    in
+    column ~min_width:0 ~cross:`stretch
+      [ reactive ~equal:(fun a b -> a.example = b.example) render source ]
+end

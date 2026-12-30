@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LUI responsive layout regression fixture</title>
+<link rel="stylesheet" href="/platform/web/dist/lui.css">
+<script type="importmap">{"imports":{
+"@tanstack/virtual-core": "/platform/web/dist/tanstack-virtual.js",
+          "lui.web.dom/":"/_build/default/examples/components/web/lui-components-web/node_modules/lui.web.dom/",
+"lui/":"/_build/default/examples/components/web/lui-components-web/node_modules/lui/",
+"melange-webapi/":"/_build/default/examples/components/web/lui-components-web/node_modules/melange-webapi/",
+"melange.dom/":"/_build/default/examples/components/web/lui-components-web/node_modules/melange.dom/",
+"melange.js/":"/_build/default/examples/components/web/lui-components-web/node_modules/melange.js/",
+"melange/":"/_build/default/examples/components/web/lui-components-web/node_modules/melange/",
+"ocaml-signal/":"/_build/default/examples/components/web/lui-components-web/node_modules/ocaml-signal/"
+}}</script>
+<style>body{margin:0;font:16px system-ui}#host{width:100vw;min-height:100vh}.rf-box{background:#8ab4f8}.rf-second{background:#f8b48a}</style>
+<main id="host"></main>
+<script type="module">
+import * as Web from "lui.web.dom/shell/lui_web.js";
+import { Protocol, properties as props, kinds } from "./protocol-fixture.mjs";
+const host=document.querySelector("#host"), renderer=Web.create(undefined, undefined, host), backend=Web.backend(renderer);
+const list=a=>a.reduceRight((tl,hd)=>({hd,tl}),0);
+const nodes=new Map();let ops=[],generation=0,id=0;
+const encode={string:v=>({TAG:0,_0:v}),bool:v=>({TAG:1,_0:v}),int:v=>({TAG:2,_0:v}),float:v=>({TAG:3,_0:v})};
+function prop(n,name,type,value){if(!props.has(name))throw Error(`Missing property ${name}`);ops.push(Protocol.set_prop_op(n,props.get(name),encode[type](value)));}
+function node(kind,parent,properties=[]){const n=++id;if(!kinds.has(kind))throw Error(`Missing kind ${kind}`);ops.push(Protocol.create_node_op(n,kinds.get(kind)));nodes.set(n,{parent,children:[]});for(const [name,type,value]of properties)prop(n,name,type,value);if(parent){const siblings=nodes.get(parent).children;ops.push(Protocol.insert_child_op(parent,n,siblings.length));siblings.push(n);}return n;}
+function reparent(child, parent) {
+  const old = nodes.get(child).parent
+  ops.push(Protocol.remove_child_op(old, child))
+  nodes.get(old).children = nodes.get(old).children.filter(id => id !== child)
+  nodes.get(child).parent = parent
+  const siblings = nodes.get(parent).children
+  ops.push(Protocol.insert_child_op(parent, child, siblings.length))
+  siblings.push(child)
+}
+function flush(){if(ops.length){const batch=ops;ops=[];backend.apply_batch({generation:++generation,ops:list(batch)});}}
+function drop(n){if(!n||!nodes.has(n))return;for(const child of [...nodes.get(n).children])drop(child);const parent=nodes.get(n).parent;if(parent){ops.push(Protocol.remove_child_op(parent,n));nodes.get(parent).children=nodes.get(parent).children.filter(child=>child!==n);}ops.push(Protocol.drop_node_op(n));nodes.delete(n);}
+function measure(ids){const result={};for(const id of ids){const element=document.getElementById(`lui-node-${id}`);if(!element){result[id]=null;continue;}const rect=element.getBoundingClientRect(),style=getComputedStyle(element);result[id]={x:rect.x,y:rect.y,right:rect.right,bottom:rect.bottom,width:rect.width,height:rect.height,display:style.display,flexDirection:style.flexDirection,gridTemplateColumns:style.gridTemplateColumns,gridTemplateRows:style.gridTemplateRows,flexBasis:style.flexBasis,flexGrow:style.flexGrow,flexShrink:style.flexShrink,flexWrap:style.flexWrap,dataFlexLayout:element.getAttribute("data-flex-layout"),connected:element.isConnected};}return result;}
+function remove(id,name){ops.push(Protocol.remove_prop_op(id,props.get(name)));}
+function frame(){return new Promise(requestAnimationFrame);}
+async function settle(frames=2){for(let index=0;index<frames;index++)await frame();}
+const root=node("column",null);Web.set_event_handler(renderer,()=>true);flush();Web.mount(renderer,root,host);
+window.responsiveFixture={root,node,prop,remove,flush,drop,measure,settle,props,reparent,
+  box(parent,properties=[]){return node("box",parent,[["style-class","string","rf-box"],...properties]);},
+  input(parent,properties=[]){return node("input",parent,properties);},
+  element(id){return document.getElementById(`lui-node-${id}`);}
+};
+</script>

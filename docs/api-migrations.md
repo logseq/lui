@@ -1,5 +1,240 @@
 # LUI API migration guide
 
+## Host-defined placement for retained columns
+
+Existing applications need no changes. There are no new wire properties,
+node kinds or events. Applications using the OCaml retained renderer can
+opt an existing column into [ADR 0016](adr/0016-plugin-defined-layout.md)
+with `Lui_layout.set_custom_layout_provider`. The shared planner is available
+as `Lui.Custom_layout`. Other backends continue to use the authored layout.
+This API accepts trusted synchronous OCaml functions. It does not activate
+a JavaScript provider or change the Logseq plugin SDK.
+
+On a frame-only resize, if the host declines text shaping at the new width,
+`Lui_layout.compute` retries with ordinary measurement and preserves current
+virtual-list windows. Existing resize callers can keep calling
+`Lui_layout.compute layout ~width ~height` without handling a shaping exception.
+
+For example, keep the original column as a fallback and give two children
+equal widths and the taller child's height. Use the actual column's store
+id, scoped to this layout instance.
+
+```ocaml
+module C = Lui.Custom_layout
+
+let equal_pair : C.algorithm =
+  let widths ~width ~ideal:_ = [|width /. 2.; width /. 2.|] in
+  let layout ~width:_ ~(sizes : C.size array) =
+    let height = max sizes.(0).height sizes.(1).height in
+    let frames = Array.mapi (fun i (s : C.size) ->
+      { C.x = float_of_int i *. s.width; y = 0.; width = s.width; height })
+      sizes in
+    { C.height; frames }
+  in
+  { C.widths; layout }
+
+let enable engine column_id =
+  let provider id =
+    if id <> column_id then None
+    else Some { Lui_layout.sizing = (fun _ -> C.Constrained);
+                algorithm = (fun _ids -> equal_pair) }
+  in
+  Lui_layout.set_custom_layout_provider engine (Some provider)
+
+let disable engine =
+  Lui_layout.set_custom_layout_provider engine None
+```
+
+The next sync applies the change. The planner checks child counts before
+measuring heights, so a different number of visible children in this example
+falls back to ordinary column layout. Empty columns keep their normal layout.
+Use `~on_error` for diagnostics. Use `Lui_layout.invalidate engine` after
+changing captured state that the store cannot observe. A provider can be
+asked for multiple proposals. It must not mutate the store or reenter layout.
+
+The lower-level `Lui_flex.set_custom_layout` hook works in device pixels.
+Its optional plan returns content height, child margin boxes and an index callback for incompatible frames. Direct
+users must validate their callbacks. Passing `None` restores normal layout.
+The retained adapter translates logical dimensions to and from device
+pixels and uses the planner for validation. Unbounded width, absolute
+children or incompatible child bounds retain the authored layout.
+
+## Web split divider input
+
+The Web divider accepts mouse, pen and touch through Pointer Events. It tracks
+one pointer until release or cancellation. Tests dispatching synthetic mouse
+events should send `pointerdown`, `pointermove` and `pointerup` with the same
+`pointerId`. The resize callback, keyboard controls and controlled collapse
+behavior are unchanged.
+
+## Host environment and full-width sizing
+
+Widths accept the additional wire value `"100%"`. The runtime sets
+`environment-enabled` on the presentation root while needed. A host must
+report `EnvironmentChanged (root, width, dark)` after mounting and when
+either value changes, then flush. Ignore stale reports after unsubscribe.
+The new property and event are appended to preserve earlier indices.
+Existing container-only views still use `FrameChanged`. Custom event
+switches should forward both events. Swift callback code 27 carries
+`{"width":768,"dark":true}` and the C entry point is
+`lui_ocaml_environment_changed(node, width, dark)`. Android uses the
+corresponding JNI bridge. Older hosts may reject the new properties.
+Standalone calls to `Lui_responsive.resolve` can pass `~viewport_width`
+and `~dark` to evaluate these variants without a host.
+
+## Responsive grid identity
+
+Grids with responsive columns, templates or direct child spans now receive
+`grid-template-rows: auto` when no rows are specified. This makes the default
+row explicit across breakpoints and keeps the same native layout and editors.
+For example, a grid switching between one and two columns can keep a child
+with a two-column span. The host clamps it at the narrower width.
+Static count-only grids retain their existing behavior. The rule predicates
+`Lui_responsive.affects_grid` and `affects_span` identify these cases.
+
+## Responsive properties for plugins
+
+Existing `container-query` strings and `Layout.at` rules keep their local
+layout behavior. To resize a toolbar and hide its labels according to a
+surrounding pane, mark the pane and wrap the targets in `responsive`.
+Use an independently constrained width on the pane.
+
+```ocaml
+open Lui_elements
+
+let toolbar =
+  container ~name:"pane" (column [
+    responsive Responsive.[
+      at ~container:"pane" ~min_width:480
+        [Direction `row; Gap 16; Padding 8; Wrap true]]
+      (column ~gap:4 [
+        responsive Responsive.[at ~max_width:479 [Show false]]
+          (text ~value:"Save" []);
+        input []])])
+```
+
+The same plugin view in JSON is
+
+```json
+{
+  "kind": "column", "container-name": "pane",
+  "children": [{
+    "kind": "column", "gap": 4,
+    "responsive": [
+      {"container": "pane", "min-width": 480,
+       "set": {"direction": "row", "gap": 16, "padding": 8, "flex-wrap": "wrap"}}
+    ],
+    "children": [
+      {"kind": "text", "value": "Save",
+       "responsive": [{"max-width": 479, "set": {"show": false}}]},
+      {"kind": "input"}
+    ]
+  }]
+}
+```
+
+The source uses the existing frame event. Hosts must dispatch it and flush
+the runtime. Existing `on_frame` handlers continue to receive events.
+Rules are interpreted by the updated OCaml runtime. Raw patch consumers
+receive only existing properties and child moves. Older JSON renderers
+ignore the new fields. The [ADR](adr/0015-responsive-native-layout.md#responsive-properties-on-descendants)
+lists supported targets, range conditions and precedence.
+
+## Responsive grids, flex sizing and container queries
+
+[ADR 0015](adr/0015-responsive-native-layout.md) defines the layout rules.
+Keep existing `grid ~columns:3` for three equal columns. To fit cards in the
+space left beside a sidebar, replace viewport breakpoints with an adaptive
+column template.
+
+```ocaml
+open Lui_elements
+open Lui_elements.Layout
+
+let cards children =
+  grid ~gap:12 ~grid_template_columns:(Adaptive 280) children
+
+let dashboard title summary detail =
+  grid ~gap:8 ~grid_template_columns:(Tracks [Auto; Fr 2; Px 120])
+    ~grid_template_rows:[Px 48; Auto]
+    [grid_span ~columns:2 title; grid_span ~rows:2 summary; detail]
+```
+
+`grid_span` modifies the child directly. The grid places children in source
+order, skips occupied cells and clamps column spans to the current column
+count in responsive grids. The OCaml native renderer still rejects an
+oversized span on legacy count-only grids. A missing span is one. Extra rows
+size to content. A column template overrides `columns`. Removing it restores
+the authored count.
+
+For proportional distribution of the full row, give each child a zero
+basis. To wrap at the authored sizes, set a nonzero basis and
+``~flex_wrap:`wrap``. Leave the basis out for intrinsic sizing.
+
+```ocaml
+let panes left right =
+  row ~flex_layout:true ~gap:8
+    [column ~flex_basis:0 ~grow:1. [left];
+     column ~flex_basis:0 ~grow:2. [right]]
+
+let tools children =
+  column ~container_query:[at ~width:480 Row; at ~width:720 ~height:300 Column]
+    children
+
+let results children =
+  grid ~columns:1 ~container_query:[at ~width:480 (Columns 2);
+                                    at ~width:800 (Columns 3)] children
+```
+
+Local queries use the container's content size in logical units. Both minima must
+match, including equality. The last matching rule wins. No match restores
+the original axis or grid policy. A positive threshold needs a constrained
+dimension. Layout changes keep the same children. No new event, application
+callback or frame subscription is required.
+
+### Host and JSON changes
+
+Update the host and app together before sending new properties. Older hosts
+can reject a batch containing unknown properties. Existing property numbers
+stay stable. JSON uses the wire names shown below.
+
+| Property | Owner | Example |
+| --- | --- | --- |
+| `grid-template-columns` | grid | `"adaptive(280)"` or `"auto 2fr 120px"` |
+| `grid-template-rows` | grid | `"48px auto"` |
+| `grid-column-span`, `grid-row-span` | grid child | `2` |
+| `flex-layout` | row, column | `true` |
+| `flex-basis` | row, column, box as flex children | `0` |
+| `container-query` | row, column | `"480:0:row,720:300:column"` |
+| `container-query` | grid | `"480:0:2,800:0:3"` |
+
+For example, this plugin view puts the filters above the results in a narrow
+pane and beside them once the pane has 480 logical units of content width.
+
+```json
+{
+  "kind": "column",
+  "gap": 12,
+  "container-query": "480:0:row",
+  "children": [
+    {"kind": "box", "width": 144, "shrink": 0, "children": [
+      {"kind": "text", "value": "Filters"}
+    ]},
+    {"kind": "column", "grow": 1, "children": [
+      {"kind": "text", "value": "Results"}
+    ]}
+  ]
+}
+```
+
+The existing `shrink` float now reaches SwiftUI and Compose. Remove an
+explicit `~shrink:0.` if it was a Web hint and native children should still
+compress. The default shrink factor in flex layouts is one. `flex-layout`
+opts into proportional growth without explicit basis, shrink, or wrapping.
+Existing ordinary stacks retain their defaults. The JSON view also forwards
+`flex-wrap` and `shrink`. Drop these fields if they were previously unused
+metadata. Removal reverts each property to its omitted behavior.
+
 ### Native Escape focus fallback
 
 Native hosts can call `Lui_window.Ui.set_escape_blurs_focus ui false`
@@ -61,6 +296,24 @@ does. The native paint regression test covers that split clip behavior,
 window tests cover the scroll-extent split, and layout tests cover the
 positive-width side lane at scale 1 and scale 2.
 
+### Adaptive grids
+
+Existing `grid ~columns:n` calls keep their fixed count. Use
+`adaptive_grid ~min_column_width:240 ~gap:6 cards` to fit as many equal tracks
+as the grid's own inner width permits. Optional `max_columns` caps the count.
+Use a bounded parent width. An unbounded or narrow grid uses one shrinking
+track. The final row keeps the same track widths as earlier rows.
+
+The helper generates `grid-template-columns: adaptive(240)` in this example.
+Adding `~max_columns:3` emits a local `container-query` of `732:0:3`.
+The host applies both during layout without a frame callback. A change of
+minimum, gap or cap can reuse the same key. Keep existing fixed grids for
+older hosts that do not recognize these properties.
+
+Minimum width is 1 to 1,000,000, gap is 0 to 1,000,000 and padding is
+nonnegative. A cap is 1 to 1024 and its threshold including gaps must fit
+within 1,000,000 logical units. Invalid configurations raise `Invalid_argument`.
+
 ### Explicit native webview focus
 
 After submitting a web address, transfer focus once the view is visible.
@@ -91,6 +344,27 @@ keyboard focus or while its submenu is open. Top-level and icon-only triggers ke
 appearance. Existing calls compile unchanged. For example, an Align
 submenu can keep its `~text:"Align"` and omit any manually drawn arrow.
 No event or wire changes are required.
+
+### Container width and reactive column properties
+
+```ocaml
+open Lui_elements
+
+let day contents =
+  width_container (fun width ->
+    let item child =
+      column ~padding_horizontal:(reactive (fun w -> if w <= 160 then 5 else 10) width)
+        [child]
+    in
+    column (List.map item contents))
+```
+
+The parent must supply a bounded width independent of the child's preferred
+size. Each mount owns its width signal. It starts at zero and only updates
+on hosts reporting `FrameChanged`, in whole logical pixels.
+Use reactive `width` on a child column for a bounded proportional rail,
+for example `~width:(reactive (fun w -> Int.max 172 (Int.min 232 (w * 16 / 100))) width)`.
+Do not bind the measuring container's own width to its measurement.
 
 ### Native layout audit
 
@@ -158,6 +432,14 @@ For headless use, start and flush the app, then use `Lui_tui.handle`,
 `Lui_tui.resize` and `Lui_tui.snapshot` instead of `run`.
 Use `Lui_tui.clip ~cols:3 "A中B"` to keep a label on one line. It returns
 `"A中"` without splitting a grapheme or adding an ellipsis.
+
+### Opaque sRGB mixing
+
+`Lui_tokens.mix_srgb ~first:0.13 0x2563eb 0xffffff` mixes two resolved
+opaque sRGB colors. Derive it from local palette state when the palette
+changes. Token lookup stays with the application or renderer.
+On Melange, positive `hex` tokens now retain their RGB value instead of
+being clamped to black by an overflowing unsigned upper bound.
 
 ### Native minimum natural line height
 
@@ -4489,8 +4771,8 @@ LUI_COMPONENTS_NATIVE_LINK_INPUTS="$PWD/_build/default/examples/components/nativ
 
 Keep `platform/bridge`, `platform/services`, existing reducers and views, and
 the mobile build tooling. Maintained host wire contracts, schemas and extension
-fingerprints are unchanged. `shrink` and `on_focus_within` remain Web-only;
-SwiftUI/Kotlin/Generic profiles continue to reject those opt-ins. Run
+fingerprints are unchanged. See the responsive layout entry above for
+subsequent changes to native `shrink` support. Run
 `make generate-component-schema` to regenerate the remaining shared, Apple and
 Android schema artifacts; no desktop Go contract is generated.
 
@@ -4959,13 +5241,13 @@ Every maintained host now consumes it:
   still surface as uncaught JavaScript errors and no patches are dropped, so
   nothing changes there.
 
-## Unreleased: independent flex shrink on Web
+## Independent flex shrink
 
 `row`, `column` and `box` accept `?shrink:float`. The typed `ShrinkValue`
 property uses wire name `shrink` and accepts only finite, nonnegative floats.
 Only these three standard kinds admit it. Web maps it to CSS `flex-shrink`.
-Generic, SwiftUI and Kotlin profiles reject explicit shrink values; Apple and
-Android also reject direct standard wire patches rather than ignoring them.
+With ADR 0015, the generic, SwiftUI and Kotlin profiles also accept explicit
+shrink values. Earlier hosts may ignore or reject the property.
 Extensions/raw markup do not gain a shrink property or escape hatch.
 
 Omitting or removing shrink preserves/restores the existing default factor 1.

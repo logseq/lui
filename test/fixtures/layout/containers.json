@@ -1,0 +1,198 @@
+[
+  {
+    "name": "full width follows the padded column even without stretch",
+    "kind": "column",
+    "props": {"width": 240, "padding": 12, "flex-layout": true, "cross": "start"},
+    "items": [{"width": "100%", "height": 18}],
+    "frames": [[12, 12, 216, 18]]
+  },
+  {
+    "name": "full width uses the grid cell",
+    "kind": "grid",
+    "props": {"width": 240, "grid-template-columns": "60px 1fr"},
+    "items": [{"width": "100%", "height": 18}, {"width": "100%", "height": 18}],
+    "frames": [[0, 0, 60, 18], [60, 0, 180, 18]]
+  },
+  {
+    "name": "adaptive at two-track threshold",
+    "kind": "grid",
+    "props": {"width": 216, "gap": 8, "padding": 4, "grid-template-columns": "adaptive(100)"},
+    "items": [{"height": 20}, {"height": 20}, {"height": 20}],
+    "frames": [[4, 4, 100, 20], [112, 4, 100, 20], [4, 32, 100, 20]]
+  },
+  {
+    "name": "adaptive below threshold",
+    "kind": "grid",
+    "props": {"width": 215, "gap": 8, "padding": 4, "grid-template-columns": "adaptive(100)"},
+    "items": [{"height": 20}, {"height": 20}],
+    "frames": [[4, 4, 207, 20], [4, 32, 207, 20]]
+  },
+  {
+    "name": "intrinsic fixed and fractional columns",
+    "kind": "grid",
+    "props": {"width": 306, "gap": 4, "grid-template-columns": "auto 24px 1fr 2fr"},
+    "items": [{"width": 30, "height": 20}, {"height": 20}, {"height": 20}, {"height": 20}],
+    "frames": [[0, 0, 30, 20], [34, 0, 24, 20], [62, 0, 80, 20], [146, 0, 160, 20]]
+  },
+  {
+    "name": "spans skip occupied columns",
+    "kind": "grid",
+    "props": {"width": 260, "gap": 10, "grid-template-columns": "60px 1fr 1fr", "grid-template-rows": "30px 40px"},
+    "items": [{"grid-row-span": 2}, {"grid-column-span": 2}, {}, {}],
+    "frames": [[0, 0, 60, 80], [70, 0, 190, 30], [70, 40, 90, 40], [170, 40, 90, 40]]
+  },
+  {
+    "name": "zero basis with grow",
+    "kind": "row",
+    "props": {"width": 310, "flex-layout": true, "gap": 10},
+    "items": [{"flex-basis": 0, "grow": 1, "height": 20}, {"flex-basis": 0, "grow": 2, "height": 20}],
+    "frames": [[0, 0, 100, 20], [110, 0, 200, 20]]
+  },
+  {
+    "name": "minimum redistributes shrink",
+    "kind": "row",
+    "props": {"width": 180, "flex-layout": true},
+    "items": [{"flex-basis": 100, "shrink": 1, "min-width": 95, "height": 20}, {"flex-basis": 100, "shrink": 1, "height": 20}],
+    "frames": [[0, 0, 95, 20], [95, 0, 85, 20]]
+  },
+  {
+    "name": "line break precedes growth",
+    "kind": "row",
+    "props": {"width": 210, "gap": 10, "flex-wrap": "wrap"},
+    "items": [{"flex-basis": 100, "height": 20}, {"flex-basis": 100, "height": 20}, {"flex-basis": 100, "height": 20, "grow": 1}],
+    "frames": [[0, 0, 100, 20], [110, 0, 100, 20], [0, 30, 210, 20]]
+  },
+  {
+    "name": "axis query uses both content dimensions",
+    "kind": "column",
+    "props": {"width": 220, "height": 100, "padding": 10, "gap": 8, "main": "start", "cross": "start", "container-query": "200:80:row,201:0:column"},
+    "items": [{"width": 40, "height": 20}, {"width": 60, "height": 20}],
+    "frames": [[10, 10, 40, 20], [58, 10, 60, 20]]
+  },
+  {
+    "name": "column query overrides template",
+    "kind": "grid",
+    "props": {"width": 204, "gap": 4, "grid-template-columns": "1fr", "container-query": "204:0:2"},
+    "items": [{"height": 20}, {"height": 20}],
+    "frames": [[0, 0, 100, 20], [104, 0, 100, 20]]
+  },
+  {
+    "name": "fixed and fractional rows share a definite height",
+    "kind": "grid",
+    "props": {"width": 100, "height": 122, "gap": 4, "grid-template-columns": "1fr", "grid-template-rows": "24px 2fr 1fr"},
+    "items": [{}, {}, {}],
+    "frames": [[0, 0, 100, 24], [0, 28, 100, 60], [0, 92, 100, 30]]
+  },
+  {
+    "name": "maximum redistributes growth on a column",
+    "kind": "column",
+    "props": {"width": 80, "height": 152, "gap": 2},
+    "items": [{"flex-basis": 25, "grow": 1, "width": 30, "max-height": 50}, {"flex-basis": 25, "grow": 1, "width": 30}],
+    "frames": [[0, 0, 30, 50], [0, 52, 30, 100]]
+  },
+  {
+    "name": "shrink uses basis and freezes zero weight",
+    "kind": "row",
+    "props": {"width": 170},
+    "items": [{"flex-basis": 120, "height": 20}, {"flex-basis": 60, "height": 20}, {"flex-basis": 20, "height": 20, "shrink": 0}],
+    "frames": [[0, 0, 100, 20], [100, 0, 50, 20], [150, 0, 20, 20]]
+  },
+  {
+    "name": "height below query threshold preserves direction",
+    "kind": "column",
+    "props": {"width": 220, "height": 99, "padding": 10, "gap": 8, "main": "start", "cross": "start", "container-query": "200:80:row"},
+    "items": [{"width": 40, "height": 20}, {"width": 60, "height": 20}],
+    "frames": [[10, 10, 40, 20], [10, 38, 60, 20]]
+  },
+  {
+    "name": "sparse placement never backfills earlier holes",
+    "kind": "grid",
+    "props": {"width": 308, "gap": 4, "grid-template-columns": "1fr 1fr 1fr"},
+    "items": [{"grid-column-span": 2, "height": 20}, {"grid-column-span": 2, "height": 20}, {"height": 20}],
+    "frames": [[0, 0, 204, 20], [0, 24, 204, 20], [208, 24, 100, 20]]
+  },
+  {
+    "name": "row span works on a count-only grid",
+    "kind": "grid",
+    "props": {"width": 204, "gap": 4, "columns": 2},
+    "items": [{"grid-row-span": 2}, {"height": 20}, {"height": 20}],
+    "frames": [[0, 0, 100, 44], [104, 0, 100, 20], [104, 24, 100, 20]]
+  },
+  {
+    "name": "grow distributes surplus beyond authored widths",
+    "kind": "row",
+    "props": {"width": 200, "flex-layout": true},
+    "items": [{"width": 30, "height": 20, "grow": 2}, {"width": 50, "height": 20, "grow": 1}],
+    "frames": [[0, 0, 110, 20], [110, 0, 90, 20]]
+  },
+  {
+    "name": "intrinsic height cannot select a positive height rule",
+    "kind": "column",
+    "props": {"width": 240, "gap": 8, "main": "start", "cross": "start", "container-query": "0:80:row"},
+    "items": [{"width": 40, "height": 20}, {"width": 60, "height": 20}],
+    "frames": [[0, 0, 40, 20], [0, 28, 60, 20]]
+  },
+  {
+    "name": "zero basis overrides authored width on a wrapped line",
+    "kind": "row",
+    "props": {"width": 200, "gap": 10, "flex-wrap": "wrap"},
+    "items": [{"flex-basis": 120, "height": 20}, {"flex-basis": 120, "height": 20}, {"width": 50, "flex-basis": 0, "grow": 1, "height": 20}],
+    "frames": [[0, 0, 120, 20], [0, 30, 120, 20], [130, 30, 70, 20]]
+  },
+  {
+    "name": "unmatched query preserves a grid without an authored count",
+    "kind": "grid",
+    "props": {"width": 204, "gap": 4, "container-query": "400:0:3"},
+    "items": [{"height": 20}, {"height": 20}],
+    "frames": [[0, 0, 100, 20], [104, 0, 100, 20]]
+  },
+  {
+    "name": "capped adaptive grid at content width 239",
+    "kind": "grid",
+    "props": {"width": 255, "padding": 8, "gap": 6, "grid-template-columns": "adaptive(240)", "container-query": "732:0:3"},
+    "items": [{"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}],
+    "frames": [[8, 8, 239, 20], [8, 34, 239, 20], [8, 60, 239, 20], [8, 86, 239, 20], [8, 112, 239, 20]]
+  },
+  {
+    "name": "capped adaptive grid at content width 485",
+    "kind": "grid",
+    "props": {"width": 501, "padding": 8, "gap": 6, "grid-template-columns": "adaptive(240)", "container-query": "732:0:3"},
+    "items": [{"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}],
+    "frames": [[8, 8, 485, 20], [8, 34, 485, 20], [8, 60, 485, 20], [8, 86, 485, 20], [8, 112, 485, 20]]
+  },
+  {
+    "name": "capped adaptive grid at content width 486",
+    "kind": "grid",
+    "props": {"width": 502, "padding": 8, "gap": 6, "grid-template-columns": "adaptive(240)", "container-query": "732:0:3"},
+    "items": [{"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}],
+    "frames": [[8, 8, 240, 20], [254, 8, 240, 20], [8, 34, 240, 20], [254, 34, 240, 20], [8, 60, 240, 20]]
+  },
+  {
+    "name": "capped adaptive grid at content width 730",
+    "kind": "grid",
+    "props": {"width": 746, "padding": 8, "gap": 6, "grid-template-columns": "adaptive(240)", "container-query": "732:0:3"},
+    "items": [{"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}],
+    "frames": [[8, 8, 362, 20], [376, 8, 362, 20], [8, 34, 362, 20], [376, 34, 362, 20], [8, 60, 362, 20]]
+  },
+  {
+    "name": "capped adaptive grid at content width 732",
+    "kind": "grid",
+    "props": {"width": 748, "padding": 8, "gap": 6, "grid-template-columns": "adaptive(240)", "container-query": "732:0:3"},
+    "items": [{"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}],
+    "frames": [[8, 8, 240, 20], [254, 8, 240, 20], [500, 8, 240, 20], [8, 34, 240, 20], [254, 34, 240, 20]]
+  },
+  {
+    "name": "capped adaptive grid at content width 978",
+    "kind": "grid",
+    "props": {"width": 994, "padding": 8, "gap": 6, "grid-template-columns": "adaptive(240)", "container-query": "732:0:3"},
+    "items": [{"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}],
+    "frames": [[8, 8, 322, 20], [336, 8, 322, 20], [664, 8, 322, 20], [8, 34, 322, 20], [336, 34, 322, 20]]
+  },
+  {
+    "name": "capped adaptive grid at content width 1500",
+    "kind": "grid",
+    "props": {"width": 1516, "padding": 8, "gap": 6, "grid-template-columns": "adaptive(240)", "container-query": "732:0:3"},
+    "items": [{"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}, {"height": 20}],
+    "frames": [[8, 8, 496, 20], [510, 8, 496, 20], [1012, 8, 496, 20], [8, 34, 496, 20], [510, 34, 496, 20]]
+  }
+]

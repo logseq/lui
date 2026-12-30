@@ -340,6 +340,13 @@ type property =
   | ScrollEndPin
   | FrameEnabled
   | RefreshCompletion
+  | GridTemplateColumns
+  | GridTemplateRows
+  | GridRowSpan
+  | FlexBasis
+  | FlexLayout
+  | ContainerQuery
+  | EnvironmentEnabled
 
 module Property_map : Map.S with type key = property
 
@@ -403,6 +410,7 @@ type event =
   | TextEdit of int * int * int * string
   | FrameChanged of int * float * float * float * float
   | ScrollPhase of int * string
+  | EnvironmentChanged of int * float * bool
 
 type patch_op =
   | CreateNode of int * node_kind

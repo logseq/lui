@@ -410,7 +410,7 @@ let simulator_option document value label =
   W.Element.setTextContent option label;
   option
 
-let mount_simulator_toolbar renderer refresh_layout =
+let mount_simulator_toolbar renderer refresh_layout search =
   let document = renderer.web_document in
   let html_document = W.Document.unsafeAsHtmlDocument document in
   let toolbar = W.Document.createElement "div" document in
@@ -467,6 +467,12 @@ let mount_simulator_toolbar renderer refresh_layout =
   append label select;
   append device_label device_label_text;
   append device_label device_select;
+  let playground = W.Document.createElement "a" document in
+  W.Element.setAttribute "href" "?playground" playground;
+  W.Element.setClassName playground "playground-link";
+  W.Element.setTextContent playground "Open playground";
+  append toolbar playground;
+  append toolbar search;
   append toolbar label;
   append toolbar device_label;
   append toolbar rotate;
@@ -514,6 +520,11 @@ let mount_gallery_shell renderer root host =
   let content = W.Document.createElement "div" document in
   let sections = Array.of_list (Lui_web.root_sections renderer root) in
   let selected_index = ref 0 in
+  let search = W.Document.createElement "input" document in
+  W.Element.setAttribute "type" "search" search;
+  W.Element.setAttribute "placeholder" "Search components" search;
+  W.Element.setAttribute "aria-label" "Search components" search;
+  W.Element.setClassName search "gallery-search";
   let buttons =
     Array.map
       (fun section ->
@@ -541,6 +552,14 @@ let mount_gallery_shell renderer root host =
       (if detail then sections.(!selected_index).root_section_title
        else "Components")
   in
+  W.Element.addEventListener "input" (fun _ ->
+    let query = String.lowercase_ascii (String.trim (element_value search)) in
+    Array.iteri (fun i button ->
+      let title = String.lowercase_ascii sections.(i).root_section_title in
+      set_hidden button (not (Js.String.includes ~search:query title))) buttons;
+    if W.Element.getAttribute "data-lui-form-factor" host = Some "phone" then (
+      W.Element.setAttribute "data-lui-navigation" "list" shell;
+      refresh_layout ())) search;
   W.Element.setClassName shell "lui-gallery-shell";
   W.Element.setAttribute "data-lui-navigation" "list" shell;
   W.Element.setClassName navigation_bar "lui-gallery-navigation-bar";
@@ -580,7 +599,7 @@ let mount_gallery_shell renderer root host =
   if Array.length sections > 0 then
     select_section renderer content buttons sections 0;
   refresh_layout ();
-  refresh_layout
+  refresh_layout, search
 
 (* Entry *)
 
@@ -626,7 +645,7 @@ let main host =
   ignore (Lui_app.flush app);
   Lui_web.drive_clock app;
   Lui_web_agent.install (Lui_agent.app_target ~host:"web" app);
-  let refresh_gallery_layout =
+  let refresh_gallery_layout, search =
     if desktop then W.Element.setAttribute "data-lui-form-factor" "desktop" host;
     mount_gallery_shell renderer (Lui_app.root_node app) host
   in
@@ -639,6 +658,76 @@ let main host =
       (fun _event -> ignore (Lui_web_desktop.check_for_updates ())) updates;
     (match W.Element.querySelector ".lui-gallery-sidebar" host with
      | None -> ()
-     | Some sidebar -> append sidebar updates))
-  else mount_simulator_toolbar renderer refresh_gallery_layout;
+     | Some sidebar -> append sidebar search; append sidebar updates))
+  else mount_simulator_toolbar renderer refresh_gallery_layout search;
   true
+
+(* Browser controls are outside the rendered tree. The example itself uses
+   the same reducer and frame events as any embedded LUI application. *)
+module Playground = struct
+  open View.Playground
+
+  type settings
+  external initialize : W.Element.t -> string array -> unit = "initialize" [@@mel.send]
+  external settings : W.Element.t -> settings = "settings" [@@mel.get]
+  external theme : settings -> string = "theme" [@@mel.get]
+  external story : settings -> string = "story" [@@mel.get]
+  external columns : settings -> int = "columns" [@@mel.get]
+  external minimum : settings -> int = "minimum" [@@mel.get]
+  external gap : settings -> int = "gap" [@@mel.get]
+  external variant : settings -> string = "variant" [@@mel.get]
+  external disabled : settings -> bool = "disabled" [@@mel.get]
+  external fraction : settings -> float = "fraction" [@@mel.get]
+  external report : W.Element.t -> string -> float -> unit = "report" [@@mel.send]
+
+  let read element =
+    let s = settings element in
+    let example =
+      match story s with
+      | "grid/fixed" -> Fixed (columns s, gap s)
+      | "grid/adaptive" -> Adaptive (minimum s, gap s)
+      | "button" ->
+          Button (match variant s with
+            | "default" -> `default | "ghost" -> `ghost
+            | "primary" -> `primary | "outline" -> `outline
+            | "secondary" -> `secondary | "destructive" -> `destructive
+            | _ -> invalid_arg "unknown button variant")
+      | "split" -> Split
+      | "fit" -> Fit
+      | "day" -> Day
+      | "rail" -> Rail
+      | _ -> invalid_arg "unknown example"
+    in
+    {example; disabled = disabled s; fraction = fraction s; dark = theme s = "dark"}
+
+  let mount element host =
+    let open Lui_wire_schema in
+    let button = Option.get (view_contract Lui_protocol.Button) in
+    let variants = List.find_map (function
+      | VariantValue, ViewEnum names, _ -> Some (Array.of_list names)
+      | _ -> None) button.view_properties in
+    initialize element (Option.get variants);
+    let update model = function
+      | `Configure next -> next
+      | `Resize fraction -> {model with fraction}
+      | `Press -> model
+    in
+    let renderer = Lui_web.create host in
+    let app = Lui_app.create (Lui_web.backend renderer) (read element) update view in
+    ignore (Lui_web.set_event_handler renderer (fun event ->
+      ignore (Lui_app.dispatch_event app event);
+      let flushed = Lui_app.flush app in
+      let next = Lui_app.model app in
+      (match event, next.example with
+       | ValueChanged (_, value), Split -> report element "resize" value
+       | Press _, Button _ when not next.disabled -> report element "press" 0.
+       | _ -> ());
+      flushed));
+    W.Element.addEventListener "lui-settings" (fun _ ->
+      ignore (Lui_app.send app (`Configure (read element)));
+      ignore (Lui_app.flush app)) element;
+    ignore (Lui_app.start app);
+    ignore (Lui_app.flush app);
+    Lui_web.mount renderer (Lui_app.root_node app) host;
+    Lui_web.drive_clock app
+end

@@ -4,6 +4,8 @@
 open Lui_protocol
 
 module Tokens = Lui_tokens
+module Layout = Lui_layout_spec
+module Responsive = Lui_responsive
 
 type text_role = [ `display | `title | `headline | `subheadline | `body | `caption | `footnote | `code ]
 
@@ -1200,9 +1202,20 @@ let apply_universal ?shrink ?key ?gap ?main ?cross ?grow ?columns ?padding ?padd
    | None -> ());
   optional_string_property context node Transition transition
 
-let row ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?orientation ?orientation_signal ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?pointer_capture ?on_pointer_down ?on_pointer_move ?on_pointer_up ?on_pointer_cancel ?on_navigation_key ?opacity ?opacity_signal ?display ?flex_wrap ?transition (children : t list) : _ el =
+let layout_property context node property encode value source =
+  Option.iter (fun v -> Lui_ui.string_property context node property (encode v)) value;
+  Option.iter (fun signal ->
+    Lui_ui.string_property_signal context node property (owned_map context encode signal)) source
+
+let row ?flex_basis ?flex_basis_signal ?flex_layout ?flex_layout_signal ?container_query ?container_query_signal ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?orientation ?orientation_signal ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?pointer_capture ?on_pointer_down ?on_pointer_move ?on_pointer_up ?on_pointer_cancel ?on_navigation_key ?opacity ?opacity_signal ?display ?flex_wrap ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.row context in
+  Option.iter (Lui_ui.int_property context node FlexBasis) flex_basis;
+  Option.iter (Lui_ui.int_property_signal context node FlexBasis) flex_basis_signal;
+  Option.iter (Lui_ui.bool_property context node FlexLayout) flex_layout;
+  Option.iter (Lui_ui.bool_property_signal context node FlexLayout) flex_layout_signal;
+  layout_property context node ContainerQuery Layout.encode_query
+    container_query container_query_signal;
   Option.iter (fun tag -> Lui_ui.string_property context node As (row_tag_value tag)) as_;
   apply_universal ?shrink ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
   Option.iter (Lui_ui.float_property context node Opacity) opacity;
@@ -1222,11 +1235,19 @@ let row ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?orientation ?orientation_sign
   mount_children context node children;
   node
 
-let column ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?grow_signal ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?min_width_signal ?max_width ?max_width_signal ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?on_press_detail ?on_pointer_down ?on_pointer_up ?opacity ?opacity_signal ?display ?display_signal ?flex_wrap ?transition (children : t list) : _ el =
+let column ?flex_basis ?flex_basis_signal ?flex_layout ?flex_layout_signal ?container_query ?container_query_signal ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?grow_signal ?padding ?padding_horizontal ?padding_horizontal_signal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?width_signal ?height ?min_width ?min_width_signal ?max_width ?max_width_signal ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?on_press_detail ?on_pointer_down ?on_pointer_up ?opacity ?opacity_signal ?display ?display_signal ?flex_wrap ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.column context in
+  Option.iter (Lui_ui.int_property context node FlexBasis) flex_basis;
+  Option.iter (Lui_ui.int_property_signal context node FlexBasis) flex_basis_signal;
+  Option.iter (Lui_ui.bool_property context node FlexLayout) flex_layout;
+  Option.iter (Lui_ui.bool_property_signal context node FlexLayout) flex_layout_signal;
+  layout_property context node ContainerQuery Layout.encode_query
+    container_query container_query_signal;
   Option.iter (fun tag -> Lui_ui.string_property context node As (list_container_tag_value tag)) as_;
   apply_universal ?shrink ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
+  Option.iter (Lui_ui.int_property_signal context node PaddingHorizontal) padding_horizontal_signal;
+  Option.iter (Lui_ui.int_property_signal context node WidthValue) width_signal;
   Option.iter (Lui_ui.float_property_signal context node GrowValue) grow_signal;
   Option.iter (Lui_ui.int_property_signal context node MinWidth) min_width_signal;
   Option.iter (Lui_ui.int_property_signal context node MaxWidth) max_width_signal;
@@ -1241,15 +1262,42 @@ let column ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?grow_signal ?padding ?padd
   mount_children context node children;
   node
 
-let grid ?key ?gap ?main ?cross ?grow ?columns ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?opacity ?opacity_signal ?transition (children : t list) : t =
+let width_container build =
+  scoped (fun context ->
+      let width = Signal.state context.ui_scheduler 0 in
+      let source = Signal.own_signal context.ui_scope (Signal.value width) in
+      column ~min_width:0 ~cross:`stretch
+        ~on_frame:(fun frame -> Signal.set width (int_of_float frame.width))
+        [build source])
+
+let grid ?grid_template_columns ?grid_template_columns_signal ?grid_template_rows ?grid_template_rows_signal ?container_query ?container_query_signal ?key ?gap ?main ?cross ?grow ?columns ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?opacity ?opacity_signal ?transition (children : t list) : t =
  fun context parent ->
   let node = Lui_ui.grid context in
+  layout_property context node GridTemplateColumns Layout.encode_columns
+    grid_template_columns grid_template_columns_signal;
+  layout_property context node GridTemplateRows Layout.encode_tracks
+    grid_template_rows grid_template_rows_signal;
+  layout_property context node ContainerQuery Layout.encode_query
+    container_query container_query_signal;
   apply_universal ?key ?gap ?main ?cross ?grow ?columns ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
   Option.iter (Lui_ui.float_property context node Opacity) opacity;
   Option.iter (Lui_ui.float_property_signal context node Opacity) opacity_signal;
   attach context parent node;
   mount_children context node children;
   node
+
+let adaptive_grid ?key ?(gap = 0) ?(padding = 0) ?max_columns ~min_column_width children : t =
+  let limit = 1_000_000 in
+  if min_column_width <= 0 || min_column_width > limit ||
+     gap < 0 || gap > limit || padding < 0 ||
+     Option.fold ~none:false ~some:(fun cap ->
+       cap <= 0 || cap > 1024 || cap > (limit + gap) / (min_column_width + gap)) max_columns
+  then invalid_arg "adaptive_grid: invalid track bounds or spacing";
+  let container_query = Option.map (fun cap ->
+    let threshold = cap * min_column_width + (cap - 1) * gap in
+    [Layout.at ~width:threshold (Layout.Columns cap)]) max_columns in
+  grid ?key ~gap ~padding ~min_width:0 ~grid_template_columns:(Layout.Adaptive min_column_width)
+    ?container_query children
 
 let stack ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?opacity ?opacity_signal ?transition (children : t list) : t =
  fun context parent ->
@@ -1294,6 +1342,28 @@ let view_that_fits ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?ma
   Option.iter (Lui_ui.string_property context node OrientationValue) (Option.map orientation_value orientation);
   attach context parent node;
   mount_children context node children;
+  node
+
+let container ?(name = "") (child : 'kind el) : 'kind el =
+ fun context parent ->
+  let node = child context parent in
+  let measure = Lui_responsive_runtime.container
+    context.ui_application.runtime_responsive context.ui_scope node name in
+  register_frame context node (fun frame -> measure ~width:frame.width ~height:frame.height);
+  node
+
+let responsive rules (child : 'kind el) : 'kind el =
+ fun context parent ->
+  let node = child context parent in
+  Lui_responsive_runtime.target context.ui_application.runtime_responsive
+    context.ui_scope node (Lui_ui.node_kind context node) rules;
+  node
+
+let grid_span ?columns ?rows (child : t) : t =
+ fun context parent ->
+  let node = child context parent in
+  optional_int_property context node GridColumnSpan columns;
+  optional_int_property context node GridRowSpan rows;
   node
 
 (* Sets an [alignment] hint on [child]'s node; honored when [child] is an
@@ -1352,9 +1422,11 @@ let bubble ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?ma
   mount_children context node children;
   node
 
-let box ?key ?gap ?main ?cross ?grow ?shrink ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?pointer_capture ?on_pointer_down ?on_pointer_move ?on_pointer_up ?on_pointer_cancel ?on_navigation_key ?opacity ?opacity_signal ?display ?flex_wrap ?inert ?inert_signal ?transition (children : t list) : _ el =
+let box ?flex_basis ?flex_basis_signal ?key ?gap ?main ?cross ?grow ?shrink ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?pointer_capture ?on_pointer_down ?on_pointer_move ?on_pointer_up ?on_pointer_cancel ?on_navigation_key ?opacity ?opacity_signal ?display ?flex_wrap ?inert ?inert_signal ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.box context in
+  Option.iter (Lui_ui.int_property context node FlexBasis) flex_basis;
+  Option.iter (Lui_ui.int_property_signal context node FlexBasis) flex_basis_signal;
   apply_universal ?shrink ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
   Option.iter (Lui_ui.float_property context node Opacity) opacity;
   Option.iter (Lui_ui.float_property_signal context node Opacity) opacity_signal;
@@ -3144,7 +3216,7 @@ let timeline_item ?key ?accessibility_identifier ?accessibility_identifier_signa
   
   node
 
-let themed ?tokens ?tokens_signal ?mode ?mode_signal (element : t) : t =
+let themed ?tokens ?tokens_signal ?mode ?mode_signal (element : 'kind el) : 'kind el =
  fun context parent ->
   let node = element context parent in
   Option.iter (Lui_ui.theme context node) tokens;
@@ -3182,7 +3254,7 @@ let dropdown_menu_separator = separator
 let dropdown_menu_divider = divider
 let list_section_item = list_item
 let tree_row = row
-let tree_column = column
+let tree_column = column ?padding_horizontal_signal:None ?width_signal:None
 let tree_panel = panel
 let tree_card = card
 let tree_box = box

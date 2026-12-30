@@ -303,10 +303,66 @@ internal object LuiKindRules {
         }
     }
 
+    private fun wireIntIn(value: LuiWireValue, range: IntRange): Boolean {
+        val raw = (value as? LuiWireValue.IntValue)?.value ?: return false
+        return raw >= range.first.toLong() && raw <= range.last.toLong()
+    }
+
+    private fun gridSpanKind(kind: LuiNodeKind): Boolean =
+        kind != LuiNodeKind.root && !isModalSurface(kind) && kind != LuiNodeKind.tooltip
+
+    /** Direct validation for the ADR wire properties. The generated matrix
+     * controls admission discovery, but these grammars remain enforced here so
+     * restrictive-kind checks cannot bypass value validation. */
+    private fun responsiveLayoutSupported(
+        kind: LuiNodeKind,
+        property: String,
+        value: LuiWireValue,
+    ): Boolean? = when (property) {
+        "grid-template-columns" ->
+            kind == LuiNodeKind.grid &&
+                value.stringValue?.let { LuiLayoutWire.parseColumns(it) != null } == true
+        "grid-template-rows" ->
+            kind == LuiNodeKind.grid &&
+                value.stringValue?.let { LuiLayoutWire.parseTracks(it) != null } == true
+        "grid-column-span" ->
+            gridSpanKind(kind) && wireIntIn(value, 1..Int.MAX_VALUE)
+        "grid-row-span" ->
+            gridSpanKind(kind) && wireIntIn(value, 1..1024)
+        "flex-basis" ->
+            (kind == LuiNodeKind.row || kind == LuiNodeKind.column || kind == LuiNodeKind.box) &&
+                wireIntIn(value, 0..Int.MAX_VALUE)
+        "flex-layout" ->
+            (kind == LuiNodeKind.row || kind == LuiNodeKind.column) && value is LuiWireValue.Bool
+        "shrink" -> {
+            val shrink = value.numberValue
+            (kind == LuiNodeKind.row || kind == LuiNodeKind.column || kind == LuiNodeKind.box) &&
+                shrink != null && shrink.isFinite() && shrink >= 0.0
+        }
+        "container-query" -> {
+            if (kind != LuiNodeKind.row && kind != LuiNodeKind.column && kind != LuiNodeKind.grid) {
+                false
+            } else {
+                val rules = value.stringValue?.let(LuiLayoutWire::parseQuery)
+                rules != null && rules.all { rule ->
+                    when (rule.target) {
+                        is LuiLayoutQueryTarget.Columns -> kind == LuiNodeKind.grid
+                        LuiLayoutQueryTarget.Row, LuiLayoutQueryTarget.Column ->
+                            kind == LuiNodeKind.row || kind == LuiNodeKind.column
+                    }
+                }
+            }
+        }
+        else -> null
+    }
+
     /** Ported from the Flutter backend's `_supports`: whether a `set-prop`
      * op is admissible for the node's kind. */
     fun supports(kind: LuiNodeKind, property: String, value: LuiWireValue): Boolean {
         if (property in LuiSchemaMatrix.webOnly) return true
+        if (property == "environment-enabled") return value.boolValue != null
+        if (property == "width" && value.stringValue == "100%") return kind != LuiNodeKind.root && kind != LuiNodeKind.tooltip
+        responsiveLayoutSupported(kind, property, value)?.let { return it }
         when (property) {
             "virtual-total-count", "virtual-generation", "virtual-indices", "virtual-scroll-index" ->
                 return kind == LuiNodeKind.virtualList && schemaValueSupported(property, value)

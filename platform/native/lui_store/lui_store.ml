@@ -41,9 +41,9 @@ let mask_has m f = m land f <> 0
    sync with style_of/adjust/text_of/ordered_child_ids/refine_popups. *)
 let layout_prop_names =
   [ "border-width"; "alignment"; "anchor"; "anchor-target"; "anchor-rect"; "accessibility-identifier"; "anchor-alignment"; "anchor-offset"; "anchor-alignment-offset"; "collision-padding"; "x"; "y";
-    "columns"; "container-relative-frame"; "container-relative-frame-inset";
-    "cross"; "main"; "description"; "edge"; "flex-wrap"; "gap"; "row-gap";
-    "column-gap"; "grow";
+    "columns"; "container-query"; "container-relative-frame"; "container-relative-frame-inset";
+    "cross"; "main"; "description"; "edge"; "flex-basis"; "flex-layout"; "flex-wrap"; "gap"; "row-gap";
+    "column-gap"; "grid-column-span"; "grid-template-columns"; "grid-template-rows"; "grid-row-span"; "grow";
     "width"; "height"; "min-width"; "min-height"; "max-width";
     "max-height"; "width-viewport"; "height-viewport";
     "min-width-viewport"; "min-height-viewport"; "max-width-viewport";
@@ -64,7 +64,7 @@ let layout_props =
 (* Props whose change ripples into produced children. [display] is the
    only prop that rewrites the produced set itself (none/contents lift);
    the three rest restyle or reorder the children a parent produced. *)
-let child_prop_names = [ "columns"; "value"; "first-pane-width"; "edge" ]
+let child_prop_names = [ "columns"; "grid-column-span"; "grid-row-span"; "grid-template-columns"; "grid-template-rows"; "container-query"; "value"; "first-pane-width"; "edge" ]
 let child_props =
   let t = Hashtbl.create 8 in
   List.iter (fun n -> Hashtbl.replace t n ()) child_prop_names;

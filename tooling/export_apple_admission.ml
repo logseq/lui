@@ -7,7 +7,8 @@ let () =
   let channel = open_in Sys.argv.(1) in
   let syntax = Parse.implementation (Lexing.from_channel channel) in
   close_in channel;
-  let literals = ref ["sample"; "app:sample"; ""; "0 0 1 1"; "opacity 1s"] in
+  let literals = ref ["sample"; "app:sample"; ""; "0 0 1 1"; "opacity 1s";
+    "adaptive(120)"; "auto 1fr 0px"; "480:0:row,800:200:column"; "640:0:2"] in
   let iterator = { Ast_iterator.default_iterator with
     expr = (fun self e ->
       (match e.pexp_desc with
@@ -66,6 +67,7 @@ let () =
     "SelectionChanged", SelectionChanged (0, 0, 0);
     "TextEdit", TextEdit (0, 0, 0, "");
     "FrameChanged", FrameChanged (0, 0., 0., 0., 0.);
+    "EnvironmentChanged", EnvironmentChanged (0, 0., false);
     "ScrollPhase", ScrollPhase (0, "idle");
   ] in
   let admitted_kinds event =
@@ -88,6 +90,6 @@ let () =
     "values", `List (List.map json_value values);
     "properties", `Assoc (List.map (fun p -> name p, verdict (property_value_supported p)) properties);
     "kindValues", `Assoc (List.map (fun kind -> kind_name kind,
-      `Assoc (List.map (fun p -> name p, verdict (property_value_supported_for_kind kind p)) [RoleValue; SizeValue; As])) kinds)
+      `Assoc (List.map (fun p -> name p, verdict (property_value_supported_for_kind kind p)) [RoleValue; SizeValue; As; ContainerQuery])) kinds)
   ]);
   print_newline ()

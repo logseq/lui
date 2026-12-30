@@ -16,6 +16,7 @@ public enum LUIEvent: Equatable, Sendable {
     case dismiss(node: Int)
     case doublePress(node: Int)
     case appear(node: Int)
+    case environmentChanged(node: Int, width: Double, dark: Bool)
     case frameChanged(node: Int, x: Double, y: Double, width: Double, height: Double)
     case scrollCompleted(node: Int, token: Int, outcome: String)
     case visibleRange(node: Int, first: Int, last: Int)
@@ -155,7 +156,7 @@ enum LUIWireValue: Decodable, Equatable {
     func matches(_ property: LUIProperty, on kind: LUINodeKind) -> Bool {
         switch property {
         case .layer: return intValue != nil
-        case .focusWithinEnabled, .pointerDownEnabled, .clampToOverlay, .frameEnabled:
+        case .focusWithinEnabled, .pointerDownEnabled, .clampToOverlay, .frameEnabled, .environmentEnabled:
             return boolValue != nil
         case .virtualTotalCount:
             return intValue.map { $0 >= 0 } ?? false
@@ -209,7 +210,7 @@ enum LUIWireValue: Decodable, Equatable {
             guard let value = intValue else { return false }
             return value >= 0
         case .width, .height:
-            return intValue.map { $0 >= 0 } ?? (stringValue == "auto")
+            return intValue.map { $0 >= 0 } ?? (stringValue == "auto" || (property == .width && stringValue == "100%"))
         case .resizeEasing, .positionEasing:
             guard let value = stringValue else { return false }
             return ["linear", "standard", "emphasized", "spring"].contains(value)
@@ -303,6 +304,13 @@ enum LUIWireValue: Decodable, Equatable {
             return value == "treeitem" || value == "navigation" ||
                 value == "navigation-heading" ||
                 (kind == .popover && ["menu", "dialog"].contains(value))
+        case .flexLayout: return boolValue != nil
+        case .flexBasis: return intValue.map { $0 >= 0 } ?? false
+        case .gridRowSpan: return intValue.map { (1...1024).contains($0) } ?? false
+        case .gridTemplateColumns: return stringValue.flatMap(LUILayoutInputs.columns) != nil
+        case .gridTemplateRows: return stringValue.flatMap(LUILayoutInputs.tracks) != nil
+        case .containerQuery:
+            return stringValue.flatMap { LUILayoutInputs.rules($0, grid: kind == .grid) } != nil
         case .treeLevel, .gridColumnSpan, .lineClamp:
             guard let value = intValue else { return false }
             return value > 0

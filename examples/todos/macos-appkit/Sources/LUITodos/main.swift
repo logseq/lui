@@ -49,6 +49,8 @@ private final class NativeTodosRuntime {
     private let scrollCompletedFunction: ScrollCompletedFunction?
     private let startFunction: StartFunction
     private let stopFunction: StopFunction
+    private let environmentFunction: @convention(c) (Int64, Double, Int32) -> Int32
+    private let frameFunction: @convention(c) (Int64, Double, Double, Double, Double) -> Int32
     private let appearFunction: NodeFunction
     private let pressFunction: NodeFunction
     private let longPressFunction: NodeFunction
@@ -92,6 +94,8 @@ private final class NativeTodosRuntime {
         }
         startFunction = try Self.load("lui_ocaml_start", from: handle)
         stopFunction = try Self.load("lui_ocaml_stop", from: handle)
+        environmentFunction = try Self.load("lui_ocaml_environment_changed", from: handle)
+        frameFunction = try Self.load("lui_ocaml_frame_changed", from: handle)
         appearFunction = try Self.load("lui_ocaml_appear", from: handle)
         pressFunction = try Self.load("lui_ocaml_press", from: handle)
         longPressFunction = try Self.load("lui_ocaml_long_press", from: handle)
@@ -150,6 +154,12 @@ private final class NativeTodosRuntime {
         outcome.withCString { recovery.check(scrollCompletedFunction?(Int64(node), Int64(token), $0)) }
     }
 
+    func environment(node: Int, width: Double, dark: Bool) {
+        recovery.check(environmentFunction(Int64(node), width, dark ? 1 : 0))
+    }
+    func frame(node: Int, x: Double, y: Double, width: Double, height: Double) {
+        recovery.check(frameFunction(Int64(node), x, y, width, height))
+    }
     func appear(node: Int) { recovery.check(appearFunction(Int64(node))) }
 
     func press(node: Int) {
@@ -298,6 +308,12 @@ private final class TodosHost: NSObject, NSApplicationDelegate, NSWindowDelegate
             backend.onEvent = { [weak self] event in
                 defer { self?.runtime?.clock.reschedule() }
                 switch event {
+                case let .environmentChanged(node, width, dark):
+                    self?.runtime?.environment(node: node, width: width, dark: dark)
+                case let .frameChanged(node, x, y, width, height):
+                    self?.runtime?.frame(node: node, x: x, y: y, width: width, height: height)
+                case .selectionChanged, .scrollEdges, .scrollPhase, .focusWithinChanged:
+                    break
                 case let .appear(node):
                     self?.runtime?.appear(node: node)
                 case let .press(node):

@@ -70,6 +70,133 @@ let table_measure scale _id text offered_w _offered_h =
     then min natural offered_w else natural in
   Some (width, 20. *. scale *. ceil (natural /. max 1. width))
 
+module Custom = Lui_custom_layout
+
+let custom_store labels =
+  let store = Lui_store.create () in
+  apply store [ CreateNode (1, Root); CreateNode (2, Column);
+                InsertChild (1, 2, 0); SetProp (2, PaddingValue, IntValue 10) ];
+  List.iteri (fun i text ->
+    let id = i + 3 in
+    apply store [CreateNode (id, Text); SetProp (id, TextValue, StringValue text);
+                 InsertChild (2, id, i)]) labels;
+  store
+
+let custom_row ~width:_ ~(sizes : Custom.size array) =
+  let height = Array.fold_left (fun h (s : Custom.size) -> max h s.height) 0. sizes in
+  let x = ref 0. in
+  let frames = Array.map (fun (s : Custom.size) ->
+    let f : Custom.frame = { x = !x; y = 0.; width = s.width; height } in
+    x := !x +. s.width;
+    f) sizes in
+  { Custom.height; frames }
+
+let test_custom_cards () =
+  List.iter (fun scale ->
+    let store = custom_store ["20"; "120"] in
+    let layout = Lui_layout.create () in
+    let measure = table_measure scale in
+    let calls = ref 0 and ids = ref [||] and errors = ref [] in
+    let algorithm order =
+      ids := order;
+      { Custom.widths = (fun ~width ~ideal ->
+          incr calls;
+          Array.make (Array.length ideal) (width /. float_of_int (Array.length ideal)));
+        layout = custom_row }
+    in
+    let provider = function
+      | 2 -> Some { Lui_layout.sizing = (fun _ -> Custom.Constrained); algorithm }
+      | _ -> None
+    in
+    let sync w = Lui_layout.sync ~scale ~measure ~width:(scale *. w)
+        ~height:(300. *. scale) layout store in
+    let cell id x y w h = check_some_rect "custom child" (x *. scale)
+      (y *. scale) (w *. scale) (h *. scale) (Lui_layout.rect layout id) in
+    Lui_layout.set_custom_layout_provider layout
+      ~on_error:(fun _ e -> errors := e :: !errors) (Some provider);
+    sync 200.;
+    cell 3 10. 10. 90. 40.;
+    cell 4 100. 10. 90. 40.;
+    check (array int) "source order" [|3;4|] !ids;
+    let before = !calls in
+    sync 200.;
+    check int "memo hit" before !calls;
+    sync 100.;
+    cell 4 50. 10. 40. 60.;
+    apply store [SetProp (4, TextValue, StringValue "20")];
+    sync 100.;
+    cell 3 10. 10. 40. 20.;
+    apply store [MoveChild (2,4,0)];
+    sync 100.;
+    check (array int) "moved order" [|4;3|] !ids;
+    cell 3 50. 10. 40. 20.;
+    apply store [SetProp (4, DisplayValue, StringValue "none")];
+    sync 100.;
+    check (array int) "visible order" [|3|] !ids;
+    cell 3 10. 10. 80. 20.;
+    apply store [RemoveProp (4, DisplayValue)];
+    sync 100.;
+    cell 3 50. 10. 40. 20.;
+    check int "valid plans" 0 (List.length !errors);
+    apply store [SetProp (3, MinWidth, IntValue 60)];
+    sync 100.;
+    check bool "reject a frame below the child minimum" true
+      (List.exists (function Custom.Invalid_frame 1 -> true | _ -> false) !errors);
+    cell 3 10. 30. 80. 20.;
+    apply store [RemoveProp (3, MinWidth)];
+    Lui_layout.set_custom_layout_provider layout None;
+    sync 100.;
+    cell 3 10. 30. 80. 20.) [1.; 2.]
+
+let test_custom_table_and_tags () =
+  let store = custom_store ["100";"20";"30";"50"] in
+  let engine = Lui_layout.create () in
+  let measure = table_measure 1. in
+  let sync () = Lui_layout.sync ~measure ~width:140. ~height:300. engine store in
+  let cell id x y w h = check_some_rect "allocated cell" x y w h (Lui_layout.rect engine id) in
+  let errors = ref [] in
+  let bind widths layout =
+    let algorithm _ = { Custom.widths; layout } in
+    let spec = { Lui_layout.sizing = (fun _ -> Custom.Intrinsic); algorithm } in
+    Lui_layout.set_custom_layout_provider engine
+      ~on_error:(fun id e -> errors := (id,e) :: !errors)
+      (Some (fun id -> if id = 2 then Some spec else None));
+    sync ()
+  in
+  let rows ~width ~(sizes : Custom.size array) =
+    let x = ref 0. and y = ref 0. and line = ref 0. in
+    let frames = Array.map (fun (s : Custom.size) ->
+      if !x +. s.width > width then (x := 0.; y := !y +. !line; line := 0.);
+      let r : Custom.frame = {x = !x; y = !y; width=s.width; height=s.height} in
+      x := !x +. s.width; line := max !line s.height;
+      r) sizes in
+    { Custom.frames; height = !y +. !line }
+  in
+  bind (fun ~width:_ ~ideal -> Array.map Option.get ideal) rows;
+  cell 3 10. 10. 100. 20.;
+  cell 4 110. 10. 20. 20.;
+  cell 5 10. 30. 30. 20.;
+  cell 6 40. 30. 50. 20.;
+  bind (fun ~width ~ideal ->
+    let last = max (Option.get ideal.(1)) (Option.get ideal.(3)) in
+    [|width -. last; last; width -. last; last|]) rows;
+  cell 3 10. 10. 70. 40.;
+  cell 4 80. 10. 50. 20.;
+  cell 5 10. 50. 70. 20.;
+  cell 6 80. 50. 50. 20.;
+  check int "no rejected plans" 0 (List.length !errors);
+  bind (fun ~width:_ ~ideal -> Array.map Option.get ideal)
+    (fun ~width ~sizes ->
+       let p = rows ~width ~sizes in
+       p.frames.(3) <- {p.frames.(3) with x = Float.nan};
+       p);
+  check bool "invalid final item reported" true
+    (List.exists (function (2, Custom.Invalid_frame 3) -> true | _ -> false) !errors);
+  cell 3 10. 10. 120. 20.;
+  cell 6 10. 70. 120. 20.;
+  bind (fun ~width:_ ~ideal:_ -> failwith "plugin unavailable") rows;
+  cell 4 10. 30. 120. 20.
+
 let check_table_columns layout scale first second =
   let rect id = Option.get (Lui_layout.rect layout id) in
   let a = rect 21 and b = rect 22 and c = rect 31 and d = rect 32 in
@@ -2004,6 +2131,42 @@ let test_disappearing_text_flow_falls_back () =
   run false;
   run true
 
+let test_custom_text_retry () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  let text_flow id width =
+    if id = 2 && (Float.is_nan width || width >= 150.) then
+      Some { Lui_paint.flow_width = 30.; flow_height = 10.; flow_rects = [] }
+    else None in
+  apply store
+    [ CreateNode (1,Column); CreateNode (2,Column); CreateNode (3,Text);
+      InsertChild (1,2,0); InsertChild (2,3,0);
+      SetProp (3,HeightValue,IntValue 10) ];
+  Lui_layout.set_custom_layout_provider layout
+    ~on_error:(fun _ _ -> fail "a declined text measurement must retry")
+    (Some (function
+      | 1 -> Some { Lui_layout.sizing = (fun _ -> Custom.Constrained);
+          algorithm = (fun _ -> { Custom.widths = (fun ~width ~ideal:_ -> [|width *. 0.4|]);
+            layout = custom_row }) }
+      | _ -> None));
+  Lui_layout.sync ~text_flow ~width:200. ~height:100. layout store;
+  check_some_rect "retry in custom column" 0. 0. 80. 10. (Lui_layout.rect layout 3);
+  Lui_layout.sync ~text_flow ~width:500. ~height:100. layout store;
+  check (option reject) "wide allocation accepts shaping" None (Lui_layout.rect layout 3);
+  Lui_layout.compute layout ~width:250. ~height:100.;
+  check_some_rect "frame-only resize retries shaping" 0. 0. 100. 10. (Lui_layout.rect layout 3);
+  let rows = vlist_store ~n:100 () and engine = Lui_layout.create () in
+  apply rows [ CreateNode (200,Column); CreateNode (201,Text);
+               InsertChild (16,200,0); InsertChild (200,201,0);
+               SetProp (201,HeightValue,IntValue 10) ];
+  let shape id w = if id = 200 then text_flow 2 w else None in
+  let sync y = Lui_layout.sync ~text_flow:shape ~width:400. ~height:800.
+      ~vport:(vport y 200.) engine rows in
+  sync 0.;
+  sync 100.;
+  Lui_layout.compute engine ~width:100. ~height:800.;
+  check (option (pair (float eps) (float eps))) "retain latest scrolled window"
+    (Some (100., 200.)) (Lui_layout.virtual_view engine 2)
+
 let test_width_dependent_text_flow () =
   let store = Lui_store.create () and layout = Lui_layout.create () in
   let text_flow id width =
@@ -3205,10 +3368,118 @@ let test_view_that_fits () =
         (Option.get (Lui_layout.rect layout 6)).w)
     [120., 4, 5, 20.; 80., 5, 4, 30.; 120., 4, 5, 20.]
 
+let test_advanced_grid_wire_rows_spans_and_removal () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  apply store
+    [ CreateNode (1, Root); CreateNode (2, Grid);
+      CreateNode (3, Box); CreateNode (4, Box); CreateNode (5, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 4, 1);
+      InsertChild (2, 5, 2);
+      SetProp (2, GridColumns, IntValue 2);
+      SetProp (2, Gap, IntValue 10);
+      SetProp (2, GridTemplateColumns, StringValue "1fr 1fr");
+      SetProp (2, GridTemplateRows, StringValue "20px auto");
+      SetProp (3, GridRowSpan, IntValue 2);
+      SetProp (4, HeightValue, IntValue 10);
+      SetProp (5, HeightValue, IntValue 10) ];
+  Lui_layout.sync ~width:210. ~height:100. layout store;
+  check_some_rect "row span covers implicit row" 0. 0. 100. 40. (Lui_layout.rect layout 3);
+  check_some_rect "sparse first row cell" 110. 0. 100. 10. (Lui_layout.rect layout 4);
+  check_some_rect "occupied cell skipped" 110. 30. 100. 10. (Lui_layout.rect layout 5);
+  apply store [ RemoveProp (2, GridTemplateColumns); RemoveProp (2, GridTemplateRows) ];
+  Lui_layout.sync ~width:210. ~height:100. layout store;
+  check_some_rect "count grid still spans" 110. 20. 100. 10. (Lui_layout.rect layout 5);
+  apply store [RemoveProp (3, GridRowSpan)];
+  Lui_layout.sync ~width:210. ~height:100. layout store;
+  check_some_rect "removal restores legacy columns" 0. 20. 100. 10. (Lui_layout.rect layout 5)
+
+let test_ancestor_overrides () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  let backend = { backend_profile = generic_profile ();
+    apply_batch = (fun batch -> Lui_store.apply_batch store batch; true) } in
+  let view _ _ _ =
+    let open Lui_elements in
+    custom (fun context _ ->
+      let root = Lui_ui.create context Root in
+      let pane = container ~name:"pane" (column ~width:200 ~height:100 [
+        responsive Responsive.[at ~min_width:200 [Direction `row; Gap 12]]
+          (column ~gap:4 [
+            responsive Responsive.[at ~min_width:200 [Order 1]] (box ~width:20 ~height:10 []);
+            box ~width:30 ~height:10 []])]) in
+      ignore (mount context ~parent:root pane);
+      root)
+  in
+  let app = Lui_app.create backend () (fun () () -> ()) view in
+  ignore (Lui_app.flush app);
+  let children = Lui_runtime.children (Lui_app.runtime app) in
+  let pane = List.hd (children (Lui_app.root_node app)) in
+  let tools = List.hd (children pane) in
+  let first = List.hd (children tools) and second = List.nth (children tools) 1 in
+  let sync width =
+    Lui_runtime.set_prop (Lui_app.runtime app) pane WidthValue (IntValue width);
+    ignore (Lui_app.flush app);
+    let layout_pass () = Lui_layout.sync ~width:300. ~height:180. layout store in
+    layout_pass ();
+    let frame = Option.get (Lui_layout.rect layout pane) in
+    ignore (Lui_app.dispatch_event app (FrameChanged (pane, frame.x, frame.y, frame.w, frame.h)));
+    ignore (Lui_app.flush app);
+    layout_pass ()
+  in
+  sync 200;
+  check_some_rect "second moves first" 0. 0. 30. 10. (Lui_layout.rect layout second);
+  check_some_rect "gap is overridden" 42. 0. 20. 10. (Lui_layout.rect layout first);
+  sync 199;
+  check_some_rect "source order restored" 0. 0. 20. 10. (Lui_layout.rect layout first);
+  check_some_rect "original gap restored" 0. 14. 30. 10. (Lui_layout.rect layout second);
+  ignore (Lui_app.dispose app)
+
+let test_container_query_wire_resize_and_removal () =
+  List.iter
+    (fun scale ->
+      let store = Lui_store.create () and layout = Lui_layout.create () in
+      apply store
+        [ CreateNode (1, Root); CreateNode (2, Row);
+          CreateNode (3, Box); CreateNode (4, Box);
+          InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 4, 1);
+          SetProp (2, ContainerQuery, StringValue "60:0:column");
+          SetProp (3, WidthValue, IntValue 10); SetProp (3, HeightValue, IntValue 10);
+          SetProp (4, WidthValue, IntValue 10); SetProp (4, HeightValue, IntValue 10) ];
+      let sync width =
+        Lui_layout.sync ~scale ~width:(width *. scale) ~height:(100. *. scale) layout store
+      in
+      sync 50.;
+      check_some_rect "below query stays row" (10. *. scale) 0. (10. *. scale) (10. *. scale)
+        (Lui_layout.rect layout 4);
+      sync 70.;
+      check_some_rect "matching query switches to column" 0. (10. *. scale) (10. *. scale) (10. *. scale)
+        (Lui_layout.rect layout 4);
+      apply store [ RemoveProp (2, ContainerQuery) ];
+      sync 70.;
+      check_some_rect "removed query restores authored row" (10. *. scale) 0. (10. *. scale) (10. *. scale)
+        (Lui_layout.rect layout 4))
+    [1.; 2.]
+
+let test_flex_basis_wire_and_iterative_minima () =
+  let store = Lui_store.create () and layout = Lui_layout.create () in
+  apply store
+    [ CreateNode (1, Root); CreateNode (2, Row);
+      CreateNode (3, Box); CreateNode (4, Box);
+      InsertChild (1, 2, 0); InsertChild (2, 3, 0); InsertChild (2, 4, 1);
+      SetProp (3, FlexBasis, IntValue 80); SetProp (3, MinWidth, IntValue 50);
+      SetProp (3, HeightValue, IntValue 10);
+      SetProp (4, FlexBasis, IntValue 80); SetProp (4, MinWidth, IntValue 30);
+      SetProp (4, HeightValue, IntValue 10) ];
+  Lui_layout.sync ~width:70. ~height:100. layout store;
+  check_some_rect "basis shrinks to first minimum" 0. 0. 50. 10. (Lui_layout.rect layout 3);
+  check_some_rect "redistribution reaches second minimum" 50. 0. 30. 10. (Lui_layout.rect layout 4)
+
 let () =
   run "lui_layout"
     [ ("layout",
-       [ test_case "surface vertical defaults" `Quick test_surface_defaults;
+       [ test_case "custom text flow retry" `Quick test_custom_text_retry;
+         test_case "custom cards and updates" `Quick test_custom_cards;
+         test_case "custom table tags and fallback" `Quick test_custom_table_and_tags;
+         test_case "surface vertical defaults" `Quick test_surface_defaults;
          test_case "table shared columns" `Quick test_table_shared_columns;
          test_case "table structure and memo" `Quick test_table_structure_and_memo;
          test_case "nested table and empty cells" `Quick test_table_nested_and_empty_cells;
@@ -3232,6 +3503,10 @@ let () =
          test_case "grid gap fits" `Quick test_grid_gap_fits_columns;
          test_case "nested grid final container width" `Quick test_nested_grid_uses_final_container_width;
          test_case "grid column spans" `Quick test_grid_column_spans;
+         test_case "responsive grid wire" `Quick test_advanced_grid_wire_rows_spans_and_removal;
+         test_case "responsive ancestor properties" `Quick test_ancestor_overrides;
+         test_case "container query wire" `Quick test_container_query_wire_resize_and_removal;
+         test_case "flex basis iterative minima" `Quick test_flex_basis_wire_and_iterative_minima;
          test_case "absolute inset" `Quick test_absolute_inset;
          test_case "text measured" `Quick test_text_measured;
          test_case "image alt fallback measure" `Quick test_image_alt_fallback_measure;

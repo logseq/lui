@@ -6,6 +6,10 @@ import Observation
 import Foundation
 
 typealias PatchCallback = @convention(c) (UnsafePointer<CChar>?) -> Void
+@_silgen_name("lui_ocaml_environment_changed")
+func environmentOCaml(_ node: Int64, _ width: Double, _ dark: Int32) -> Int32
+@_silgen_name("lui_ocaml_frame_changed")
+func frameOCaml(_ node: Int64, _ x: Double, _ y: Double, _ width: Double, _ height: Double) -> Int32
 @_silgen_name("lui_ocaml_start") func startOCaml(_ callback: PatchCallback?, _ platform: Int32, _ host: Int32) -> Int32
 @_silgen_name("lui_ocaml_press") func pressOCaml(_ node: Int64) -> Int32
 @_silgen_name("lui_ocaml_virtual_rows_version") func virtualRowsVersionOCaml() -> Int32
@@ -46,6 +50,10 @@ let receivePatch: PatchCallback = { source in
         backend.onEvent = { [recovery, clock] event in
             defer { clock.reschedule() }
             switch event {
+            case let .environmentChanged(node, width, dark):
+                recovery.check(environmentOCaml(Int64(node), width, dark ? 1 : 0))
+            case let .frameChanged(node, x, y, width, height):
+                recovery.check(frameOCaml(Int64(node), x, y, width, height))
             case let .press(node): recovery.check(pressOCaml(Int64(node)))
             case let .virtualWindow(node, generation, first, last, pins):
                 let ids = pins.map(Int64.init)

@@ -205,10 +205,23 @@ private val LocalButtonTextAlignment = compositionLocalOf { "start" }
 
 @Composable
 fun LuiNodeView(backend: LuiBackend, id: Long) {
+    LuiNodeView(backend, id, frameReportedByParent = false)
+}
+
+@Composable
+internal fun LuiNodeView(backend: LuiBackend, id: Long, frameReportedByParent: Boolean) {
     val node = backend.node(id)
     if (node == null) {
         LuiExtensionView(backend, id)
         return
+    }
+    if (node.propBool("environment-enabled")) {
+        val window = androidx.compose.ui.platform.LocalWindowInfo.current
+        val width = (window.containerSize.width / LocalDensity.current.density).toDouble()
+        val dark = LocalLuiHostPalette.current?.effectiveDark ?: androidx.compose.foundation.isSystemInDarkTheme()
+        LaunchedEffect(backend, id, width, dark) {
+            backend.emit(LuiEvent.EnvironmentChanged(id, width, dark))
+        }
     }
     LuiThemeScope(node) {
         LuiAppear(backend, node, id)
@@ -216,7 +229,7 @@ fun LuiNodeView(backend: LuiBackend, id: Long) {
             node.kind == LuiNodeKind.root ->
                 node.children.firstOrNull()?.let { LuiNodeView(backend, it) }
             LuiKindRules.usesModalSurfaceRenderer(node.kind) -> LuiModalSurface(backend, node, id)
-            else -> LuiChromeSurface(backend, node, id)
+            else -> LuiChromeSurface(backend, node, id, frameReportedByParent)
         }
     }
 }
@@ -227,7 +240,7 @@ fun LuiNodeView(backend: LuiBackend, id: Long) {
  * child as a popup anchored to the long-press point.
  */
 @Composable
-private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
+private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long, frameReportedByParent: Boolean) {
     val contextMenuId =
         node.children.firstOrNull { backend.nodeKind(it) == LuiNodeKind.contextMenu }
     val hidden = node.propString("display") == "none" ||
@@ -238,10 +251,11 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
             layout(0, 0) { }
         }
     } else Modifier
+    val frameModifier = if (frameReportedByParent) Modifier else Modifier.luiFrameReport(backend, node, id)
     if (contextMenuId == null) {
         val modifier = retainedVisibility
             .luiInspection(backend, id)
-            .luiFrameReport(backend, node, id)
+            .then(frameModifier)
             .luiChrome(node)
             .luiGestures(backend, node, id) {}
         if (node.kind == LuiNodeKind.popover) {
@@ -257,7 +271,7 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long) {
     var contextMenuOpen by remember(id) { mutableStateOf(false) }
     val modifier = retainedVisibility
         .luiInspection(backend, id)
-        .luiFrameReport(backend, node, id)
+        .then(frameModifier)
         .luiChrome(node)
         .luiGestures(backend, node, id) { offset ->
             contextMenuAt = offset
@@ -316,7 +330,7 @@ private data class LuiChildSlot(val index: Int, val count: Int)
 
 private val LocalLuiChildSlot = compositionLocalOf<LuiChildSlot?> { null }
 
-private fun gapOf(node: LuiNodeLike): Int =
+internal fun gapOf(node: LuiNodeLike): Int =
     node.prop("gap")?.intValue ?: if (LuiKindRules.isHorizontalGroupKind(node.kind)) {
         LuiKindRules.horizontalGroupDefaultGap(node.kind)
     } else if (node.kind == LuiNodeKind.card || node.kind == LuiNodeKind.panel) {
@@ -338,33 +352,53 @@ private fun emitValueChange(backend: LuiBackend, node: LuiNodeLike, id: Long, va
     backend.emit(LuiEvent.ValueChanged(id, emitted))
 }
 
+// Changing the parent layout must not replace a child's remembered state.
+internal typealias LuiLayoutContent = @Composable (Boolean) -> Unit
+
+@Composable
+private fun layoutContents(backend: LuiBackend, children: List<Long>): Map<Long, LuiLayoutContent> {
+    val contents = HashMap<Long, LuiLayoutContent>(children.size)
+    for (childId in children) key(childId) {
+        contents[childId] = remember(backend, childId) {
+            androidx.compose.runtime.movableContentOf { reported: Boolean ->
+                LuiNodeView(backend, childId, frameReportedByParent = reported)
+            }
+        }
+    }
+    return contents
+}
+
 /** Applies `grow` to a child inside a Row. */
 @Composable
-private fun RowScope.GrowChildRow(backend: LuiBackend, childId: Long, stretch: Boolean = false) {
+private fun RowScope.GrowChildRow(backend: LuiBackend, childId: Long, stretch: Boolean = false,
+    content: @Composable () -> Unit = { LuiNodeView(backend, childId) },
+) {
     val grow = backend.node(childId)?.prop("grow")?.numberValue ?: 0.0
     if (grow > 0 || stretch) {
         val sizing = if (grow > 0) Modifier.weight(grow.toFloat().coerceAtLeast(0.001f)) else Modifier
         Box(if (stretch) sizing.fillMaxHeight() else sizing, propagateMinConstraints = true) {
-            LuiNodeView(backend, childId)
+            content()
         }
     } else {
-        LuiNodeView(backend, childId)
+        content()
     }
 }
 
 /** Applies `grow` to a child inside a [LuiColumn]. */
 @Composable
-private fun GrowChildColumn(backend: LuiBackend, childId: Long, stretch: Boolean = false) {
+private fun GrowChildColumn(backend: LuiBackend, childId: Long, stretch: Boolean = false,
+    content: @Composable () -> Unit = { LuiNodeView(backend, childId) },
+) {
     val child = backend.node(childId)
     val grow = child?.prop("grow")?.numberValue ?: 0.0
     val fillWidth = stretch && child?.prop("width") == null && child?.prop("max-width") == null
     if (grow > 0 || stretch) {
         val sizing = if (grow > 0) Modifier.luiColumnGrow(grow.toFloat().coerceAtLeast(0.001f)) else Modifier
         Box(if (fillWidth) sizing.fillMaxWidth() else sizing, propagateMinConstraints = true) {
-            LuiNodeView(backend, childId)
+            content()
         }
     } else {
-        LuiNodeView(backend, childId)
+        content()
     }
 }
 
@@ -516,24 +550,58 @@ private fun LuiNodeContent(
     when (node.kind) {
         LuiNodeKind.root -> children.firstOrNull()?.let { LuiNodeView(backend, it) }
 
-        LuiNodeKind.row -> Row(
-            modifier = modifier
-                .then(if (node.propString("main") == "space_between") Modifier.fillMaxWidth() else Modifier)
-                .then(if (node.propString("cross") == "stretch") Modifier.height(IntrinsicSize.Min) else Modifier),
-            horizontalArrangement = if (node.propString("main") == "space_between") Arrangement.SpaceBetween else Arrangement.spacedBy(
-                gapOf(node).dp,
-                alignment = mainHorizontalAlignment(node.propString("main")),
-            ),
-            verticalAlignment = when (node.propString("cross")) {
-                "start" -> Alignment.Top
-                "end" -> Alignment.Bottom
-                else -> Alignment.CenterVertically
-            },
-        ) {
-            children.forEachNode { childId -> GrowChildRow(backend, childId, node.propString("cross") == "stretch") }
+        LuiNodeKind.row -> {
+            val contents = layoutContents(backend, children)
+            val responsive = usesResponsiveFlex(backend, node, children)
+            if (responsive) {
+                LuiResponsiveFlex(backend, node, modifier, children, contents, horizontal = true)
+            } else {
+                Row(
+                    modifier = modifier
+                        .then(if (node.propString("main") == "space_between") Modifier.fillMaxWidth() else Modifier)
+                        .then(if (node.propString("cross") == "stretch") Modifier.height(IntrinsicSize.Min) else Modifier),
+                    horizontalArrangement = if (node.propString("main") == "space_between") Arrangement.SpaceBetween else Arrangement.spacedBy(
+                        gapOf(node).dp,
+                        alignment = mainHorizontalAlignment(node.propString("main")),
+                    ),
+                    verticalAlignment = when (node.propString("cross")) {
+                        "start" -> Alignment.Top
+                        "end" -> Alignment.Bottom
+                        else -> Alignment.CenterVertically
+                    },
+                ) {
+                    children.forEachNode { childId ->
+                        GrowChildRow(backend, childId, node.propString("cross") == "stretch") {
+                            contents.getValue(childId)(false)
+                        }
+                    }
+                }
+            }
         }
 
-        LuiNodeKind.column,
+        LuiNodeKind.column -> {
+            val contents = layoutContents(backend, children)
+            val responsive = usesResponsiveFlex(backend, node, children)
+            if (responsive) {
+                LuiResponsiveFlex(backend, node, modifier, children, contents, horizontal = false)
+            } else {
+                LuiColumn(
+                    modifier = modifier,
+                    verticalArrangement = Arrangement.spacedBy(
+                        gapOf(node).dp,
+                        alignment = mainVerticalAlignment(node.propString("main")),
+                    ),
+                    horizontalAlignment = crossHorizontalAlignment(node.propString("cross")),
+                ) {
+                    children.forEachNode { childId ->
+                        GrowChildColumn(backend, childId, node.propString("cross") == "stretch") {
+                            contents.getValue(childId)(false)
+                        }
+                    }
+                }
+            }
+        }
+
         LuiNodeKind.listSection,
         LuiNodeKind.listSectionHeader,
         LuiNodeKind.listSectionFooter,
@@ -610,18 +678,22 @@ private fun LuiNodeContent(
 
         LuiNodeKind.overlay -> LuiOverlay(backend, node, modifier, children)
 
-        LuiNodeKind.popover -> DropdownMenuPopup(
-            expanded = true,
-            onDismissRequest = { backend.emit(LuiEvent.Dismiss(id)) },
-            popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(
-                menuAnchorPosition(node),
-                DpOffset(node.propDouble("x").dp, node.propDouble("y").dp),
-            ),
-        ) {
-            LuiVirtualPortalLifetime()
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gapOf(node).dp)) {
-                    children.forEachNode { LuiNodeView(backend, it) }
+        LuiNodeKind.popover -> {
+            // Popup content can outlive the retained node during dismissal.
+            val spacing = gapOf(node).dp
+            DropdownMenuPopup(
+                expanded = true,
+                onDismissRequest = { backend.emit(LuiEvent.Dismiss(id)) },
+                popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(
+                    menuAnchorPosition(node),
+                    DpOffset(node.propDouble("x").dp, node.propDouble("y").dp),
+                ),
+            ) {
+                LuiVirtualPortalLifetime()
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(spacing)) {
+                        children.forEachNode { LuiNodeView(backend, it) }
+                    }
                 }
             }
         }
@@ -1194,6 +1266,16 @@ private fun LuiGrid(
     modifier: Modifier,
     children: List<Long>,
 ) {
+    val contents = layoutContents(backend, children)
+    if (node.prop("grid-template-columns") != null || node.prop("grid-template-rows") != null ||
+        node.prop("container-query") != null || children.any { id ->
+            val child = backend.node(id)
+            child?.prop("grid-row-span") != null || child?.prop("grid-column-span") != null
+        }
+    ) {
+        LuiResponsiveGrid(backend, node, modifier, children, contents)
+        return
+    }
     val requested = node.propInt("columns")
     val columns = if (requested > 0) requested else maxOf(children.size, 1)
     val gap = gapOf(node)
@@ -1204,7 +1286,7 @@ private fun LuiGrid(
         maxItemsInEachRow = columns,
     ) {
         children.forEachNode { childId ->
-            Box(Modifier.weight(1f)) { LuiNodeView(backend, childId) }
+            Box(Modifier.weight(1f)) { contents.getValue(childId)(false) }
         }
     }
 }

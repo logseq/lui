@@ -3203,7 +3203,6 @@
     },
     {
       "lg": "ShrinkValue",
-      "webOnly": true,
       "wire": "shrink",
       "swift": "shrink"
     },
@@ -3331,6 +3330,41 @@
       "lg": "RefreshCompletion",
       "wire": "refresh-completion",
       "swift": "refreshCompletion"
+    },
+    {
+      "lg": "GridTemplateColumns",
+      "wire": "grid-template-columns",
+      "swift": "gridTemplateColumns"
+    },
+    {
+      "lg": "GridTemplateRows",
+      "wire": "grid-template-rows",
+      "swift": "gridTemplateRows"
+    },
+    {
+      "lg": "GridRowSpan",
+      "wire": "grid-row-span",
+      "swift": "gridRowSpan"
+    },
+    {
+      "lg": "FlexBasis",
+      "wire": "flex-basis",
+      "swift": "flexBasis"
+    },
+    {
+      "lg": "FlexLayout",
+      "wire": "flex-layout",
+      "swift": "flexLayout"
+    },
+    {
+      "lg": "ContainerQuery",
+      "wire": "container-query",
+      "swift": "containerQuery"
+    },
+    {
+      "lg": "EnvironmentEnabled",
+      "wire": "environment-enabled",
+      "swift": "environmentEnabled"
     }
   ],
   "events": [
@@ -3553,6 +3587,11 @@
     {
       "lg": "ScrollPhase",
       "fields": [":int", ":string"],
+      "afterExtension": true
+    },
+    {
+      "lg": "EnvironmentChanged",
+      "fields": [":int", ":float", ":bool"],
       "afterExtension": true
     }
   ],
@@ -3779,16 +3818,25 @@
     ],
     "grid": [
       "main",
-      "cross"
+      "cross",
+      "grid-template-columns",
+      "grid-template-rows",
+      "container-query"
     ],
     "row": [
       "orientation",
       "focus-within-enabled",
-      "shrink"
+      "shrink",
+      "flex-basis",
+      "flex-layout",
+      "container-query"
     ],
     "column": [
       "focus-within-enabled",
-      "shrink"
+      "shrink",
+      "flex-basis",
+      "flex-layout",
+      "container-query"
     ],
     "list-item": [
       "display"
@@ -3813,7 +3861,8 @@
     "box": [
       "inert",
       "focus-within-enabled",
-      "shrink"
+      "shrink",
+      "flex-basis"
     ],
     "popover": [
       "collision-padding"
