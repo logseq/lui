@@ -350,6 +350,66 @@ let scroll_align env store st a it anchor =
     in
     set_offset env store st Y a off'
 
+module Wheel = struct
+  (* Keep the existing Input.Wheel wire unit for scripted input and
+     drivers that already supply normalized deltas. *)
+  let points delta = delta *. 44.
+  let units distance = distance /. points 1.
+
+  type glide = {
+    start : float;
+    dx : float;
+    dy : float;
+    mods : Lui_input.mods;
+    mutable remaining : float;
+  }
+
+  type t = glide option ref
+
+  let create () : t = ref None
+  let cancel (t : t) = t := None
+  let active (t : t) = Option.is_some !t
+
+  (* SDL Cocoa reports a tenth of a unit per precise point, including
+     momentum. Never ease that stream a second time. *)
+  let feed t ~now ~reduced_motion ~precise ~dx ~dy ~mods =
+    let previous = !t in
+    cancel t;
+    if precise then units (dx *. 10.), units (dy *. 10.)
+    else
+      let dx = units (dx *. 40.) and dy = units (dy *. 40.) in
+      if reduced_motion then dx, dy
+      else begin
+        let carry d axis =
+          match previous with
+          | Some g when g.mods = mods && d *. axis g > 0. ->
+              axis g *. g.remaining
+          | _ -> 0.
+        in
+        (* Respond on contact, then ease the unspent distance. Opposite
+           input starts at the displayed position, not the old target. *)
+        let x = dx *. 0.25 and y = dy *. 0.25 in
+        t := Some { start = now; mods; remaining = 1.;
+                    dx = dx -. x +. carry dx (fun g -> g.dx);
+                    dy = dy -. y +. carry dy (fun g -> g.dy) };
+        x, y
+      end
+
+  let advance t ~now =
+    match !t with
+    | None -> None
+    | Some g ->
+        let u = Float.max 0. (1. -. (now -. g.start) /. 0.150) in
+        let remaining = u *. u *. u in
+        let step = g.remaining -. remaining in
+        if remaining = 0. then cancel t;
+        if step <= 0. then None
+        else begin
+          g.remaining <- remaining;
+          Some (g.dx *. step, g.dy *. step, g.mods)
+        end
+end
+
 (* Wheel deltas scroll the deepest scrollable ancestor under the
    pointer per axis — a +x delta scrolls right, a +y delta scrolls
    content up (SDL convention), and Shift turns the vertical delta
@@ -385,7 +445,7 @@ let wheel env store st ~path ~scale ~dx ~dy ~(mods : Lui_input.mods) =
                 (remaining -. consumed) rest
             else consume st acts remaining rest
       in
-      consume st acts (intent *. 44. *. scale) path
+      consume st acts (Wheel.points intent *. scale) path
     in
     let st, acts = (st, []) |> scroll_axis X ix |> scroll_axis Y iy in
     (st, List.rev acts)

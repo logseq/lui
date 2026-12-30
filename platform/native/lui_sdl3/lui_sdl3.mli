@@ -81,6 +81,10 @@ module Rect :
   end
 module Pixel : sig val format_argb8888 : int end
 module Texture : sig val access_streaming : int end
+
+(** Call before video initialization only in hosts handling precise deltas. *)
+val request_scroll_momentum : unit -> unit
+
 val init : int -> unit Sdl3.T.result
 val quit : unit -> unit
 val get_error : unit -> string
