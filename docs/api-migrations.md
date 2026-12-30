@@ -1,5 +1,42 @@
 # LUI API migration guide
 
+## Direct touch in SDL hosts
+
+Finger events remain `Event.Other` but now carry their SDL window ID
+instead of zero. Existing hosts keep SDL mouse emulation. Linux and Windows
+hosts can opt into gestures without changing SDL hints or the wire protocol:
+
+```ocaml
+module Touch = Lui_sdl3.Touch
+let touch = Touch.create () (* one per window *)
+let route ~width ~height event =
+  match Touch.handle touch ~width ~height event with
+  | None -> dispatch_as_before event
+  | Some actions -> List.iter dispatch_gesture actions
+let frame () =
+  Touch.tick touch ~now_ns:(Lui_sdl3.get_ticks_ns ()) |> List.iter dispatch_gesture
+```
+
+Route original events before pointer mapping. Use logical viewport dimensions.
+Do not also dispatch emulated mouse events when the result is `Some []`.
+For `Touch.Mouse e`, call `dispatch_as_before (Lui_sdl3.Event.of_event e)`.
+SDL sends mouse motion and press before identifying the finger device;
+these actions replay them only for indirect devices such as X11 touchpads.
+`Event.of_event` and `Event.map_pointer` now populate the raw SDL motion
+and button fields for synchronous native consumers such as webviews.
+Device ID and motion button state are not in the snapshot and default to zero.
+For resize grips or scrollbar thumbs pass `~drag_at:(fun ~x ~y -> hit_grip x y)`
+to `Touch.handle`. A first contact on a matching control immediately emits
+`Drag` instead of tap/scroll. Send pointer down, move and up for its begin,
+update and end phases respectively, including end on cancel or pinch takeover.
+Send a single click for `Tap` on release. At 8 logical pixels, motion
+becomes `Scroll`: hit-test the origin and move content by the signed delta
+without wheel acceleration. Schedule frames while `Touch.active touch`.
+On a second finger, stop scrolling and route `Pinch` to the viewer at
+the midpoint, multiplying its zoom by each update's incremental scale.
+On focus loss, dispatch `Touch.cancel touch` and still process the window
+event. Native trackpad handling stays separate.
+
 ## Host-defined placement for retained columns
 
 Existing applications need no changes. There are no new wire properties,
