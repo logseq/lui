@@ -423,6 +423,10 @@ CAMLprim value lui_term_pty_kill(value vh) {
     /* the child is a session leader: take the whole group down */
     kill(-p->pid, SIGKILL);
     kill(p->pid, SIGKILL);
+    /* macOS drains the tty before a session leader finishes exiting. Close
+       the master first, or unread output blocks waitpid indefinitely. */
+    close(p->mfd);
+    p->mfd = -1;
     (void)waitpid(p->pid, NULL, 0);
     p->exited = 1;
     p->exit_code = 137;

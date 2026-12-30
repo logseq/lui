@@ -207,6 +207,20 @@ let test_pty_close_twice () =
   P.close p;
   P.close p
 
+(* macOS keeps an exiting session leader alive until its unread terminal
+   output is consumed. Closing must not wait for output nobody reads. *)
+let test_pty_close_unread () =
+  let p = P.spawn ~argv:[| "/bin/sh"; "-c"; "printf unread; exec sleep 30" |]
+      ~env:[||] ~cwd:"/" ~cols:80 ~rows:24
+  in
+  Unix.sleepf 0.5;
+  let previous = Sys.signal Sys.sigalrm
+      (Sys.Signal_handle (fun _ -> prerr_endline "close blocked"; Unix._exit 1)) in
+  ignore (Unix.alarm 10);
+  Fun.protect ~finally:(fun () ->
+      ignore (Unix.alarm 0); Sys.set_signal Sys.sigalrm previous)
+    (fun () -> P.close p)
+
 let test_pty_cat () =
   let cat = if Sys.file_exists "/bin/cat" then "/bin/cat" else "cat" in
   let p = P.spawn ~argv:[| cat |] ~env:[| "TERM=xterm" |] ~cwd:"/"
@@ -380,7 +394,8 @@ let () =
        else if Sys.getenv_opt "GITHUB_ACTIONS" <> None then []
        else
          [ Alcotest.test_case "cat round-trip" `Slow test_pty_cat;
-           Alcotest.test_case "close twice" `Quick test_pty_close_twice ]);
+           Alcotest.test_case "close twice" `Quick test_pty_close_twice;
+           Alcotest.test_case "close with unread output" `Quick test_pty_close_unread ]);
     "render", [
       Alcotest.test_case "smoke ops" `Quick test_render_smoke;
     ];
