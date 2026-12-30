@@ -3,14 +3,12 @@
 import argparse
 import json
 from pathlib import Path
-import platform
 import plistlib
 import subprocess
 import tempfile
 import time
 import uuid
 
-ARCH = platform.machine()
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = "dev.lui.nativePresentationCheck"
 CHECKS = {
@@ -70,7 +68,7 @@ def main():
     args = parser.parse_args()
     filename, check_type = CHECKS[args.check]
     sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], text=True).strip()
-    build = ROOT / f".build/{ARCH}-apple-ios-simulator/release"
+    build = ROOT / ".build/arm64-apple-ios-simulator/release"
     library = build / "libLUIAppleBackendStatic.a"
     modules = build / "Modules"
     if args.reuse_backend_build:
@@ -120,7 +118,7 @@ def main():
         app = directory / "NativePresentationCheck.app"
         app.mkdir()
         run(["xcrun", "--sdk", "iphonesimulator", "swiftc", "-O", "-parse-as-library",
-             "-target", f"{ARCH}-apple-ios17.0-simulator", "-sdk", sdk, "-I", str(modules),
+             "-target", "arm64-apple-ios17.0-simulator", "-sdk", sdk, "-I", str(modules),
              str(source), str(library), "-Xlinker", "-dead_strip",
              "-o", str(app / "NativePresentationCheck")])
         (app / "Info.plist").write_bytes(plistlib.dumps({
