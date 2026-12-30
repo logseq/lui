@@ -881,6 +881,20 @@ let test_scroll_offsets () =
   Alcotest.(check bool) "repaint emitted" true
     (List.exists (function `Repaint -> true | _ -> false) m)
 
+let test_wheel_reversal () =
+  let module W = Lui_scroll.Wheel in
+  let motion = W.create () in
+  let turn now dy =
+    W.feed motion ~now ~reduced_motion:false ~precise:false ~dx:0. ~dy
+      ~mods:Lui_input.mods_none |> snd
+  in
+  let first = turn 0. 1. in
+  let reverse = turn 0.030 (-1.) in
+  Alcotest.(check bool) "turn immediately" true (first > 0. && reverse < 0.);
+  let _, tail, _ = Option.get (W.advance motion ~now:0.200) in
+  Alcotest.(check (float 0.001)) "only the reverse notch remains" (-40.)
+    (W.points (reverse +. tail))
+
 let test_wheel () =
   let store = store_of base_ops in
   let env = scroll_env () in
@@ -1632,6 +1646,7 @@ let () =
           Alcotest.test_case "repeated caps" `Quick test_repeated_scroll_caps;
           Alcotest.test_case "offsets" `Quick test_scroll_offsets;
           Alcotest.test_case "wheel" `Quick test_wheel;
+          Alcotest.test_case "wheel reversal" `Quick test_wheel_reversal;
           Alcotest.test_case "boundary chaining" `Quick test_wheel_boundary_chaining;
           Alcotest.test_case "overlay boundary" `Quick test_wheel_overlay_boundary ] );
       ( "drag",

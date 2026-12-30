@@ -7153,3 +7153,19 @@ Completed picker results survive saturation of the ordinary event queue.
 If a handler raises, the pump dispatches the rest of the batch before
 reraising the first exception. A caller catching that exception should
 continue with the next pump and avoid replaying the batch.
+
+## SDL wheel input
+
+SDL video initialization now requests system momentum on macOS. Set
+`SDL_MAC_SCROLL_MOMENTUM=0` before startup to opt out. Scripted
+`Input.Wheel` events still use 44 logical points per unit.
+
+For native scrolling keep one `Lui_scroll.Wheel.create ()` per window.
+Pass SDL Cocoa deltas to `Wheel.feed motion ~now ~reduced_motion ~precise
+~dx ~dy ~mods` with monotonic seconds and the source event's
+`hasPreciseScrollingDeltas`, not an integer test. Dispatch the returned
+pair as `Input.Wheel_mods`. While `Wheel.active motion`, dispatch each
+`Wheel.advance motion ~now` result once per frame without feeding it back.
+Call `Wheel.cancel motion` on focus or target changes. Precise points
+pass through 1:1; discrete lines travel 40 points over 150 ms unless
+motion is reduced. Use `Wheel.points dy` for custom viewport offsets.
