@@ -14,9 +14,8 @@ permissions:
 concurrency:
   # Full runs requested by hand get their own group so pushes cannot cancel them.
   group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref }}
-  # feat/ml-backend: cancel stale push runs too — upstream lands commits
-  # every few minutes, so a serialized queue just jams behind the oldest.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/ml-backend') }}
+  # Don't queue the latest main or feature branch push behind stale CI.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   macos-coverage:
