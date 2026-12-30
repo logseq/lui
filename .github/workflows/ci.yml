@@ -89,7 +89,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Homebrew builds SDL3 from source on Intel. Use the universal release
+      # Use the Linux job’s pinned SDL3 version from the universal release
       # framework and expose its headers and linker flags to Dune via pkg-config.
       - name: Install pinned SDL3 framework
         run: |
