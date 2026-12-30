@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   warm:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-uikit-release

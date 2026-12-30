@@ -84,9 +84,9 @@ runs:
         cp -L "$(command -v opam)" _opam/.ci/bin/opam
     - name: Save OCaml environment
       # Stable key (no weekly epoch) so the ~20 min Windows switch stays
-      # resident; only base-branch pushes save, PR-scoped copies are never
-      # restorable elsewhere and only push the repo over its 10GB cap.
-      if: steps.environment.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+      # resident. Seed a PR-local macOS switch only on a complete miss
+      # so a runner migration needs just one cold build per PR.
+      if: steps.environment.outputs.cache-hit != 'true' && (github.event_name != 'pull_request' || (runner.os == 'macOS' && !steps.environment.outputs.cache-matched-key))
       uses: actions/cache/save@v4
       with:
         # C:/.opam must be saved alongside _opam: it holds the opam root
