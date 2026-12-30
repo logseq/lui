@@ -82,22 +82,37 @@ jobs:
     name: Experimental native backend (macOS)
     needs: macos-coverage
     if: ${{ !cancelled() && needs.macos-coverage.outputs.experimental-native != 'false' }}
-    runs-on: macos-26-intel
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install native system dependencies
+      # Homebrew builds SDL3 from source on Intel. Use the universal release
+      # framework and expose its headers and linker flags to Dune via pkg-config.
+      - name: Install pinned SDL3 framework
         run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install pkg-config sdl3
-          echo "SDL3_LIBRARY=$(brew --prefix sdl3)/lib/libSDL3.dylib" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-3.4.18.dmg -o SDL3.dmg
+          echo "c1adf3da91108dbc3e4205da5dacebc203085d283fa89e86eb2c889abd03a853  SDL3.dmg" | shasum -a 256 -c -
+          hdiutil attach -readonly -nobrowse -mountpoint "$PWD/sdl-image" SDL3.dmg
+          cp -R sdl-image/SDL3.xcframework/macos-arm64_x86_64/SDL3.framework .
+          hdiutil detach "$PWD/sdl-image"
+          cat > sdl3.pc <<PC
+          Name: sdl3
+          Description: SDL3 macOS framework
+          Version: 3.4.18
+          Cflags: -F$PWD
+          Libs: -F$PWD -framework SDL3 -Wl,-rpath,$PWD
+          PC
+          echo "PKG_CONFIG_PATH=$PWD:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
+          echo "SDL3_LIBRARY=$PWD/SDL3.framework/SDL3" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-lui-ocaml
       - name: Build experimental native backend
         run: opam exec -- dune build platform/native
       - name: Test experimental native backend
-        run: opam exec -- dune runtest platform/native -j 1
+        run: opam exec -- dune runtest platform/native -j 3
 
   ocaml-tests:
     runs-on: ubuntu-latest
@@ -255,6 +270,26 @@ jobs:
     # Package.swift requires swift-tools-version 6.2 (Xcode 26).
     needs: macos-coverage
     if: ${{ !cancelled() && needs.macos-coverage.outputs.apple != 'false' }}
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/test-apple
+      - uses: ./.github/actions/setup-lui-ocaml
+      - name: Ensure fixture compiler tools are available
+        run: opam install -y ocamlfind ppxlib
+      - name: Build portable OCaml bounded-row application
+        run: bash tooling/test/build_bounded_virtual_fixture.sh "$RUNNER_TEMP/lui-bounded-native-fixture"
+      - name: Actual OCaml and SwiftUI bounded-row lifecycle
+        env:
+          LUI_SWIFT_INCREMENTAL_FILE_HASHING: '1'
+          LUI_APPLE_BOUNDED_LIBRARY: ${{ runner.temp }}/lui-bounded-native-fixture/liblui_bounded_virtual.dylib
+        run: python3 tooling/test/run_apple_tests.py --filter LUISparseVirtualNativeTests
+
+  ios-tests:
+    needs: macos-coverage
+    if: ${{ !cancelled() && needs.macos-coverage.outputs.apple != 'false' }}
     runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
@@ -274,17 +309,6 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               print(f'LUI_IOS_SIMULATOR={device["udid"]}', file=env)
           PYTHON
-      - uses: ./.github/actions/test-apple
-      - uses: ./.github/actions/setup-lui-ocaml
-      - name: Ensure fixture compiler tools are available
-        run: opam install -y ocamlfind ppxlib
-      - name: Build portable OCaml bounded-row application
-        run: bash tooling/test/build_bounded_virtual_fixture.sh "$RUNNER_TEMP/lui-bounded-native-fixture"
-      - name: Actual OCaml and SwiftUI bounded-row lifecycle
-        env:
-          LUI_SWIFT_INCREMENTAL_FILE_HASHING: '1'
-          LUI_APPLE_BOUNDED_LIBRARY: ${{ runner.temp }}/lui-bounded-native-fixture/liblui_bounded_virtual.dylib
-        run: python3 tooling/test/run_apple_tests.py --filter LUISparseVirtualNativeTests
       - name: Compile iOS backend and tests
         run: >-
           xcodebuild -scheme LUI-Package
@@ -387,7 +411,7 @@ jobs:
     name: portable-services (macos-latest)
     needs: macos-coverage
     if: ${{ !cancelled() && needs.macos-coverage.outputs.portable != 'false' }}
-    runs-on: macos-26-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-lui-ocaml

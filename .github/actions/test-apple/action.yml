@@ -28,7 +28,7 @@ runs:
       run: make test-apple
 
     - name: Save incremental SwiftPM build
-      if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+      if: steps.cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || !steps.cache.outputs.cache-matched-key)
       uses: actions/cache/save@v4
       with:
         path: .build
