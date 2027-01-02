@@ -1520,8 +1520,7 @@ public final class LUIAppleBackend {
         targetClass: String
     ) throws {
         guard allowsControlInteraction(node: node) else { return }
-        guard let model = models[node], model.isEnabled,
-              (model.supportsContextMenu || model.supportsPointer) else {
+        guard let model = models[node], model.isEnabled, model.supportsContextMenu else {
             throw invalid("node \(node) is not enabled for context menu events")
         }
         emit(.contextMenuPress(

@@ -1741,19 +1741,21 @@ let test_container_keyboard_focus () =
              CreateNode (2, kind);
              CreateNode (3, kind);
              CreateNode (4, kind);
-             CreateNode (5, kind);
-             CreateNode (6, Button);
+             CreateNode (5, Box);
+             CreateNode (6, kind);
+             CreateNode (7, Button);
              InsertChild (1, 2, 0);
              InsertChild (1, 3, 1);
              InsertChild (1, 4, 2);
              InsertChild (1, 5, 3);
-             InsertChild (1, 6, 4);
+             InsertChild (5, 6, 0);
+             InsertChild (1, 7, 4);
              SetProp (3, PressEnabled, BoolValue true);
              SetProp (4, PressEnabled, BoolValue true);
              SetProp (4, DataAttrs, StringValue (data_attrs_encode [ ("tabindex", "-1") ]));
-             SetProp (5, PressEnabled, BoolValue true);
-             SetProp (5, Enabled, BoolValue false);
-             SetProp (6, TextValue, StringValue "Next") ]
+             SetProp (5, Inert, BoolValue true);
+             SetProp (6, PressEnabled, BoolValue true);
+             SetProp (7, TextValue, StringValue "Next") ]
        in
        let k = Lui_wire_schema.node_kind_name kind in
        Alcotest.(check bool) (k ^ " plain container not focus candidate") false
@@ -1762,10 +1764,10 @@ let test_container_keyboard_focus () =
          (Lui_query.focus_candidate store 3);
        Alcotest.(check int) (k ^ " Tab lands on press-enabled container") 3
          (Lui_focus.step store ~scope:None ~cur:0 ~dir:1);
-       Alcotest.(check int) (k ^ " Tab skips tabindex=-1 and disabled container") 6
+       Alcotest.(check int) (k ^ " Tab skips tabindex=-1 and inert container") 7
          (Lui_focus.step store ~scope:None ~cur:3 ~dir:1);
        Alcotest.(check int) (k ^ " Shift-Tab returns to press-enabled container") 3
-         (Lui_focus.step store ~scope:None ~cur:6 ~dir:(-1));
+         (Lui_focus.step store ~scope:None ~cur:7 ~dir:(-1));
        let _, on_return =
          Lui_gesture.control_key store Lui_gesture.initial ~node:3
            ~key:Lui_input.Return ~mods:Lui_input.mods_none

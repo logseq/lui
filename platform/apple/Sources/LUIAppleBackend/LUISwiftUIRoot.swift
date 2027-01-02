@@ -1595,6 +1595,8 @@ final class LUIContextMenuNSView: NSView {
     var dispatchesCallback: Bool = false
     weak var backend: LUIAppleBackend?
 
+    override var isFlipped: Bool { true }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard bounds.contains(point),
               (menuModel != nil || dispatchesCallback),
@@ -1648,6 +1650,7 @@ final class LUIContextMenuNSView: NSView {
         if event.modifierFlags.contains(.control) { modifiers |= 1 }
         if event.modifierFlags.contains(.shift) { modifiers |= 2 }
         if event.modifierFlags.contains(.command) { modifiers |= 4 }
+        if event.modifierFlags.contains(.option) { modifiers |= 16 }
         try? backend.performContextMenuPress(
             node: nodeID,
             x: Double(point.x),

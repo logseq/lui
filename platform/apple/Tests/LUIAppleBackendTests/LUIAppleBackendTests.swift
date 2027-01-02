@@ -4586,7 +4586,7 @@ struct LUISwiftUIBackendTests {
         #expect(backend.generation == 5)
     }
 
-    @Test("press-enabled Card activates via performPress and respects enabled/press removal")
+    @Test("press-enabled Card activates via performPress and respects press removal")
     func pressEnabledCardActivates() throws {
         let backend = LUIAppleBackend()
         var events: [LUIEvent] = []
@@ -4619,18 +4619,24 @@ struct LUISwiftUIBackendTests {
         try backend.performPress(node: 4)
         #expect(events == [.press(node: 4)])
 
+        // Disabling the child button rejects button press while keeping card pressable.
         try backend.apply(json: """
         {"generation":2,"ops":[
-          {"op":"set-prop","id":2,"property":"enabled","value":false}
+          {"op":"set-prop","id":4,"property":"enabled","value":false}
         ]}
         """)
         #expect(throws: LUIBackendError.self) {
-            try backend.performPress(node: 2)
+            try backend.performPress(node: 4)
         }
+        events.removeAll()
+        try backend.performPress(node: 2)
+        #expect(events == [
+            .press(node: 2),
+            .pressDetail(node: 2, x: 0, y: 0, modifiers: 0, button: 0, targetClass: "")
+        ])
 
         try backend.apply(json: """
         {"generation":3,"ops":[
-          {"op":"set-prop","id":2,"property":"enabled","value":true},
           {"op":"remove-prop","id":2,"property":"press-enabled"}
         ]}
         """)
@@ -4641,7 +4647,60 @@ struct LUISwiftUIBackendTests {
 
     @Test("callback-only context-menu containers dispatch ContextMenuPress without a menu child")
     func callbackOnlyContainerContextMenu() throws {
+        #if os(macOS)
+        func findContextViews(in view: NSView) -> [LUIContextMenuNSView] {
+            var found: [LUIContextMenuNSView] = []
+            if let match = view as? LUIContextMenuNSView { found.append(match) }
+            for sub in view.subviews { found.append(contentsOf: findContextViews(in: sub)) }
+            return found
+        }
+        func mountOffscreen(nodeID: Int, backend: LUIAppleBackend) -> (NSWindow, NSHostingView<LUIAnyNodeView>) {
+            _ = NSApplication.shared
+            let host = NSHostingView(rootView: LUIAnyNodeView(nodeID: nodeID, backend: backend))
+            let window = NSWindow(
+                contentRect: NSRect(x: -10_000, y: 0, width: 240, height: 80),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            window.contentView = host
+            window.orderFrontRegardless()
+            for _ in 0..<5 {
+                host.layoutSubtreeIfNeeded()
+                window.display()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+            return (window, host)
+        }
+        #endif
+
         for kind in ["row", "column", "box", "card"] {
+            // Hover-only container (pointer-enabled without context-menu-enabled)
+            // must neither install LUIContextMenuNSView nor accept performContextMenuPress.
+            let hoverBackend = LUIAppleBackend()
+            try hoverBackend.apply(json: """
+            {"generation":1,"ops":[
+              {"op":"create-node","id":1,"kind":"\(kind)"},
+              {"op":"set-prop","id":1,"property":"pointer-enabled","value":true},
+              {"op":"create-node","id":2,"kind":"text"},
+              {"op":"set-prop","id":2,"property":"text","value":"Hover only"},
+              {"op":"insert-child","parent":1,"child":2,"index":0}
+            ]}
+            """)
+            let hoverModel = try #require(hoverBackend.model(id: 1))
+            #expect(!hoverModel.supportsContextMenu)
+            #expect(throws: LUIBackendError.self) {
+                try hoverBackend.performContextMenuPress(
+                    node: 1, x: 0, y: 0, modifiers: 8, button: 2, targetClass: ""
+                )
+            }
+            #if os(macOS)
+            let (hoverWindow, hoverHost) = mountOffscreen(nodeID: 1, backend: hoverBackend)
+            #expect(findContextViews(in: hoverHost).isEmpty)
+            hoverWindow.orderOut(nil)
+            hoverWindow.contentView = nil
+            #endif
+
             let backend = LUIAppleBackend()
             var events: [LUIEvent] = []
             backend.onEvent = { events.append($0) }
@@ -4669,29 +4728,21 @@ struct LUISwiftUIBackendTests {
 
             #if os(macOS)
             events.removeAll()
-            let host = NSHostingView(rootView: LUIAnyNodeView(nodeID: 1, backend: backend))
-            host.frame = NSRect(x: 0, y: 0, width: 240, height: 80)
-            host.layoutSubtreeIfNeeded()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-
-            func findContextViews(in view: NSView) -> [LUIContextMenuNSView] {
-                var found: [LUIContextMenuNSView] = []
-                if let match = view as? LUIContextMenuNSView { found.append(match) }
-                for sub in view.subviews { found.append(contentsOf: findContextViews(in: sub)) }
-                return found
-            }
+            let (window, host) = mountOffscreen(nodeID: 1, backend: backend)
+            defer { window.orderOut(nil); window.contentView = nil }
 
             let capture = try #require(findContextViews(in: host).first)
             #expect(capture.nodeID == 1)
+            #expect(capture.isFlipped)
             #expect(capture.menuModel == nil)
             #expect(capture.dispatchesCallback)
 
             let rightClick = try #require(NSEvent.mouseEvent(
                 with: .rightMouseDown,
                 location: NSPoint(x: 12, y: 16),
-                modifierFlags: [.shift],
+                modifierFlags: [.shift, .option],
                 timestamp: 0,
-                windowNumber: 0,
+                windowNumber: window.windowNumber,
                 context: nil,
                 eventNumber: 1,
                 clickCount: 1,
@@ -4702,7 +4753,7 @@ struct LUISwiftUIBackendTests {
             #expect(events.count == 1)
             if case let .contextMenuPress(node, _, _, modifiers, button, targetClass) = events[0] {
                 #expect(node == 1)
-                #expect(modifiers == 10)
+                #expect(modifiers == 26)
                 #expect(button == 2)
                 #expect(targetClass == "host-\(kind)")
             } else {
@@ -4715,7 +4766,7 @@ struct LUISwiftUIBackendTests {
                 location: NSPoint(x: 14, y: 18),
                 modifierFlags: [.control],
                 timestamp: 0,
-                windowNumber: 0,
+                windowNumber: window.windowNumber,
                 context: nil,
                 eventNumber: 2,
                 clickCount: 1,
@@ -4730,7 +4781,6 @@ struct LUISwiftUIBackendTests {
             } else {
                 Issue.record("Expected contextMenuPress event on ctrl-click")
             }
-            withExtendedLifetime(host) {}
             #endif
 
             // Explicit pointer-enabled=false suppresses context-menu callbacks.
@@ -4768,10 +4818,22 @@ struct LUISwiftUIBackendTests {
           {"op":"insert-child","parent":1,"child":3,"index":1}
         ]}
         """)
+        _ = NSApplication.shared
         let host = NSHostingView(rootView: LUIAnyNodeView(nodeID: 1, backend: backend))
-        host.frame = NSRect(x: 0, y: 0, width: 240, height: 80)
-        host.layoutSubtreeIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        let window = NSWindow(
+            contentRect: NSRect(x: -10_000, y: 0, width: 240, height: 80),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil); window.contentView = nil }
+        for _ in 0..<5 {
+            host.layoutSubtreeIfNeeded()
+            window.display()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
 
         func findContextViews(in view: NSView) -> [LUIContextMenuNSView] {
             var found: [LUIContextMenuNSView] = []
@@ -4788,7 +4850,7 @@ struct LUISwiftUIBackendTests {
             location: NSPoint(x: 10, y: 10),
             modifierFlags: [],
             timestamp: 0,
-            windowNumber: 0,
+            windowNumber: window.windowNumber,
             context: nil,
             eventNumber: 3,
             clickCount: 1,
@@ -4797,7 +4859,6 @@ struct LUISwiftUIBackendTests {
         let menu = try #require(capture.menu(for: rightClick))
         #expect(menu.numberOfItems == 1)
         #expect(events.isEmpty)
-        withExtendedLifetime(host) {}
     }
     #endif
 
