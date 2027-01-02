@@ -5,9 +5,10 @@
    with dlopen/dlsym so the stub links and runs without dev headers:
 
      libdbus-1                session bus — notifications, the launcher
-                              entry, org.freedesktop.Application open-url
+                              entry, org.freedesktop.portal.OpenURI,
+                              org.freedesktop.Application open-url
      libglib-2.0/libgobject   main-context iteration, signal connect
-     libgio-2.0               g_app_info_launch_default_for_uri
+     libgio-2.0               g_app_info_launch_default_for_uri fallback
      libgdk-3/libgtk-3        clipboard, file dialogs, tray menus
      libayatana-appindicator3 StatusNotifier status items
      (libappindicator3)       (older name, tried second)
@@ -30,6 +31,10 @@
 #include <stdint.h>
 #include <limits.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <poll.h>
+#include <time.h>
 #include <dlfcn.h>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -92,6 +97,7 @@ struct DBusMessageIter {
 #define DBUS_TYPE_VARIANT      ((int) 'v')
 #define DBUS_TYPE_STRUCT       ((int) 'r')
 #define DBUS_TYPE_DICT_ENTRY   ((int) 'e')
+#define DBUS_TYPE_UNIX_FD      ((int) 'h')
 
 #define DBUS_MESSAGE_TYPE_METHOD_CALL   1
 #define DBUS_MESSAGE_TYPE_METHOD_RETURN 2
@@ -101,6 +107,8 @@ struct DBusMessageIter {
 #define DBUS_HANDLER_RESULT_HANDLED         0
 #define DBUS_HANDLER_RESULT_NOT_YET_HANDLED 1
 #define DBUS_HANDLER_RESULT_NEED_MEMORY     2
+
+#define DBUS_DISPATCH_DATA_REMAINS          0
 
 typedef int dbus_bool_t;
 typedef unsigned int dbus_uint32_t;
@@ -144,15 +152,21 @@ static dbus_bool_t (*p_dbus_message_has_path)(DBusMessage *, const char *) = 0;
 static dbus_bool_t (*p_dbus_message_is_method_call)(
     DBusMessage *, const char *, const char *) = 0;
 static const char *(*p_dbus_message_get_sender)(DBusMessage *) = 0;
+static const char *(*p_dbus_message_get_path)(DBusMessage *) = 0;
 static void (*p_dbus_connection_flush)(DBusConnection *) = 0;
-static dbus_bool_t (*p_dbus_connection_read_write_dispatch)(
+static dbus_bool_t (*p_dbus_connection_read_write)(
     DBusConnection *, int) = 0;
-static DBusMessage *(*p_dbus_connection_pop_message)(
+static int (*p_dbus_connection_dispatch)(DBusConnection *) = 0;
+static dbus_bool_t (*p_dbus_connection_get_is_connected)(
+    DBusConnection *) = 0;
+static const char *(*p_dbus_bus_get_unique_name)(
     DBusConnection *) = 0;
 static DBusMessage *(*p_dbus_connection_send_with_reply_and_block)(
     DBusConnection *, DBusMessage *, int, DBusError *) = 0;
 static dbus_bool_t (*p_dbus_connection_get_unix_fd)(
     DBusConnection *, int *) = 0;
+static dbus_bool_t (*p_dbus_connection_can_send_type)(
+    DBusConnection *, int) = 0;
 static dbus_bool_t (*p_dbus_connection_register_object_path)(
     DBusConnection *, const char *, const DBusObjectPathVTable *,
     void *) = 0;
@@ -421,17 +435,23 @@ static void dict_add_sv(DBusMessageIter *arr, const char *key, int ty,
 }
 
 /* A blocking call that returns the reply message or NULL. */
-static DBusMessage *bus_call(DBusMessage *call, DBusError *err)
+static DBusMessage *bus_call_timeout(DBusMessage *call, int timeout_ms,
+                                     DBusError *err)
 {
   DBusMessage *rep;
   if (session == 0 || call == 0) return 0;
   p_dbus_error_init(err);
   caml_release_runtime_system();
   rep = p_dbus_connection_send_with_reply_and_block(session, call,
-                                                    3000, err);
+                                                    timeout_ms, err);
   caml_acquire_runtime_system();
   p_dbus_message_unref(call);
   return rep;
+}
+
+static DBusMessage *bus_call(DBusMessage *call, DBusError *err)
+{
+  return bus_call_timeout(call, 3000, err);
 }
 
 /* org.freedesktop.Application handler: Open forwards every URI to the
@@ -482,32 +502,239 @@ static DBusObjectPathVTable lui_app_vtable = {
   0, lui_app_path_call, 0, 0, 0, 0, 0, 0, 0, 0
 };
 
-/* Drain queued signal messages the bus delivered; method calls on the
-   registered object path already ran inside read_write_dispatch. */
-static void drain_signals(void)
+/* ---- OpenURI portal pending request tracking ---- */
+
+#define OPENURI_PENDING_MAX         64
+#define PORTAL_OPEN_URI_TIMEOUT_MS  1500
+#define PORTAL_OPEN_URI_GRACE_MS    150
+
+enum {
+  OPENURI_STATE_PENDING = 0,
+  OPENURI_STATE_SUCCEEDED = 1,
+  OPENURI_STATE_CANCELLED = 2,
+  OPENURI_STATE_FAILED = 3,
+  OPENURI_STATE_DEFERRED_FALLBACK = 4
+};
+
+enum {
+  OPENURI_CALL_FALLBACK = 0,
+  OPENURI_CALL_OK = 1,
+  OPENURI_CALL_CANCELLED = 2
+};
+
+typedef struct {
+  int in_use;
+  int state;
+  int is_sync_wait;
+  unsigned long seq;
+  char *expected_path;
+  char *actual_path;
+  char *sender;
+  char *url;
+} openuri_req_t;
+
+static openuri_req_t openuri_pending[OPENURI_PENDING_MAX];
+static unsigned long openuri_seq = 0;
+static int openuri_matches_ready = 0;
+static int session_filter_installed = 0;
+
+static void openuri_req_clear(openuri_req_t *r)
 {
-  DBusMessage *m;
-  if (session == 0) return;
-  while ((m = p_dbus_connection_pop_message(session)) != 0) {
-    const char *iface = p_dbus_message_get_interface(m);
-    const char *member = p_dbus_message_get_member(m);
-    if (p_dbus_message_get_type(m) == DBUS_MESSAGE_TYPE_SIGNAL
-        && iface != 0
-        && strcmp(iface, "org.freedesktop.Notifications") == 0
-        && member != 0) {
-      DBusMessageIter it;
-      dbus_uint32_t id = 0;
-      if (p_dbus_message_iter_init(m, &it)
-          && p_dbus_message_iter_get_arg_type(&it)
-                 == DBUS_TYPE_UINT32)
-        p_dbus_message_iter_get_basic(&it, &id);
-      if (strcmp(member, "ActionInvoked") == 0)
-        ev_push(EV_NOTIFY_INVOKED, (int) id, "");
-      else if (strcmp(member, "NotificationClosed") == 0)
-        ev_push(EV_NOTIFY_CLOSED, (int) id, "");
+  if (r == 0) return;
+  free(r->expected_path);
+  free(r->actual_path);
+  free(r->sender);
+  free(r->url);
+  memset(r, 0, sizeof(*r));
+}
+
+static openuri_req_t *openuri_req_alloc(const char *expected_path,
+                                        const char *url,
+                                        unsigned long seq)
+{
+  openuri_req_t *slot = 0;
+  int i;
+  for (i = 0; i < OPENURI_PENDING_MAX; i++) {
+    if (!openuri_pending[i].in_use) {
+      slot = &openuri_pending[i];
+      break;
     }
-    p_dbus_message_unref(m);
   }
+  if (slot == 0) {
+    /* Evict the oldest async-tracked entry if the table saturates. */
+    for (i = 0; i < OPENURI_PENDING_MAX; i++) {
+      if (openuri_pending[i].in_use && !openuri_pending[i].is_sync_wait
+          && (slot == 0 || openuri_pending[i].seq < slot->seq))
+        slot = &openuri_pending[i];
+    }
+    if (slot == 0) return 0;
+    openuri_req_clear(slot);
+  }
+  slot->in_use = 1;
+  slot->state = OPENURI_STATE_PENDING;
+  slot->is_sync_wait = 1;
+  slot->seq = seq;
+  slot->expected_path = strdup(expected_path);
+  slot->url = strdup(url);
+  if (slot->expected_path == 0 || slot->url == 0) {
+    openuri_req_clear(slot);
+    return 0;
+  }
+  return slot;
+}
+
+static int openuri_path_matches(const openuri_req_t *r, const char *path)
+{
+  if (path == 0) return 0;
+  if (r->actual_path != 0) return strcmp(r->actual_path, path) == 0;
+  return r->expected_path != 0 && strcmp(r->expected_path, path) == 0;
+}
+
+static int openuri_on_response(const char *path, const char *msg_sender,
+                               dbus_uint32_t code)
+{
+  int i;
+  for (i = 0; i < OPENURI_PENDING_MAX; i++) {
+    openuri_req_t *r = &openuri_pending[i];
+    if (!r->in_use || r->state != OPENURI_STATE_PENDING) continue;
+    if (!openuri_path_matches(r, path)) continue;
+    if (r->sender != 0
+        && (msg_sender == 0 || strcmp(r->sender, msg_sender) != 0))
+      continue;
+    if (code == 0) {
+      if (r->is_sync_wait) r->state = OPENURI_STATE_SUCCEEDED;
+      else openuri_req_clear(r);
+    } else if (code == 1) {
+      if (r->is_sync_wait) r->state = OPENURI_STATE_CANCELLED;
+      else openuri_req_clear(r);
+    } else {
+      if (r->is_sync_wait) r->state = OPENURI_STATE_FAILED;
+      else r->state = OPENURI_STATE_DEFERRED_FALLBACK;
+    }
+    return 1;
+  }
+  return 0;
+}
+
+static void openuri_on_owner_lost(const char *old_owner)
+{
+  int i;
+  if (old_owner == 0 || old_owner[0] == 0) return;
+  for (i = 0; i < OPENURI_PENDING_MAX; i++) {
+    openuri_req_t *r = &openuri_pending[i];
+    if (!r->in_use || r->state != OPENURI_STATE_PENDING) continue;
+    if (r->sender == 0 || strcmp(r->sender, old_owner) != 0) continue;
+    if (r->is_sync_wait) r->state = OPENURI_STATE_FAILED;
+    else r->state = OPENURI_STATE_DEFERRED_FALLBACK;
+  }
+}
+
+static void openuri_on_disconnected(void)
+{
+  int i;
+  openuri_matches_ready = 0;
+  for (i = 0; i < OPENURI_PENDING_MAX; i++) {
+    openuri_req_t *r = &openuri_pending[i];
+    if (!r->in_use || r->state != OPENURI_STATE_PENDING) continue;
+    if (r->is_sync_wait) r->state = OPENURI_STATE_FAILED;
+    else r->state = OPENURI_STATE_DEFERRED_FALLBACK;
+  }
+}
+
+static int openuri_has_deferred_fallbacks(void)
+{
+  int i;
+  for (i = 0; i < OPENURI_PENDING_MAX; i++) {
+    if (openuri_pending[i].in_use
+        && openuri_pending[i].state == OPENURI_STATE_DEFERRED_FALLBACK)
+      return 1;
+  }
+  return 0;
+}
+
+static void session_dispatch_all(void)
+{
+  if (session == 0) return;
+  while (p_dbus_connection_dispatch(session) == DBUS_DISPATCH_DATA_REMAINS) {
+  }
+}
+
+/* Session-bus signal filter: captures Notifications signals,
+   org.freedesktop.portal.Request.Response for pending OpenURI calls,
+   portal owner loss, and bus disconnect. Unmatched messages pass
+   through to other filters and registered object paths. */
+static int session_bus_filter(DBusConnection *conn, DBusMessage *msg,
+                              void *data)
+{
+  const char *iface, *member;
+  (void) conn; (void) data;
+  if (p_dbus_message_get_type(msg) != DBUS_MESSAGE_TYPE_SIGNAL)
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  iface = p_dbus_message_get_interface(msg);
+  member = p_dbus_message_get_member(msg);
+  if (iface == 0 || member == 0)
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  if (strcmp(iface, "org.freedesktop.Notifications") == 0) {
+    DBusMessageIter it;
+    dbus_uint32_t id = 0;
+    if (p_dbus_message_iter_init(msg, &it)
+        && p_dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_UINT32)
+      p_dbus_message_iter_get_basic(&it, &id);
+    if (strcmp(member, "ActionInvoked") == 0) {
+      ev_push(EV_NOTIFY_INVOKED, (int) id, "");
+      return DBUS_HANDLER_RESULT_HANDLED;
+    }
+    if (strcmp(member, "NotificationClosed") == 0) {
+      ev_push(EV_NOTIFY_CLOSED, (int) id, "");
+      return DBUS_HANDLER_RESULT_HANDLED;
+    }
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  }
+  if (strcmp(iface, "org.freedesktop.portal.Request") == 0
+      && strcmp(member, "Response") == 0) {
+    DBusMessageIter it;
+    dbus_uint32_t code = 2;
+    const char *path = p_dbus_message_get_path(msg);
+    const char *sender = p_dbus_message_get_sender(msg);
+    if (p_dbus_message_iter_init(msg, &it)
+        && p_dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_UINT32)
+      p_dbus_message_iter_get_basic(&it, &code);
+    if (openuri_on_response(path, sender, code))
+      return DBUS_HANDLER_RESULT_HANDLED;
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  }
+  if (strcmp(iface, "org.freedesktop.DBus") == 0
+      && strcmp(member, "NameOwnerChanged") == 0) {
+    const char *sender = p_dbus_message_get_sender(msg);
+    if (sender != 0 && strcmp(sender, "org.freedesktop.DBus") == 0) {
+      DBusMessageIter it;
+      const char *name = 0, *old_owner = 0, *new_owner = 0;
+      if (p_dbus_message_iter_init(msg, &it)
+          && p_dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_STRING) {
+        p_dbus_message_iter_get_basic(&it, &name);
+        if (p_dbus_message_iter_next(&it)
+            && p_dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_STRING) {
+          p_dbus_message_iter_get_basic(&it, &old_owner);
+          if (p_dbus_message_iter_next(&it)
+              && p_dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_STRING) {
+            p_dbus_message_iter_get_basic(&it, &new_owner);
+            if (name != 0
+                && strcmp(name, "org.freedesktop.portal.Desktop") == 0
+                && old_owner != 0 && old_owner[0] != 0
+                && (new_owner == 0 || strcmp(old_owner, new_owner) != 0))
+              openuri_on_owner_lost(old_owner);
+          }
+        }
+      }
+    }
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  }
+  if (strcmp(iface, "org.freedesktop.DBus.Local") == 0
+      && strcmp(member, "Disconnected") == 0) {
+    openuri_on_disconnected();
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  }
+  return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 }
 
 /* ---- GTK helpers ---- */
@@ -686,24 +913,35 @@ static int probe_dbus(void)
             (void **) &p_dbus_connection_set_exit_on_disconnect);
   ok &= sym(h, "dbus_connection_send",
             (void **) &p_dbus_connection_send);
+  ok &= sym(h, "dbus_connection_add_filter",
+            (void **) &p_dbus_connection_add_filter);
+  ok &= sym(h, "dbus_connection_remove_filter",
+            (void **) &p_dbus_connection_remove_filter);
+  ok &= sym(h, "dbus_message_get_sender",
+            (void **) &p_dbus_message_get_sender);
+  ok &= sym(h, "dbus_message_get_path",
+            (void **) &p_dbus_message_get_path);
   if (gtk_a11y_dialogs_only) {
     sym(h, "dbus_connection_ref", (void **) &p_dbus_connection_ref);
-    sym(h, "dbus_connection_add_filter", (void **) &p_dbus_connection_add_filter);
-    sym(h, "dbus_connection_remove_filter", (void **) &p_dbus_connection_remove_filter);
     sym(h, "dbus_message_has_path", (void **) &p_dbus_message_has_path);
     sym(h, "dbus_message_is_method_call", (void **) &p_dbus_message_is_method_call);
-    sym(h, "dbus_message_get_sender", (void **) &p_dbus_message_get_sender);
   }
   ok &= sym(h, "dbus_connection_flush",
             (void **) &p_dbus_connection_flush);
-  ok &= sym(h, "dbus_connection_read_write_dispatch",
-            (void **) &p_dbus_connection_read_write_dispatch);
-  ok &= sym(h, "dbus_connection_pop_message",
-            (void **) &p_dbus_connection_pop_message);
+  ok &= sym(h, "dbus_connection_read_write",
+            (void **) &p_dbus_connection_read_write);
+  ok &= sym(h, "dbus_connection_dispatch",
+            (void **) &p_dbus_connection_dispatch);
+  ok &= sym(h, "dbus_connection_get_is_connected",
+            (void **) &p_dbus_connection_get_is_connected);
+  ok &= sym(h, "dbus_bus_get_unique_name",
+            (void **) &p_dbus_bus_get_unique_name);
   ok &= sym(h, "dbus_connection_send_with_reply_and_block",
             (void **) &p_dbus_connection_send_with_reply_and_block);
   ok &= sym(h, "dbus_connection_get_unix_fd",
             (void **) &p_dbus_connection_get_unix_fd);
+  sym(h, "dbus_connection_can_send_type",
+      (void **) &p_dbus_connection_can_send_type);
   ok &= sym(h, "dbus_connection_register_object_path",
             (void **) &p_dbus_connection_register_object_path);
   ok &= sym(h, "dbus_connection_unregister_object_path",
@@ -932,6 +1170,10 @@ static void do_probe(const char *bus_addr)
           && p_dbus_bus_register(session, &err)
           && !p_dbus_error_is_set(&err)) {
         p_dbus_connection_set_exit_on_disconnect(session, 0);
+        session_filter_installed =
+          p_dbus_connection_add_filter(session, session_bus_filter, 0, 0)
+            ? 1
+            : 0;
         cap_bits |= 1;
         /* One rule covers the whole Notifications interface. */
         p_dbus_bus_add_match(
@@ -1871,7 +2113,18 @@ CAMLprim value lui_shx_save_panel(value vname, value vcancel)
 
 /* ---- Open-url ---- */
 
-/* Fallback when gio cannot launch: spawn xdg-open detached. */
+#define OPEN_URL_FALLBACK_ONLY 0
+#define OPEN_URL_PORTAL_URI    1
+#define OPEN_URL_PORTAL_FILE   2
+
+static int64_t monotonic_ms(void)
+{
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+  return (int64_t) ts.tv_sec * 1000 + (int64_t) (ts.tv_nsec / 1000000);
+}
+
+/* Fallback when portal and gio cannot launch: spawn xdg-open detached. */
 static int spawn_xdg_open(const char *url)
 {
   pid_t pid = fork();
@@ -1891,17 +2144,354 @@ static int spawn_xdg_open(const char *url)
   return 0;
 }
 
-CAMLprim value lui_shx_open_url(value vurl)
+static int open_url_fallback(const char *url)
 {
-  CAMLparam1(vurl);
   int ok = 0;
   if (p_g_app_info_launch_default_for_uri != 0) {
     GError *err = 0;
-    ok = p_g_app_info_launch_default_for_uri(String_val(vurl), 0,
-                                             &err);
+    ok = p_g_app_info_launch_default_for_uri(url, 0, &err);
     if (err != 0) p_g_error_free(err);
   }
-  if (!ok) ok = spawn_xdg_open(String_val(vurl));
+  if (!ok) ok = spawn_xdg_open(url);
+  return ok;
+}
+
+static void openuri_run_deferred_fallbacks(void)
+{
+  int i;
+  for (i = 0; i < OPENURI_PENDING_MAX; i++) {
+    openuri_req_t *r = &openuri_pending[i];
+    if (r->in_use && r->state == OPENURI_STATE_DEFERRED_FALLBACK) {
+      char *url = r->url;
+      r->url = 0;
+      openuri_req_clear(r);
+      if (url != 0) {
+        (void) open_url_fallback(url);
+        free(url);
+      }
+    }
+  }
+}
+
+static int dict_add_sv_str(DBusMessageIter *arr, const char *key,
+                           const char *val)
+{
+  DBusMessageIter ent, var;
+  if (!p_dbus_message_iter_open_container(arr, DBUS_TYPE_DICT_ENTRY, 0, &ent))
+    return 0;
+  if (!p_dbus_message_iter_append_basic(&ent, DBUS_TYPE_STRING, &key)
+      || !p_dbus_message_iter_open_container(&ent, DBUS_TYPE_VARIANT,
+                                             "s", &var))
+    return 0;
+  if (!p_dbus_message_iter_append_basic(&var, DBUS_TYPE_STRING, &val)
+      || !p_dbus_message_iter_close_container(&ent, &var))
+    return 0;
+  return p_dbus_message_iter_close_container(arr, &ent);
+}
+
+static int portal_reply_handle(DBusMessage *rep, const char **out_handle)
+{
+  DBusMessageIter it;
+  const char *handle = 0;
+  if (rep == 0) return 0;
+  if (p_dbus_message_get_type(rep) != DBUS_MESSAGE_TYPE_METHOD_RETURN)
+    return 0;
+  if (!p_dbus_message_iter_init(rep, &it)) return 0;
+  if (p_dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_OBJECT_PATH)
+    return 0;
+  p_dbus_message_iter_get_basic(&it, &handle);
+  if (handle == 0 || handle[0] != '/') return 0;
+  *out_handle = handle;
+  return 1;
+}
+
+static int openuri_ensure_matches(void)
+{
+  DBusError err;
+  if (session == 0 || !session_filter_installed
+      || !p_dbus_connection_get_is_connected(session))
+    return 0;
+  if (openuri_matches_ready) return 1;
+  p_dbus_error_init(&err);
+  caml_release_runtime_system();
+  p_dbus_bus_add_match(
+      session,
+      "type='signal',interface='org.freedesktop.portal.Request',"
+      "member='Response'",
+      &err);
+  if (!p_dbus_error_is_set(&err)) {
+    p_dbus_bus_add_match(
+        session,
+        "type='signal',sender='org.freedesktop.DBus',"
+        "interface='org.freedesktop.DBus',member='NameOwnerChanged',"
+        "arg0='org.freedesktop.portal.Desktop'",
+        &err);
+  }
+  caml_acquire_runtime_system();
+  if (p_dbus_error_is_set(&err)) {
+    p_dbus_error_free(&err);
+    return 0;
+  }
+  openuri_matches_ready = 1;
+  return 1;
+}
+
+static int openuri_build_handle(char *token, size_t token_sz,
+                                char *expected_path, size_t path_sz,
+                                unsigned long *out_seq)
+{
+  const char *unique = p_dbus_bus_get_unique_name(session);
+  char sender_buf[128];
+  size_t j = 0;
+  unsigned long seq;
+  int n;
+  if (unique == 0 || unique[0] == 0) return 0;
+  if (unique[0] == ':') unique++;
+  for (; *unique != 0 && j + 1 < sizeof(sender_buf); unique++) {
+    char c = *unique;
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9') || c == '_')
+      sender_buf[j++] = c;
+    else
+      sender_buf[j++] = '_';
+  }
+  sender_buf[j] = 0;
+  if (j == 0) return 0;
+  seq = ++openuri_seq;
+  n = snprintf(token, token_sz, "lui_ou_%lu_%lu",
+               (unsigned long) getpid(), seq);
+  if (n <= 0 || (size_t) n >= token_sz) return 0;
+  n = snprintf(expected_path, path_sz,
+               "/org/freedesktop/portal/desktop/request/%s/%s",
+               sender_buf, token);
+  if (n <= 0 || (size_t) n >= path_sz) return 0;
+  *out_seq = seq;
+  return 1;
+}
+
+/* Send an OpenURI or OpenFile call, track its Request handle, wait
+   briefly for an immediate Request.Response (so validation/launch
+   failures fall back synchronously and cancellations do not), and leave
+   long-lived interactive dialogs tracked for pump(). */
+static int openuri_finish_portal_call(DBusMessage *call,
+                                      const char *expected_path,
+                                      const char *url,
+                                      unsigned long seq)
+{
+  DBusMessage *rep;
+  DBusError err;
+  const char *handle = 0;
+  const char *sender = 0;
+  openuri_req_t *req;
+  int bus_fd = -1;
+  int64_t deadline;
+  int result = OPENURI_CALL_FALLBACK;
+
+  req = openuri_req_alloc(expected_path, url, seq);
+  if (req == 0) {
+    p_dbus_message_unref(call);
+    return OPENURI_CALL_FALLBACK;
+  }
+
+  rep = bus_call_timeout(call, PORTAL_OPEN_URI_TIMEOUT_MS, &err);
+  if (p_dbus_error_is_set(&err) || !portal_reply_handle(rep, &handle)) {
+    if (rep != 0) p_dbus_message_unref(rep);
+    if (p_dbus_error_is_set(&err)) p_dbus_error_free(&err);
+    openuri_req_clear(req);
+    return OPENURI_CALL_FALLBACK;
+  }
+
+  sender = p_dbus_message_get_sender(rep);
+  req->actual_path = strdup(handle);
+  if (sender != 0 && sender[0] != 0) {
+    req->sender = strdup(sender);
+    if (req->sender == 0) {
+      p_dbus_message_unref(rep);
+      openuri_req_clear(req);
+      return OPENURI_CALL_FALLBACK;
+    }
+  }
+  p_dbus_message_unref(rep);
+  if (req->actual_path == 0) {
+    openuri_req_clear(req);
+    return OPENURI_CALL_FALLBACK;
+  }
+
+  /* Process any signals already buffered before or alongside the reply. */
+  p_dbus_connection_read_write(session, 0);
+  session_dispatch_all();
+
+  if (req->state == OPENURI_STATE_PENDING
+      && p_dbus_connection_get_unix_fd(session, &bus_fd)
+      && bus_fd >= 0) {
+    deadline = monotonic_ms() + PORTAL_OPEN_URI_GRACE_MS;
+    while (req->state == OPENURI_STATE_PENDING) {
+      int64_t now;
+      int remaining;
+      struct pollfd pfd;
+      int pr;
+      if (!p_dbus_connection_get_is_connected(session)) {
+        req->state = OPENURI_STATE_FAILED;
+        break;
+      }
+      now = monotonic_ms();
+      if (now >= deadline) break;
+      remaining = (int) (deadline - now);
+      pfd.fd = bus_fd;
+      pfd.events = POLLIN;
+      pfd.revents = 0;
+      caml_release_runtime_system();
+      pr = poll(&pfd, 1, remaining);
+      caml_acquire_runtime_system();
+      if (pr < 0) {
+        if (errno == EINTR) continue;
+        break;
+      }
+      if (pr == 0) break;
+      p_dbus_connection_read_write(session, 0);
+      session_dispatch_all();
+    }
+  }
+
+  if (req->state == OPENURI_STATE_SUCCEEDED) {
+    openuri_req_clear(req);
+    result = OPENURI_CALL_OK;
+  } else if (req->state == OPENURI_STATE_CANCELLED) {
+    openuri_req_clear(req);
+    result = OPENURI_CALL_CANCELLED;
+  } else if (req->state == OPENURI_STATE_FAILED) {
+    openuri_req_clear(req);
+    result = OPENURI_CALL_FALLBACK;
+  } else {
+    req->is_sync_wait = 0;
+    result = OPENURI_CALL_OK;
+  }
+
+  openuri_run_deferred_fallbacks();
+  return result;
+}
+
+/* Open a non-file URI through org.freedesktop.portal.OpenURI.OpenURI. */
+static int portal_open_uri(const char *uri)
+{
+  DBusMessage *call;
+  DBusMessageIter it, opts;
+  char token[64];
+  char expected_path[256];
+  unsigned long seq = 0;
+  const char *parent = "";
+  int ready = 0;
+  if (session == 0 || uri == 0 || uri[0] == 0)
+    return OPENURI_CALL_FALLBACK;
+  if (!openuri_ensure_matches())
+    return OPENURI_CALL_FALLBACK;
+  if (!openuri_build_handle(token, sizeof(token),
+                            expected_path, sizeof(expected_path), &seq))
+    return OPENURI_CALL_FALLBACK;
+  call = p_dbus_message_new_method_call(
+      "org.freedesktop.portal.Desktop",
+      "/org/freedesktop/portal/desktop",
+      "org.freedesktop.portal.OpenURI",
+      "OpenURI");
+  if (call == 0) return OPENURI_CALL_FALLBACK;
+  p_dbus_message_iter_init_append(call, &it);
+  if (p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &parent)
+      && p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &uri)
+      && p_dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY,
+                                            "{sv}", &opts)) {
+    if (dict_add_sv_str(&opts, "handle_token", token))
+      ready = p_dbus_message_iter_close_container(&it, &opts);
+  }
+  if (!ready) {
+    p_dbus_message_unref(call);
+    return OPENURI_CALL_FALLBACK;
+  }
+  return openuri_finish_portal_call(call, expected_path, uri, seq);
+}
+
+/* Open a local file or directory through org.freedesktop.portal.OpenURI.OpenFile
+   using a file descriptor. Uses O_NONBLOCK | O_NOCTTY and fstat so special
+   files such as FIFOs never block the caller. */
+static int portal_open_file(const char *path, const char *orig_url)
+{
+  DBusMessage *call;
+  DBusMessageIter it, opts;
+  struct stat st;
+  char token[64];
+  char expected_path[256];
+  unsigned long seq = 0;
+  const char *parent = "";
+  dbus_int32_t dfd;
+  int fd, flags;
+  int ready = 0;
+  if (session == 0 || path == 0 || path[0] == 0)
+    return OPENURI_CALL_FALLBACK;
+  if (p_dbus_connection_can_send_type == 0
+      || !p_dbus_connection_can_send_type(session, DBUS_TYPE_UNIX_FD))
+    return OPENURI_CALL_FALLBACK;
+  fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
+  if (fd < 0) return OPENURI_CALL_FALLBACK;
+  if (fstat(fd, &st) != 0 || (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode))) {
+    close(fd);
+    return OPENURI_CALL_FALLBACK;
+  }
+  flags = fcntl(fd, F_GETFL);
+  if (flags >= 0 && (flags & O_NONBLOCK) != 0)
+    (void) fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+  if (!openuri_ensure_matches()
+      || !openuri_build_handle(token, sizeof(token),
+                               expected_path, sizeof(expected_path), &seq)) {
+    close(fd);
+    return OPENURI_CALL_FALLBACK;
+  }
+  call = p_dbus_message_new_method_call(
+      "org.freedesktop.portal.Desktop",
+      "/org/freedesktop/portal/desktop",
+      "org.freedesktop.portal.OpenURI",
+      "OpenFile");
+  if (call == 0) {
+    close(fd);
+    return OPENURI_CALL_FALLBACK;
+  }
+  dfd = (dbus_int32_t) fd;
+  p_dbus_message_iter_init_append(call, &it);
+  if (p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &parent)
+      && p_dbus_message_iter_append_basic(&it, DBUS_TYPE_UNIX_FD, &dfd)
+      && p_dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY,
+                                            "{sv}", &opts)) {
+    if (dict_add_sv_str(&opts, "handle_token", token))
+      ready = p_dbus_message_iter_close_container(&it, &opts);
+  }
+  close(fd);
+  if (!ready) {
+    p_dbus_message_unref(call);
+    return OPENURI_CALL_FALLBACK;
+  }
+  return openuri_finish_portal_call(call, expected_path, orig_url, seq);
+}
+
+CAMLprim value lui_shx_open_url(value vurl, value vmode, value vlocal_path)
+{
+  CAMLparam3(vurl, vmode, vlocal_path);
+  char *url = caml_stat_strdup(String_val(vurl));
+  char *local_path = 0;
+  int mode = Int_val(vmode);
+  int portal_status = OPENURI_CALL_FALLBACK;
+  int ok = 0;
+  if (mode == OPEN_URL_PORTAL_URI)
+    portal_status = portal_open_uri(url);
+  else if (mode == OPEN_URL_PORTAL_FILE) {
+    local_path = caml_stat_strdup(String_val(vlocal_path));
+    portal_status = portal_open_file(local_path, url);
+    caml_stat_free(local_path);
+  }
+  if (portal_status == OPENURI_CALL_OK)
+    ok = 1;
+  else if (portal_status == OPENURI_CALL_CANCELLED)
+    ok = 0;
+  else
+    ok = open_url_fallback(url);
+  caml_stat_free(url);
   CAMLreturn(Val_bool(ok));
 }
 
@@ -1954,9 +2544,21 @@ CAMLprim value lui_shx_pump(value vtimeout)
   CAMLlocal3(vout, vev, vs);
   int n = 0, i, ring_len;
   if (session != 0) {
-    p_dbus_connection_read_write_dispatch(session,
-                                          Int_val(vtimeout));
-    drain_signals();
+    int wait_ms;
+    session_dispatch_all();
+    wait_ms = (ev_len > 0 || ev_pending_len > 0
+               || openuri_has_deferred_fallbacks())
+              ? 0
+              : Int_val(vtimeout);
+    if (wait_ms > 0) {
+      caml_release_runtime_system();
+      p_dbus_connection_read_write(session, wait_ms);
+      caml_acquire_runtime_system();
+    } else {
+      p_dbus_connection_read_write(session, 0);
+    }
+    session_dispatch_all();
+    openuri_run_deferred_fallbacks();
   }
   if (gtk_ready) {
     int spins = 0;
@@ -2065,8 +2667,8 @@ CAMLprim value lui_shx_open_panel_async(value a, value b, value c, value d, valu
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
 CAMLprim value lui_shx_save_panel(value a, value b) {
   (void)a; (void)b; return unsupported(); }
-CAMLprim value lui_shx_open_url(value a) {
-  (void)a; return unsupported(); }
+CAMLprim value lui_shx_open_url(value a, value b, value c) {
+  (void)a; (void)b; (void)c; return unsupported(); }
 CAMLprim value lui_shx_openurl_bus(value a, value b) {
   (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_shx_unix_fd(value a) {

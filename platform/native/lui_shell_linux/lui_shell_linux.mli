@@ -16,11 +16,11 @@
 
     Session tiers: with nothing reachable the transport is [Offline]
     and every call degrades. With a session D-Bus — [Session_bus] —
-    notifications, the dock badge and open-url delivery work. With a
-    GUI session bound — [Indicator] when the indicator library also
-    resolved — status items, tray menus, the clipboard and file dialogs
-    work. [gui_available] reports the display half independently of the
-    indicator library.
+    notifications, the dock badge, XDG OpenURI portal launches and
+    open-url delivery work. With a GUI session bound — [Indicator] when
+    the indicator library also resolved — status items, tray menus, the
+    clipboard and file dialogs work. [gui_available] reports the display
+    half independently of the indicator library.
 
     Event delivery: menu selections, status clicks, notification
     activations and opened URLs are dispatched from [pump] (or from a
@@ -328,8 +328,23 @@ val save_dialog : ?default_name:string -> ?should_cancel:(unit -> bool) ->
 (** {1 Open-url} *)
 
 val open_url : string -> bool
-(** Opens a URL in its associated handler. Reports whether a launch
-    was attempted ([false] offline or with nothing to launch through). *)
+(** Opens a URL in its associated handler. Prefers the XDG Desktop Portal
+    [org.freedesktop.portal.OpenURI] over the session bus ([OpenURI] for
+    non-file URIs and [OpenFile] with an fd for local [file://] URIs) so
+    launches work without GTK/GIO, then falls back to GIO
+    [g_app_info_launch_default_for_uri] and detached [xdg-open].
+
+    Before sending a portal call, subscribes to
+    [org.freedesktop.portal.Request.Response] and waits briefly for an
+    immediate outcome so portal rejections (response [2]) or portal
+    disappearance fall back synchronously while user cancellations
+    (response [1]) return [false] without launching a fallback. When an
+    interactive portal chooser stays open beyond the short wait window,
+    returns [true] (dispatched) and continues tracking the request so
+    subsequent {!pump} calls preserve cancellation and run the fallback
+    on late launch failures. Returns [false] for empty, NUL-containing,
+    or non-UTF-8 inputs, on synchronous portal cancellation, or when no
+    launch path succeeds. *)
 
 val install_open_url_handler : scheme:string -> ?id:string ->
   ?name:string -> unit -> bool
@@ -380,4 +395,11 @@ module Private : sig
     (string list option -> unit) -> unit
   val decode_open_dialog_payload : string -> string list option
   val window_title : unit -> string
+  type open_url_dispatch =
+    | Open_portal_uri
+    | Open_portal_file of string
+    | Open_fallback_only
+  val uri_scheme : string -> string option
+  val file_uri_to_local_path : string -> string option
+  val classify_open_url : string -> open_url_dispatch
 end

@@ -7490,3 +7490,29 @@ pair as `Input.Wheel_mods`. While `Wheel.active motion`, dispatch each
 Call `Wheel.cancel motion` on focus or target changes. Precise points
 pass through 1:1; discrete lines travel 40 points over 150 ms unless
 motion is reduced. Use `Wheel.points dy` for custom viewport offsets.
+
+## Linux OpenURI portal
+
+`Lui_shell_linux.open_url` now prefers `org.freedesktop.portal.OpenURI` over
+the existing `libdbus-1` session bus before falling back to GIO
+(`g_app_info_launch_default_for_uri`) and detached `xdg-open`:
+
+- Non-`file:` URIs (`https://`, `http://`, `mailto:`, custom schemes) call
+  `org.freedesktop.portal.OpenURI.OpenURI`.
+- Local `file://` URIs without raw `?query` or `#fragment` components open the
+  target regular file or directory with `O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY`
+  and call `org.freedesktop.portal.OpenURI.OpenFile` with a Unix file
+  descriptor when the bus supports `UNIX_FD`.
+- Portal requests pass a `handle_token` and subscribe to
+  `org.freedesktop.portal.Request.Response` (and portal `NameOwnerChanged`)
+  before submitting the call. Immediate `Response(2)` launch/validation
+  failures or portal disappearance fall back synchronously to GIO and
+  `xdg-open`; immediate `Response(1)` user cancellations return `false`
+  without falling back. If an interactive portal dialog stays open past the
+  short grace window, `open_url` returns `true` (dispatched) and tracks the
+  request so later `pump ()` calls preserve cancellation and trigger fallback
+  on delayed failures.
+- Empty strings, embedded NUL bytes, and invalid UTF-8 now return `false`
+  immediately instead of invoking D-Bus, GIO, or `xdg-open`.
+
+Existing callers of `Lui_shell_linux.open_url` need no source migration.

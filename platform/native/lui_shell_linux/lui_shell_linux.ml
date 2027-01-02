@@ -473,12 +473,120 @@ let save_dialog ?(default_name = "") ?should_cancel () =
 
 (* ----------------------------------------------------------- open-url *)
 
-external c_open_url : string -> bool = "lui_shx_open_url"
+external c_open_url : string -> int -> string -> bool = "lui_shx_open_url"
 external c_openurl_bus : string -> string -> bool = "lui_shx_openurl_bus"
 
+let is_ascii_alpha c =
+  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+
+let is_scheme_char c =
+  is_ascii_alpha c || (c >= '0' && c <= '9') || c = '+' || c = '-' || c = '.'
+
+let hex_digit c =
+  if c >= '0' && c <= '9' then Some (Char.code c - Char.code '0')
+  else if c >= 'a' && c <= 'f' then Some (Char.code c - Char.code 'a' + 10)
+  else if c >= 'A' && c <= 'F' then Some (Char.code c - Char.code 'A' + 10)
+  else None
+
+let uri_scheme url =
+  match String.index_opt url ':' with
+  | None -> None
+  | Some colon when colon = 0 -> None
+  | Some colon ->
+    if not (is_ascii_alpha url.[0]) then None
+    else
+      let rec ok i =
+        i = colon || (is_scheme_char url.[i] && ok (i + 1))
+      in
+      if ok 1 then Some (String.lowercase_ascii (String.sub url 0 colon))
+      else None
+
+let percent_decode_path raw =
+  let len = String.length raw in
+  let buf = Buffer.create len in
+  let rec loop i =
+    if i >= len then Some (Buffer.contents buf)
+    else if raw.[i] = '%' then
+      if i + 2 >= len then None
+      else
+        match hex_digit raw.[i + 1], hex_digit raw.[i + 2] with
+        | Some hi, Some lo ->
+          let byte = (hi lsl 4) lor lo in
+          if byte = 0 || byte = Char.code '/' then None
+          else begin
+            Buffer.add_char buf (Char.chr byte);
+            loop (i + 3)
+          end
+        | _ -> None
+    else if raw.[i] = '\000' then None
+    else begin
+      Buffer.add_char buf raw.[i];
+      loop (i + 1)
+    end
+  in
+  loop 0
+
+(* Convert a local RFC 8089 file: URI without raw query or fragment into
+   an absolute local filesystem path for org.freedesktop.portal.OpenURI's
+   OpenFile method. Returns None for remote hosts, raw ?/# components,
+   malformed escapes, or embedded NUL bytes so callers fall back cleanly. *)
+let file_uri_to_local_path url =
+  match uri_scheme url with
+  | Some "file" ->
+    let len = String.length url in
+    let rest = String.sub url 5 (len - 5) in
+    if String.contains rest '?' || String.contains rest '#' then None
+    else
+      let rlen = String.length rest in
+      let raw_path =
+        if rlen >= 3 && rest.[0] = '/' && rest.[1] = '/' && rest.[2] = '/' then
+          Some (String.sub rest 2 (rlen - 2))
+        else if rlen >= 2 && rest.[0] = '/' && rest.[1] = '/' then
+          if rlen = 2 then None
+          else
+            (match String.index_from_opt rest 2 '/' with
+             | None -> None
+             | Some slash ->
+               let authority = String.sub rest 2 (slash - 2) in
+               if String.lowercase_ascii authority = "localhost" then
+                 Some (String.sub rest slash (rlen - slash))
+               else None)
+        else if rlen >= 1 && rest.[0] = '/' then Some rest
+        else None
+      in
+      (match raw_path with
+       | None -> None
+       | Some p ->
+         (match percent_decode_path p with
+          | Some decoded when String.length decoded > 0 && decoded.[0] = '/' ->
+            Some decoded
+          | _ -> None))
+  | _ -> None
+
+type open_url_dispatch =
+  | Open_portal_uri
+  | Open_portal_file of string
+  | Open_fallback_only
+
+let classify_open_url url =
+  match uri_scheme url with
+  | Some "file" ->
+    (match file_uri_to_local_path url with
+     | Some path -> Open_portal_file path
+     | None -> Open_fallback_only)
+  | Some _ -> Open_portal_uri
+  | None -> Open_fallback_only
+
 let open_url url =
-  probe ();
-  c_open_url url
+  if url = "" || String.contains url '\000' || not (String.is_valid_utf_8 url)
+  then false
+  else begin
+    probe ();
+    match classify_open_url url with
+    | Open_portal_uri -> c_open_url url 1 ""
+    | Open_portal_file path -> c_open_url url 2 path
+    | Open_fallback_only -> c_open_url url 0 ""
+  end
 
 (* XDG plumbing — pure, runs anywhere. *)
 
@@ -871,4 +979,11 @@ module Private = struct
     Hashtbl.replace async_open_callbacks id callback
   let decode_open_dialog_payload = decode_open_dialog_payload
   let window_title = window_title
+  type nonrec open_url_dispatch = open_url_dispatch =
+    | Open_portal_uri
+    | Open_portal_file of string
+    | Open_fallback_only
+  let uri_scheme = uri_scheme
+  let file_uri_to_local_path = file_uri_to_local_path
+  let classify_open_url = classify_open_url
 end
