@@ -475,6 +475,7 @@ enum class LuiProperty(val wireName: String) {
     flexLayout("flex-layout"),
     containerQuery("container-query"),
     environmentEnabled("environment-enabled"),
+    contextMenuEnabled("context-menu-enabled"),
     ;
 
     companion object {
@@ -495,7 +496,7 @@ object LuiSchemaMatrix {
     val mainCrossKinds: Set<LuiNodeKind> = setOf(LuiNodeKind.box, LuiNodeKind.breadcrumb, LuiNodeKind.button, LuiNodeKind.buttonGroup, LuiNodeKind.card, LuiNodeKind.checkbox, LuiNodeKind.column, LuiNodeKind.grid, LuiNodeKind.link, LuiNodeKind.list, LuiNodeKind.listItem, LuiNodeKind.menuItem, LuiNodeKind.pagination, LuiNodeKind.panel, LuiNodeKind.popover, LuiNodeKind.radio, LuiNodeKind.row, LuiNodeKind.tabs, LuiNodeKind.toggleGroup, LuiNodeKind.virtualList)
     val modalSurfaceKinds: Set<LuiNodeKind> = setOf(LuiNodeKind.dialog, LuiNodeKind.drawer, LuiNodeKind.sheet)
     val restrictive: Map<LuiNodeKind, Set<LuiProperty>> = mapOf(
-        LuiNodeKind.accordion to setOf(LuiProperty.text, LuiProperty.selected, LuiProperty.toggleEnabled, LuiProperty.height, LuiProperty.pointerEnabled, LuiProperty.styleClass),
+        LuiNodeKind.accordion to setOf(LuiProperty.text, LuiProperty.selected, LuiProperty.toggleEnabled, LuiProperty.height, LuiProperty.pointerEnabled, LuiProperty.contextMenuEnabled, LuiProperty.styleClass),
         LuiNodeKind.stepper to setOf(LuiProperty.active, LuiProperty.accessibilityLabel, LuiProperty.pointerEnabled),
         LuiNodeKind.step to setOf(LuiProperty.text, LuiProperty.pointerEnabled),
         LuiNodeKind.timeline to setOf(LuiProperty.gap, LuiProperty.grow, LuiProperty.accessibilityLabel, LuiProperty.pointerEnabled),

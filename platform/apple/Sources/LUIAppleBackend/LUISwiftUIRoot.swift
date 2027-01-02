@@ -848,9 +848,10 @@ private struct LUINodeView: View {
         if model.isTreeItem {
             view = AnyView(view.modifier(LUITreeItemModifier(model: model, backend: backend, context: treeContext)))
         }
-        if model.childData.contextMenuID != nil,
-           (model.kind != .button && model.kind != .toggleButton
-            || model.derived.styleClassTokens.contains("context-menu-only")) {
+        let hasAttachedContextMenu = model.childData.contextMenuID != nil
+            && (model.kind != .button && model.kind != .toggleButton
+                || model.derived.styleClassTokens.contains("context-menu-only"))
+        if hasAttachedContextMenu || model.supportsContextMenu {
             view = AnyView(view.modifier(LUIContextMenuModifier(model: model, backend: backend)))
         }
         if model.derived.styleClassTokens.contains("retained-pane") {
@@ -1516,54 +1517,99 @@ private struct LUIContextMenuModifier: ViewModifier {
         // Buttons normally consume their context-menu children as a primary
         // native Menu. `context-menu-only` keeps the primary action intact and
         // attaches the menu only to the platform context-menu gesture.
-        if (model.kind == .button || model.kind == .toggleButton)
-            && !model.derived.styleClassTokens.contains("context-menu-only") {
-            content
-        } else if model.isEnabled, let menuID = model.childData.contextMenuID,
-           let menu = backend.model(id: menuID) {
+        let suppressesChildMenu =
+            (model.kind == .button || model.kind == .toggleButton)
+            && !model.derived.styleClassTokens.contains("context-menu-only")
+        let attachedMenu: LUINodeModel? = suppressesChildMenu
+            ? nil
+            : model.childData.contextMenuID.flatMap { backend.model(id: $0) }
+        let dispatchesCallback = model.supportsContextMenu
+        if model.isEnabled, attachedMenu != nil || dispatchesCallback {
             #if os(macOS)
             // `.contextMenu` never sees right-clicks that land on Button/Menu
             // descendants — AppKit hit-tests an interactive control first. An
-            // overlay NSView that claims secondary clicks and answers
-            // `menu(for:)` reaches every spot in the row.
+            // overlay NSView that claims secondary clicks reaches every spot
+            // for both declared menus and callback-only context-menu hosts.
             content.overlay {
-                LUIContextMenuCapture(menu: menu, backend: backend)
+                LUIContextMenuCapture(
+                    nodeID: model.id,
+                    menu: attachedMenu,
+                    dispatchesCallback: dispatchesCallback,
+                    backend: backend
+                )
             }
             #else
-            content.contextMenu {
-                LUINativeMenuActions(model: menu, backend: backend)
+            if let menu = attachedMenu {
+                let presented = content.contextMenu {
+                    LUINativeMenuActions(model: menu, backend: backend)
+                }
+                if dispatchesCallback {
+                    presented.simultaneousGesture(LongPressGesture().onEnded { _ in notifyLongPress() })
+                } else {
+                    presented
+                }
+            } else {
+                content
+                    .contentShape(Rectangle())
+                    .onLongPressGesture { notifyLongPress() }
             }
             #endif
         } else {
             content
         }
     }
+
+    #if !os(macOS)
+    private func notifyLongPress() {
+        guard model.isEnabled, model.supportsContextMenu else { return }
+        try? backend.performContextMenuPress(
+            node: model.id,
+            x: 0,
+            y: 0,
+            modifiers: 8,
+            button: 2,
+            targetClass: model.derived.styleClass ?? ""
+        )
+    }
+    #endif
 }
 
 #if os(macOS)
 private struct LUIContextMenuCapture: NSViewRepresentable {
-    let menu: LUINodeModel
+    let nodeID: Int
+    let menu: LUINodeModel?
+    let dispatchesCallback: Bool
     let backend: LUIAppleBackend
 
     func makeNSView(context: Context) -> LUIContextMenuNSView {
         let view = LUIContextMenuNSView()
+        view.nodeID = nodeID
         view.menuModel = menu
+        view.dispatchesCallback = dispatchesCallback
         view.backend = backend
         return view
     }
 
     func updateNSView(_ view: LUIContextMenuNSView, context: Context) {
+        view.nodeID = nodeID
         view.menuModel = menu
+        view.dispatchesCallback = dispatchesCallback
         view.backend = backend
     }
 }
 
 final class LUIContextMenuNSView: NSView {
+    var nodeID: Int = 0
     var menuModel: LUINodeModel?
+    var dispatchesCallback: Bool = false
     weak var backend: LUIAppleBackend?
 
+    override var isFlipped: Bool { true }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard bounds.contains(point), let event = window?.currentEvent else {
+        guard bounds.contains(point),
+              (menuModel != nil || dispatchesCallback),
+              let event = window?.currentEvent else {
             return nil
         }
         if event.type == .rightMouseDown
@@ -1573,22 +1619,55 @@ final class LUIContextMenuNSView: NSView {
         return nil
     }
 
+    override func rightMouseDown(with event: NSEvent) {
+        if dispatchesCallback {
+            dispatchCallback(for: event)
+        }
+        if menuModel != nil {
+            super.rightMouseDown(with: event)
+        }
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
+        guard menuModel != nil else { return nil }
         let built = buildMenu()
         menu = built
         return built
     }
 
-    // ctrl+click arrives as leftMouseDown on AppKit — show the same menu
-    // programmatically at the pointer.
+    // ctrl+click arrives as leftMouseDown on AppKit — dispatch the callback
+    // and/or show the declared menu programmatically at the pointer.
     override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control), let menu = buildMenu() {
-            self.menu = menu
-            defer { self.menu = nil }
-            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        if event.modifierFlags.contains(.control) {
+            if dispatchesCallback {
+                dispatchCallback(for: event)
+            }
+            if let menu = buildMenu() {
+                self.menu = menu
+                defer { self.menu = nil }
+                NSMenu.popUpContextMenu(menu, with: event, for: self)
+            }
         } else {
             super.mouseDown(with: event)
         }
+    }
+
+    private func dispatchCallback(for event: NSEvent) {
+        guard let backend else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        var modifiers = 8
+        if event.modifierFlags.contains(.control) { modifiers |= 1 }
+        if event.modifierFlags.contains(.shift) { modifiers |= 2 }
+        if event.modifierFlags.contains(.command) { modifiers |= 4 }
+        if event.modifierFlags.contains(.option) { modifiers |= 16 }
+        try? backend.performContextMenuPress(
+            node: nodeID,
+            x: Double(point.x),
+            y: Double(point.y),
+            modifiers: modifiers,
+            button: 2,
+            targetClass: backend.styleClass(of: nodeID) ?? ""
+        )
     }
 
     private func buildMenu() -> NSMenu? {
@@ -7756,7 +7835,8 @@ private struct LUIContainerPressModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if model.supportsPress &&
-            (model.kind == .row || model.kind == .column || model.kind == .box) {
+            (model.kind == .row || model.kind == .column
+             || model.kind == .box || model.kind == .card) {
             content
                 .contentShape(Rectangle())
                 .onTapGesture {

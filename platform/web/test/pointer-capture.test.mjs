@@ -68,6 +68,21 @@ test('Row/Box capture survives DOM apply, opt-out, removal and subscription clea
     element.send('pointerup')
     expect(['PointerDown', 'PointerMove', 'PointerUp'])
 
+    const unexpected = () => assert.fail('idle capture must leave the context menu to its parent')
+    element.send('contextmenu', {button: 2, preventDefault: unexpected, stopPropagation: unexpected})
+    for (const menu of [true, false]) {
+      element.send('pointerdown')
+      set('context-menu-enabled', menu)
+      let suppressed = false
+      element.send('contextmenu', {button: 2, preventDefault() { suppressed = true }})
+      assert.equal(suppressed, true)
+      element.send('pointermove')
+      element.send('pointerup')
+      expect(['PointerDown', 'PointerMove', 'PointerUp'])
+      element.send('contextmenu', {button: 2})
+      expect(menu ? ['ContextMenuPress'] : [])
+    }
+
     for (const button of [1, 2]) {
       element.send('pointerdown', {button})
       element.send('pointerup', {button})

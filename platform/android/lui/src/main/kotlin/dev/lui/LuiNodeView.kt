@@ -253,6 +253,10 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long, f
     } else Modifier
     val frameModifier = if (frameReportedByParent) Modifier else Modifier.luiFrameReport(backend, node, id)
     if (contextMenuId == null) {
+        val contextMenuCallback: (() -> Unit)? =
+            if (node.contextMenuCallbackEnabled()) {
+                { backend.notifyContextMenu(node, id, Offset.Zero) }
+            } else null
         val modifier = retainedVisibility
             .luiInspection(backend, id)
             .then(frameModifier)
@@ -260,10 +264,10 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long, f
             .luiGestures(backend, node, id) {}
         if (node.kind == LuiNodeKind.popover) {
             Box(propagateMinConstraints = true) {
-                LuiNodeContent(backend, node, id, modifier, onContextMenu = null)
+                LuiNodeContent(backend, node, id, modifier, onContextMenu = contextMenuCallback)
             }
         } else {
-            LuiNodeContent(backend, node, id, modifier, onContextMenu = null)
+            LuiNodeContent(backend, node, id, modifier, onContextMenu = contextMenuCallback)
         }
         return
     }
@@ -283,7 +287,7 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long, f
             onContextMenu = {
                 contextMenuAt = Offset.Zero
                 contextMenuOpen = true
-                backend.emit(LuiEvent.ContextMenuPress(id, LuiPointerDetail()))
+                backend.notifyContextMenu(node, id, Offset.Zero)
             })
         val anchor = contextMenuAt
         val menu = backend.node(contextMenuId)

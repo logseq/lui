@@ -349,6 +349,7 @@ type property =
   | FlexLayout
   | ContainerQuery
   | EnvironmentEnabled
+  | ContextMenuEnabled
 
 module Property_map =
   Map.Make
@@ -500,7 +501,11 @@ let tree_row_kind kind =
   || kind = ListItem
 
 let context_menu_host_kind kind =
-  kind = Button
+  kind = Row
+  || kind = Column
+  || kind = Box
+  || kind = Card
+  || kind = Button
   || kind = ToggleButton
   || kind = Toggle
   || kind = Radio
@@ -550,6 +555,7 @@ let event_supported kind event =
     | Column
     | Row
     | Box
+    | Card
     | Radio
     | Select
     | Combobox
@@ -644,6 +650,7 @@ let event_supported kind event =
     | Column
     | Row
     | Box
+    | Card
     | Radio
     | Select
     | Combobox
@@ -706,8 +713,11 @@ let event_supported_for_lookup kind lookup event =
         enabled PressEnabled
       | PressDetail _ | PointerDown _ | PointerUp _ | PointerMove _
       | PointerCancel _ | PointerEnter _
-      | PointerLeave _ | ContextMenuPress _ ->
+      | PointerLeave _ ->
         enabled PointerEnabled
+      | ContextMenuPress _ ->
+        enabled ContextMenuEnabled
+        && lookup PointerEnabled <> Some (BoolValue false)
       | Change _ -> enabled ChangeEnabled
       | ToggleChanged _ -> enabled ToggleEnabled
       | ToggleChangedDetail _ -> enabled ToggleDetailEnabled
@@ -1264,6 +1274,7 @@ let common_property_supported kind property =
     || kind = Row
     || kind = Column
     || kind = Box
+    || kind = Card
     || kind = Radio
     || kind = Select
     || kind = Combobox
@@ -1273,6 +1284,7 @@ let common_property_supported kind property =
     || kind = BottomTab
     || kind = FileImage
     || tree_row_kind kind
+  | ContextMenuEnabled -> context_menu_host_kind kind || tree_row_kind kind
   | NavigateEnabled ->
     kind = Button || kind = Row || kind = Box
     || kind = TextField || kind = SecureField || kind = Input
@@ -1537,7 +1549,8 @@ let property_supported kind property =
     | Accordion ->
       property = TextValue || property = Selected
       || property = ToggleEnabled || property = HeightValue
-      || property = PointerEnabled || property = StyleClass
+      || property = PointerEnabled || property = ContextMenuEnabled
+      || property = StyleClass
     | Stepper ->
       property = ActiveIndex || property = AccessibilityLabel
       || property = PointerEnabled
@@ -1953,7 +1966,7 @@ let property_value_supported property value =
   | AppearEnabled, BoolValue _ -> true
   | (FrameEnabled | EnvironmentEnabled), BoolValue _ -> true
   | FocusWithinEnabled, BoolValue _ -> true
-  | (PointerEnabled | ClampToOverlay | PointerDownEnabled), BoolValue _ -> true
+  | (PointerEnabled | ClampToOverlay | PointerDownEnabled | ContextMenuEnabled), BoolValue _ -> true
   | Layer, IntValue _ -> true
   | (SpringResponse | SpringDamping), FloatValue f -> is_finite f && f > 0.
   | ImageIdValue, IntValue value -> value >= 0

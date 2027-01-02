@@ -808,7 +808,8 @@ let apply_set_prop renderer effects node property value =
                Lui_web_props.apply_property renderer (queue_split effects)
                  node kind
                  (Lazy.force current.platform_node) property value);
-          if property = PointerEnabled || property = PointerCapture || property = Enabled then
+          if property = PointerEnabled || property = PointerCapture
+             || property = ContextMenuEnabled || property = Enabled then
             Lui_web_events.sync_pointer_events renderer node kind
               (Lazy.force current.platform_node);
           if property = PressEnabled || property = NavigateEnabled then
@@ -841,7 +842,8 @@ let apply_remove_prop renderer effects node property =
                 Lui_web_props.remove_property renderer (queue_split effects)
                   node kind
                   (Lazy.force current.platform_node) property);
-           if property = PointerEnabled || property = PointerCapture || property = Enabled then
+           if property = PointerEnabled || property = PointerCapture
+              || property = ContextMenuEnabled || property = Enabled then
              Lui_web_events.sync_pointer_events renderer node kind
                (Lazy.force current.platform_node);
            if property = PressEnabled || property = NavigateEnabled then

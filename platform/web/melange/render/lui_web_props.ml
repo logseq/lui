@@ -686,10 +686,12 @@ let apply_data_attrs dom_node payload =
              if name = "style" then apply_user_style dom_node value
              else W.Element.setAttribute name value dom_node)
         pairs;
-      data_attrs_managed_set dom_node (String.concat "\x1f" next_names)
+      data_attrs_managed_set dom_node (String.concat "\x1f" next_names);
+      List.mem_assoc "tabindex" pairs
   | exception Invalid_argument _ ->
       clear_user_style dom_node;
-      data_attrs_managed_set dom_node ""
+      data_attrs_managed_set dom_node "";
+      false
 
 let remove_data_attrs dom_node =
   match Js.Undefined.toOption (data_attrs_managed_get dom_node) with
@@ -746,11 +748,39 @@ let apply_pressable_timeline_item kind dom_node enabled =
     end
   end
 
-let apply_press_enabled kind dom_node enabled =
+let pressable_container_kind = function
+  | Row | Column | Box | Card -> true
+  | _ -> false
+
+let authored_tabindex renderer node =
+  match Store.property renderer.web_store node DataAttrs with
+  | Some (StringValue payload) ->
+      (match data_attrs_decode payload with
+       | pairs -> List.assoc_opt "tabindex" pairs
+       | exception Invalid_argument _ -> None)
+  | _ -> None
+
+let sync_container_press_tabindex ?(attrs_applied = false) renderer node kind dom_node =
+  if pressable_container_kind kind then begin
+    let tree_managed =
+      Store.treeitem renderer node
+      && Option.is_some (Store.tree_ancestor renderer node)
+    in
+    if not tree_managed then
+      match (if attrs_applied then None else authored_tabindex renderer node) with
+      | Some value -> W.Element.setAttribute "tabindex" value dom_node
+      | None ->
+          if Store.true_property renderer node PressEnabled then
+            W.Element.setAttribute "tabindex" "0" dom_node
+          else W.Element.removeAttribute "tabindex" dom_node
+  end
+
+let apply_press_enabled renderer node kind dom_node enabled =
   Util.set_state_attribute dom_node "data-press-enabled" enabled;
   apply_pressable_target kind dom_node enabled;
   apply_pressable_cell kind dom_node enabled;
   apply_pressable_timeline_item kind dom_node enabled;
+  sync_container_press_tabindex renderer node kind dom_node;
   if kind = BottomTab then
     Util.set_state_attribute dom_node "data-press-enabled" enabled
 
@@ -1164,11 +1194,13 @@ and apply_secondary_property renderer queue_split node kind dom_node
       Util.set_state_attribute dom_node "data-toggle-detail-enabled" enabled
   | FocusWithinEnabled, BoolValue _ -> ()
   | PressEnabled, BoolValue enabled ->
-      apply_press_enabled kind dom_node enabled
+      apply_press_enabled renderer node kind dom_node enabled
   | PointerEnabled, BoolValue enabled ->
       Util.set_state_attribute dom_node "data-pointer-enabled" enabled
   | PointerDownEnabled, BoolValue enabled ->
       Util.set_state_attribute dom_node "data-pointer-down-enabled" enabled
+  | ContextMenuEnabled, BoolValue enabled ->
+      Util.set_state_attribute dom_node "data-context-menu-enabled" enabled
   | PointerCapture, BoolValue capture ->
       Util.set_state_attribute dom_node "data-pointer-capture" capture
   | RoleValue, StringValue role ->
@@ -1179,6 +1211,7 @@ and apply_secondary_property renderer queue_split node kind dom_node
         Lui_web_layers.set_policy renderer.web_layers renderer.web_document node
           (Lui_web_layers.popover_policy (Store.property renderer.web_store node));
       refresh_node_class renderer node kind dom_node;
+      sync_container_press_tabindex renderer node kind dom_node;
       if popup_kind kind then
         refresh_popup_height renderer node kind (transition_surface kind dom_node)
   | TreeLevel, IntValue level ->
@@ -1341,7 +1374,9 @@ and apply_secondary_property renderer queue_split node kind dom_node
       Util.set_state_attribute dom_node "data-pinned-hidden" (not visible)
   | AlignmentValue, StringValue alignment ->
       W.Element.setAttribute "data-alignment" alignment dom_node
-  | DataAttrs, StringValue payload -> apply_data_attrs dom_node payload
+  | DataAttrs, StringValue payload ->
+      if not (apply_data_attrs dom_node payload) then
+        sync_container_press_tabindex ~attrs_applied:true renderer node kind dom_node
   | KeyValue, StringValue key ->
       W.Element.setAttribute "data-key" key dom_node
   | StyleValue, StringValue style ->
@@ -1479,8 +1514,13 @@ let remove_property renderer queue_split node kind dom_node property =
        | ToggleDetailEnabled ->
            W.Element.removeAttribute "data-toggle-detail-enabled" dom_node
        | FocusWithinEnabled -> ()
+       | PressEnabled -> apply_press_enabled renderer node kind dom_node false
+       | PointerEnabled ->
+           W.Element.removeAttribute "data-pointer-enabled" dom_node
        | PointerDownEnabled ->
            W.Element.removeAttribute "data-pointer-down-enabled" dom_node
+       | ContextMenuEnabled ->
+           W.Element.removeAttribute "data-context-menu-enabled" dom_node
        | PointerCapture ->
            W.Element.removeAttribute "data-pointer-capture" dom_node
        | TextValue -> apply_text_value renderer node kind dom_node ""
@@ -1640,6 +1680,7 @@ let remove_property renderer queue_split node kind dom_node property =
              Lui_web_layers.set_policy renderer.web_layers renderer.web_document node
                (Lui_web_layers.popover_policy (Store.property renderer.web_store node));
            refresh_node_class renderer node kind dom_node;
+           sync_container_press_tabindex renderer node kind dom_node;
            if popup_kind kind then
              refresh_popup_height renderer node kind (transition_surface kind dom_node)
        | TargetValue ->
@@ -1680,7 +1721,9 @@ let remove_property renderer queue_split node kind dom_node property =
        | GridColumnSpan -> set_style dom_node "grid-column" ""
        | GridRowSpan -> set_style dom_node "grid-row" ""
        | StyleClass -> refresh_node_class renderer node kind dom_node
-       | DataAttrs -> remove_data_attrs dom_node
+       | DataAttrs ->
+           remove_data_attrs dom_node;
+           sync_container_press_tabindex renderer node kind dom_node
        | FontSize -> set_style dom_node "font-size" ""
        | FontWeight -> set_style dom_node "font-weight" ""
        | LineHeight -> set_style dom_node "line-height" ""

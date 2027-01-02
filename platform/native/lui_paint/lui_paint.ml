@@ -212,7 +212,8 @@ let prop_coverage =
     ("x", Layout); ("y", Layout);
     ("layer", Painted); ("clamp-to-overlay", Layout);
     ("position-duration", Host); ("position-easing", Host);
-    ("spring-response", Host); ("spring-damping", Host); ("pointer-down-enabled", Host);
+    ("spring-response", Host); ("spring-damping", Host);
+    ("pointer-down-enabled", Host); ("context-menu-enabled", Host);
     ("available-height", Layout);
     ("font-size", Painted_by_text);
     ("font-weight", Painted_by_text);

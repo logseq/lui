@@ -266,9 +266,23 @@
     func editor(_ value: String) -> NSTextField? {
       descendants(NSTextField.self).first { $0.stringValue == value && $0.isEditable }
     }
-    func scrollTo(_ y: CGFloat) throws {
+    func scrollTo(
+      _ y: @autoclosure () -> CGFloat, from viewport: String, matching ready: (Int, [Int]) -> Bool
+    ) async throws {
+      // Model patches arrive before SwiftUI restores the scroll anchor for that
+      // generation. Moving the clip view earlier can be undone by that restore.
+      let model = try #require(list)
+      let generation = try #require(model.property(.virtualGeneration)?.intValue)
+      try await pump(until: viewport) {
+        events.contains {
+          if case .virtualWindow(let node, let current, let first, _, let pins) = $0 {
+            return node == model.id && current == generation && ready(first, pins)
+          }
+          return false
+        }
+      }
       let scroll = try #require(scroll)
-      scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+      scroll.contentView.scroll(to: NSPoint(x: 0, y: y()))
       scroll.reflectScrolledClipView(scroll.contentView)
     }
     var documentHeight: CGFloat { scroll?.documentView?.bounds.height ?? 0 }
@@ -346,10 +360,10 @@
         try h.action("sparse-load")
         try await h.pump(until: "100k source bounded initial window") {
           h.list?.property(.virtualTotalCount)?.intValue == 100000 && !h.indices.isEmpty
+            && h.documentHeight > 3_000_000 && h.editor("draft-2") != nil
         }
         h.bounded()
         #expect(h.documentHeight > 3_000_000)
-        try await h.pump(until: "real initial editor") { h.editor("draft-2") != nil }
         try h.checkpoint("loaded-\(cycle)")
         let field = try #require(h.editor("draft-2"))
         field.selectText(nil)
@@ -369,7 +383,9 @@
         try await h.pump(until: "focused row returns to index2 without remount") {
           h.indices.contains(2) && field.currentEditor() === input
         }
-        try h.scrollTo(h.documentHeight - 320)
+        try await h.scrollTo(h.documentHeight - 320, from: "pinned top after reorder") {
+          first, pins in first == 0 && !pins.isEmpty
+        }
         try await h.pump(until: "bottom requested without spanning focused pin") {
           h.indices.contains(99999)
         }
@@ -392,7 +408,9 @@
         h.window.makeFirstResponder(nil)
         try h.action("sparse-variable")
         try await h.pump(until: "variable rows laid out") { h.documentHeight > 3_000_000 }
-        try h.scrollTo(0)
+        try await h.scrollTo(0, from: "unfocused variable rows near bottom") {
+          first, pins in first > 99000 && pins.isEmpty
+        }
         try await h.pump(until: "native scroll returns to top") { h.indices.contains(0) }
         h.bounded()
         let farEventStart = h.events.count
@@ -430,10 +448,15 @@
         try h.action("sparse-shrink")
         try await h.pump(until: "shrunk count and geometry") {
           h.list?.property(.virtualTotalCount)?.intValue == 10 && h.indices.allSatisfy { $0 < 10 }
+            && h.scroll != nil && h.documentHeight < 1000
         }
         try h.action("sparse-clear")
-        try await h.pump(until: "clear cycle \(cycle) returns model graph to idle") {
+        // The next load must start with an empty native viewport as well as an
+        // empty model, or it can inherit the previous cycle's bottom offset.
+        try await h.pump(until: "clear cycle \(cycle) returns model and native viewport to idle") {
           h.list?.property(.virtualTotalCount)?.intValue == 0 && h.ids.count == idle
+            && h.descendants(NSTextField.self).isEmpty
+            && h.scroll?.contentView.bounds.minY == 0
         }
         #expect(h.indices.isEmpty)
         #expect(h.list?.children.isEmpty == true)

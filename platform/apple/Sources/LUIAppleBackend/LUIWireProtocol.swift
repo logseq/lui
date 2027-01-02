@@ -156,7 +156,7 @@ enum LUIWireValue: Decodable, Equatable {
     func matches(_ property: LUIProperty, on kind: LUINodeKind) -> Bool {
         switch property {
         case .layer: return intValue != nil
-        case .focusWithinEnabled, .pointerDownEnabled, .clampToOverlay, .frameEnabled, .environmentEnabled:
+        case .focusWithinEnabled, .pointerDownEnabled, .contextMenuEnabled, .clampToOverlay, .frameEnabled, .environmentEnabled:
             return boolValue != nil
         case .virtualTotalCount:
             return intValue.map { $0 >= 0 } ?? false
@@ -1667,6 +1667,7 @@ struct LUIRetainedTree {
         properties: [LUIProperty: LUIWireValue]
     ) -> Bool {
         let inherent: Set<LUINodeKind> = [
+            .row, .column, .box, .card,
             .button, .toggleButton, .toggle, .radio, .slider, .textField, .secureField,
             .input, .searchField, .textarea, .checkbox, .switchControl,
             .select, .combobox, .menuItem, .listItem, .accordion, .text,
@@ -1676,7 +1677,8 @@ struct LUIRetainedTree {
             properties[.pressEnabled]?.boolValue == true ||
             properties[.doublePressEnabled]?.boolValue == true ||
             properties[.toggleEnabled]?.boolValue == true ||
-            properties[.longPressEnabled]?.boolValue == true
+            properties[.longPressEnabled]?.boolValue == true ||
+            properties[.contextMenuEnabled]?.boolValue == true
     }
 
     private static func isContextMenuLeafHost(_ kind: LUINodeKind) -> Bool {

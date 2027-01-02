@@ -958,6 +958,7 @@ let register_pointer_leave context node handler =
   ignore (on_event context node is_pointer_leave (typed_handler "on_pointer_leave" Lui_event_payloads.on_pointer_leave handler))
 
 let register_context_menu_press context node handler =
+  enable context node ContextMenuEnabled;
   enable context node PointerEnabled;
   require_event_supported context node
     (ContextMenuPress (node, pointer_detail_probe))
@@ -967,6 +968,10 @@ let register_context_menu_press context node handler =
 let apply_pointer_events context node ?on_press_detail ?on_pointer_down
     ?on_pointer_up ?on_context_menu () =
   Option.iter (register_press_detail context node) on_press_detail;
+  (* Native release is routed to the owner selected on down. An up-only
+     listener must claim that sequence ahead of passive hover descendants. *)
+  if Option.is_some on_pointer_up && Option.is_none on_pointer_down then
+    enable context node PointerDownEnabled;
   Option.iter (register_pointer_down context node) on_pointer_down;
   Option.iter (register_pointer_up context node) on_pointer_up;
   Option.iter (register_context_menu_press context node) on_context_menu
@@ -1207,7 +1212,7 @@ let layout_property context node property encode value source =
   Option.iter (fun signal ->
     Lui_ui.string_property_signal context node property (owned_map context encode signal)) source
 
-let row ?flex_basis ?flex_basis_signal ?flex_layout ?flex_layout_signal ?container_query ?container_query_signal ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?orientation ?orientation_signal ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?pointer_capture ?on_pointer_down ?on_pointer_move ?on_pointer_up ?on_pointer_cancel ?on_navigation_key ?opacity ?opacity_signal ?display ?flex_wrap ?transition (children : t list) : _ el =
+let row ?flex_basis ?flex_basis_signal ?flex_layout ?flex_layout_signal ?container_query ?container_query_signal ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?orientation ?orientation_signal ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?pointer_capture ?on_press ?on_press_detail ?on_pointer_down ?on_pointer_move ?on_pointer_up ?on_pointer_cancel ?on_context_menu ?on_navigation_key ?opacity ?opacity_signal ?display ?flex_wrap ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.row context in
   Option.iter (Lui_ui.int_property context node FlexBasis) flex_basis;
@@ -1225,9 +1230,13 @@ let row ?flex_basis ?flex_basis_signal ?flex_layout ?flex_layout_signal ?contain
   Option.iter (Lui_ui.string_property context node OrientationValue) (Option.map orientation_value orientation);
   Option.iter (fun source -> Lui_ui.string_property_signal context node OrientationValue (owned_map context orientation_value source)) orientation_signal;
   Option.iter (Lui_ui.bool_property context node PointerCapture) pointer_capture;
-  Option.iter (register_pointer_down context node) on_pointer_down;
+  (match on_press with
+   | Some handler ->
+     enable context node PressEnabled;
+     register_press context node handler
+   | None -> ());
+  apply_pointer_events context node ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ();
   Option.iter (register_pointer_move context node) on_pointer_move;
-  Option.iter (register_pointer_up context node) on_pointer_up;
   Option.iter (register_pointer_cancel context node) on_pointer_cancel;
   Option.iter (register_navigation_key context node) on_navigation_key;
   Option.iter (register_focus_within context node) on_focus_within;
@@ -1235,7 +1244,7 @@ let row ?flex_basis ?flex_basis_signal ?flex_layout ?flex_layout_signal ?contain
   mount_children context node children;
   node
 
-let column ?flex_basis ?flex_basis_signal ?flex_layout ?flex_layout_signal ?container_query ?container_query_signal ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?grow_signal ?padding ?padding_horizontal ?padding_horizontal_signal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?width_signal ?height ?min_width ?min_width_signal ?max_width ?max_width_signal ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?on_press_detail ?on_pointer_down ?on_pointer_up ?opacity ?opacity_signal ?display ?display_signal ?flex_wrap ?transition (children : t list) : _ el =
+let column ?flex_basis ?flex_basis_signal ?flex_layout ?flex_layout_signal ?container_query ?container_query_signal ?as_ ?key ?gap ?main ?cross ?grow ?shrink ?grow_signal ?padding ?padding_horizontal ?padding_horizontal_signal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?width_signal ?height ?min_width ?min_width_signal ?max_width ?max_width_signal ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?on_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?opacity ?opacity_signal ?display ?display_signal ?flex_wrap ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.column context in
   Option.iter (Lui_ui.int_property context node FlexBasis) flex_basis;
@@ -1256,7 +1265,12 @@ let column ?flex_basis ?flex_basis_signal ?flex_layout ?flex_layout_signal ?cont
   Option.iter (Lui_ui.string_property context node DisplayValue) (Option.map display_value display);
   Option.iter (fun signal_ -> Lui_ui.string_property_signal context node DisplayValue (owned_map context display_value signal_)) display_signal;
   Option.iter (Lui_ui.string_property context node FlexWrap) (Option.map flex_wrap_value flex_wrap);
-  apply_pointer_events context node ?on_press_detail ?on_pointer_down ?on_pointer_up ();
+  (match on_press with
+   | Some handler ->
+     enable context node PressEnabled;
+     register_press context node handler
+   | None -> ());
+  apply_pointer_events context node ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ();
   Option.iter (register_focus_within context node) on_focus_within;
   attach context parent node;
   mount_children context node children;
@@ -1384,12 +1398,18 @@ let panel ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_ver
   mount_children context node children;
   node
 
-let card ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?opacity ?opacity_signal ?transition (children : t list) : _ el =
+let card ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?on_press ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ?opacity ?opacity_signal ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.card context in
   apply_universal ?key ?gap ?main ?cross ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?transition context node;
   Option.iter (Lui_ui.float_property context node Opacity) opacity;
   Option.iter (Lui_ui.float_property_signal context node Opacity) opacity_signal;
+  (match on_press with
+   | Some handler ->
+     enable context node PressEnabled;
+     register_press context node handler
+   | None -> ());
+  apply_pointer_events context node ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ();
   attach context parent node;
   mount_children context node children;
   node
@@ -1422,7 +1442,7 @@ let bubble ?key ?grow ?padding ?padding_horizontal ?padding_vertical ?margin ?ma
   mount_children context node children;
   node
 
-let box ?flex_basis ?flex_basis_signal ?key ?gap ?main ?cross ?grow ?shrink ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?pointer_capture ?on_pointer_down ?on_pointer_move ?on_pointer_up ?on_pointer_cancel ?on_navigation_key ?opacity ?opacity_signal ?display ?flex_wrap ?inert ?inert_signal ?transition (children : t list) : _ el =
+let box ?flex_basis ?flex_basis_signal ?key ?gap ?main ?cross ?grow ?shrink ?padding ?padding_horizontal ?padding_vertical ?margin ?margin_horizontal ?margin_vertical ?margin_top ?margin_right ?margin_bottom ?margin_left ?background ?foreground ?border_color ?border_width ?corner_radius ?width ?height ?min_width ?max_width ?min_height ?max_height ?container_relative_frame ?container_relative_frame_inset ?accessibility_identifier ?accessibility_identifier_signal ?foreground_signal ?background_signal ?style_class ?data_attrs ?data_attrs_signal ?on_focus_within ?on_appear ?on_frame ?on_pointer_enter ?on_pointer_leave ?pointer_capture ?on_press ?on_press_detail ?on_pointer_down ?on_pointer_move ?on_pointer_up ?on_pointer_cancel ?on_context_menu ?on_navigation_key ?opacity ?opacity_signal ?display ?flex_wrap ?inert ?inert_signal ?transition (children : t list) : _ el =
  fun context parent ->
   let node = Lui_ui.box context in
   Option.iter (Lui_ui.int_property context node FlexBasis) flex_basis;
@@ -1435,9 +1455,13 @@ let box ?flex_basis ?flex_basis_signal ?key ?gap ?main ?cross ?grow ?shrink ?pad
   Option.iter (Lui_ui.bool_property context node Inert) inert;
   Option.iter (Lui_ui.bool_property_signal context node Inert) inert_signal;
   Option.iter (Lui_ui.bool_property context node PointerCapture) pointer_capture;
-  Option.iter (register_pointer_down context node) on_pointer_down;
+  (match on_press with
+   | Some handler ->
+     enable context node PressEnabled;
+     register_press context node handler
+   | None -> ());
+  apply_pointer_events context node ?on_press_detail ?on_pointer_down ?on_pointer_up ?on_context_menu ();
   Option.iter (register_pointer_move context node) on_pointer_move;
-  Option.iter (register_pointer_up context node) on_pointer_up;
   Option.iter (register_pointer_cancel context node) on_pointer_cancel;
   Option.iter (register_navigation_key context node) on_navigation_key;
   Option.iter (register_focus_within context node) on_focus_within;

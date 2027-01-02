@@ -126,7 +126,8 @@ let semantics_props =
 let input_prop_names =
   [ "enabled"; "disabled"; "focus"; "focused"; "selection";
     "selection-start"; "selection-end"; "input-mode"; "read-only";
-    "pointer-capture"; "pointer-down-enabled"; "toggle-detail-enabled"; "focus-within-enabled" ]
+    "pointer-capture"; "pointer-down-enabled"; "context-menu-enabled";
+    "toggle-detail-enabled"; "focus-within-enabled" ]
 
 let input_props =
   let t = Hashtbl.create 16 in

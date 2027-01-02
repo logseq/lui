@@ -71,7 +71,7 @@ function fixture(name) {
   return {set, send, counts, dispose: () => Tables.find_opt(renderer.web_cleanups, 1)()}
 }
 
-for (const kind of ['row', 'box', 'column', 'text', 'file-image', 'table-cell', 'timeline-item']) {
+for (const kind of ['row', 'box', 'column', 'card', 'text', 'file-image', 'table-cell', 'timeline-item']) {
   test(kind + ' without handlers installs no press or navigation listeners', () => {
     assert.deepEqual(fixture(kind).counts(), [0, 0])
   })

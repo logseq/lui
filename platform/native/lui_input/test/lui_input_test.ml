@@ -1582,6 +1582,219 @@ let test_tape_invalid_time () =
      "[1,[[\"0\",[[\"text\",\"raw\nline\"]]]]]";
      {|[1,[["0",[["unknown"]]]]]|}]
 
+let test_container_context_menu_and_press () =
+  (* 1. Every container kind (Row, Column, Box, Card) dispatches ContextMenuPress
+        when context-menu-enabled is set, while hover-only and press-only
+        descendants do not swallow right-clicks. *)
+  List.iter
+    (fun kind ->
+       let store =
+         store_of
+           [ CreateNode (1, Root);
+             CreateNode (2, kind);
+             CreateNode (3, Row);
+             CreateNode (4, Button);
+             CreateNode (5, Text);
+             InsertChild (1, 2, 0);
+             InsertChild (2, 3, 0);
+             InsertChild (3, 4, 0);
+             InsertChild (3, 5, 1);
+             SetProp (2, PointerEnabled, BoolValue true);
+             SetProp (2, ContextMenuEnabled, BoolValue true);
+             SetProp (3, PointerEnabled, BoolValue true);
+             SetProp (4, TextValue, StringValue "Action");
+             SetProp (4, PressEnabled, BoolValue true);
+             SetProp (4, PointerEnabled, BoolValue true) ]
+       in
+       let right_click path =
+         snd
+           (Lui_pointer.down store Lui_pointer.initial ~path ~x:10. ~y:12.
+              ~button:Lui_input.Right ~clicks:1 ~mods:none)
+       in
+       let expect_menu label path target =
+         match right_click path with
+         | [ `Dispatch (ContextMenuPress (id, detail)) ] ->
+           Alcotest.(check int) label target id;
+           Alcotest.(check int) (label ^ " button") 2 detail.button;
+           Alcotest.(check int) (label ^ " secondary mod") 8 (detail.modifiers land 8)
+         | _ -> Alcotest.fail (label ^ ": expected ContextMenuPress")
+       in
+       let kind_name = Lui_wire_schema.node_kind_name kind in
+       expect_menu (kind_name ^ " through hover-only row + passive text") [ 5; 3; 2; 1 ] 2;
+       expect_menu (kind_name ^ " through press-only button") [ 4; 3; 2; 1 ] 2;
+       (* Inner context-menu container wins over outer container. *)
+       Lui_store.apply_op store (SetProp (3, ContextMenuEnabled, BoolValue true));
+       expect_menu (kind_name ^ " innermost context-menu container wins") [ 5; 3; 2; 1 ] 3;
+       (* Removing context-menu-enabled from both leaves hover-only silent. *)
+       Lui_store.apply_op store (RemoveProp (3, ContextMenuEnabled));
+       Lui_store.apply_op store (RemoveProp (2, ContextMenuEnabled));
+       Alcotest.(check int) (kind_name ^ " hover-only emits no ContextMenuPress") 0
+         (List.length (right_click [ 5; 3; 2; 1 ]));
+       (* ContextMenuEnabled works with PointerEnabled omitted, while explicit
+          PointerEnabled = false suppresses ContextMenuPress (Web parity). *)
+       Lui_store.apply_op store (RemoveProp (2, PointerEnabled));
+       Lui_store.apply_op store (SetProp (2, ContextMenuEnabled, BoolValue true));
+       expect_menu (kind_name ^ " context-menu-enabled without pointer-enabled") [ 5; 3; 2; 1 ] 2;
+       Lui_store.apply_op store (SetProp (2, PointerEnabled, BoolValue false));
+       Alcotest.(check int) (kind_name ^ " explicit pointer-enabled=false suppresses context menu") 0
+         (List.length (right_click [ 5; 3; 2; 1 ])))
+    [ Row; Column; Box; Card ];
+
+  (* 2. Pressable containers activate on passive children, while nested
+        buttons, checkboxes, switches, inputs, links and disabled controls
+        keep ownership of their own clicks. *)
+  List.iter
+    (fun kind ->
+       let store =
+         store_of
+           [ CreateNode (1, Root);
+             CreateNode (2, kind);
+             CreateNode (3, Text);
+             CreateNode (4, Button);
+             CreateNode (5, Checkbox);
+             CreateNode (6, Input);
+             CreateNode (7, Link);
+             CreateNode (8, Row);
+             CreateNode (9, Button);
+             CreateNode (10, Checkbox);
+             CreateNode (11, Button);
+             CreateNode (12, Button);
+             CreateNode (13, Button);
+             CreateNode (14, ListItem);
+             CreateNode (15, Button);
+             InsertChild (1, 2, 0);
+             InsertChild (2, 3, 0);
+             InsertChild (2, 4, 1);
+             InsertChild (2, 5, 2);
+             InsertChild (2, 6, 3);
+             InsertChild (2, 7, 4);
+             InsertChild (2, 8, 5);
+             InsertChild (2, 9, 6);
+             InsertChild (2, 10, 7);
+             InsertChild (2, 11, 8);
+             InsertChild (2, 12, 9);
+             InsertChild (2, 13, 10);
+             InsertChild (2, 14, 11);
+             InsertChild (2, 15, 12);
+             SetProp (15, PointerEnabled, BoolValue true);
+             SetProp (15, PointerDownEnabled, BoolValue true);
+             SetProp (2, PressEnabled, BoolValue true);
+             SetProp (2, PointerEnabled, BoolValue true);
+             SetProp (3, TextValue, StringValue "Title");
+             SetProp (4, TextValue, StringValue "Save");
+             SetProp (4, PressEnabled, BoolValue true);
+             SetProp (5, TextValue, StringValue "Done");
+             SetProp (5, ToggleEnabled, BoolValue true);
+             SetProp (6, TextValue, StringValue "Draft");
+             SetProp (7, UrlValue, StringValue "https://example.com");
+             SetProp (8, PressEnabled, BoolValue true);
+             SetProp (9, TextValue, StringValue "Disabled");
+             SetProp (9, PressEnabled, BoolValue true);
+             SetProp (9, Enabled, BoolValue false);
+             SetProp (10, TextValue, StringValue "Disabled box");
+             SetProp (10, ToggleEnabled, BoolValue true);
+             SetProp (10, Enabled, BoolValue false);
+             SetProp (11, TextValue, StringValue "Disabled no-press");
+             SetProp (11, Enabled, BoolValue false);
+             SetProp (12, TextValue, StringValue "Long press only");
+             SetProp (12, LongPressEnabled, BoolValue true);
+             SetProp (13, TextValue, StringValue "Context menu only");
+             SetProp (13, ContextMenuEnabled, BoolValue true);
+             SetProp (14, TextValue, StringValue "Disabled list item");
+             SetProp (14, Enabled, BoolValue false) ]
+       in
+       let k = Lui_wire_schema.node_kind_name kind in
+       Alcotest.(check (option int)) (k ^ " passive text activates container") (Some 2)
+         (Lui_query.press_target store [ 3; 2; 1 ]);
+       Alcotest.(check bool) (k ^ " primary press emits Press") true
+         (Lui_query.primary_press store 2 = [ `Dispatch (Press 2) ]);
+       Alcotest.(check (option int)) (k ^ " nested button keeps click") (Some 4)
+         (Lui_query.press_target store [ 4; 2; 1 ]);
+       Alcotest.(check (option int)) (k ^ " nested checkbox keeps click") (Some 5)
+         (Lui_query.press_target store [ 5; 2; 1 ]);
+       Alcotest.(check bool) (k ^ " checkbox toggles instead of pressing container") true
+         (Lui_query.primary_press store 5 = [ `Dispatch (ToggleChanged (5, true)) ]);
+       Alcotest.(check (option int)) (k ^ " nested input keeps click") (Some 6)
+         (Lui_query.press_target store [ 6; 2; 1 ]);
+       Alcotest.(check bool) (k ^ " input primary press emits nothing") true
+         (Lui_query.primary_press store 6 = []);
+       Alcotest.(check (option int)) (k ^ " nested link keeps click") (Some 7)
+         (Lui_query.press_target store [ 7; 2; 1 ]);
+       Alcotest.(check (option int)) (k ^ " nested pressable row wins") (Some 8)
+         (Lui_query.press_target store [ 8; 2; 1 ]);
+       Alcotest.(check (option int)) (k ^ " disabled button swallows click") None
+         (Lui_query.press_target store [ 9; 2; 1 ]);
+       Alcotest.(check (option int)) (k ^ " disabled checkbox swallows click") None
+         (Lui_query.press_target store [ 10; 2; 1 ]);
+       Alcotest.(check (option int)) (k ^ " disabled button without press-enabled swallows click") None
+         (Lui_query.press_target store [ 11; 2; 1 ]);
+       Alcotest.(check (option int)) (k ^ " long-press-only button keeps click off container") (Some 12)
+         (Lui_query.press_target store [ 12; 2; 1 ]);
+       Alcotest.(check (option int)) (k ^ " context-menu-only button keeps click off container") (Some 13)
+         (Lui_query.press_target store [ 13; 2; 1 ]);
+       Alcotest.(check (option int)) (k ^ " pointer-down button owns its click") (Some 15)
+         (Lui_query.press_target store [ 15; 2; 1 ]);
+       Alcotest.(check (option int)) (k ^ " disabled list-item without press-enabled swallows click") None
+         (Lui_query.press_target store [ 14; 2; 1 ]))
+    [ Row; Column; Box; Card ]
+
+let test_container_keyboard_focus () =
+  List.iter
+    (fun kind ->
+       let store =
+         store_of
+           [ CreateNode (1, Root);
+             CreateNode (2, kind);
+             CreateNode (3, kind);
+             CreateNode (4, kind);
+             CreateNode (5, Box);
+             CreateNode (6, kind);
+             CreateNode (7, Button);
+             InsertChild (1, 2, 0);
+             InsertChild (1, 3, 1);
+             InsertChild (1, 4, 2);
+             InsertChild (1, 5, 3);
+             InsertChild (5, 6, 0);
+             InsertChild (1, 7, 4);
+             SetProp (3, PressEnabled, BoolValue true);
+             SetProp (4, PressEnabled, BoolValue true);
+             SetProp (4, PointerEnabled, BoolValue true);
+             SetProp (4, DataAttrs, StringValue (data_attrs_encode [ ("tabindex", "-1") ]));
+             SetProp (5, Inert, BoolValue true);
+             SetProp (6, PressEnabled, BoolValue true);
+             SetProp (7, TextValue, StringValue "Next") ]
+       in
+       let k = Lui_wire_schema.node_kind_name kind in
+       Alcotest.(check bool) (k ^ " plain container not focus candidate") false
+         (Lui_query.focus_candidate store 2);
+       Alcotest.(check bool) (k ^ " press-enabled container is focus candidate") true
+         (Lui_query.focus_candidate store 3);
+       Alcotest.(check int) (k ^ " Tab lands on press-enabled container") 3
+         (Lui_focus.step store ~scope:None ~cur:0 ~dir:1);
+       Alcotest.(check int) (k ^ " Tab skips tabindex=-1 and inert container") 7
+         (Lui_focus.step store ~scope:None ~cur:3 ~dir:1);
+       Alcotest.(check int) (k ^ " Shift-Tab returns to press-enabled container") 3
+         (Lui_focus.step store ~scope:None ~cur:7 ~dir:(-1));
+       let _, on_return =
+         Lui_gesture.control_key store Lui_gesture.initial ~node:3
+           ~key:Lui_input.Return ~mods:Lui_input.mods_none
+       in
+       let _, on_space =
+         Lui_gesture.control_key store Lui_gesture.initial ~node:3
+           ~key:Lui_input.Space ~mods:Lui_input.mods_none
+       in
+       let _, detailed =
+         Lui_gesture.control_key store Lui_gesture.initial ~node:4
+           ~key:Lui_input.Return ~mods:Lui_input.mods_none
+       in
+       Alcotest.(check bool) (k ^ " keyboard reaches detail-only activation") true
+         (detailed = [ `Dispatch (PressDetail (4, Lui_query.dummy_detail)); `Dispatch (Press 4) ]);
+       Alcotest.(check bool) (k ^ " Return activates focused container") true
+         (on_return = [ `Dispatch (Press 3) ]);
+       Alcotest.(check bool) (k ^ " Space activates focused container") true
+         (on_space = [ `Dispatch (Press 3) ]))
+    [ Row; Column; Box; Card ]
+
 let () =
   Alcotest.run "lui_input"
     [ ("tape", [ Alcotest.test_case "round trip" `Quick test_tape_round_trip;
@@ -1600,6 +1813,7 @@ let () =
           Alcotest.test_case "step from disabled position" `Quick
             test_focus_step_from_disabled_position;
           Alcotest.test_case "pointer controls" `Quick test_pointer_control_focus;
+          Alcotest.test_case "pressable containers" `Quick test_container_keyboard_focus;
           Alcotest.test_case "dead" `Quick test_focus_dead ] );
       ( "overlay",
         [ Alcotest.test_case "inert owner" `Quick test_inert_overlay;
@@ -1657,7 +1871,9 @@ let () =
           Alcotest.test_case "hover+press" `Quick
             test_pointer_hover_press;
           Alcotest.test_case "ancestor boundaries" `Quick test_pointer_hover_ancestors;
-          Alcotest.test_case "stable ancestor allocation" `Quick test_pointer_hover_stable_allocation ] );
+          Alcotest.test_case "stable ancestor allocation" `Quick test_pointer_hover_stable_allocation;
+          Alcotest.test_case "container press + context menu" `Quick
+            test_container_context_menu_and_press ] );
       ( "spatial",
         [ Alcotest.test_case "hit equivalence" `Quick
             test_spatial_hit_equiv;

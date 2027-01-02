@@ -889,6 +889,14 @@ let test_anchor_tooltip_child_order () =
 let test_context_menu () =
   let s, rects = ui_store_fresh () in
   let ui = Ui.create () in
+  (* PointerEnabled alone (hover/press) must not emit ContextMenuPress. *)
+  let acts =
+    Ui.handle ui s rects
+      (Input.Button_down (5., 10., Input.Right, 1, Input.mods_none))
+  in
+  Alcotest.(check int) "pointer-only button emits no ContextMenuPress" 0
+    (List.length (press_actions acts));
+  Lui_store.apply_op s (SetProp (3, ContextMenuEnabled, BoolValue true));
   let acts =
     Ui.handle ui s rects
       (Input.Button_down (5., 10., Input.Right, 1, Input.mods_none))
@@ -897,6 +905,68 @@ let test_context_menu () =
    | [ ContextMenuPress (3, d) ] ->
      Alcotest.(check int) "secondary bit" 8 (d.modifiers land 8)
    | _ -> Alcotest.fail "expected ContextMenuPress")
+
+let test_container_press_and_context_menu_window () =
+  let s =
+    store_of
+      [ CreateNode (1, Root);
+        CreateNode (2, Card);
+        CreateNode (3, Row);
+        CreateNode (4, Text);
+        CreateNode (5, Checkbox);
+        CreateNode (6, Button);
+        InsertChild (1, 2, 0);
+        InsertChild (2, 3, 0);
+        InsertChild (3, 4, 0);
+        InsertChild (2, 5, 1);
+        InsertChild (2, 6, 2);
+        SetProp (2, PressEnabled, BoolValue true);
+        SetProp (2, PointerEnabled, BoolValue true);
+        SetProp (2, ContextMenuEnabled, BoolValue true);
+        SetProp (3, PointerEnabled, BoolValue true);
+        SetProp (4, TextValue, StringValue "Card title");
+        SetProp (5, TextValue, StringValue "Done");
+        SetProp (5, ToggleEnabled, BoolValue true);
+        SetProp (6, TextValue, StringValue "Edit");
+        SetProp (6, PressEnabled, BoolValue true);
+        SetProp (6, PointerEnabled, BoolValue true) ]
+  in
+  let rects = Rects.create () in
+  Hashtbl.replace rects 1 (rect 0. 0. 300. 200.);
+  Hashtbl.replace rects 2 (rect 0. 0. 300. 200.);
+  Hashtbl.replace rects 3 (rect 0. 0. 300. 40.);
+  Hashtbl.replace rects 4 (rect 0. 0. 150. 40.);
+  Hashtbl.replace rects 5 (rect 0. 50. 100. 30.);
+  Hashtbl.replace rects 6 (rect 0. 90. 100. 30.);
+  let ui = Ui.create () in
+  let click x y =
+    let d = Ui.handle ui s rects (Input.Button_down (x, y, Input.Left, 1, Input.mods_none)) in
+    let u = Ui.handle ui s rects (Input.Button_up (x, y, Input.Left, Input.mods_none)) in
+    press_actions (d @ u)
+  in
+  let right_click x y =
+    press_actions
+      (Ui.handle ui s rects (Input.Button_down (x, y, Input.Right, 1, Input.mods_none)))
+  in
+  Alcotest.(check bool) "clicking card title fires Press on card" true
+    (List.mem (Press 2) (click 10. 10.));
+  let box_events = click 10. 60. in
+  Alcotest.(check bool) "clicking checkbox toggles checkbox" true
+    (List.mem (ToggleChanged (5, true)) box_events);
+  Alcotest.(check bool) "clicking checkbox does not press card" false
+    (List.mem (Press 2) box_events);
+  let btn_events = click 10. 100. in
+  Alcotest.(check bool) "clicking button presses button" true
+    (List.mem (Press 6) btn_events);
+  Alcotest.(check bool) "clicking button does not press card" false
+    (List.mem (Press 2) btn_events);
+  (match right_click 10. 10. with
+   | [ ContextMenuPress (2, d) ] ->
+     Alcotest.(check int) "hover-only row bubbles right-click to card" 8 (d.modifiers land 8)
+   | _ -> Alcotest.fail "expected ContextMenuPress on card through hover-only row");
+  (match right_click 10. 100. with
+   | [ ContextMenuPress (2, _) ] -> ()
+   | _ -> Alcotest.fail "expected ContextMenuPress on card through press-only button")
 
 let test_disabled_gate () =
   let s =
@@ -6345,6 +6415,8 @@ let () =
           Alcotest.test_case "hover detail" `Quick test_hover_detail;
           Alcotest.test_case "hover ancestors" `Quick test_hover_ancestors;
           Alcotest.test_case "context menu" `Quick test_context_menu;
+          Alcotest.test_case "container press + context menu" `Quick
+            test_container_press_and_context_menu_window;
           Alcotest.test_case "disabled gate" `Quick test_disabled_gate ] );
       ( "ime",
         [ Alcotest.test_case "editing not dispatched" `Quick

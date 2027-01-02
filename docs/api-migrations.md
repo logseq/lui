@@ -7490,3 +7490,56 @@ pair as `Input.Wheel_mods`. While `Wheel.active motion`, dispatch each
 Call `Wheel.cancel motion` on focus or target changes. Precise points
 pass through 1:1; discrete lines travel 40 points over 150 ms unless
 motion is reduced. Use `Wheel.points dy` for custom viewport offsets.
+
+## Container press and context-menu events
+
+`Row`, `Column`, `Box`, and `Card` now uniformly admit `Press`,
+`PressDetail`, `PointerDown`, `PointerUp`, and `ContextMenuPress` (adding
+`Card` to press/pointer admission and all four container kinds to
+`context_menu_host_kind`). `Lui_elements.row`, `column`, `box`, and `card`
+(and their `tree_*` slot aliases) expose `?on_press`, `?on_press_detail`,
+and `?on_context_menu` consistently.
+
+A new boolean wire capability property `context-menu-enabled`
+(`Lui_protocol.ContextMenuEnabled`) separates explicit context-menu
+handlers from shared `pointer-enabled` listeners (hover, press, and
+pointer-down):
+
+- `Lui_elements` `~on_context_menu` sets both `context-menu-enabled` and
+  `pointer-enabled`.
+- Raw wire producers that previously set only `pointer-enabled` to receive
+  `ContextMenuPress` (including `role="treeitem"` rows) must now also set
+  `context-menu-enabled: true` on context-menu host nodes (explicit
+  `pointer-enabled: false` still opts out on both Native and Web).
+- Hover-only and press-only descendants no longer swallow right-clicks
+  meant for an enclosing `~on_context_menu` container.
+- On Web, `contextmenu` calls `preventDefault()` and `stopPropagation()`
+  only when an enabled, admitted `context-menu-enabled` host handles the
+  event (or pointer capture is active), preserving the default browser
+  context menu elsewhere and matching native deepest-target dispatch.
+- Press-enabled containers (`~on_press`) do not swallow clicks or
+  `Enter`/`Space` keys targeting nested interactive controls (buttons,
+  checkboxes, switches, inputs, links, or nested pressable containers),
+  while Web click details continue to bubble for delegated inspection.
+- On Web and native desktop, Enter and Space on a focused pressable
+  container deliver `PressDetail` before `Press` when pointer events are
+  enabled. Keyboard activation uses zero coordinates. Bind the same action
+  to one callback to avoid running it twice.
+- Native pointer release goes to the node selected on pointer down.
+  The typed API marks an up-only listener with `pointer-down-enabled` so
+  hover-only descendants leave that sequence to its owner.
+- Declared menus and callbacks can coexist. A declared menu alone does
+  not request a callback. iOS long presses and Android accessibility
+  actions report zero coordinates. Use a host-provided menu for native
+  positioning on these platforms.
+
+```ocaml
+Lui_elements.card
+  ~on_press:(fun () -> open_card id)
+  ~on_context_menu:(fun detail -> open_menu ~x:detail.x ~y:detail.y id)
+  [ Lui_elements.row ~on_pointer_enter:mark_hovered
+      [ Lui_elements.text ~value:title [] ]
+  ; Lui_elements.checkbox ~checked ~on_toggle:toggle_done []
+  ; Lui_elements.button ~text:"Edit" ~on_press:edit_card []
+  ]
+```

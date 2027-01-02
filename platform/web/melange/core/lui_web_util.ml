@@ -612,4 +612,65 @@ let set_optional_text element value =
   if value = "" then W.Element.setAttribute "hidden" "" element
   else W.Element.removeAttribute "hidden" element
 
+external event_target_element : Dom.event -> Dom.element option = "target"
+  [@@mel.get] [@@mel.return nullable]
+external element_tag_name : Dom.element -> string option = "tagName"
+  [@@mel.get] [@@mel.return nullable]
+external element_parent : Dom.element -> Dom.element option = "parentElement"
+  [@@mel.get] [@@mel.return nullable]
+external element_content_editable : Dom.element -> bool option = "isContentEditable"
+  [@@mel.get] [@@mel.return nullable]
+external element_has_attribute_fn : Dom.element -> (string -> bool) option = "hasAttribute"
+  [@@mel.get] [@@mel.return nullable]
+external element_get_attribute_fn : Dom.element -> (string -> string Js.nullable) option = "getAttribute"
+  [@@mel.get] [@@mel.return nullable]
+
+let is_interactive_role = function
+  | "button" | "link" | "checkbox" | "switch" | "radio" | "menuitem"
+  | "option" | "combobox" | "slider" | "spinbutton" | "tab" | "textbox" -> true
+  | _ -> false
+
+let has_class_token class_attr token =
+  List.exists (String.equal token) (String.split_on_char ' ' class_attr)
+
+let is_interactive_element el =
+  match element_tag_name el with
+  | None -> false
+  | Some raw_tag ->
+      let tag = String.uppercase_ascii raw_tag in
+      match tag with
+      | "BUTTON" | "A" | "INPUT" | "TEXTAREA" | "SELECT" | "SUMMARY" -> true
+      | _ ->
+          element_content_editable el = Some true
+          || (Option.is_some (element_has_attribute_fn el)
+              && (W.Element.hasAttribute "data-press-enabled" el
+                  || W.Element.hasAttribute "data-toggle-enabled" el
+                  || W.Element.hasAttribute "data-change-enabled" el
+                  || W.Element.hasAttribute "data-pointer-capture" el))
+          || (Option.is_some (element_get_attribute_fn el)
+              && ((match W.Element.getAttribute "role" el with
+                   | Some role -> is_interactive_role role
+                   | None -> false)
+                  || (tag = "LABEL"
+                      && match W.Element.getAttribute "class" el with
+                         | Some cls ->
+                             has_class_token cls "lui-checkbox"
+                             || has_class_token cls "lui-switch"
+                             || has_class_token cls "lui-radio"
+                             || has_class_token cls "lui-number-stepper"
+                         | None -> false)))
+
+(* Walk from the click target up to (excluding) [dom_node]: an inner
+   interactive control owns its own click, so an enclosing pressable
+   container must not also emit Press. *)
+let interactive_click_descendant dom_node event =
+  let rec walk = function
+    | None -> false
+    | Some el when el == dom_node -> false
+    | Some el ->
+        if is_interactive_element el then true
+        else walk (element_parent el)
+  in
+  walk (event_target_element event)
+
 let some_node value = Some value

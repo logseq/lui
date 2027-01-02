@@ -220,13 +220,22 @@ let tree_item_keydown_target items index key =
     Some (List.nth items (List.length items - 1))
   else None
 
+(* ListItem owns primary activation in attach_button_events, and
+   Row/Column/Box/Card own primary activation in sync_press_navigation_events.
+   Only Panel tree items fall back to tree-item click/Enter/Space activation,
+   reusing the same nested-control and target guards. *)
+let tree_item_owns_primary_activation = function
+  | ListItem | Row | Column | Box | Card -> false
+  | _ -> true
+
 let attach_tree_item_events renderer node kind element =
-  (if kind <> ListItem then
+  (if tree_item_owns_primary_activation kind then
      W.Element.addEventListener "click"
-       (fun (_event : Dom.event) ->
+       (fun (event : Dom.event) ->
           if
             Store.treeitem renderer node
             && Store.event_capability renderer node PressEnabled
+            && not (Util.interactive_click_descendant element event)
           then ignore (!(renderer.web_event_handler) (Press node)))
        element);
   W.Element.addKeyDownEventListener
@@ -279,7 +288,10 @@ let attach_tree_item_events renderer node kind element =
                       | None -> ()
                   end
                   else if
-                    kind <> ListItem && (key = "Enter" || key = " ")
+                    tree_item_owns_primary_activation kind
+                    && W.KeyboardEvent.target event
+                       == W.KeyboardEvent.currentTarget event
+                    && (key = "Enter" || key = " ")
                   then begin
                     W.KeyboardEvent.preventDefault event;
                     if Store.event_capability renderer node PressEnabled
