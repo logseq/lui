@@ -392,17 +392,26 @@ let clipboard_change_count () =
 
 (* ------------------------------------------------------------ dialogs *)
 
+external c_portal_file_chooser_available : unit -> bool =
+  "lui_shx_portal_file_chooser_available"
 external c_can_present : unit -> bool = "lui_shx_can_present"
-external c_open_panel : bool -> bool -> bool -> string array -> (unit -> bool) option ->
-  string array option = "lui_shx_open_panel"
-external c_open_panel_async : bool -> bool -> bool -> string array -> int -> bool =
-  "lui_shx_open_panel_async"
-external c_save_panel : string -> (unit -> bool) option -> string option =
-  "lui_shx_save_panel"
+external c_open_panel : bool -> bool -> bool -> string array ->
+  (unit -> bool) option -> (bool * string array) option = "lui_shx_open_panel"
+external c_open_panel_async : bool -> bool -> bool -> string array -> int ->
+  bool = "lui_shx_open_panel_async"
+external c_save_panel : string -> (unit -> bool) option ->
+  (bool * string array) option = "lui_shx_save_panel"
+
+let portal_file_chooser_available () =
+  probe ();
+  c_portal_file_chooser_available ()
 
 let can_present_dialogs () =
   probe ();
   c_can_present ()
+
+let valid_dbus_string s =
+  String.is_valid_utf_8 s && not (String.contains s '\000')
 
 let dialog_filter_extensions filters =
   filters
@@ -411,13 +420,68 @@ let dialog_filter_extensions filters =
          if String.length f > 0 && f.[0] = '.' then
            String.sub f 1 (String.length f - 1)
          else f)
-  |> List.filter (fun f -> f <> "")
+  |> List.filter (fun f -> f <> "" && valid_dbus_string f)
+
+let hex_digit = function
+  | '0' .. '9' as c -> Char.code c - Char.code '0'
+  | 'a' .. 'f' as c -> 10 + Char.code c - Char.code 'a'
+  | 'A' .. 'F' as c -> 10 + Char.code c - Char.code 'A'
+  | _ -> -1
+
+(* Decode a local file:// URI returned by org.freedesktop.portal.FileChooser
+   into raw Linux path bytes. Rejects non-file schemes, non-local authorities,
+   unescaped query/fragment delimiters, malformed % escapes, encoded path
+   separators (%2F), and embedded NUL bytes (raw or %00). *)
+let decode_file_uri uri =
+  let len = String.length uri in
+  if len < 8 then None
+  else
+    let scheme = String.lowercase_ascii (String.sub uri 0 7) in
+    if scheme <> "file://" then None
+    else
+      match String.index_from_opt uri 7 '/' with
+      | None -> None
+      | Some slash ->
+          let host =
+            String.lowercase_ascii (String.sub uri 7 (slash - 7))
+          in
+          if host <> "" && host <> "localhost" then None
+          else
+            let buf = Buffer.create (len - slash) in
+            let rec loop i =
+              if i >= len then Some (Buffer.contents buf)
+              else
+                match uri.[i] with
+                | '\000' | '?' | '#' -> None
+                | '%' ->
+                    if i + 2 >= len then None
+                    else
+                      let hi = hex_digit uri.[i + 1] in
+                      let lo = hex_digit uri.[i + 2] in
+                      if hi < 0 || lo < 0 then None
+                      else
+                        let byte = (hi lsl 4) lor lo in
+                        if byte = 0 || byte = Char.code '/' then None
+                        else begin
+                          Buffer.add_char buf (Char.chr byte);
+                          loop (i + 3)
+                        end
+                | c ->
+                    Buffer.add_char buf c;
+                    loop (i + 1)
+            in
+            loop slash
+
+let decode_panel_items ~is_uris items =
+  let raw = Array.to_list items in
+  if is_uris then List.filter_map decode_file_uri raw else raw
 
 let open_dialog ?(dirs = false) ?(files = true) ?(multi = false)
     ?(filters = []) ?should_cancel () =
+  probe ();
   let filters = dialog_filter_extensions filters in
   match c_open_panel files dirs multi (Array.of_list filters) should_cancel with
-  | Some paths -> Some (Array.to_list paths)
+  | Some (is_uris, items) -> Some (decode_panel_items ~is_uris items)
   | None -> None
 
 let async_open_callbacks : (int, string list option -> unit) Hashtbl.t =
@@ -426,16 +490,21 @@ let async_open_callbacks : (int, string list option -> unit) Hashtbl.t =
 let async_open_request = ref 0
 
 (* Async results are length-prefixed so filenames may contain arbitrary
-   punctuation: "C" is cancellation, otherwise "S" is followed by
-   repeated <decimal byte length>:<path> fields. *)
+   punctuation: "C" is cancellation, "S" is followed by repeated
+   <decimal byte length>:<path> fields from GTK, and "U" is followed by
+   repeated <decimal byte length>:<uri> fields from the XDG portal. *)
 let decode_open_dialog_payload payload =
   if payload = "C" then None
-  else if String.length payload = 0 || payload.[0] <> 'S' then
+  else if String.length payload = 0
+          || (payload.[0] <> 'S' && payload.[0] <> 'U') then
     invalid_arg "lui_shell_linux: malformed async open-dialog payload"
   else begin
+    let is_uris = payload.[0] = 'U' in
     let stop = String.length payload in
-    let rec parse_paths index acc =
-      if index = stop then Some (List.rev acc)
+    let rec parse_items index acc =
+      if index = stop then
+        let items = List.rev acc in
+        Some (if is_uris then List.filter_map decode_file_uri items else items)
       else begin
         let rec digit_end i =
           if i < stop && payload.[i] >= '0' && payload.[i] <= '9' then digit_end (i + 1)
@@ -445,14 +514,14 @@ let decode_open_dialog_payload payload =
         if digits_stop = index || digits_stop >= stop || payload.[digits_stop] <> ':' then
           invalid_arg "lui_shell_linux: malformed async open-dialog payload";
         let length = int_of_string (String.sub payload index (digits_stop - index)) in
-        let path_start = digits_stop + 1 in
-        if length < 0 || path_start + length > stop then
+        let item_start = digits_stop + 1 in
+        if length < 0 || item_start + length > stop then
           invalid_arg "lui_shell_linux: truncated async open-dialog payload";
-        parse_paths (path_start + length)
-          (String.sub payload path_start length :: acc)
+        parse_items (item_start + length)
+          (String.sub payload item_start length :: acc)
       end
     in
-    parse_paths 1 []
+    parse_items 1 []
   end
 
 let open_dialog_async ?(dirs = false) ?(files = true) ?(multi = false)
@@ -469,7 +538,14 @@ let open_dialog_async ?(dirs = false) ?(files = true) ?(multi = false)
   end
 
 let save_dialog ?(default_name = "") ?should_cancel () =
-  c_save_panel default_name should_cancel
+  probe ();
+  let default_name = if valid_dbus_string default_name then default_name else "" in
+  match c_save_panel default_name should_cancel with
+  | Some (is_uris, items) ->
+      (match decode_panel_items ~is_uris items with
+       | path :: _ -> Some path
+       | [] -> None)
+  | None -> None
 
 (* ----------------------------------------------------------- open-url *)
 
@@ -869,6 +945,7 @@ module Private = struct
   let inject_event = c_test_push_event
   let register_async_open_callback id callback =
     Hashtbl.replace async_open_callbacks id callback
+  let decode_file_uri = decode_file_uri
   let decode_open_dialog_payload = decode_open_dialog_payload
   let window_title = window_title
 end
