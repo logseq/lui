@@ -360,10 +360,10 @@
         try h.action("sparse-load")
         try await h.pump(until: "100k source bounded initial window") {
           h.list?.property(.virtualTotalCount)?.intValue == 100000 && !h.indices.isEmpty
+            && h.documentHeight > 3_000_000 && h.editor("draft-2") != nil
         }
         h.bounded()
         #expect(h.documentHeight > 3_000_000)
-        try await h.pump(until: "real initial editor") { h.editor("draft-2") != nil }
         try h.checkpoint("loaded-\(cycle)")
         let field = try #require(h.editor("draft-2"))
         field.selectText(nil)
@@ -448,10 +448,15 @@
         try h.action("sparse-shrink")
         try await h.pump(until: "shrunk count and geometry") {
           h.list?.property(.virtualTotalCount)?.intValue == 10 && h.indices.allSatisfy { $0 < 10 }
+            && h.scroll != nil && h.documentHeight < 1000
         }
         try h.action("sparse-clear")
-        try await h.pump(until: "clear cycle \(cycle) returns model graph to idle") {
+        // The next load must start with an empty native viewport as well as an
+        // empty model, or it can inherit the previous cycle's bottom offset.
+        try await h.pump(until: "clear cycle \(cycle) returns model and native viewport to idle") {
           h.list?.property(.virtualTotalCount)?.intValue == 0 && h.ids.count == idle
+            && h.descendants(NSTextField.self).isEmpty
+            && h.scroll?.contentView.bounds.minY == 0
         }
         #expect(h.indices.isEmpty)
         #expect(h.list?.children.isEmpty == true)
