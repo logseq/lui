@@ -259,8 +259,53 @@ let test_dispatch_drains_after_failure () =
     ~finally:(fun () -> set_menu_handler None)
 
 
-(* Async dialog payload decoding — the C/OCaml wire contract is stable even
-   though presenting a real chooser needs a GUI session. *)
+(* Portal file:// URI percent-decoding and async dialog payload decoding —
+   the C/OCaml wire contract is portable across every platform. *)
+
+let test_decode_file_uri () =
+  check_opt_s "plain ascii" (Some "/tmp/notes.md")
+    (P.decode_file_uri "file:///tmp/notes.md");
+  check_opt_s "spaces" (Some "/tmp/my folder/hello world.txt")
+    (P.decode_file_uri "file:///tmp/my%20folder/hello%20world.txt");
+  check_opt_s "utf8 percent encoded" (Some "/tmp/\228\184\173\240\159\152\128.md")
+    (P.decode_file_uri "file:///tmp/%E4%B8%AD%F0%9F%98%80.md");
+  check_opt_s "utf8 literal" (Some "/tmp/\228\184\173\240\159\152\128.md")
+    (P.decode_file_uri "file:///tmp/\228\184\173\240\159\152\128.md");
+  check_opt_s "localhost" (Some "/tmp/a%b#c?d**")
+    (P.decode_file_uri "file://localhost/tmp/a%25b%23c%3Fd%2a%2A");
+  check_opt_s "case insensitive scheme and localhost" (Some "/tmp/ok")
+    (P.decode_file_uri "FILE://LOCALHOST/tmp/ok");
+  check_opt_s "root" (Some "/") (P.decode_file_uri "file:///");
+  check_opt_s "https rejected" None
+    (P.decode_file_uri "https://example.com/a.txt");
+  check_opt_s "single slash rejected" None
+    (P.decode_file_uri "file:/tmp/a.txt");
+  check_opt_s "plain path rejected" None
+    (P.decode_file_uri "/tmp/a.txt");
+  check_opt_s "remote host rejected" None
+    (P.decode_file_uri "file://remotehost/tmp/a.txt");
+  check_opt_s "missing path rejected" None
+    (P.decode_file_uri "file://localhost");
+  check_opt_s "bare scheme rejected" None
+    (P.decode_file_uri "file://");
+  check_opt_s "truncated pct rejected" None
+    (P.decode_file_uri "file:///tmp/bad%2");
+  check_opt_s "trailing pct rejected" None
+    (P.decode_file_uri "file:///tmp/bad%");
+  check_opt_s "non hex pct rejected" None
+    (P.decode_file_uri "file:///tmp/bad%ZZ");
+  check_opt_s "encoded nul rejected" None
+    (P.decode_file_uri "file:///tmp/nul%00byte");
+  check_opt_s "encoded slash rejected" None
+    (P.decode_file_uri "file:///tmp/a%2Fb");
+  check_opt_s "encoded lowercase slash rejected" None
+    (P.decode_file_uri "file:///tmp/a%2fb");
+  check_opt_s "raw nul rejected" None
+    (P.decode_file_uri "file:///tmp/raw\000byte");
+  check_opt_s "unescaped query rejected" None
+    (P.decode_file_uri "file:///tmp/a?q=1");
+  check_opt_s "unescaped fragment rejected" None
+    (P.decode_file_uri "file:///tmp/a#frag")
 
 let test_async_dialog_payload () =
   let file = "/tmp/a file:uno\230\159\135" in
@@ -270,10 +315,26 @@ let test_async_dialog_payload () =
   in
   Alcotest.(check (option (list string))) "paths"
     (Some [ file; "/x:y" ]) (P.decode_open_dialog_payload encoded);
+  let u1 = "file:///tmp/hello%20world/%E4%B8%AD.md" in
+  let u2 = "https://example.com/skip" in
+  let u3 = "file://localhost/tmp/x%3Ay" in
+  let u4 = "file:///tmp/bad%ZZ" in
+  let encoded_uris =
+    Printf.sprintf "U%d:%s%d:%s%d:%s%d:%s"
+      (String.length u1) u1 (String.length u2) u2
+      (String.length u3) u3 (String.length u4) u4
+  in
+  Alcotest.(check (option (list string))) "portal uris"
+    (Some [ "/tmp/hello world/\228\184\173.md"; "/tmp/x:y" ])
+    (P.decode_open_dialog_payload encoded_uris);
+  Alcotest.(check (option (list string))) "empty portal uris"
+    (Some []) (P.decode_open_dialog_payload "U");
   Alcotest.(check (option (list string))) "cancel"
     None (P.decode_open_dialog_payload "C");
   Alcotest.check_raises "truncated payload rejected" (Invalid_argument "lui_shell_linux: truncated async open-dialog payload")
-    (fun () -> ignore (P.decode_open_dialog_payload "S9:/short"))
+    (fun () -> ignore (P.decode_open_dialog_payload "S9:/short"));
+  Alcotest.check_raises "truncated uri payload rejected" (Invalid_argument "lui_shell_linux: truncated async open-dialog payload")
+    (fun () -> ignore (P.decode_open_dialog_payload "U9:file:///"))
 
 (* ------------------------------------------------------------------ *)
 
@@ -303,4 +364,5 @@ let () =
       "events", [ Alcotest.test_case "dispatch" `Quick test_dispatch;
                   Alcotest.test_case "raise drains" `Quick
                     test_dispatch_drains_after_failure ];
-      "dialogs", [ Alcotest.test_case "async payload" `Quick test_async_dialog_payload ] ]
+      "dialogs", [ Alcotest.test_case "decode file uri" `Quick test_decode_file_uri;
+                   Alcotest.test_case "async payload" `Quick test_async_dialog_payload ] ]

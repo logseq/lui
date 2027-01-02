@@ -1,5 +1,32 @@
 # LUI API migration guide
 
+## Linux portal-first file dialogs in `Lui_shell_linux`
+
+`Lui_shell_linux.open_dialog`, `Lui_shell_linux.open_dialog_async`, and
+`Lui_shell_linux.save_dialog` now speak `org.freedesktop.portal.FileChooser`
+(`OpenFile` / `SaveFile`, with `org.freedesktop.portal.Request.Close`
+cancellation) directly over the existing `libdbus-1.so.3` session bus when
+`org.freedesktop.portal.Desktop` is available, falling back to GTK 3
+`GtkFileChooserNative` when the portal is unavailable. Existing call signatures
+are unchanged.
+
+`Lui_shell_linux.can_present_dialogs ()` now returns `true` when either the
+XDG FileChooser portal or GTK 3 is available, so it can be `true` even when
+`Lui_shell_linux.gui_available ()` is `false`. Hosts that previously checked
+for bundled GTK chooser GSettings schemas before invoking dialogs can now check
+the new `Lui_shell_linux.portal_file_chooser_available ()` probe first:
+
+```ocaml
+let can_open_dialog () =
+  Lui_shell_linux.portal_file_chooser_available ()
+  || (Lui_shell_linux.gui_available () && has_gtk_chooser_schema ())
+```
+
+`Lui_shell_linux.open_dialog_async` now works on portal-only sessions without
+GTK 3; keep servicing `Lui_shell_linux.pump ()` (and watching
+`Lui_shell_linux.unix_fd ()`) on the host event loop to receive the completion
+callback.
+
 ## Direct touch in SDL hosts
 
 Finger events remain `Event.Other` but now carry their SDL window ID

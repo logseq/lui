@@ -8,17 +8,19 @@
     entry bookkeeping and the handler table; the C stubs are a
     transport that binds the platform libraries at load time with
     dlopen — libdbus-1 for the session bus (notifications, the launcher
-    entry, URL delivery) and GTK 3 plus the StatusNotifier indicator
-    library for the GUI session (clipboard, dialogs, tray menus). No
+    entry, URL delivery, and [org.freedesktop.portal.FileChooser] file
+    dialogs) and GTK 3 plus the StatusNotifier indicator library for
+    the GUI session (clipboard, fallback file dialogs, tray menus). No
     development headers and no link-time dependencies are required;
     when a library or the session it talks to is absent the entry
     points degrade to [false]/[None] instead of failing.
 
     Session tiers: with nothing reachable the transport is [Offline]
     and every call degrades. With a session D-Bus — [Session_bus] —
-    notifications, the dock badge and open-url delivery work. With a
-    GUI session bound — [Indicator] when the indicator library also
-    resolved — status items, tray menus, the clipboard and file dialogs
+    notifications, the dock badge, open-url delivery, and portal file
+    dialogs work (without requiring GTK 3). With a GUI session bound —
+    [Indicator] when the indicator library also resolved — status
+    items, tray menus, the clipboard and fallback GTK file dialogs
     work. [gui_available] reports the display half independently of the
     indicator library.
 
@@ -290,9 +292,17 @@ val clipboard_read_format : string -> string option
 
 (** {1 Dialogs} *)
 
+val portal_file_chooser_available : unit -> bool
+(** Whether [org.freedesktop.portal.FileChooser] is reachable over the
+    session D-Bus (either [org.freedesktop.portal.Desktop] currently has
+    a bus owner, or it is D-Bus-activatable in a graphical/Flatpak
+    session). Does not require GTK 3. *)
+
 val can_present_dialogs : unit -> bool
-(** Whether dialogs can run: a display is bound. When [false], the
-    dialogs below return [None] immediately instead of blocking. *)
+(** Whether dialogs can run: either [org.freedesktop.portal.FileChooser]
+    is available on the session bus or GTK bound a display. When
+    [false], the dialogs below return [None] immediately instead of
+    blocking. *)
 
 val open_dialog : ?dirs:bool -> ?files:bool -> ?multi:bool ->
   ?filters:string list -> ?should_cancel:(unit -> bool) ->
@@ -301,29 +311,38 @@ val open_dialog : ?dirs:bool -> ?files:bool -> ?multi:bool ->
     [multi] to [false]. [filters] restricts to extensions (["md"]),
     any string when empty. [Some paths] when the user confirms —
     the confirmed selection even if it is empty — [None] on cancel or
-    when dialogs cannot run. Uses the native chooser, which the portal
-    serves where it exists. While the chooser runs, [should_cancel],
-    when supplied, runs periodically on the calling thread. Return
-    [true] to dismiss the chooser and return [None]. An exception
-    dismisses the chooser and propagates to the caller. Portal dismissal
-    requires GTK 3.24.39 or a build with its portal Close fix. The callback
-    must not open another chooser. *)
+    when dialogs cannot run. Calls [org.freedesktop.portal.FileChooser]
+    ([OpenFile]) directly over the session bus when available, falling
+    back to GTK3 [GtkFileChooserNative] when the portal is unavailable.
+    While the chooser runs, [should_cancel], when supplied, runs
+    periodically on the calling thread. Return [true] to dismiss the
+    chooser (via [org.freedesktop.portal.Request.Close] on the portal
+    path) and return [None]. An exception dismisses the chooser and
+    propagates to the caller. On the GTK3 fallback path, portal
+    dismissal requires GTK 3.24.39 or a build with its portal Close fix.
+    The callback must not open another chooser. *)
 
 val open_dialog_async : ?dirs:bool -> ?files:bool -> ?multi:bool ->
   ?filters:string list -> (string list option -> unit) -> bool
 (** Non-blocking file/directory picker. Returns [true] when the picker
     was presented; the callback runs from a later {!pump} with [Some paths]
-    on confirmation or [None] on cancellation. Returns [false] when no GUI
-    session can present the picker, leaving the callback unregistered.
-    Completed picker results are retained until {!pump} even when ordinary
-    shell events saturate their bounded queue. Unlike {!open_dialog}, the
-    host event loop keeps running while the system picker is visible. *)
+    on confirmation or [None] on cancellation. Uses
+    [org.freedesktop.portal.FileChooser] directly over the session bus
+    when available (working even when {!gui_available} is [false]), and
+    falls back to GTK3 [GtkFileChooserNative] otherwise. Returns [false]
+    when neither portal nor GTK can present the picker, leaving the
+    callback unregistered. Completed picker results are retained until
+    {!pump} even when ordinary shell events saturate their bounded queue.
+    Unlike {!open_dialog}, the host event loop keeps running while the
+    system picker is visible. *)
 
 val save_dialog : ?default_name:string -> ?should_cancel:(unit -> bool) ->
   unit -> string option
-(** Save-as dialog. [Some path] on confirm, [None] on cancel or when
-    dialogs cannot run. [should_cancel] has the same behavior as for
-    [open_dialog]. *)
+(** Save-as dialog. Calls [org.freedesktop.portal.FileChooser]
+    ([SaveFile]) directly over the session bus when available, falling
+    back to GTK3 [GtkFileChooserNative] otherwise. [Some path] on
+    confirm, [None] on cancel or when dialogs cannot run.
+    [should_cancel] has the same behavior as for [open_dialog]. *)
 
 (** {1 Open-url} *)
 
@@ -378,6 +397,7 @@ module Private : sig
   val inject_event : int -> int -> string -> unit
   val register_async_open_callback : int ->
     (string list option -> unit) -> unit
+  val decode_file_uri : string -> string option
   val decode_open_dialog_payload : string -> string list option
   val window_title : unit -> string
 end

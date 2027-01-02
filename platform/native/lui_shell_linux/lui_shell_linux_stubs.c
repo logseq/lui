@@ -5,10 +5,11 @@
    with dlopen/dlsym so the stub links and runs without dev headers:
 
      libdbus-1                session bus — notifications, the launcher
-                              entry, org.freedesktop.Application open-url
+                              entry, org.freedesktop.Application open-url,
+                              org.freedesktop.portal.FileChooser dialogs
      libglib-2.0/libgobject   main-context iteration, signal connect
      libgio-2.0               g_app_info_launch_default_for_uri
-     libgdk-3/libgtk-3        clipboard, file dialogs, tray menus
+     libgdk-3/libgtk-3        clipboard, fallback file dialogs, tray menus
      libayatana-appindicator3 StatusNotifier status items
      (libappindicator3)       (older name, tried second)
 
@@ -30,6 +31,9 @@
 #include <stdint.h>
 #include <limits.h>
 #include <unistd.h>
+#include <errno.h>
+#include <poll.h>
+#include <time.h>
 #include <dlfcn.h>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -102,6 +106,10 @@ struct DBusMessageIter {
 #define DBUS_HANDLER_RESULT_NOT_YET_HANDLED 1
 #define DBUS_HANDLER_RESULT_NEED_MEMORY     2
 
+#define DBUS_DISPATCH_DATA_REMAINS 0
+#define DBUS_DISPATCH_COMPLETE     1
+#define DBUS_DISPATCH_NEED_MEMORY  2
+
 typedef int dbus_bool_t;
 typedef unsigned int dbus_uint32_t;
 typedef int dbus_int32_t;
@@ -140,11 +148,19 @@ static dbus_bool_t (*p_dbus_connection_add_filter)(
     DBusConnection *, DBusObjectPathMessageFunction, void *, void (*)(void *)) = 0;
 static void (*p_dbus_connection_remove_filter)(
     DBusConnection *, DBusObjectPathMessageFunction, void *) = 0;
+static dbus_bool_t (*p_dbus_connection_get_is_connected)(
+    DBusConnection *) = 0;
+static const char *(*p_dbus_message_get_path)(DBusMessage *) = 0;
 static dbus_bool_t (*p_dbus_message_has_path)(DBusMessage *, const char *) = 0;
 static dbus_bool_t (*p_dbus_message_is_method_call)(
     DBusMessage *, const char *, const char *) = 0;
+static dbus_bool_t (*p_dbus_message_is_signal)(
+    DBusMessage *, const char *, const char *) = 0;
 static const char *(*p_dbus_message_get_sender)(DBusMessage *) = 0;
 static void (*p_dbus_connection_flush)(DBusConnection *) = 0;
+static dbus_bool_t (*p_dbus_connection_read_write)(
+    DBusConnection *, int) = 0;
+static int (*p_dbus_connection_dispatch)(DBusConnection *) = 0;
 static dbus_bool_t (*p_dbus_connection_read_write_dispatch)(
     DBusConnection *, int) = 0;
 static DBusMessage *(*p_dbus_connection_pop_message)(
@@ -158,8 +174,14 @@ static dbus_bool_t (*p_dbus_connection_register_object_path)(
     void *) = 0;
 static void (*p_dbus_connection_unregister_object_path)(
     DBusConnection *, const char *) = 0;
+static const char *(*p_dbus_bus_get_unique_name)(DBusConnection *) = 0;
 static dbus_bool_t (*p_dbus_bus_add_match)(DBusConnection *,
                                            const char *, DBusError *) = 0;
+static void (*p_dbus_bus_remove_match)(DBusConnection *,
+                                       const char *, DBusError *) = 0;
+static dbus_bool_t (*p_dbus_bus_name_has_owner)(DBusConnection *,
+                                                const char *,
+                                                DBusError *) = 0;
 static dbus_uint32_t (*p_dbus_bus_request_name)(DBusConnection *,
                                                 const char *,
                                                 unsigned int,
@@ -484,28 +506,63 @@ static DBusObjectPathVTable lui_app_vtable = {
 
 /* Drain queued signal messages the bus delivered; method calls on the
    registered object path already ran inside read_write_dispatch. */
+static int handle_notification_signal(DBusMessage *m)
+{
+  const char *iface = p_dbus_message_get_interface(m);
+  const char *member = p_dbus_message_get_member(m);
+  if (p_dbus_message_get_type(m) == DBUS_MESSAGE_TYPE_SIGNAL
+      && iface != 0
+      && strcmp(iface, "org.freedesktop.Notifications") == 0
+      && member != 0) {
+    DBusMessageIter it;
+    dbus_uint32_t id = 0;
+    if (p_dbus_message_iter_init(m, &it)
+        && p_dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_UINT32)
+      p_dbus_message_iter_get_basic(&it, &id);
+    if (strcmp(member, "ActionInvoked") == 0) {
+      ev_push(EV_NOTIFY_INVOKED, (int) id, "");
+      return 1;
+    }
+    if (strcmp(member, "NotificationClosed") == 0) {
+      ev_push(EV_NOTIFY_CLOSED, (int) id, "");
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int portal_handle_response_msg(DBusMessage *m);
+static void portal_handle_disconnect(void);
+
+static int session_dbus_filter(DBusConnection *conn, DBusMessage *msg,
+                               void *data)
+{
+  (void) conn;
+  (void) data;
+  if (p_dbus_message_get_type(msg) != DBUS_MESSAGE_TYPE_SIGNAL)
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  if (p_dbus_message_is_signal != 0
+      && p_dbus_message_is_signal(msg, "org.freedesktop.DBus.Local",
+                                  "Disconnected")) {
+    portal_handle_disconnect();
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  }
+  if (portal_handle_response_msg(msg))
+    return DBUS_HANDLER_RESULT_HANDLED;
+  if (handle_notification_signal(msg))
+    return DBUS_HANDLER_RESULT_HANDLED;
+  return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+}
+
+static int portal_filter_installed = 0;
+
 static void drain_signals(void)
 {
   DBusMessage *m;
   if (session == 0) return;
   while ((m = p_dbus_connection_pop_message(session)) != 0) {
-    const char *iface = p_dbus_message_get_interface(m);
-    const char *member = p_dbus_message_get_member(m);
-    if (p_dbus_message_get_type(m) == DBUS_MESSAGE_TYPE_SIGNAL
-        && iface != 0
-        && strcmp(iface, "org.freedesktop.Notifications") == 0
-        && member != 0) {
-      DBusMessageIter it;
-      dbus_uint32_t id = 0;
-      if (p_dbus_message_iter_init(m, &it)
-          && p_dbus_message_iter_get_arg_type(&it)
-                 == DBUS_TYPE_UINT32)
-        p_dbus_message_iter_get_basic(&it, &id);
-      if (strcmp(member, "ActionInvoked") == 0)
-        ev_push(EV_NOTIFY_INVOKED, (int) id, "");
-      else if (strcmp(member, "NotificationClosed") == 0)
-        ev_push(EV_NOTIFY_CLOSED, (int) id, "");
-    }
+    if (!portal_handle_response_msg(m))
+      handle_notification_signal(m);
     p_dbus_message_unref(m);
   }
 }
@@ -686,14 +743,23 @@ static int probe_dbus(void)
             (void **) &p_dbus_connection_set_exit_on_disconnect);
   ok &= sym(h, "dbus_connection_send",
             (void **) &p_dbus_connection_send);
-  if (gtk_a11y_dialogs_only) {
-    sym(h, "dbus_connection_ref", (void **) &p_dbus_connection_ref);
-    sym(h, "dbus_connection_add_filter", (void **) &p_dbus_connection_add_filter);
-    sym(h, "dbus_connection_remove_filter", (void **) &p_dbus_connection_remove_filter);
-    sym(h, "dbus_message_has_path", (void **) &p_dbus_message_has_path);
-    sym(h, "dbus_message_is_method_call", (void **) &p_dbus_message_is_method_call);
-    sym(h, "dbus_message_get_sender", (void **) &p_dbus_message_get_sender);
-  }
+  sym(h, "dbus_connection_ref", (void **) &p_dbus_connection_ref);
+  sym(h, "dbus_connection_add_filter", (void **) &p_dbus_connection_add_filter);
+  sym(h, "dbus_connection_remove_filter",
+      (void **) &p_dbus_connection_remove_filter);
+  sym(h, "dbus_connection_get_is_connected",
+      (void **) &p_dbus_connection_get_is_connected);
+  sym(h, "dbus_connection_read_write", (void **) &p_dbus_connection_read_write);
+  sym(h, "dbus_connection_dispatch", (void **) &p_dbus_connection_dispatch);
+  sym(h, "dbus_bus_get_unique_name", (void **) &p_dbus_bus_get_unique_name);
+  sym(h, "dbus_bus_remove_match", (void **) &p_dbus_bus_remove_match);
+  sym(h, "dbus_bus_name_has_owner", (void **) &p_dbus_bus_name_has_owner);
+  sym(h, "dbus_message_get_path", (void **) &p_dbus_message_get_path);
+  sym(h, "dbus_message_has_path", (void **) &p_dbus_message_has_path);
+  sym(h, "dbus_message_is_method_call",
+      (void **) &p_dbus_message_is_method_call);
+  sym(h, "dbus_message_is_signal", (void **) &p_dbus_message_is_signal);
+  sym(h, "dbus_message_get_sender", (void **) &p_dbus_message_get_sender);
   ok &= sym(h, "dbus_connection_flush",
             (void **) &p_dbus_connection_flush);
   ok &= sym(h, "dbus_connection_read_write_dispatch",
@@ -933,6 +999,9 @@ static void do_probe(const char *bus_addr)
           && !p_dbus_error_is_set(&err)) {
         p_dbus_connection_set_exit_on_disconnect(session, 0);
         cap_bits |= 1;
+        if (p_dbus_connection_add_filter != 0
+            && p_dbus_connection_add_filter(session, session_dbus_filter, 0, 0))
+          portal_filter_installed = 1;
         /* One rule covers the whole Notifications interface. */
         p_dbus_bus_add_match(
             session,
@@ -1628,6 +1697,30 @@ static void async_open_unlink(struct async_open_dialog *asyncd)
   }
 }
 
+static char *encode_async_strv(char tag, char *const *items, size_t count)
+{
+  size_t needed = 2;
+  size_t i;
+  for (i = 0; i < count; i++)
+    needed += strlen(items[i]) + 32;
+  char *out = (char *) malloc(needed);
+  if (out == 0) return strdup("C");
+  char *at = out;
+  *at++ = tag;
+  for (i = 0; i < count; i++) {
+    const char *item = items[i];
+    size_t len = strlen(item);
+    int n = snprintf(at, (size_t) (out + needed - at), "%lu:",
+                     (unsigned long) len);
+    if (n < 0) break;
+    at += n;
+    memcpy(at, item, len);
+    at += len;
+  }
+  *at = 0;
+  return out;
+}
+
 static char *encode_async_paths(GSList *paths)
 {
   size_t needed = 2;
@@ -1649,6 +1742,716 @@ static char *encode_async_paths(GSList *paths)
   }
   *at = 0;
   return out;
+}
+
+/* ---- XDG Desktop Portal FileChooser over libdbus-1 ---- */
+
+#define PORTAL_SERVICE   "org.freedesktop.portal.Desktop"
+#define PORTAL_PATH      "/org/freedesktop/portal/desktop"
+#define PORTAL_FC_IFACE  "org.freedesktop.portal.FileChooser"
+#define PORTAL_REQ_IFACE "org.freedesktop.portal.Request"
+
+enum portal_result {
+  PORTAL_UNAVAILABLE = 0,
+  PORTAL_CANCELED = 1,
+  PORTAL_OK = 2
+};
+
+typedef struct portal_request {
+  char *expected_path;
+  char *actual_path;
+  char *expected_match;
+  char *actual_match;
+  char *portal_sender;
+  int is_async;
+  int async_id;
+  int completed;
+  dbus_uint32_t response;
+  char **uris;
+  size_t uri_count;
+  struct portal_request *next;
+} portal_request_t;
+
+static portal_request_t *portal_requests = 0;
+static unsigned long portal_req_seq = 0;
+
+static int portal_symbols_ready(void)
+{
+  return session != 0
+      && portal_filter_installed
+      && p_dbus_connection_get_is_connected != 0
+      && p_dbus_connection_read_write != 0
+      && p_dbus_connection_dispatch != 0
+      && p_dbus_bus_get_unique_name != 0
+      && p_dbus_bus_add_match != 0
+      && p_dbus_bus_remove_match != 0
+      && p_dbus_bus_name_has_owner != 0
+      && p_dbus_message_get_path != 0
+      && p_dbus_message_get_sender != 0
+      && p_dbus_message_is_signal != 0;
+}
+
+static void portal_remove_match(const char *rule)
+{
+  if (rule == 0 || session == 0 || p_dbus_bus_remove_match == 0) return;
+  if (p_dbus_connection_get_is_connected != 0
+      && !p_dbus_connection_get_is_connected(session))
+    return;
+  p_dbus_bus_remove_match(session, rule, 0);
+  p_dbus_connection_flush(session);
+}
+
+static void portal_request_free_uris(portal_request_t *req)
+{
+  size_t i;
+  if (req->uris == 0) return;
+  for (i = 0; i < req->uri_count; i++) free(req->uris[i]);
+  free(req->uris);
+  req->uris = 0;
+  req->uri_count = 0;
+}
+
+static void portal_request_unlink(portal_request_t *req)
+{
+  portal_request_t **link = &portal_requests;
+  while (*link != 0) {
+    if (*link == req) {
+      *link = req->next;
+      req->next = 0;
+      return;
+    }
+    link = &(*link)->next;
+  }
+}
+
+static void portal_request_destroy(portal_request_t *req)
+{
+  if (req == 0) return;
+  portal_request_unlink(req);
+  portal_remove_match(req->expected_match);
+  portal_remove_match(req->actual_match);
+  free(req->expected_path);
+  free(req->actual_path);
+  free(req->expected_match);
+  free(req->actual_match);
+  free(req->portal_sender);
+  portal_request_free_uris(req);
+  free(req);
+}
+
+static void portal_handle_disconnect(void)
+{
+  portal_request_t *cur = portal_requests;
+  while (cur != 0) {
+    portal_request_t *next = cur->next;
+    if (cur->is_async) {
+      ev_push(EV_OPEN_DIALOG_RESULT, cur->async_id, "C");
+      portal_request_destroy(cur);
+    } else {
+      cur->completed = 1;
+      cur->response = 2;
+    }
+    cur = next;
+  }
+}
+
+static int portal_parse_response(DBusMessage *msg, dbus_uint32_t *out_response,
+                                 char ***out_uris, size_t *out_count)
+{
+  DBusMessageIter it;
+  dbus_uint32_t resp = 2;
+  char **uris = 0;
+  size_t count = 0, cap = 0;
+  *out_response = 2;
+  *out_uris = 0;
+  *out_count = 0;
+
+  if (!p_dbus_message_iter_init(msg, &it)
+      || p_dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_UINT32)
+    return 0;
+  p_dbus_message_iter_get_basic(&it, &resp);
+  *out_response = resp;
+
+  if (resp != 0) return 1;
+  if (!p_dbus_message_iter_next(&it)
+      || p_dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_ARRAY)
+    return 1;
+
+  DBusMessageIter dict;
+  p_dbus_message_iter_recurse(&it, &dict);
+  while (p_dbus_message_iter_get_arg_type(&dict) == DBUS_TYPE_DICT_ENTRY) {
+    DBusMessageIter ent;
+    p_dbus_message_iter_recurse(&dict, &ent);
+    if (p_dbus_message_iter_get_arg_type(&ent) == DBUS_TYPE_STRING) {
+      const char *key = 0;
+      p_dbus_message_iter_get_basic(&ent, &key);
+      if (key != 0 && strcmp(key, "uris") == 0
+          && p_dbus_message_iter_next(&ent)
+          && p_dbus_message_iter_get_arg_type(&ent) == DBUS_TYPE_VARIANT) {
+        DBusMessageIter var;
+        p_dbus_message_iter_recurse(&ent, &var);
+        if (p_dbus_message_iter_get_arg_type(&var) == DBUS_TYPE_ARRAY) {
+          DBusMessageIter arr;
+          p_dbus_message_iter_recurse(&var, &arr);
+          while (p_dbus_message_iter_get_arg_type(&arr) == DBUS_TYPE_STRING) {
+            const char *uri = 0;
+            p_dbus_message_iter_get_basic(&arr, &uri);
+            if (uri != 0) {
+              if (count == cap) {
+                size_t ncap = cap == 0 ? 4 : cap * 2;
+                char **nuris = (char **) realloc(uris, ncap * sizeof(*nuris));
+                if (nuris == 0) {
+                  size_t j;
+                  for (j = 0; j < count; j++) free(uris[j]);
+                  free(uris);
+                  return 0;
+                }
+                uris = nuris;
+                cap = ncap;
+              }
+              uris[count] = strdup(uri);
+              if (uris[count] == 0) {
+                size_t j;
+                for (j = 0; j < count; j++) free(uris[j]);
+                free(uris);
+                return 0;
+              }
+              count++;
+            }
+            p_dbus_message_iter_next(&arr);
+          }
+        }
+        break;
+      }
+    }
+    p_dbus_message_iter_next(&dict);
+  }
+  *out_uris = uris;
+  *out_count = count;
+  return 1;
+}
+
+static int portal_handle_response_msg(DBusMessage *msg)
+{
+  const char *path;
+  const char *sender = 0;
+  portal_request_t *req;
+  if (p_dbus_message_is_signal == 0 || p_dbus_message_get_path == 0)
+    return 0;
+  if (!p_dbus_message_is_signal(msg, PORTAL_REQ_IFACE, "Response"))
+    return 0;
+  path = p_dbus_message_get_path(msg);
+  if (path == 0) return 0;
+  if (p_dbus_message_get_sender != 0)
+    sender = p_dbus_message_get_sender(msg);
+
+  for (req = portal_requests; req != 0; req = req->next) {
+    int path_match = (req->expected_path != 0
+                      && strcmp(path, req->expected_path) == 0)
+                  || (req->actual_path != 0
+                      && strcmp(path, req->actual_path) == 0);
+    if (req->completed || !path_match) continue;
+    if (req->portal_sender != 0 && sender != 0
+        && strcmp(sender, req->portal_sender) != 0)
+      continue;
+
+    dbus_uint32_t response = 2;
+    char **uris = 0;
+    size_t uri_count = 0;
+    portal_parse_response(msg, &response, &uris, &uri_count);
+    req->completed = 1;
+    req->response = response;
+    req->uris = uris;
+    req->uri_count = uri_count;
+    if (req->is_async) {
+      char *payload = 0;
+      if (response == 0)
+        payload = encode_async_strv('U', req->uris, req->uri_count);
+      else
+        payload = strdup("C");
+      ev_push(EV_OPEN_DIALOG_RESULT, req->async_id,
+              payload != 0 ? payload : "C");
+      free(payload);
+      portal_request_destroy(req);
+    }
+    return 1;
+  }
+  return 0;
+}
+
+static int portal_has_graphical_or_sandbox_session(void)
+{
+  const char *d = getenv("DISPLAY");
+  const char *w = getenv("WAYLAND_DISPLAY");
+  return (d != 0 && d[0] != 0)
+      || (w != 0 && w[0] != 0)
+      || access("/.flatpak-info", F_OK) == 0;
+}
+
+static int portal_name_activatable(void)
+{
+  DBusMessage *call, *rep;
+  DBusError err;
+  int found = 0;
+  call = p_dbus_message_new_method_call(
+      "org.freedesktop.DBus", "/org/freedesktop/DBus",
+      "org.freedesktop.DBus", "ListActivatableNames");
+  if (call == 0) return 0;
+  rep = bus_call(call, &err);
+  if (rep != 0 && !p_dbus_error_is_set(&err)) {
+    DBusMessageIter it, arr;
+    if (p_dbus_message_iter_init(rep, &it)
+        && p_dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_ARRAY) {
+      p_dbus_message_iter_recurse(&it, &arr);
+      while (p_dbus_message_iter_get_arg_type(&arr) == DBUS_TYPE_STRING) {
+        const char *name = 0;
+        p_dbus_message_iter_get_basic(&arr, &name);
+        if (name != 0 && strcmp(name, PORTAL_SERVICE) == 0) {
+          found = 1;
+          break;
+        }
+        p_dbus_message_iter_next(&arr);
+      }
+    }
+  }
+  if (rep != 0) p_dbus_message_unref(rep);
+  if (p_dbus_error_is_set(&err)) p_dbus_error_free(&err);
+  return found;
+}
+
+static int portal_file_chooser_available(void)
+{
+  DBusError err;
+  dbus_bool_t owned = 0;
+  if (!portal_symbols_ready()) return 0;
+  if (!p_dbus_connection_get_is_connected(session)) return 0;
+  p_dbus_error_init(&err);
+  caml_release_runtime_system();
+  owned = p_dbus_bus_name_has_owner(session, PORTAL_SERVICE, &err);
+  caml_acquire_runtime_system();
+  if (p_dbus_error_is_set(&err)) {
+    p_dbus_error_free(&err);
+    owned = 0;
+  }
+  if (owned) return 1;
+  if (portal_has_graphical_or_sandbox_session() && portal_name_activatable())
+    return 1;
+  return 0;
+}
+
+static int portal_dict_add_string(DBusMessageIter *arr, const char *key,
+                                  const char *val)
+{
+  DBusMessageIter ent, var;
+  return p_dbus_message_iter_open_container(arr, DBUS_TYPE_DICT_ENTRY, 0, &ent)
+      && p_dbus_message_iter_append_basic(&ent, DBUS_TYPE_STRING, &key)
+      && p_dbus_message_iter_open_container(&ent, DBUS_TYPE_VARIANT, "s", &var)
+      && p_dbus_message_iter_append_basic(&var, DBUS_TYPE_STRING, &val)
+      && p_dbus_message_iter_close_container(&ent, &var)
+      && p_dbus_message_iter_close_container(arr, &ent);
+}
+
+static int portal_dict_add_bool(DBusMessageIter *arr, const char *key,
+                                dbus_bool_t val)
+{
+  DBusMessageIter ent, var;
+  return p_dbus_message_iter_open_container(arr, DBUS_TYPE_DICT_ENTRY, 0, &ent)
+      && p_dbus_message_iter_append_basic(&ent, DBUS_TYPE_STRING, &key)
+      && p_dbus_message_iter_open_container(&ent, DBUS_TYPE_VARIANT, "b", &var)
+      && p_dbus_message_iter_append_basic(&var, DBUS_TYPE_BOOLEAN, &val)
+      && p_dbus_message_iter_close_container(&ent, &var)
+      && p_dbus_message_iter_close_container(arr, &ent);
+}
+
+static int portal_dict_add_filters(DBusMessageIter *arr, value vfilters)
+{
+  mlsize_t nf = Wosize_val(vfilters);
+  mlsize_t i;
+  const char *key = "filters";
+  const char *label = "Files";
+  DBusMessageIter ent, var, filters_arr, filter_st, rules_arr;
+  if (nf == 0) return 1;
+  if (!p_dbus_message_iter_open_container(arr, DBUS_TYPE_DICT_ENTRY, 0, &ent))
+    return 0;
+  if (!p_dbus_message_iter_append_basic(&ent, DBUS_TYPE_STRING, &key)
+      || !p_dbus_message_iter_open_container(&ent, DBUS_TYPE_VARIANT,
+                                             "a(sa(us))", &var)
+      || !p_dbus_message_iter_open_container(&var, DBUS_TYPE_ARRAY,
+                                             "(sa(us))", &filters_arr)
+      || !p_dbus_message_iter_open_container(&filters_arr, DBUS_TYPE_STRUCT,
+                                             0, &filter_st)
+      || !p_dbus_message_iter_append_basic(&filter_st, DBUS_TYPE_STRING,
+                                           &label)
+      || !p_dbus_message_iter_open_container(&filter_st, DBUS_TYPE_ARRAY,
+                                             "(us)", &rules_arr))
+    return 0;
+  for (i = 0; i < nf; i++) {
+    const char *ext = String_val(Field(vfilters, i));
+    size_t elen = strlen(ext);
+    char stack_pat[300];
+    char *pat = elen + 3 <= sizeof(stack_pat)
+      ? stack_pat : (char *) malloc(elen + 3);
+    DBusMessageIter rule_st;
+    dbus_uint32_t glob_kind = 0;
+    const char *pat_ptr;
+    int ok;
+    if (pat == 0) return 0;
+    pat[0] = '*';
+    pat[1] = '.';
+    memcpy(pat + 2, ext, elen + 1);
+    pat_ptr = pat;
+    ok = p_dbus_message_iter_open_container(&rules_arr, DBUS_TYPE_STRUCT,
+                                            0, &rule_st)
+      && p_dbus_message_iter_append_basic(&rule_st, DBUS_TYPE_UINT32,
+                                          &glob_kind)
+      && p_dbus_message_iter_append_basic(&rule_st, DBUS_TYPE_STRING, &pat_ptr)
+      && p_dbus_message_iter_close_container(&rules_arr, &rule_st);
+    if (pat != stack_pat) free(pat);
+    if (!ok) return 0;
+  }
+  return p_dbus_message_iter_close_container(&filter_st, &rules_arr)
+      && p_dbus_message_iter_close_container(&filters_arr, &filter_st)
+      && p_dbus_message_iter_close_container(&var, &filters_arr)
+      && p_dbus_message_iter_close_container(&ent, &var)
+      && p_dbus_message_iter_close_container(arr, &ent);
+}
+
+static char *portal_build_match_rule(const char *path)
+{
+  size_t len = strlen(path) + 160;
+  char *rule = (char *) malloc(len);
+  if (rule == 0) return 0;
+  snprintf(rule, len,
+           "type='signal',sender='%s',interface='%s',member='Response',path='%s'",
+           PORTAL_SERVICE, PORTAL_REQ_IFACE, path);
+  return rule;
+}
+
+static int portal_add_match_sync(const char *rule)
+{
+  DBusError err;
+  int ok = 1;
+  p_dbus_error_init(&err);
+  caml_release_runtime_system();
+  p_dbus_bus_add_match(session, rule, &err);
+  caml_acquire_runtime_system();
+  if (p_dbus_error_is_set(&err)) {
+    p_dbus_error_free(&err);
+    ok = 0;
+  }
+  return ok;
+}
+
+static portal_request_t *portal_begin_request(char *token_out, size_t token_sz,
+                                              int is_async, int async_id)
+{
+  const char *unique;
+  char sanitized[256];
+  size_t si = 0;
+  const char *p;
+  portal_request_t *req;
+  size_t path_len;
+
+  unique = p_dbus_bus_get_unique_name(session);
+  if (unique == 0 || unique[0] == 0) return 0;
+  p = unique[0] == ':' ? unique + 1 : unique;
+  while (*p != 0 && si + 1 < sizeof(sanitized)) {
+    char c = *p++;
+    if (c == '.') c = '_';
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          || (c >= '0' && c <= '9') || c == '_'))
+      return 0;
+    sanitized[si++] = c;
+  }
+  if (*p != 0 || si == 0) return 0;
+  sanitized[si] = 0;
+
+  snprintf(token_out, token_sz, "lui_fc_%d_%lu", (int) getpid(),
+           ++portal_req_seq);
+
+  req = (portal_request_t *) calloc(1, sizeof(*req));
+  if (req == 0) return 0;
+  req->is_async = is_async;
+  req->async_id = async_id;
+
+  path_len = strlen("/org/freedesktop/portal/desktop/request/")
+           + si + 1 + strlen(token_out) + 1;
+  req->expected_path = (char *) malloc(path_len);
+  if (req->expected_path == 0) {
+    free(req);
+    return 0;
+  }
+  snprintf(req->expected_path, path_len,
+           "/org/freedesktop/portal/desktop/request/%s/%s",
+           sanitized, token_out);
+
+  req->expected_match = portal_build_match_rule(req->expected_path);
+  if (req->expected_match == 0 || !portal_add_match_sync(req->expected_match)) {
+    free(req->expected_match);
+    free(req->expected_path);
+    free(req);
+    return 0;
+  }
+
+  req->next = portal_requests;
+  portal_requests = req;
+  return req;
+}
+
+static int portal_submit_call(portal_request_t *req, DBusMessage *call)
+{
+  DBusError err;
+  DBusMessage *rep;
+  DBusMessageIter it;
+  const char *handle = 0;
+  const char *sender = 0;
+
+  rep = bus_call(call, &err);
+  if (rep == 0 || p_dbus_error_is_set(&err)) {
+    if (rep != 0) p_dbus_message_unref(rep);
+    if (p_dbus_error_is_set(&err)) p_dbus_error_free(&err);
+    return 0;
+  }
+
+  if (!p_dbus_message_iter_init(rep, &it)
+      || p_dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_OBJECT_PATH) {
+    p_dbus_message_unref(rep);
+    return 0;
+  }
+  p_dbus_message_iter_get_basic(&it, &handle);
+  if (handle == 0 || handle[0] != '/') {
+    p_dbus_message_unref(rep);
+    return 0;
+  }
+
+  if (p_dbus_message_get_sender != 0) {
+    sender = p_dbus_message_get_sender(rep);
+    if (sender != 0 && sender[0] != 0)
+      req->portal_sender = strdup(sender);
+  }
+
+  if (strcmp(handle, req->expected_path) != 0) {
+    req->actual_path = strdup(handle);
+    if (req->actual_path == 0) {
+      p_dbus_message_unref(rep);
+      return 0;
+    }
+    req->actual_match = portal_build_match_rule(req->actual_path);
+    if (req->actual_match != 0 && !portal_add_match_sync(req->actual_match)) {
+      free(req->actual_match);
+      req->actual_match = 0;
+    }
+  }
+
+  p_dbus_message_unref(rep);
+  return 1;
+}
+
+static DBusMessage *portal_build_open_call(const char *token, int files,
+                                           int dirs, int multi, value vfilters)
+{
+  DBusMessage *call = p_dbus_message_new_method_call(
+      PORTAL_SERVICE, PORTAL_PATH, PORTAL_FC_IFACE, "OpenFile");
+  DBusMessageIter it, opts;
+  const char *parent = "";
+  const char *title = "Open";
+  dbus_bool_t modal = 1;
+  dbus_bool_t multiple = multi ? 1 : 0;
+  int directory = dirs && !files;
+  int ok;
+  if (call == 0) return 0;
+
+  p_dbus_message_iter_init_append(call, &it);
+  ok = p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &parent)
+    && p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &title)
+    && p_dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "{sv}", &opts)
+    && portal_dict_add_string(&opts, "handle_token", token)
+    && portal_dict_add_bool(&opts, "modal", modal)
+    && portal_dict_add_bool(&opts, "multiple", multiple)
+    && (!directory || portal_dict_add_bool(&opts, "directory", 1))
+    && portal_dict_add_filters(&opts, vfilters)
+    && p_dbus_message_iter_close_container(&it, &opts);
+  if (!ok) {
+    p_dbus_message_unref(call);
+    return 0;
+  }
+  return call;
+}
+
+static DBusMessage *portal_build_save_call(const char *token,
+                                           const char *current_name)
+{
+  DBusMessage *call = p_dbus_message_new_method_call(
+      PORTAL_SERVICE, PORTAL_PATH, PORTAL_FC_IFACE, "SaveFile");
+  DBusMessageIter it, opts;
+  const char *parent = "";
+  const char *title = "Save";
+  dbus_bool_t modal = 1;
+  int ok;
+  if (call == 0) return 0;
+
+  p_dbus_message_iter_init_append(call, &it);
+  ok = p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &parent)
+    && p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &title)
+    && p_dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "{sv}", &opts)
+    && portal_dict_add_string(&opts, "handle_token", token)
+    && portal_dict_add_bool(&opts, "modal", modal)
+    && (current_name == 0 || current_name[0] == 0
+        || portal_dict_add_string(&opts, "current_name", current_name))
+    && p_dbus_message_iter_close_container(&it, &opts);
+  if (!ok) {
+    p_dbus_message_unref(call);
+    return 0;
+  }
+  return call;
+}
+
+static void portal_send_request_close(const char *handle_path)
+{
+  DBusMessage *call, *rep;
+  DBusError err;
+  if (session == 0 || handle_path == 0 || handle_path[0] != '/') return;
+  if (p_dbus_connection_get_is_connected != 0
+      && !p_dbus_connection_get_is_connected(session))
+    return;
+  call = p_dbus_message_new_method_call(PORTAL_SERVICE, handle_path,
+                                        PORTAL_REQ_IFACE, "Close");
+  if (call == 0) return;
+  p_dbus_error_init(&err);
+  caml_release_runtime_system();
+  rep = p_dbus_connection_send_with_reply_and_block(session, call, 1000, &err);
+  caml_acquire_runtime_system();
+  p_dbus_message_unref(call);
+  if (rep != 0) p_dbus_message_unref(rep);
+  if (p_dbus_error_is_set(&err)) p_dbus_error_free(&err);
+}
+
+static int64_t monotonic_ms(void)
+{
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+  return (int64_t) ts.tv_sec * 1000 + (int64_t) (ts.tv_nsec / 1000000);
+}
+
+static enum portal_result portal_wait_sync(portal_request_t *req,
+                                           value *vcancel, value *verror)
+{
+  int has_cancel = Is_block(*vcancel);
+  int64_t next_cancel_ms = has_cancel ? monotonic_ms() + 16 : 0;
+
+  while (!req->completed
+         && p_dbus_connection_dispatch(session) == DBUS_DISPATCH_DATA_REMAINS) {
+  }
+
+  while (!req->completed) {
+    int fd = -1;
+    int wait_ms = 100;
+    if (!p_dbus_connection_get_is_connected(session))
+      return PORTAL_CANCELED;
+
+    if (has_cancel) {
+      int64_t now = monotonic_ms();
+      if (now >= next_cancel_ms) {
+        value res = caml_callback_exn(Field(*vcancel, 0), Val_unit);
+        if (Is_exception_result(res)) {
+          *verror = Extract_exception(res);
+          return PORTAL_CANCELED;
+        }
+        if (Bool_val(res))
+          return PORTAL_CANCELED;
+        if (req->completed) break;
+        next_cancel_ms = monotonic_ms() + 16;
+      }
+      now = monotonic_ms();
+      wait_ms = next_cancel_ms > now ? (int) (next_cancel_ms - now) : 0;
+      if (wait_ms > 16) wait_ms = 16;
+    }
+
+    if (p_dbus_connection_get_unix_fd(session, &fd) && fd >= 0) {
+      struct pollfd pfd;
+      int pr;
+      pfd.fd = fd;
+      pfd.events = POLLIN;
+      pfd.revents = 0;
+      caml_release_runtime_system();
+      pr = poll(&pfd, 1, wait_ms);
+      if (pr >= 0 || errno == EINTR)
+        p_dbus_connection_read_write(session, 0);
+      caml_acquire_runtime_system();
+    } else {
+      caml_release_runtime_system();
+      p_dbus_connection_read_write(session, wait_ms);
+      caml_acquire_runtime_system();
+    }
+
+    while (!req->completed
+           && p_dbus_connection_dispatch(session) == DBUS_DISPATCH_DATA_REMAINS) {
+    }
+  }
+
+  return req->response == 0 ? PORTAL_OK : PORTAL_CANCELED;
+}
+
+static enum portal_result portal_run_sync(DBusMessage *call,
+                                          portal_request_t *req,
+                                          value *vcancel, value *verror,
+                                          char ***out_uris, size_t *out_count)
+{
+  enum portal_result status;
+  *out_uris = 0;
+  *out_count = 0;
+
+  if (call == 0 || !portal_submit_call(req, call)) {
+    portal_request_destroy(req);
+    return PORTAL_UNAVAILABLE;
+  }
+
+  status = portal_wait_sync(req, vcancel, verror);
+  if (status == PORTAL_OK) {
+    *out_uris = req->uris;
+    *out_count = req->uri_count;
+    req->uris = 0;
+    req->uri_count = 0;
+    portal_request_destroy(req);
+    return PORTAL_OK;
+  }
+
+  if (!req->completed) {
+    char *close_path = strdup(req->actual_path != 0
+                              ? req->actual_path : req->expected_path);
+    portal_request_destroy(req);
+    if (close_path != 0) {
+      portal_send_request_close(close_path);
+      free(close_path);
+    }
+  } else {
+    portal_request_destroy(req);
+  }
+  return PORTAL_CANCELED;
+}
+
+static int portal_open_file_async(int files, int dirs, int multi,
+                                  value vfilters, int id)
+{
+  CAMLparam1(vfilters);
+  char token[64];
+  portal_request_t *req;
+  DBusMessage *call;
+  if (!portal_file_chooser_available()) CAMLreturnT(int, 0);
+  req = portal_begin_request(token, sizeof(token), 1, id);
+  if (req == 0) CAMLreturnT(int, 0);
+  call = portal_build_open_call(token, files, dirs, multi, vfilters);
+  if (call == 0 || !portal_submit_call(req, call)) {
+    portal_request_destroy(req);
+    CAMLreturnT(int, 0);
+  }
+  /* Dispatch any Response signal that arrived before the method reply so
+     the result is queued for the next pump without stalling unix_fd polls.
+     Do not dereference req afterwards: the filter frees completed async
+     requests. */
+  while (p_dbus_connection_dispatch(session) == DBUS_DISPATCH_DATA_REMAINS) {
+  }
+  CAMLreturnT(int, 1);
 }
 
 static void async_open_response(void *native, int response, void *data)
@@ -1706,30 +2509,82 @@ static int run_file_dialog(void *native, value *predicate, value *error)
   return response;
 }
 
+CAMLprim value lui_shx_portal_file_chooser_available(value unit)
+{
+  CAMLparam1(unit);
+  CAMLreturn(Val_bool(portal_file_chooser_available()));
+}
+
 CAMLprim value lui_shx_can_present(value unit)
 {
   CAMLparam1(unit);
-  CAMLreturn(Val_bool(gtk_ready));
+  CAMLreturn(Val_bool(portal_file_chooser_available() || gtk_ready));
+}
+
+static value alloc_panel_result(int is_uris, char *const *items, size_t count)
+{
+  CAMLparam0();
+  CAMLlocal4(vopt, vpair, varr, vs);
+  size_t i;
+  varr = caml_alloc((mlsize_t) count, 0);
+  for (i = 0; i < count; i++) {
+    vs = caml_copy_string(items[i]);
+    Store_field(varr, i, vs);
+  }
+  vpair = caml_alloc(2, 0);
+  Store_field(vpair, 0, Val_bool(is_uris));
+  Store_field(vpair, 1, varr);
+  vopt = caml_alloc(1, 0);
+  Store_field(vopt, 0, vpair);
+  CAMLreturn(vopt);
 }
 
 CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
                                   value vmulti, value vfilters, value vcancel)
 {
   CAMLparam5(vfiles, vdirs, vmulti, vfilters, vcancel);
-  CAMLlocal5(vopt, varr, vs, vtmp, verror);
+  CAMLlocal5(vopt, vpair, varr, vs, verror);
   void *dlg = 0;
   int response = -1;
+  int files = Bool_val(vfiles);
+  int dirs = Bool_val(vdirs);
+  int multi = Bool_val(vmulti);
   vopt = Val_int(0);
+  verror = Val_unit;
+
+  if (portal_file_chooser_available()) {
+    char token[64];
+    portal_request_t *req = portal_begin_request(token, sizeof(token), 0, 0);
+    if (req != 0) {
+      DBusMessage *call = portal_build_open_call(token, files, dirs, multi,
+                                                 vfilters);
+      char **uris = 0;
+      size_t uri_count = 0;
+      enum portal_result pres = portal_run_sync(call, req, &vcancel, &verror,
+                                                &uris, &uri_count);
+      if (pres == PORTAL_OK) {
+        size_t i;
+        vopt = alloc_panel_result(1, uris, uri_count);
+        for (i = 0; i < uri_count; i++) free(uris[i]);
+        free(uris);
+        CAMLreturn(vopt);
+      }
+      if (pres == PORTAL_CANCELED) {
+        if (verror != Val_unit) caml_raise(verror);
+        CAMLreturn(vopt);
+      }
+    }
+  }
+
   if (gtk_ready) {
     /* GTK3 choosers cannot mix files and folders in one mode:
        folders win. */
-    int action = Bool_val(vdirs) ? 2 /* SELECT_FOLDER */ : 0 /* OPEN */;
+    int action = dirs ? 2 /* SELECT_FOLDER */ : 0 /* OPEN */;
     dlg = p_gtk_file_chooser_native_new("Open", 0, action, "_Open",
                                         "_Cancel");
     if (dlg != 0) {
       mlsize_t nf = Wosize_val(vfilters);
-      (void) vfiles;
-      if (Bool_val(vmulti))
+      if (multi)
         p_gtk_file_chooser_set_select_multiple(dlg, 1);
       if (nf > 0) {
         void *filter = p_gtk_file_filter_new();
@@ -1756,9 +2611,11 @@ CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
           p_g_free(node->data);
         }
         p_g_slist_free(list);
-        vtmp = varr;
+        vpair = caml_alloc(2, 0);
+        Store_field(vpair, 0, Val_false);
+        Store_field(vpair, 1, varr);
         vopt = caml_alloc(1, 0);
-        Store_field(vopt, 0, vtmp);
+        Store_field(vopt, 0, vpair);
       }
       p_gtk_native_dialog_destroy(dlg);
       p_g_object_unref(dlg);
@@ -1774,15 +2631,22 @@ CAMLprim value lui_shx_open_panel_async(value vfiles, value vdirs,
   CAMLparam5(vfiles, vdirs, vmulti, vfilters, vid);
   void *dlg = 0;
   struct async_open_dialog *asyncd = 0;
+  int files = Bool_val(vfiles);
+  int dirs = Bool_val(vdirs);
+  int multi = Bool_val(vmulti);
+  int id = Int_val(vid);
   int ok = 0;
+
+  if (portal_open_file_async(files, dirs, multi, vfilters, id))
+    CAMLreturn(Val_true);
+
   if (gtk_ready) {
-    int action = Bool_val(vdirs) ? 2 /* SELECT_FOLDER */ : 0 /* OPEN */;
+    int action = dirs ? 2 /* SELECT_FOLDER */ : 0 /* OPEN */;
     dlg = p_gtk_file_chooser_native_new("Open", 0, action, "_Open",
                                         "_Cancel");
     if (dlg != 0) {
       mlsize_t nf = Wosize_val(vfilters);
-      (void) vfiles;
-      if (Bool_val(vmulti))
+      if (multi)
         p_gtk_file_chooser_set_select_multiple(dlg, 1);
       if (nf > 0) {
         void *filter = p_gtk_file_filter_new();
@@ -1799,7 +2663,7 @@ CAMLprim value lui_shx_open_panel_async(value vfiles, value vdirs,
       asyncd = (struct async_open_dialog *) calloc(1, sizeof(*asyncd));
       if (asyncd != 0) {
         asyncd->dialog.native = dlg;
-        asyncd->id = Int_val(vid);
+        asyncd->id = id;
         asyncd->dialog.bridge_enabled =
           p_atk_bridge_adaptor_init && p_atk_bridge_adaptor_cleanup
           && p_atspi_get_a11y_bus
@@ -1839,10 +2703,36 @@ CAMLprim value lui_shx_open_panel_async(value vfiles, value vdirs,
 CAMLprim value lui_shx_save_panel(value vname, value vcancel)
 {
   CAMLparam2(vname, vcancel);
-  CAMLlocal3(vopt, vs, verror);
+  CAMLlocal5(vopt, vpair, varr, vs, verror);
   void *dlg = 0;
   int response = -1;
   vopt = Val_int(0);
+  verror = Val_unit;
+
+  if (portal_file_chooser_available()) {
+    char token[64];
+    portal_request_t *req = portal_begin_request(token, sizeof(token), 0, 0);
+    if (req != 0) {
+      const char *name = caml_string_length(vname) > 0 ? String_val(vname) : "";
+      DBusMessage *call = portal_build_save_call(token, name);
+      char **uris = 0;
+      size_t uri_count = 0;
+      enum portal_result pres = portal_run_sync(call, req, &vcancel, &verror,
+                                                &uris, &uri_count);
+      if (pres == PORTAL_OK) {
+        size_t i;
+        vopt = alloc_panel_result(1, uris, uri_count);
+        for (i = 0; i < uri_count; i++) free(uris[i]);
+        free(uris);
+        CAMLreturn(vopt);
+      }
+      if (pres == PORTAL_CANCELED) {
+        if (verror != Val_unit) caml_raise(verror);
+        CAMLreturn(vopt);
+      }
+    }
+  }
+
   if (gtk_ready) {
     dlg = p_gtk_file_chooser_native_new("Save", 0, 1 /* SAVE */,
                                         "_Save", "_Cancel");
@@ -1857,8 +2747,13 @@ CAMLprim value lui_shx_save_panel(value vname, value vcancel)
         if (path != 0) {
           vs = caml_copy_string(path);
           p_g_free(path);
+          varr = caml_alloc(1, 0);
+          Store_field(varr, 0, vs);
+          vpair = caml_alloc(2, 0);
+          Store_field(vpair, 0, Val_false);
+          Store_field(vpair, 1, varr);
           vopt = caml_alloc(1, 0);
-          Store_field(vopt, 0, vs);
+          Store_field(vopt, 0, vpair);
         }
       }
       p_gtk_native_dialog_destroy(dlg);
@@ -1954,9 +2849,21 @@ CAMLprim value lui_shx_pump(value vtimeout)
   CAMLlocal3(vout, vev, vs);
   int n = 0, i, ring_len;
   if (session != 0) {
-    p_dbus_connection_read_write_dispatch(session,
-                                          Int_val(vtimeout));
-    drain_signals();
+    int timeout = (ev_len > 0 || ev_pending_len > 0) ? 0 : Int_val(vtimeout);
+    if (p_dbus_connection_read_write != 0 && p_dbus_connection_dispatch != 0) {
+      if (timeout > 0) {
+        caml_release_runtime_system();
+        p_dbus_connection_read_write(session, timeout);
+        caml_acquire_runtime_system();
+      } else {
+        p_dbus_connection_read_write(session, 0);
+      }
+      while (p_dbus_connection_dispatch(session) == DBUS_DISPATCH_DATA_REMAINS) {
+      }
+    } else {
+      p_dbus_connection_read_write_dispatch(session, timeout);
+      drain_signals();
+    }
   }
   if (gtk_ready) {
     int spins = 0;
@@ -2056,6 +2963,8 @@ CAMLprim value lui_shx_clip_read(value a) {
 CAMLprim value lui_shx_clip_clear(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_clip_count(value a) {
+  (void)a; return unsupported(); }
+CAMLprim value lui_shx_portal_file_chooser_available(value a) {
   (void)a; return unsupported(); }
 CAMLprim value lui_shx_can_present(value a) {
   (void)a; return unsupported(); }
