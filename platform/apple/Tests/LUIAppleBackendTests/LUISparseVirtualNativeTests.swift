@@ -266,9 +266,23 @@
     func editor(_ value: String) -> NSTextField? {
       descendants(NSTextField.self).first { $0.stringValue == value && $0.isEditable }
     }
-    func scrollTo(_ y: CGFloat) throws {
+    func scrollTo(
+      _ y: @autoclosure () -> CGFloat, from viewport: String, matching ready: (Int, [Int]) -> Bool
+    ) async throws {
+      // Model patches arrive before SwiftUI restores the scroll anchor for that
+      // generation. Moving the clip view earlier can be undone by that restore.
+      let model = try #require(list)
+      let generation = try #require(model.property(.virtualGeneration)?.intValue)
+      try await pump(until: viewport) {
+        events.contains {
+          if case .virtualWindow(let node, let current, let first, _, let pins) = $0 {
+            return node == model.id && current == generation && ready(first, pins)
+          }
+          return false
+        }
+      }
       let scroll = try #require(scroll)
-      scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+      scroll.contentView.scroll(to: NSPoint(x: 0, y: y()))
       scroll.reflectScrolledClipView(scroll.contentView)
     }
     var documentHeight: CGFloat { scroll?.documentView?.bounds.height ?? 0 }
@@ -369,19 +383,9 @@
         try await h.pump(until: "focused row returns to index2 without remount") {
           h.indices.contains(2) && field.currentEditor() === input
         }
-        // The model updates synchronously. Wait for the native viewport to observe
-        // the reordered generation and pin the editor before moving the clip view.
-        let topList = try #require(h.list)
-        let generation = try #require(topList.property(.virtualGeneration)?.intValue)
-        try await h.pump(until: "native viewport pins the editor after reorder") {
-          h.events.contains {
-            if case .virtualWindow(let node, let current, let first, _, let pins) = $0 {
-              return node == topList.id && current == generation && first == 0 && !pins.isEmpty
-            }
-            return false
-          }
+        try await h.scrollTo(h.documentHeight - 320, from: "pinned top after reorder") {
+          first, pins in first == 0 && !pins.isEmpty
         }
-        try h.scrollTo(h.documentHeight - 320)
         try await h.pump(until: "bottom requested without spanning focused pin") {
           h.indices.contains(99999)
         }
@@ -404,7 +408,9 @@
         h.window.makeFirstResponder(nil)
         try h.action("sparse-variable")
         try await h.pump(until: "variable rows laid out") { h.documentHeight > 3_000_000 }
-        try h.scrollTo(0)
+        try await h.scrollTo(0, from: "unfocused variable rows near bottom") {
+          first, pins in first > 99000 && pins.isEmpty
+        }
         try await h.pump(until: "native scroll returns to top") { h.indices.contains(0) }
         h.bounded()
         let farEventStart = h.events.count
