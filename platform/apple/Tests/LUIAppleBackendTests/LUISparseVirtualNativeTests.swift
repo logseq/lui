@@ -369,6 +369,18 @@
         try await h.pump(until: "focused row returns to index2 without remount") {
           h.indices.contains(2) && field.currentEditor() === input
         }
+        // The model updates synchronously. Wait for the native viewport to observe
+        // the reordered generation and pin the editor before moving the clip view.
+        let topList = try #require(h.list)
+        let generation = try #require(topList.property(.virtualGeneration)?.intValue)
+        try await h.pump(until: "native viewport pins the editor after reorder") {
+          h.events.contains {
+            if case .virtualWindow(let node, let current, let first, _, let pins) = $0 {
+              return node == topList.id && current == generation && first == 0 && !pins.isEmpty
+            }
+            return false
+          }
+        }
         try h.scrollTo(h.documentHeight - 320)
         try await h.pump(until: "bottom requested without spanning focused pin") {
           h.indices.contains(99999)
