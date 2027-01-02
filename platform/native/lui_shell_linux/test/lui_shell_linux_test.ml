@@ -276,6 +276,106 @@ let test_async_dialog_payload () =
     (fun () -> ignore (P.decode_open_dialog_payload "S9:/short"))
 
 (* ------------------------------------------------------------------ *)
+(* Open-url classification and local file:// decoding — pure OCaml *)
+
+let pp_dispatch fmt = function
+  | P.Open_portal_uri -> Format.fprintf fmt "Open_portal_uri"
+  | P.Open_portal_file p -> Format.fprintf fmt "Open_portal_file %S" p
+  | P.Open_fallback_only -> Format.fprintf fmt "Open_fallback_only"
+
+let dispatch_testable =
+  Alcotest.testable pp_dispatch ( = )
+
+let check_dispatch = Alcotest.check dispatch_testable
+
+let test_uri_scheme () =
+  check_opt_s "https" (Some "https") (P.uri_scheme "https://example.com");
+  check_opt_s "uppercase" (Some "https") (P.uri_scheme "HTTPS://EXAMPLE.COM");
+  check_opt_s "mailto" (Some "mailto") (P.uri_scheme "mailto:user@example.com");
+  check_opt_s "symbols" (Some "custom+v1.2-app")
+    (P.uri_scheme "Custom+v1.2-App://open");
+  check_opt_s "file" (Some "file") (P.uri_scheme "file:///tmp/a.txt");
+  check_opt_s "empty" None (P.uri_scheme "");
+  check_opt_s "no-colon" None (P.uri_scheme "/tmp/a.txt");
+  check_opt_s "empty-scheme" None (P.uri_scheme "://example.com");
+  check_opt_s "leading-digit" None (P.uri_scheme "1http://example.com");
+  check_opt_s "bad-char" None (P.uri_scheme "ht_tp://example.com")
+
+let test_file_uri_to_local_path () =
+  check_opt_s "basic" (Some "/tmp/a.pdf")
+    (P.file_uri_to_local_path "file:///tmp/a.pdf");
+  check_opt_s "root" (Some "/")
+    (P.file_uri_to_local_path "file:///");
+  check_opt_s "percent-space" (Some "/tmp/hello world.pdf")
+    (P.file_uri_to_local_path "file:///tmp/hello%20world.pdf");
+  check_opt_s "localhost-case-and-encoded-delim" (Some "/tmp/a#b?c.txt")
+    (P.file_uri_to_local_path "FILE://LocalHost/tmp/a%23b%3Fc.txt");
+  check_opt_s "utf8-percent" (Some "/tmp/caf\195\169.txt")
+    (P.file_uri_to_local_path "file:///tmp/caf%C3%A9.txt");
+  check_opt_s "utf8-literal" (Some "/tmp/caf\195\169.txt")
+    (P.file_uri_to_local_path "file:///tmp/caf\195\169.txt");
+  check_opt_s "utf8-astral-percent"
+    (Some "/tmp/\228\184\173\240\159\152\128x.txt")
+    (P.file_uri_to_local_path "file:///tmp/%E4%B8%AD%F0%9F%98%80x.txt");
+  check_opt_s "utf8-astral-literal"
+    (Some "/tmp/\228\184\173\240\159\152\128x.txt")
+    (P.file_uri_to_local_path "file:///tmp/\228\184\173\240\159\152\128x.txt");
+  check_opt_s "single-slash-form" (Some "/tmp/short.txt")
+    (P.file_uri_to_local_path "file:/tmp/short.txt");
+  check_opt_s "single-slash-root" (Some "/")
+    (P.file_uri_to_local_path "file:/");
+  check_opt_s "dir-trailing-slash" (Some "/tmp/dir/")
+    (P.file_uri_to_local_path "file:///tmp/dir/");
+  check_opt_s "reject-fragment" None
+    (P.file_uri_to_local_path "file:///tmp/doc.html#sec");
+  check_opt_s "reject-query" None
+    (P.file_uri_to_local_path "file:///tmp/doc.html?view=1");
+  check_opt_s "reject-remote-host" None
+    (P.file_uri_to_local_path "file://remotehost/share/a.txt");
+  check_opt_s "reject-missing-path" None
+    (P.file_uri_to_local_path "file://localhost");
+  check_opt_s "reject-empty-authority" None
+    (P.file_uri_to_local_path "file://");
+  check_opt_s "reject-bare-scheme" None
+    (P.file_uri_to_local_path "file:");
+  check_opt_s "reject-relative" None
+    (P.file_uri_to_local_path "file:relative/path.txt");
+  check_opt_s "reject-nul-escape" None
+    (P.file_uri_to_local_path "file:///tmp/a%00b.txt");
+  check_opt_s "reject-slash-escape" None
+    (P.file_uri_to_local_path "file:///tmp/a%2Fb.txt");
+  check_opt_s "reject-slash-escape-lower" None
+    (P.file_uri_to_local_path "file:///tmp/a%2fb.txt");
+  check_opt_s "reject-short-escape" None
+    (P.file_uri_to_local_path "file:///tmp/a%2");
+  check_opt_s "reject-bad-hex" None
+    (P.file_uri_to_local_path "file:///tmp/a%ZZ.txt");
+  check_opt_s "reject-non-file" None
+    (P.file_uri_to_local_path "https://example.com/tmp/a.txt")
+
+let test_classify_open_url () =
+  check_dispatch "https" P.Open_portal_uri
+    (P.classify_open_url "https://example.com/x?y=1#z");
+  check_dispatch "mailto" P.Open_portal_uri
+    (P.classify_open_url "mailto:user@example.com");
+  check_dispatch "custom" P.Open_portal_uri
+    (P.classify_open_url "logseq://graph/demo");
+  check_dispatch "local-file" (P.Open_portal_file "/tmp/my note.md")
+    (P.classify_open_url "file:///tmp/my%20note.md");
+  check_dispatch "local-file-fragment" P.Open_fallback_only
+    (P.classify_open_url "file:///tmp/doc.html#top");
+  check_dispatch "remote-file" P.Open_fallback_only
+    (P.classify_open_url "file://nas.local/docs/a.pdf");
+  check_dispatch "bare-path" P.Open_fallback_only
+    (P.classify_open_url "/tmp/bare/path.txt")
+
+let test_open_url_validation () =
+  (* Rejected before probing, so safe on every platform. *)
+  check "empty" false (open_url "");
+  check "nul" false (open_url "https://example.com/\000bad");
+  check "invalid-utf8" false (open_url "https://example.com/\255\254")
+
+(* ------------------------------------------------------------------ *)
 
 let () =
   Alcotest.run "lui_shell_linux"
@@ -303,4 +403,11 @@ let () =
       "events", [ Alcotest.test_case "dispatch" `Quick test_dispatch;
                   Alcotest.test_case "raise drains" `Quick
                     test_dispatch_drains_after_failure ];
-      "dialogs", [ Alcotest.test_case "async payload" `Quick test_async_dialog_payload ] ]
+      "dialogs", [ Alcotest.test_case "async payload" `Quick test_async_dialog_payload ];
+      "open-url", [ Alcotest.test_case "uri-scheme" `Quick test_uri_scheme;
+                    Alcotest.test_case "file-uri-decode" `Quick
+                      test_file_uri_to_local_path;
+                    Alcotest.test_case "classify" `Quick
+                      test_classify_open_url;
+                    Alcotest.test_case "validation" `Quick
+                      test_open_url_validation ] ]

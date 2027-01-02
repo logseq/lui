@@ -5,9 +5,10 @@
    with dlopen/dlsym so the stub links and runs without dev headers:
 
      libdbus-1                session bus — notifications, the launcher
-                              entry, org.freedesktop.Application open-url
+                              entry, org.freedesktop.portal.OpenURI,
+                              org.freedesktop.Application open-url
      libglib-2.0/libgobject   main-context iteration, signal connect
-     libgio-2.0               g_app_info_launch_default_for_uri
+     libgio-2.0               g_app_info_launch_default_for_uri fallback
      libgdk-3/libgtk-3        clipboard, file dialogs, tray menus
      libayatana-appindicator3 StatusNotifier status items
      (libappindicator3)       (older name, tried second)
@@ -30,6 +31,7 @@
 #include <stdint.h>
 #include <limits.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <dlfcn.h>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -92,6 +94,7 @@ struct DBusMessageIter {
 #define DBUS_TYPE_VARIANT      ((int) 'v')
 #define DBUS_TYPE_STRUCT       ((int) 'r')
 #define DBUS_TYPE_DICT_ENTRY   ((int) 'e')
+#define DBUS_TYPE_UNIX_FD      ((int) 'h')
 
 #define DBUS_MESSAGE_TYPE_METHOD_CALL   1
 #define DBUS_MESSAGE_TYPE_METHOD_RETURN 2
@@ -153,6 +156,8 @@ static DBusMessage *(*p_dbus_connection_send_with_reply_and_block)(
     DBusConnection *, DBusMessage *, int, DBusError *) = 0;
 static dbus_bool_t (*p_dbus_connection_get_unix_fd)(
     DBusConnection *, int *) = 0;
+static dbus_bool_t (*p_dbus_connection_can_send_type)(
+    DBusConnection *, int) = 0;
 static dbus_bool_t (*p_dbus_connection_register_object_path)(
     DBusConnection *, const char *, const DBusObjectPathVTable *,
     void *) = 0;
@@ -421,17 +426,23 @@ static void dict_add_sv(DBusMessageIter *arr, const char *key, int ty,
 }
 
 /* A blocking call that returns the reply message or NULL. */
-static DBusMessage *bus_call(DBusMessage *call, DBusError *err)
+static DBusMessage *bus_call_timeout(DBusMessage *call, int timeout_ms,
+                                     DBusError *err)
 {
   DBusMessage *rep;
   if (session == 0 || call == 0) return 0;
   p_dbus_error_init(err);
   caml_release_runtime_system();
   rep = p_dbus_connection_send_with_reply_and_block(session, call,
-                                                    3000, err);
+                                                    timeout_ms, err);
   caml_acquire_runtime_system();
   p_dbus_message_unref(call);
   return rep;
+}
+
+static DBusMessage *bus_call(DBusMessage *call, DBusError *err)
+{
+  return bus_call_timeout(call, 3000, err);
 }
 
 /* org.freedesktop.Application handler: Open forwards every URI to the
@@ -704,6 +715,8 @@ static int probe_dbus(void)
             (void **) &p_dbus_connection_send_with_reply_and_block);
   ok &= sym(h, "dbus_connection_get_unix_fd",
             (void **) &p_dbus_connection_get_unix_fd);
+  sym(h, "dbus_connection_can_send_type",
+      (void **) &p_dbus_connection_can_send_type);
   ok &= sym(h, "dbus_connection_register_object_path",
             (void **) &p_dbus_connection_register_object_path);
   ok &= sym(h, "dbus_connection_unregister_object_path",
@@ -1871,7 +1884,121 @@ CAMLprim value lui_shx_save_panel(value vname, value vcancel)
 
 /* ---- Open-url ---- */
 
-/* Fallback when gio cannot launch: spawn xdg-open detached. */
+#define OPEN_URL_FALLBACK_ONLY 0
+#define OPEN_URL_PORTAL_URI    1
+#define OPEN_URL_PORTAL_FILE   2
+
+#define PORTAL_OPEN_URI_TIMEOUT_MS 1500
+
+static int portal_reply_is_handle(DBusMessage *rep)
+{
+  DBusMessageIter it;
+  const char *handle = 0;
+  if (rep == 0) return 0;
+  if (p_dbus_message_get_type(rep) != DBUS_MESSAGE_TYPE_METHOD_RETURN)
+    return 0;
+  if (!p_dbus_message_iter_init(rep, &it)) return 0;
+  if (p_dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_OBJECT_PATH)
+    return 0;
+  p_dbus_message_iter_get_basic(&it, &handle);
+  return handle != 0 && handle[0] == '/';
+}
+
+/* Open a non-file URI through org.freedesktop.portal.OpenURI.OpenURI.
+   Returns 1 if the portal accepted the request with a valid Request
+   handle object path, or 0 to let the caller fall back. */
+static int portal_open_uri(const char *uri)
+{
+  DBusMessage *call, *rep;
+  DBusMessageIter it, opts;
+  DBusError err;
+  const char *parent = "";
+  int ready = 0;
+  int ok = 0;
+  if (session == 0 || uri == 0 || uri[0] == 0) return 0;
+  call = p_dbus_message_new_method_call(
+      "org.freedesktop.portal.Desktop",
+      "/org/freedesktop/portal/desktop",
+      "org.freedesktop.portal.OpenURI",
+      "OpenURI");
+  if (call == 0) return 0;
+  p_dbus_message_iter_init_append(call, &it);
+  if (p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &parent)
+      && p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &uri)
+      && p_dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY,
+                                            "{sv}", &opts)) {
+    ready = p_dbus_message_iter_close_container(&it, &opts);
+  }
+  if (!ready) {
+    p_dbus_message_unref(call);
+    return 0;
+  }
+  rep = bus_call_timeout(call, PORTAL_OPEN_URI_TIMEOUT_MS, &err);
+  if (!p_dbus_error_is_set(&err) && portal_reply_is_handle(rep))
+    ok = 1;
+  if (rep != 0) p_dbus_message_unref(rep);
+  if (p_dbus_error_is_set(&err)) p_dbus_error_free(&err);
+  return ok;
+}
+
+/* Open a local file or directory through org.freedesktop.portal.OpenURI.OpenFile
+   using a file descriptor. Uses O_NONBLOCK | O_NOCTTY and fstat so special
+   files such as FIFOs never block the caller. */
+static int portal_open_file(const char *path)
+{
+  DBusMessage *call, *rep;
+  DBusMessageIter it, opts;
+  DBusError err;
+  struct stat st;
+  const char *parent = "";
+  dbus_int32_t dfd;
+  int fd, flags;
+  int ready = 0;
+  int ok = 0;
+  if (session == 0 || path == 0 || path[0] == 0) return 0;
+  if (p_dbus_connection_can_send_type == 0
+      || !p_dbus_connection_can_send_type(session, DBUS_TYPE_UNIX_FD))
+    return 0;
+  fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
+  if (fd < 0) return 0;
+  if (fstat(fd, &st) != 0 || (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode))) {
+    close(fd);
+    return 0;
+  }
+  flags = fcntl(fd, F_GETFL);
+  if (flags >= 0 && (flags & O_NONBLOCK) != 0)
+    (void) fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+  call = p_dbus_message_new_method_call(
+      "org.freedesktop.portal.Desktop",
+      "/org/freedesktop/portal/desktop",
+      "org.freedesktop.portal.OpenURI",
+      "OpenFile");
+  if (call == 0) {
+    close(fd);
+    return 0;
+  }
+  dfd = (dbus_int32_t) fd;
+  p_dbus_message_iter_init_append(call, &it);
+  if (p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &parent)
+      && p_dbus_message_iter_append_basic(&it, DBUS_TYPE_UNIX_FD, &dfd)
+      && p_dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY,
+                                            "{sv}", &opts)) {
+    ready = p_dbus_message_iter_close_container(&it, &opts);
+  }
+  close(fd);
+  if (!ready) {
+    p_dbus_message_unref(call);
+    return 0;
+  }
+  rep = bus_call_timeout(call, PORTAL_OPEN_URI_TIMEOUT_MS, &err);
+  if (!p_dbus_error_is_set(&err) && portal_reply_is_handle(rep))
+    ok = 1;
+  if (rep != 0) p_dbus_message_unref(rep);
+  if (p_dbus_error_is_set(&err)) p_dbus_error_free(&err);
+  return ok;
+}
+
+/* Fallback when portal and gio cannot launch: spawn xdg-open detached. */
 static int spawn_xdg_open(const char *url)
 {
   pid_t pid = fork();
@@ -1891,17 +2018,27 @@ static int spawn_xdg_open(const char *url)
   return 0;
 }
 
-CAMLprim value lui_shx_open_url(value vurl)
+CAMLprim value lui_shx_open_url(value vurl, value vmode, value vlocal_path)
 {
-  CAMLparam1(vurl);
+  CAMLparam3(vurl, vmode, vlocal_path);
+  char *url = caml_stat_strdup(String_val(vurl));
+  char *local_path = 0;
+  int mode = Int_val(vmode);
   int ok = 0;
-  if (p_g_app_info_launch_default_for_uri != 0) {
+  if (mode == OPEN_URL_PORTAL_URI)
+    ok = portal_open_uri(url);
+  else if (mode == OPEN_URL_PORTAL_FILE) {
+    local_path = caml_stat_strdup(String_val(vlocal_path));
+    ok = portal_open_file(local_path);
+    caml_stat_free(local_path);
+  }
+  if (!ok && p_g_app_info_launch_default_for_uri != 0) {
     GError *err = 0;
-    ok = p_g_app_info_launch_default_for_uri(String_val(vurl), 0,
-                                             &err);
+    ok = p_g_app_info_launch_default_for_uri(url, 0, &err);
     if (err != 0) p_g_error_free(err);
   }
-  if (!ok) ok = spawn_xdg_open(String_val(vurl));
+  if (!ok) ok = spawn_xdg_open(url);
+  caml_stat_free(url);
   CAMLreturn(Val_bool(ok));
 }
 
@@ -2065,8 +2202,8 @@ CAMLprim value lui_shx_open_panel_async(value a, value b, value c, value d, valu
   (void)a; (void)b; (void)c; (void)d; (void)e; return unsupported(); }
 CAMLprim value lui_shx_save_panel(value a, value b) {
   (void)a; (void)b; return unsupported(); }
-CAMLprim value lui_shx_open_url(value a) {
-  (void)a; return unsupported(); }
+CAMLprim value lui_shx_open_url(value a, value b, value c) {
+  (void)a; (void)b; (void)c; return unsupported(); }
 CAMLprim value lui_shx_openurl_bus(value a, value b) {
   (void)a; (void)b; return unsupported(); }
 CAMLprim value lui_shx_unix_fd(value a) {
