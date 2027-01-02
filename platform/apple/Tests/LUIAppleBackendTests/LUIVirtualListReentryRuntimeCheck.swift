@@ -144,9 +144,18 @@ enum LUIVirtualListReentryRuntimeCheck {
         let visibleBottom = { scroll.bounds.height - scroll.adjustedContentInset.bottom }
         let unoccludedBottom = visibleBottom()
         let priorAppearances = markerAppearances
+        // The inset changes throughout the keyboard animation. Measure the
+        // eight-point marker crossing only once UIKit finishes presenting it.
+        var keyboardShown = false
+        let observer = NotificationCenter.default.addObserver(
+            forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { keyboardShown = true }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
         field.becomeFirstResponder()
         try await wait("The software keyboard reduces the visible viewport") {
-            unoccludedBottom - visibleBottom() > 80
+            keyboardShown && unoccludedBottom - visibleBottom() > 80
         }
         scroll.setContentOffset(CGPoint(x: 0, y: bottomOfRows - unoccludedBottom + 20), animated: false)
         try await Task.sleep(for: .milliseconds(250))
