@@ -431,6 +431,10 @@ final class LUINodeModel: Identifiable {
     var supportsAppear: Bool { properties[.appearEnabled]?.boolValue ?? false }
     var supportsFrame: Bool { properties[.frameEnabled]?.boolValue ?? false }
     var supportsPointer: Bool { properties[.pointerEnabled]?.boolValue ?? false }
+    var supportsContextMenu: Bool {
+        properties[.contextMenuEnabled]?.boolValue == true
+            && properties[.pointerEnabled]?.boolValue != false
+    }
     var rowKey: String? { properties[.key]?.stringValue }
     var separatorVisibility: String? { properties[.separator]?.stringValue }
     var listStyle: String? { properties[.style]?.stringValue }
@@ -1429,6 +1433,7 @@ public final class LUIAppleBackend {
                 (model.kind == .column && model.supportsPress) ||
                 (model.kind == .row && model.supportsPress) ||
                 (model.kind == .box && model.supportsPress) ||
+                (model.kind == .card && model.supportsPress) ||
                 (model.kind == .text && model.supportsPress) ||
                 (model.kind == .bottomTab && model.supportsPress) ||
                 (model.kind == .tableCell && model.supportsPress) ||
@@ -1515,8 +1520,9 @@ public final class LUIAppleBackend {
         targetClass: String
     ) throws {
         guard allowsControlInteraction(node: node) else { return }
-        guard let model = models[node], model.isEnabled, model.supportsPointer else {
-            throw invalid("node \(node) is not enabled for pointer events")
+        guard let model = models[node], model.isEnabled,
+              (model.supportsContextMenu || model.supportsPointer) else {
+            throw invalid("node \(node) is not enabled for context menu events")
         }
         emit(.contextMenuPress(
             node: node, x: x, y: y, modifiers: modifiers, button: button,

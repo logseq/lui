@@ -1732,6 +1732,54 @@ let test_container_context_menu_and_press () =
          (Lui_query.press_target store [ 14; 2; 1 ]))
     [ Row; Column; Box; Card ]
 
+let test_container_keyboard_focus () =
+  List.iter
+    (fun kind ->
+       let store =
+         store_of
+           [ CreateNode (1, Root);
+             CreateNode (2, kind);
+             CreateNode (3, kind);
+             CreateNode (4, kind);
+             CreateNode (5, kind);
+             CreateNode (6, Button);
+             InsertChild (1, 2, 0);
+             InsertChild (1, 3, 1);
+             InsertChild (1, 4, 2);
+             InsertChild (1, 5, 3);
+             InsertChild (1, 6, 4);
+             SetProp (3, PressEnabled, BoolValue true);
+             SetProp (4, PressEnabled, BoolValue true);
+             SetProp (4, DataAttrs, StringValue (data_attrs_encode [ ("tabindex", "-1") ]));
+             SetProp (5, PressEnabled, BoolValue true);
+             SetProp (5, Enabled, BoolValue false);
+             SetProp (6, TextValue, StringValue "Next") ]
+       in
+       let k = Lui_wire_schema.node_kind_name kind in
+       Alcotest.(check bool) (k ^ " plain container not focus candidate") false
+         (Lui_query.focus_candidate store 2);
+       Alcotest.(check bool) (k ^ " press-enabled container is focus candidate") true
+         (Lui_query.focus_candidate store 3);
+       Alcotest.(check int) (k ^ " Tab lands on press-enabled container") 3
+         (Lui_focus.step store ~scope:None ~cur:0 ~dir:1);
+       Alcotest.(check int) (k ^ " Tab skips tabindex=-1 and disabled container") 6
+         (Lui_focus.step store ~scope:None ~cur:3 ~dir:1);
+       Alcotest.(check int) (k ^ " Shift-Tab returns to press-enabled container") 3
+         (Lui_focus.step store ~scope:None ~cur:6 ~dir:(-1));
+       let _, on_return =
+         Lui_gesture.control_key store Lui_gesture.initial ~node:3
+           ~key:Lui_input.Return ~mods:Lui_input.mods_none
+       in
+       let _, on_space =
+         Lui_gesture.control_key store Lui_gesture.initial ~node:3
+           ~key:Lui_input.Space ~mods:Lui_input.mods_none
+       in
+       Alcotest.(check bool) (k ^ " Return activates focused container") true
+         (on_return = [ `Dispatch (Press 3) ]);
+       Alcotest.(check bool) (k ^ " Space activates focused container") true
+         (on_space = [ `Dispatch (Press 3) ]))
+    [ Row; Column; Box; Card ]
+
 let () =
   Alcotest.run "lui_input"
     [ ("tape", [ Alcotest.test_case "round trip" `Quick test_tape_round_trip;
@@ -1750,6 +1798,7 @@ let () =
           Alcotest.test_case "step from disabled position" `Quick
             test_focus_step_from_disabled_position;
           Alcotest.test_case "pointer controls" `Quick test_pointer_control_focus;
+          Alcotest.test_case "pressable containers" `Quick test_container_keyboard_focus;
           Alcotest.test_case "dead" `Quick test_focus_dead ] );
       ( "overlay",
         [ Alcotest.test_case "inert owner" `Quick test_inert_overlay;

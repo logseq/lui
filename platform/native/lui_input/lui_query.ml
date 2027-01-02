@@ -386,7 +386,9 @@ let focus_candidate store id =
      | "menu-item" | "menu-trigger" | "link" | "bottom-tab" -> true
      | "list-item" -> bool_prop store id "press-enabled" || bool_prop store id "toggle-enabled"
      | "text" -> bool_prop store id "press-enabled"
-     | "row" | "box" -> container_navigation_enabled store id
+     | "row" | "box" ->
+       container_navigation_enabled store id || bool_prop store id "press-enabled"
+     | "column" | "card" -> bool_prop store id "press-enabled"
      | _ -> false
 
 let focus_target store path =

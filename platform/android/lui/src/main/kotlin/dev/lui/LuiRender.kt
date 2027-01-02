@@ -259,26 +259,46 @@ internal fun Modifier.luiGestures(
     if (!enabled) return this
 
     val contextMenuId = node.children.firstOrNull { backend.nodeKind(it) == LuiNodeKind.contextMenu }
+    val contextMenuCallback = node.propBool("context-menu-enabled") &&
+        node.prop("pointer-enabled")?.boolValue != false
+    val handlesContextMenu = contextMenuId != null || contextMenuCallback
+    val pressEnabled = node.propBool("press-enabled")
+    val reportPointer = node.propBool("pointer-enabled") &&
+        (LuiKindRules.supportsPointerDownUp(node.kind) || node.propString("role") == "treeitem")
+    val pressDetailEnabled = pressEnabled && reportPointer
     val pressable =
-        node.propBool("press-enabled") ||
+        pressEnabled ||
             (node.propBool("change-enabled") && LuiKindRules.isTreeRowKind(node.kind)) ||
             (node.propBool("toggle-enabled") && LuiKindRules.isTreeRowKind(node.kind))
     val longPressable = node.propBool("long-press-enabled")
     val doublePressable = node.propBool("double-press-enabled")
-    val reportPointer = node.propBool("pointer-enabled") &&
-        (LuiKindRules.supportsPointerDownUp(node.kind) || node.propString("role") == "treeitem")
-    if (!pressable && !longPressable && !doublePressable && contextMenuId == null && !reportPointer) {
+    if (!pressable && !longPressable && !doublePressable && !handlesContextMenu && !reportPointer) {
         return this
     }
-    val contextMenuPosition = if (contextMenuId != null) {
+    val pointerPosition = if (handlesContextMenu || pressDetailEnabled) {
         remember(id) { object { var value = Offset.Zero } }
     } else null
+    val targetClass = node.propString("style-class") ?: ""
     var modifier: Modifier = this
-    if (pressable || longPressable || doublePressable || contextMenuId != null) {
+    if (pressable || longPressable || doublePressable || handlesContextMenu) {
         modifier = modifier.combinedClickable(
             onClick = {
-                if (node.propBool("press-enabled")) {
+                if (pressEnabled) {
                     backend.emit(LuiEvent.Press(id))
+                    if (pressDetailEnabled) {
+                        val pos = pointerPosition?.value ?: Offset.Zero
+                        backend.emit(
+                            LuiEvent.PressDetail(
+                                id,
+                                LuiPointerDetail(
+                                    x = pos.x.toDouble(),
+                                    y = pos.y.toDouble(),
+                                    button = 0,
+                                    targetClass = targetClass,
+                                ),
+                            ),
+                        )
+                    }
                 } else if (node.propBool("change-enabled")) {
                     backend.emit(LuiEvent.Change(id))
                 }
@@ -286,12 +306,22 @@ internal fun Modifier.luiGestures(
                     backend.emit(LuiEvent.ToggleChanged(id, !node.propBool("expanded")))
                 }
             },
-            onLongClick = if (contextMenuId != null) {
+            onLongClick = if (handlesContextMenu) {
                 {
-                    val pos = contextMenuPosition!!.value
-                    onContextMenu(pos)
-                    backend.emit(LuiEvent.ContextMenuPress(id,
-                        LuiPointerDetail(x = pos.x.toDouble(), y = pos.y.toDouble())))
+                    val pos = pointerPosition?.value ?: Offset.Zero
+                    if (contextMenuId != null) onContextMenu(pos)
+                    backend.emit(
+                        LuiEvent.ContextMenuPress(
+                            id,
+                            LuiPointerDetail(
+                                x = pos.x.toDouble(),
+                                y = pos.y.toDouble(),
+                                modifiers = 8,
+                                button = 2,
+                                targetClass = targetClass,
+                            ),
+                        ),
+                    )
                 }
             } else if (longPressable) {
                 { backend.emit(LuiEvent.LongPress(id)) }
@@ -308,9 +338,9 @@ internal fun Modifier.luiGestures(
     // Material buttons install an inner clickable that owns the Main pass.
     // Observe their long press in Initial, then consume the remaining gesture
     // so releasing a context menu cannot also activate the button.
-    if ((contextMenuId != null || longPressable) &&
+    if ((handlesContextMenu || longPressable) &&
         (node.kind == LuiNodeKind.button || node.kind == LuiNodeKind.toggleButton)) {
-        modifier = modifier.pointerInput(id, contextMenuId, longPressable) {
+        modifier = modifier.pointerInput(id, contextMenuId, contextMenuCallback, longPressable) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val releasedOrMoved = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -323,10 +353,20 @@ internal fun Modifier.luiGestures(
                     true
                 }
                 if (releasedOrMoved == null) {
-                    if (contextMenuId != null) {
-                        onContextMenu(down.position)
-                        backend.emit(LuiEvent.ContextMenuPress(id,
-                            LuiPointerDetail(x = down.position.x.toDouble(), y = down.position.y.toDouble())))
+                    if (handlesContextMenu) {
+                        if (contextMenuId != null) onContextMenu(down.position)
+                        backend.emit(
+                            LuiEvent.ContextMenuPress(
+                                id,
+                                LuiPointerDetail(
+                                    x = down.position.x.toDouble(),
+                                    y = down.position.y.toDouble(),
+                                    modifiers = 8,
+                                    button = 2,
+                                    targetClass = targetClass,
+                                ),
+                            ),
+                        )
                     } else backend.emit(LuiEvent.LongPress(id))
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -336,17 +376,38 @@ internal fun Modifier.luiGestures(
             }
         }
     }
-    if (reportPointer || contextMenuId != null) {
-        modifier = modifier.pointerInput(id, reportPointer) {
+    if (reportPointer || handlesContextMenu || pressDetailEnabled) {
+        modifier = modifier.pointerInput(id, reportPointer, handlesContextMenu, pressDetailEnabled) {
             awaitEachGesture {
                 // Observe without consuming the touch needed by native click handlers.
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val detail = LuiPointerDetail(x = down.position.x.toDouble(), y = down.position.y.toDouble())
-                contextMenuPosition?.value = down.position
+                val detail = LuiPointerDetail(
+                    x = down.position.x.toDouble(),
+                    y = down.position.y.toDouble(),
+                    targetClass = targetClass,
+                )
+                pointerPosition?.value = down.position
                 if (reportPointer) backend.emit(LuiEvent.PointerDown(id, detail))
-                do { val event = awaitPointerEvent(PointerEventPass.Initial) }
-                while (event.changes.any { it.pressed })
-                if (reportPointer) backend.emit(LuiEvent.PointerUp(id, detail))
+                var lastPosition = down.position
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.firstOrNull { it.id == down.id }?.let {
+                        lastPosition = it.position
+                        pointerPosition?.value = it.position
+                    }
+                } while (event.changes.any { it.pressed })
+                if (reportPointer) {
+                    backend.emit(
+                        LuiEvent.PointerUp(
+                            id,
+                            LuiPointerDetail(
+                                x = lastPosition.x.toDouble(),
+                                y = lastPosition.y.toDouble(),
+                                targetClass = targetClass,
+                            ),
+                        ),
+                    )
+                }
             }
         }
     }
