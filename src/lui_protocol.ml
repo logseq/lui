@@ -713,8 +713,11 @@ let event_supported_for_lookup kind lookup event =
         enabled PressEnabled
       | PressDetail _ | PointerDown _ | PointerUp _ | PointerMove _
       | PointerCancel _ | PointerEnter _
-      | PointerLeave _ | ContextMenuPress _ ->
+      | PointerLeave _ ->
         enabled PointerEnabled
+      | ContextMenuPress _ ->
+        enabled ContextMenuEnabled
+        && lookup PointerEnabled <> Some (BoolValue false)
       | Change _ -> enabled ChangeEnabled
       | ToggleChanged _ -> enabled ToggleEnabled
       | ToggleChangedDetail _ -> enabled ToggleDetailEnabled

@@ -1953,6 +1953,26 @@ let test_pointer_events () =
   Alcotest.(check bool) "treeitem menu gated" false
     (event_supported_for_properties Column (treeitem [])
        (ContextMenuPress (0, detail)));
+  Alcotest.(check bool) "treeitem menu denied with pointer-enabled alone" false
+    (event_supported_for_properties Column
+       (treeitem [ (PointerEnabled, BoolValue true) ])
+       (ContextMenuPress (0, detail)));
+  Alcotest.(check bool) "treeitem menu admitted with context-menu-enabled alone" true
+    (event_supported_for_properties Column
+       (treeitem [ (ContextMenuEnabled, BoolValue true) ])
+       (ContextMenuPress (0, detail)));
+  Alcotest.(check bool) "treeitem menu admitted with context-menu + pointer" true
+    (event_supported_for_properties Column
+       (treeitem
+          [ (ContextMenuEnabled, BoolValue true);
+            (PointerEnabled, BoolValue true) ])
+       (ContextMenuPress (0, detail)));
+  Alcotest.(check bool) "treeitem menu denied when pointer-enabled is false" false
+    (event_supported_for_properties Column
+       (treeitem
+          [ (ContextMenuEnabled, BoolValue true);
+            (PointerEnabled, BoolValue false) ])
+       (ContextMenuPress (0, detail)));
   Alcotest.(check bool) "treeitem detail with prop" true
     (event_supported_for_properties Column
        (treeitem [ (PointerEnabled, BoolValue true) ])

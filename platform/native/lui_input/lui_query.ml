@@ -394,12 +394,22 @@ let focus_target store path =
   | Some id when not (Lui_store.inert_in_chain store id) -> Some id
   | _ -> None
 
+(* Controls that own pointer activation independently of an enclosing
+   press-enabled container. Enabled buttons/menu-items/bottom-tabs/list-items
+   with no own interaction props stay delegated to an ancestor press_detail
+   owner (e.g. sidebar row action buttons without on_press), while disabled
+   or handler-bearing controls always claim or swallow the click. *)
 let interactive_control store id =
   event_supported store id (ev_text id)
   || bool_prop store id "toggle-enabled"
   || bool_prop store id "toggle-detail-enabled"
   || bool_prop store id "change-enabled"
+  || bool_prop store id "long-press-enabled"
+  || bool_prop store id "double-press-enabled"
   || match kind_name store id with
+     | "button" | "menu-item" | "bottom-tab" | "list-item" ->
+       not (node_enabled store id)
+       || bool_prop store id "context-menu-enabled"
      | "checkbox" | "switch" | "toggle-button" | "toggle" | "radio"
      | "slider" | "number-stepper" | "select" | "combobox"
      | "menu-trigger" | "link" | "accordion" -> true

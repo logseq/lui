@@ -7508,8 +7508,9 @@ pointer-down):
 - `Lui_elements` `~on_context_menu` sets both `context-menu-enabled` and
   `pointer-enabled`.
 - Raw wire producers that previously set only `pointer-enabled` to receive
-  `ContextMenuPress` must now also set `context-menu-enabled: true` on
-  context-menu host nodes.
+  `ContextMenuPress` (including `role="treeitem"` rows) must now also set
+  `context-menu-enabled: true` on context-menu host nodes (explicit
+  `pointer-enabled: false` still opts out on both Native and Web).
 - Hover-only and press-only descendants no longer swallow right-clicks
   meant for an enclosing `~on_context_menu` container.
 - On Web, `contextmenu` calls `preventDefault()` and `stopPropagation()`

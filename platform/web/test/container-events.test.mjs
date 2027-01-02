@@ -194,6 +194,22 @@ test('ContextMenuPress prevents browser default and stops bubbling only for expl
     const restored = dispatchBubbling(passiveText, 'contextmenu')
     assert.equal(restored.defaultPrevented, false)
     assert.deepEqual(h.drain(), [])
+
+    // ContextMenuEnabled works with PointerEnabled omitted, while explicit
+    // PointerEnabled = false suppresses ContextMenuPress (Native parity).
+    h.removeProp(1, 'pointer-enabled')
+    h.setBool(1, 'context-menu-enabled', true)
+    const withoutPointer = dispatchBubbling(passiveText, 'contextmenu')
+    assert.equal(withoutPointer.defaultPrevented, true)
+    assert.equal(withoutPointer.propagationStopped, true)
+    assert.deepEqual(h.drain(), [{kind: 'ContextMenuPress', node: 1}])
+
+    h.setBool(1, 'pointer-enabled', false)
+    assert.equal(outer.listeners.get('contextmenu')?.size ?? 0, 0)
+    const pointerDisabled = dispatchBubbling(passiveText, 'contextmenu')
+    assert.equal(pointerDisabled.defaultPrevented, false)
+    assert.equal(pointerDisabled.propagationStopped, false)
+    assert.deepEqual(h.drain(), [])
   }
 })
 

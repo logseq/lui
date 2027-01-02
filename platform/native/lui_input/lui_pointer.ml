@@ -144,6 +144,7 @@ let down store st ~path ~x ~y ~button ~clicks ~mods =
       match
         Lui_query.pick store path (fun s id ->
             Lui_query.bool_prop s id "context-menu-enabled"
+            && Lui_store.prop s id "pointer-enabled" <> Some (BoolValue false)
             && Lui_query.event_supported s id (event id))
       with
       | Some id ->
