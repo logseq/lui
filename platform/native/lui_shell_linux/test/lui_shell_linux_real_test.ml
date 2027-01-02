@@ -344,11 +344,26 @@ def send_handle_reply(conn, req_msg, handle_path):
     lib.dbus_connection_flush(conn)
     lib.dbus_message_unref(rep)
 
+def send_version_reply(conn, req_msg, version):
+    rep = lib.dbus_message_new_method_return(req_msg)
+    it = new_iter()
+    lib.dbus_message_iter_init_append(rep, it)
+    var = new_iter()
+    lib.dbus_message_iter_open_container(it, T_VARIANT, b"u", var)
+    v = c_uint32(version)
+    lib.dbus_message_iter_append_basic(var, T_UINT32, ctypes.byref(v))
+    lib.dbus_message_iter_close_container(it, var)
+    lib.dbus_connection_send(conn, rep, None)
+    lib.dbus_connection_flush(conn)
+    lib.dbus_message_unref(rep)
+
 def main():
     scenario_path, log_path, ready_path = sys.argv[1], sys.argv[2], sys.argv[3]
     with open(scenario_path, "r", encoding="utf-8") as f:
         scenario = json.load(f)
     actions = scenario.get("actions", [])
+    fc_version = scenario.get("version", 3)
+    no_file_chooser = bool(scenario.get("no_file_chooser", False))
     action_idx = 0
     log_lines = []
     pending = []
@@ -407,7 +422,27 @@ def main():
                 path = (lib.dbus_message_get_path(msg) or b"").decode("utf-8")
                 sender = (lib.dbus_message_get_sender(msg) or b"").decode("utf-8")
 
-                if iface == "org.freedesktop.portal.Request" and member == "Close":
+                if iface == "org.freedesktop.DBus.Properties" and member == "Get" and path == "/org/freedesktop/portal/desktop":
+                    it = new_iter()
+                    lib.dbus_message_iter_init(msg, it)
+                    prop_iface = read_string(it)
+                    lib.dbus_message_iter_next(it)
+                    prop_name = read_string(it)
+                    if (not no_file_chooser
+                            and prop_iface == "org.freedesktop.portal.FileChooser"
+                            and prop_name == "version"
+                            and fc_version is not None):
+                        send_version_reply(conn, msg, int(fc_version))
+                    else:
+                        err_msg = lib.dbus_message_new_error(
+                            msg,
+                            b"org.freedesktop.DBus.Error.UnknownInterface",
+                            b"FileChooser interface unavailable",
+                        )
+                        lib.dbus_connection_send(conn, err_msg, None)
+                        lib.dbus_connection_flush(conn)
+                        lib.dbus_message_unref(err_msg)
+                elif iface == "org.freedesktop.portal.Request" and member == "Close":
                     log_lines.append(f"CLOSE {path}")
                     flush_log()
                     rep = lib.dbus_message_new_method_return(msg)
@@ -461,6 +496,10 @@ def main():
                         send_handle_reply(conn, msg, handle)
                     elif mode == "wait_for_close":
                         send_handle_reply(conn, msg, handle)
+                        marker = action.get("mark_replied")
+                        if marker:
+                            with open(marker, "w", encoding="utf-8") as mf:
+                                mf.write("REPLIED\n")
                     else:
                         send_handle_reply(conn, msg, handle)
                         delay_s = float(action.get("delay_ms", 0)) / 1000.0
@@ -577,7 +616,30 @@ let child_env_for_bus ~bus_addr ~case_name =
 
 let portal_test_seq = ref 0
 
-let with_private_portal_bus ?scenario_json ~case_name check_log =
+let wait_child_with_timeout pid ~timeout_s ~case_name =
+  let deadline = Unix.gettimeofday () +. timeout_s in
+  let rec loop () =
+    match Unix.waitpid [ Unix.WNOHANG ] pid with
+    | 0, _ ->
+        if Unix.gettimeofday () >= deadline then begin
+          terminate_pid pid;
+          Alcotest.failf "portal child case %s timed out after %.1fs"
+            case_name timeout_s
+        end else begin
+          Unix.sleepf 0.01;
+          loop ()
+        end
+    | _, Unix.WEXITED 0 -> ()
+    | _, Unix.WEXITED code ->
+        Alcotest.failf "portal child case %s exited with %d" case_name code
+    | _, Unix.WSIGNALED sig_ ->
+        Alcotest.failf "portal child case %s killed by signal %d" case_name sig_
+    | _, Unix.WSTOPPED sig_ ->
+        Alcotest.failf "portal child case %s stopped by signal %d" case_name sig_
+  in
+  loop ()
+
+let with_private_portal_bus ?scenario_json ?kill_portal_on_marker ~case_name check_log =
   if not (has_executable "dbus-daemon" && has_executable "python3") then
     Alcotest.skip ()
   else begin
@@ -632,6 +694,27 @@ let with_private_portal_bus ?scenario_json ~case_name check_log =
              let scenario_path = Filename.concat dir "scenario.json" in
              let ready_path = Filename.concat dir "ready" in
              write_file script_path mock_portal_script;
+             let marker_path = Filename.concat dir "replied" in
+             let json =
+               match kill_portal_on_marker with
+               | Some () ->
+                   let needle = "__MARKER__" in
+                   let nlen = String.length needle in
+                   let jlen = String.length json in
+                   let buf = Buffer.create jlen in
+                   let rec subst i =
+                     if i + nlen <= jlen && String.sub json i nlen = needle then begin
+                       Buffer.add_string buf marker_path;
+                       subst (i + nlen)
+                     end else if i < jlen then begin
+                       Buffer.add_char buf json.[i];
+                       subst (i + 1)
+                     end
+                   in
+                   subst 0;
+                   Buffer.contents buf
+               | None -> json
+             in
              write_file scenario_path json;
              let env =
                Array.append (Unix.environment ())
@@ -658,14 +741,23 @@ let with_private_portal_bus ?scenario_json ~case_name check_log =
             Unix.stderr
         in
         Unix.close devnull3;
-        (match Unix.waitpid [] child with
-         | _, Unix.WEXITED 0 -> ()
-         | _, Unix.WEXITED code ->
-             Alcotest.failf "portal child case %s exited with %d" case_name code
-         | _, Unix.WSIGNALED sig_ ->
-             Alcotest.failf "portal child case %s killed by signal %d" case_name sig_
-         | _, Unix.WSTOPPED sig_ ->
-             Alcotest.failf "portal child case %s stopped by signal %d" case_name sig_);
+        (match kill_portal_on_marker with
+         | None -> ()
+         | Some () ->
+             let marker_path = Filename.concat dir "replied" in
+             if not (wait_for_file marker_path ~timeout_s:5.0) then begin
+               terminate_pid child;
+               Alcotest.failf "mock portal did not record reply for %s" case_name
+             end;
+             (* Let the child enter portal_wait_sync / pump before killing the
+                portal subprocess while keeping the private session bus alive. *)
+             Unix.sleepf 0.03;
+             if !mock_pid > 0 then begin
+               (try Unix.kill !mock_pid Sys.sigkill with Unix.Unix_error _ -> ());
+               ignore (try Unix.waitpid [] !mock_pid with Unix.Unix_error _ -> (0, Unix.WEXITED 0));
+               mock_pid := 0
+             end);
+        wait_child_with_timeout child ~timeout_s:5.0 ~case_name;
         check_log (read_lines log_path))
   end
 
@@ -787,6 +879,79 @@ let run_portal_child_case = function
         "expected fallback async false";
       ignore (pump ());
       assert_child (not !called) "callback must stay unregistered on error"
+  | "portal_crash_sync" ->
+      (* No should_cancel predicate: killing the portal subprocess while keeping
+         the private session bus alive must cancel the open SaveFile dialog via
+         NameOwnerChanged rather than hanging indefinitely. *)
+      assert_child (save_dialog ~default_name:"draft.md" () = None)
+        "expected sync save_dialog None after portal crash";
+      assert_child (transport () = Session_bus)
+        "expected session bus still active";
+      assert_child (not (portal_file_chooser_available ()))
+        "expected portal unavailable after crash"
+  | "portal_crash_async" ->
+      let r1 = ref None in
+      let r2 = ref None in
+      let ok1 = open_dialog_async (fun paths -> r1 := Some paths) in
+      let ok2 = open_dialog_async ~multi:true (fun paths -> r2 := Some paths) in
+      assert_child (ok1 && ok2) "expected both async dialogs presented";
+      let deadline = Unix.gettimeofday () +. 3.0 in
+      while (!r1 = None || !r2 = None) && Unix.gettimeofday () < deadline do
+        ignore (pump ~timeout_ms:25 ())
+      done;
+      assert_child (!r1 = Some None) "expected async r1 cancelled on portal crash";
+      assert_child (!r2 = Some None) "expected async r2 cancelled on portal crash";
+      assert_child (not (portal_file_chooser_available ()))
+        "expected portal unavailable after async crash"
+  | "open_directory_default_files" ->
+      (* files defaults to true: dirs=true must still take precedence over
+         files=true on both sync and async portal paths, matching GTK. *)
+      let r1 = open_dialog ~dirs:true () in
+      assert_child (r1 = Some [ "/home/user/FolderA" ])
+        "unexpected sync dirs=true default files=true result";
+      let r2 = ref None in
+      assert_child
+        (open_dialog_async ~dirs:true (fun paths -> r2 := Some paths))
+        "expected async dirs=true presented";
+      let deadline = Unix.gettimeofday () +. 3.0 in
+      while !r2 = None && Unix.gettimeofday () < deadline do
+        ignore (pump ~timeout_ms:25 ())
+      done;
+      assert_child (!r2 = Some (Some [ "/home/user/FolderB" ]))
+        "unexpected async dirs=true default files=true result"
+  | "portal_version_2_directory_fallback" ->
+      assert_child (portal_file_chooser_available ())
+        "expected v2 FileChooser available for file pickers";
+      assert_child (open_dialog () = Some [ "/tmp/v2-file.txt" ])
+        "expected v2 file picker to succeed";
+      assert_child (open_dialog ~dirs:true () = None)
+        "expected v2 dirs=true to skip portal and degrade without GTK";
+      assert_child (open_dialog ~dirs:true ~files:false () = None)
+        "expected v2 dirs=true files=false to skip portal and degrade without GTK";
+      let called = ref false in
+      assert_child
+        (not (open_dialog_async ~dirs:true (fun _ -> called := true)))
+        "expected v2 async dirs=true to return false without GTK";
+      assert_child
+        (not (open_dialog_async ~dirs:true ~files:false (fun _ -> called := true)))
+        "expected v2 async dirs=true files=false to return false without GTK";
+      ignore (pump ());
+      assert_child (not !called) "v2 directory async callbacks must stay unregistered"
+  | "portal_without_file_chooser_iface" ->
+      assert_child (transport () = Session_bus) "expected Session_bus";
+      assert_child (not (gui_available ())) "expected gui_available=false";
+      assert_child (not (portal_file_chooser_available ()))
+        "expected portal_file_chooser_available=false when FileChooser is absent";
+      assert_child (not (can_present_dialogs ()))
+        "expected can_present_dialogs=false without FileChooser or GTK";
+      assert_child (open_dialog () = None) "expected open None";
+      assert_child (save_dialog () = None) "expected save None";
+      let called = ref false in
+      assert_child
+        (not (open_dialog_async (fun _ -> called := true)))
+        "expected open_dialog_async=false";
+      ignore (pump ());
+      assert_child (not !called) "callback must stay unregistered"
   | other ->
       Printf.eprintf "[portal child FAIL] unknown case %s\n%!" other;
       exit 1
@@ -966,6 +1131,81 @@ let test_portal_error_fallback () =
     ~case_name:"portal_error_fallback" (fun lines ->
       check "three failed portal attempts" true (List.length lines = 3))
 
+let test_portal_crash_sync () =
+  let scenario = {|{
+    "actions": [
+      { "mode": "wait_for_close", "mark_replied": "__MARKER__" }
+    ]
+  }|} in
+  with_private_portal_bus ~scenario_json:scenario ~kill_portal_on_marker:()
+    ~case_name:"portal_crash_sync" (fun lines ->
+      check "one SaveFile call logged before kill" true (List.length lines = 1);
+      check "SaveFile method" true (contains (List.hd lines) "method=SaveFile"))
+
+let test_portal_crash_async () =
+  let scenario = {|{
+    "actions": [
+      { "mode": "wait_for_close" },
+      { "mode": "wait_for_close", "mark_replied": "__MARKER__" }
+    ]
+  }|} in
+  with_private_portal_bus ~scenario_json:scenario ~kill_portal_on_marker:()
+    ~case_name:"portal_crash_async" (fun lines ->
+      check "two OpenFile calls logged before kill" true (List.length lines = 2))
+
+let test_portal_open_directory_default_files () =
+  let scenario = {|{
+    "version": 3,
+    "actions": [
+      {
+        "mode": "reply_then_respond",
+        "code": 0,
+        "uris": ["file:///home/user/FolderA"]
+      },
+      {
+        "mode": "reply_then_respond",
+        "delay_ms": 10,
+        "code": 0,
+        "uris": ["file:///home/user/FolderB"]
+      }
+    ]
+  }|} in
+  with_private_portal_bus ~scenario_json:scenario
+    ~case_name:"open_directory_default_files" (fun lines ->
+      check "two OpenFile calls" true (List.length lines = 2);
+      List.iter
+        (fun line ->
+          check "OpenFile" true (contains line "method=OpenFile");
+          check "directory=true" true (contains line "directory=true"))
+        lines)
+
+let test_portal_version_2_directory_fallback () =
+  let scenario = {|{
+    "version": 2,
+    "actions": [
+      {
+        "mode": "reply_then_respond",
+        "code": 0,
+        "uris": ["file:///tmp/v2-file.txt"]
+      }
+    ]
+  }|} in
+  with_private_portal_bus ~scenario_json:scenario
+    ~case_name:"portal_version_2_directory_fallback" (fun lines ->
+      check "only file picker reached v2 portal" true (List.length lines = 1);
+      let line = List.hd lines in
+      check "OpenFile" true (contains line "method=OpenFile");
+      check "directory absent" true (contains line "directory=absent"))
+
+let test_portal_without_file_chooser_iface () =
+  let scenario = {|{
+    "no_file_chooser": true,
+    "actions": []
+  }|} in
+  with_private_portal_bus ~scenario_json:scenario
+    ~case_name:"portal_without_file_chooser_iface" (fun lines ->
+      check "no FileChooser calls sent when interface absent" true (lines = []))
+
 let () =
   match Sys.getenv_opt "LUI_PORTAL_TEST_CASE" with
   | Some case_name ->
@@ -1007,7 +1247,17 @@ let () =
             Alcotest.test_case "missing portal fallback" `Quick
               test_portal_missing_fallback;
             Alcotest.test_case "portal error fallback" `Quick
-              test_portal_error_fallback ];
+              test_portal_error_fallback;
+            Alcotest.test_case "portal crash cancels sync dialog" `Quick
+              test_portal_crash_sync;
+            Alcotest.test_case "portal crash cancels async dialogs" `Quick
+              test_portal_crash_async;
+            Alcotest.test_case "dirs=true precedence with default files=true" `Quick
+              test_portal_open_directory_default_files;
+            Alcotest.test_case "portal version 2 skips directory mode" `Quick
+              test_portal_version_2_directory_fallback;
+            Alcotest.test_case "portal without FileChooser interface" `Quick
+              test_portal_without_file_chooser_iface ];
           "url",
           [ Alcotest.test_case "open" `Quick test_open_url;
             Alcotest.test_case "handler" `Quick test_open_url_handler ] ]

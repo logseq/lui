@@ -6,9 +6,11 @@
 `Lui_shell_linux.save_dialog` now speak `org.freedesktop.portal.FileChooser`
 (`OpenFile` / `SaveFile`, with `org.freedesktop.portal.Request.Close`
 cancellation) directly over the existing `libdbus-1.so.3` session bus when
-`org.freedesktop.portal.Desktop` is available, falling back to GTK 3
-`GtkFileChooserNative` when the portal is unavailable. Existing call signatures
-are unchanged.
+`org.freedesktop.portal.FileChooser` is exported on
+`org.freedesktop.portal.Desktop`, falling back to GTK 3
+`GtkFileChooserNative` when the portal is unavailable (or below FileChooser
+version 3 for directory pickers). Existing call signatures and `~dirs:true`
+precedence over default `~files:true` are unchanged.
 
 `Lui_shell_linux.can_present_dialogs ()` now returns `true` when either the
 XDG FileChooser portal or GTK 3 is available, so it can be `true` even when

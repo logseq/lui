@@ -294,9 +294,8 @@ val clipboard_read_format : string -> string option
 
 val portal_file_chooser_available : unit -> bool
 (** Whether [org.freedesktop.portal.FileChooser] is reachable over the
-    session D-Bus (either [org.freedesktop.portal.Desktop] currently has
-    a bus owner, or it is D-Bus-activatable in a graphical/Flatpak
-    session). Does not require GTK 3. *)
+    session D-Bus (verified via the interface's [version] property on
+    [org.freedesktop.portal.Desktop]). Does not require GTK 3. *)
 
 val can_present_dialogs : unit -> bool
 (** Whether dialogs can run: either [org.freedesktop.portal.FileChooser]
@@ -308,12 +307,15 @@ val open_dialog : ?dirs:bool -> ?files:bool -> ?multi:bool ->
   ?filters:string list -> ?should_cancel:(unit -> bool) ->
   unit -> string list option
 (** File/directory picker. [files] defaults to [true], [dirs] and
-    [multi] to [false]. [filters] restricts to extensions (["md"]),
-    any string when empty. [Some paths] when the user confirms —
-    the confirmed selection even if it is empty — [None] on cancel or
-    when dialogs cannot run. Calls [org.freedesktop.portal.FileChooser]
-    ([OpenFile]) directly over the session bus when available, falling
-    back to GTK3 [GtkFileChooserNative] when the portal is unavailable.
+    [multi] to [false]; when [dirs] is [true], folder selection takes
+    precedence on both portal and GTK backends. [filters] restricts to
+    extensions (["md"]), any string when empty. [Some paths] when the
+    user confirms — the confirmed selection even if it is empty — [None]
+    on cancel or when dialogs cannot run. Calls
+    [org.freedesktop.portal.FileChooser] ([OpenFile]) directly over the
+    session bus when available (requiring FileChooser version [>= 3] for
+    directory selection), falling back to GTK3 [GtkFileChooserNative]
+    when the portal is unavailable or lacks directory support.
     While the chooser runs, [should_cancel], when supplied, runs
     periodically on the calling thread. Return [true] to dismiss the
     chooser (via [org.freedesktop.portal.Request.Close] on the portal
@@ -326,10 +328,12 @@ val open_dialog_async : ?dirs:bool -> ?files:bool -> ?multi:bool ->
   ?filters:string list -> (string list option -> unit) -> bool
 (** Non-blocking file/directory picker. Returns [true] when the picker
     was presented; the callback runs from a later {!pump} with [Some paths]
-    on confirmation or [None] on cancellation. Uses
-    [org.freedesktop.portal.FileChooser] directly over the session bus
-    when available (working even when {!gui_available} is [false]), and
-    falls back to GTK3 [GtkFileChooserNative] otherwise. Returns [false]
+    on confirmation or [None] on cancellation. When [dirs] is [true],
+    folder selection takes precedence on both portal and GTK backends.
+    Uses [org.freedesktop.portal.FileChooser] directly over the session
+    bus when available (requiring version [>= 3] for directory selection,
+    and working even when {!gui_available} is [false]), and falls back to
+    GTK3 [GtkFileChooserNative] otherwise. Returns [false]
     when neither portal nor GTK can present the picker, leaving the
     callback unregistered. Completed picker results are retained until
     {!pump} even when ordinary shell events saturate their bounded queue.

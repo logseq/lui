@@ -532,6 +532,7 @@ static int handle_notification_signal(DBusMessage *m)
 }
 
 static int portal_handle_response_msg(DBusMessage *m);
+static void portal_handle_name_owner_changed(DBusMessage *m);
 static void portal_handle_disconnect(void);
 
 static int session_dbus_filter(DBusConnection *conn, DBusMessage *msg,
@@ -545,6 +546,12 @@ static int session_dbus_filter(DBusConnection *conn, DBusMessage *msg,
       && p_dbus_message_is_signal(msg, "org.freedesktop.DBus.Local",
                                   "Disconnected")) {
     portal_handle_disconnect();
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  }
+  if (p_dbus_message_is_signal != 0
+      && p_dbus_message_is_signal(msg, "org.freedesktop.DBus",
+                                  "NameOwnerChanged")) {
+    portal_handle_name_owner_changed(msg);
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
   }
   if (portal_handle_response_msg(msg))
@@ -561,8 +568,17 @@ static void drain_signals(void)
   DBusMessage *m;
   if (session == 0) return;
   while ((m = p_dbus_connection_pop_message(session)) != 0) {
-    if (!portal_handle_response_msg(m))
+    if (p_dbus_message_is_signal != 0
+        && p_dbus_message_is_signal(m, "org.freedesktop.DBus.Local",
+                                    "Disconnected")) {
+      portal_handle_disconnect();
+    } else if (p_dbus_message_is_signal != 0
+               && p_dbus_message_is_signal(m, "org.freedesktop.DBus",
+                                           "NameOwnerChanged")) {
+      portal_handle_name_owner_changed(m);
+    } else if (!portal_handle_response_msg(m)) {
       handle_notification_signal(m);
+    }
     p_dbus_message_unref(m);
   }
 }
@@ -1750,6 +1766,9 @@ static char *encode_async_paths(GSList *paths)
 #define PORTAL_PATH      "/org/freedesktop/portal/desktop"
 #define PORTAL_FC_IFACE  "org.freedesktop.portal.FileChooser"
 #define PORTAL_REQ_IFACE "org.freedesktop.portal.Request"
+#define PORTAL_OWNER_MATCH_RULE \
+  "type='signal',sender='org.freedesktop.DBus',path='/org/freedesktop/DBus'," \
+  "interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='" PORTAL_SERVICE "'"
 
 enum portal_result {
   PORTAL_UNAVAILABLE = 0,
@@ -1774,6 +1793,7 @@ typedef struct portal_request {
 
 static portal_request_t *portal_requests = 0;
 static unsigned long portal_req_seq = 0;
+static int portal_owner_match_installed = 0;
 
 static int portal_symbols_ready(void)
 {
@@ -1839,18 +1859,75 @@ static void portal_request_destroy(portal_request_t *req)
   free(req);
 }
 
+static void portal_cancel_request(portal_request_t *req)
+{
+  if (req->is_async) {
+    ev_push(EV_OPEN_DIALOG_RESULT, req->async_id, "C");
+    portal_request_destroy(req);
+  } else {
+    req->completed = 1;
+    req->response = 2;
+  }
+}
+
+static void portal_cancel_for_owner(const char *owner)
+{
+  portal_request_t *cur = portal_requests;
+  if (owner == 0 || owner[0] == 0) return;
+  while (cur != 0) {
+    portal_request_t *next = cur->next;
+    if (!cur->completed && cur->portal_sender != 0
+        && strcmp(cur->portal_sender, owner) == 0)
+      portal_cancel_request(cur);
+    cur = next;
+  }
+}
+
+static void portal_handle_name_owner_changed(DBusMessage *msg)
+{
+  DBusMessageIter it;
+  const char *sender = 0;
+  const char *name = 0;
+  const char *old_owner = 0;
+  const char *new_owner = 0;
+  if (p_dbus_message_is_signal == 0) return;
+  if (!p_dbus_message_is_signal(msg, "org.freedesktop.DBus",
+                                "NameOwnerChanged"))
+    return;
+  if (p_dbus_message_get_sender != 0) {
+    sender = p_dbus_message_get_sender(msg);
+    if (sender == 0 || strcmp(sender, "org.freedesktop.DBus") != 0)
+      return;
+  }
+  if (!p_dbus_message_iter_init(msg, &it)
+      || p_dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_STRING)
+    return;
+  p_dbus_message_iter_get_basic(&it, &name);
+  if (!p_dbus_message_iter_next(&it)
+      || p_dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_STRING)
+    return;
+  p_dbus_message_iter_get_basic(&it, &old_owner);
+  if (!p_dbus_message_iter_next(&it)
+      || p_dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_STRING)
+    return;
+  p_dbus_message_iter_get_basic(&it, &new_owner);
+  if (name == 0 || old_owner == 0 || old_owner[0] == 0) return;
+  if (strcmp(name, PORTAL_SERVICE) == 0
+      && (new_owner == 0 || strcmp(old_owner, new_owner) != 0)) {
+    portal_cancel_for_owner(old_owner);
+  } else if (strcmp(name, old_owner) == 0
+             && (new_owner == 0 || new_owner[0] == 0)) {
+    portal_cancel_for_owner(old_owner);
+  }
+}
+
 static void portal_handle_disconnect(void)
 {
   portal_request_t *cur = portal_requests;
+  portal_owner_match_installed = 0;
   while (cur != 0) {
     portal_request_t *next = cur->next;
-    if (cur->is_async) {
-      ev_push(EV_OPEN_DIALOG_RESULT, cur->async_id, "C");
-      portal_request_destroy(cur);
-    } else {
-      cur->completed = 1;
-      cur->response = 2;
-    }
+    portal_cancel_request(cur);
     cur = next;
   }
 }
@@ -2019,10 +2096,14 @@ static int portal_name_activatable(void)
   return found;
 }
 
-static int portal_file_chooser_available(void)
+static dbus_uint32_t portal_file_chooser_version(void)
 {
   DBusError err;
+  DBusMessage *call, *rep;
   dbus_bool_t owned = 0;
+  dbus_uint32_t version = 0;
+  const char *iface = PORTAL_FC_IFACE;
+  const char *prop = "version";
   if (!portal_symbols_ready()) return 0;
   if (!p_dbus_connection_get_is_connected(session)) return 0;
   p_dbus_error_init(&err);
@@ -2033,10 +2114,42 @@ static int portal_file_chooser_available(void)
     p_dbus_error_free(&err);
     owned = 0;
   }
-  if (owned) return 1;
-  if (portal_has_graphical_or_sandbox_session() && portal_name_activatable())
-    return 1;
-  return 0;
+  if (!owned
+      && !(portal_has_graphical_or_sandbox_session() && portal_name_activatable()))
+    return 0;
+
+  call = p_dbus_message_new_method_call(
+      PORTAL_SERVICE, PORTAL_PATH,
+      "org.freedesktop.DBus.Properties", "Get");
+  if (call == 0) return 0;
+  {
+    DBusMessageIter it;
+    p_dbus_message_iter_init_append(call, &it);
+    if (!p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &iface)
+        || !p_dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &prop)) {
+      p_dbus_message_unref(call);
+      return 0;
+    }
+  }
+  rep = bus_call(call, &err);
+  if (rep != 0 && !p_dbus_error_is_set(&err)
+      && p_dbus_message_get_type(rep) == DBUS_MESSAGE_TYPE_METHOD_RETURN) {
+    DBusMessageIter it, var;
+    if (p_dbus_message_iter_init(rep, &it)
+        && p_dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_VARIANT) {
+      p_dbus_message_iter_recurse(&it, &var);
+      if (p_dbus_message_iter_get_arg_type(&var) == DBUS_TYPE_UINT32)
+        p_dbus_message_iter_get_basic(&var, &version);
+    }
+  }
+  if (rep != 0) p_dbus_message_unref(rep);
+  if (p_dbus_error_is_set(&err)) p_dbus_error_free(&err);
+  return version;
+}
+
+static int portal_file_chooser_available(void)
+{
+  return portal_file_chooser_version() >= 1;
 }
 
 static int portal_dict_add_string(DBusMessageIter *arr, const char *key,
@@ -2154,6 +2267,13 @@ static portal_request_t *portal_begin_request(char *token_out, size_t token_sz,
 
   unique = p_dbus_bus_get_unique_name(session);
   if (unique == 0 || unique[0] == 0) return 0;
+  /* Subscribe to portal owner changes before submitting requests so a portal
+     crash or restart cannot strand open sync/async pickers while the session
+     bus stays connected. */
+  if (!portal_owner_match_installed) {
+    if (!portal_add_match_sync(PORTAL_OWNER_MATCH_RULE)) return 0;
+    portal_owner_match_installed = 1;
+  }
   p = unique[0] == ':' ? unique + 1 : unique;
   while (*p != 0 && si + 1 < sizeof(sanitized)) {
     char c = *p++;
@@ -2226,8 +2346,15 @@ static int portal_submit_call(portal_request_t *req, DBusMessage *call)
 
   if (p_dbus_message_get_sender != 0) {
     sender = p_dbus_message_get_sender(rep);
-    if (sender != 0 && sender[0] != 0)
-      req->portal_sender = strdup(sender);
+    if (sender == 0 || sender[0] == 0) {
+      p_dbus_message_unref(rep);
+      return 0;
+    }
+    req->portal_sender = strdup(sender);
+    if (req->portal_sender == 0) {
+      p_dbus_message_unref(rep);
+      return 0;
+    }
   }
 
   if (strcmp(handle, req->expected_path) != 0) {
@@ -2247,8 +2374,8 @@ static int portal_submit_call(portal_request_t *req, DBusMessage *call)
   return 1;
 }
 
-static DBusMessage *portal_build_open_call(const char *token, int files,
-                                           int dirs, int multi, value vfilters)
+static DBusMessage *portal_build_open_call(const char *token, int dirs,
+                                           int multi, value vfilters)
 {
   DBusMessage *call = p_dbus_message_new_method_call(
       PORTAL_SERVICE, PORTAL_PATH, PORTAL_FC_IFACE, "OpenFile");
@@ -2257,7 +2384,8 @@ static DBusMessage *portal_build_open_call(const char *token, int files,
   const char *title = "Open";
   dbus_bool_t modal = 1;
   dbus_bool_t multiple = multi ? 1 : 0;
-  int directory = dirs && !files;
+  /* Match GTK fallback precedence: dirs wins when files defaults to true. */
+  int directory = dirs != 0;
   int ok;
   if (call == 0) return 0;
 
@@ -2349,6 +2477,16 @@ static enum portal_result portal_wait_sync(portal_request_t *req,
     if (!p_dbus_connection_get_is_connected(session))
       return PORTAL_CANCELED;
 
+    /* When GTK is active (for example owning the clipboard), keep servicing
+       GLib events with a bounded iteration budget so paste requests from the
+       open portal picker do not stall. Portal-only sessions stay GTK-free. */
+    if (gtk_ready && p_g_main_context_iteration != 0) {
+      int spins = 0;
+      while (spins++ < 64 && p_g_main_context_iteration(0, 0)) {
+      }
+      wait_ms = 16;
+    }
+
     if (has_cancel) {
       int64_t now = monotonic_ms();
       if (now >= next_cancel_ms) {
@@ -2430,17 +2568,18 @@ static enum portal_result portal_run_sync(DBusMessage *call,
   return PORTAL_CANCELED;
 }
 
-static int portal_open_file_async(int files, int dirs, int multi,
+static int portal_open_file_async(int dirs, int multi,
                                   value vfilters, int id)
 {
   CAMLparam1(vfilters);
   char token[64];
   portal_request_t *req;
   DBusMessage *call;
-  if (!portal_file_chooser_available()) CAMLreturnT(int, 0);
+  dbus_uint32_t min_ver = dirs ? 3 : 1;
+  if (portal_file_chooser_version() < min_ver) CAMLreturnT(int, 0);
   req = portal_begin_request(token, sizeof(token), 1, id);
   if (req == 0) CAMLreturnT(int, 0);
-  call = portal_build_open_call(token, files, dirs, multi, vfilters);
+  call = portal_build_open_call(token, dirs, multi, vfilters);
   if (call == 0 || !portal_submit_call(req, call)) {
     portal_request_destroy(req);
     CAMLreturnT(int, 0);
@@ -2546,17 +2685,17 @@ CAMLprim value lui_shx_open_panel(value vfiles, value vdirs,
   CAMLlocal5(vopt, vpair, varr, vs, verror);
   void *dlg = 0;
   int response = -1;
-  int files = Bool_val(vfiles);
   int dirs = Bool_val(vdirs);
   int multi = Bool_val(vmulti);
+  dbus_uint32_t min_ver = dirs ? 3 : 1;
   vopt = Val_int(0);
   verror = Val_unit;
 
-  if (portal_file_chooser_available()) {
+  if (portal_file_chooser_version() >= min_ver) {
     char token[64];
     portal_request_t *req = portal_begin_request(token, sizeof(token), 0, 0);
     if (req != 0) {
-      DBusMessage *call = portal_build_open_call(token, files, dirs, multi,
+      DBusMessage *call = portal_build_open_call(token, dirs, multi,
                                                  vfilters);
       char **uris = 0;
       size_t uri_count = 0;
@@ -2631,13 +2770,12 @@ CAMLprim value lui_shx_open_panel_async(value vfiles, value vdirs,
   CAMLparam5(vfiles, vdirs, vmulti, vfilters, vid);
   void *dlg = 0;
   struct async_open_dialog *asyncd = 0;
-  int files = Bool_val(vfiles);
   int dirs = Bool_val(vdirs);
   int multi = Bool_val(vmulti);
   int id = Int_val(vid);
   int ok = 0;
 
-  if (portal_open_file_async(files, dirs, multi, vfilters, id))
+  if (portal_open_file_async(dirs, multi, vfilters, id))
     CAMLreturn(Val_true);
 
   if (gtk_ready) {
