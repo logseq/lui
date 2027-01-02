@@ -254,20 +254,8 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long, f
     val frameModifier = if (frameReportedByParent) Modifier else Modifier.luiFrameReport(backend, node, id)
     if (contextMenuId == null) {
         val contextMenuCallback: (() -> Unit)? =
-            if (node.isEnabled() && node.propBool("context-menu-enabled")
-                && node.prop("pointer-enabled")?.boolValue != false) {
-                {
-                    backend.emit(
-                        LuiEvent.ContextMenuPress(
-                            id,
-                            LuiPointerDetail(
-                                modifiers = 8,
-                                button = 2,
-                                targetClass = node.propString("style-class") ?: "",
-                            ),
-                        ),
-                    )
-                }
+            if (node.contextMenuCallbackEnabled()) {
+                { backend.notifyContextMenu(node, id, Offset.Zero) }
             } else null
         val modifier = retainedVisibility
             .luiInspection(backend, id)
@@ -299,7 +287,7 @@ private fun LuiChromeSurface(backend: LuiBackend, node: LuiNodeLike, id: Long, f
             onContextMenu = {
                 contextMenuAt = Offset.Zero
                 contextMenuOpen = true
-                backend.emit(LuiEvent.ContextMenuPress(id, LuiPointerDetail()))
+                backend.notifyContextMenu(node, id, Offset.Zero)
             })
         val anchor = contextMenuAt
         val menu = backend.node(contextMenuId)

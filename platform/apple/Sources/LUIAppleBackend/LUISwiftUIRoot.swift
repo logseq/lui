@@ -1540,29 +1540,38 @@ private struct LUIContextMenuModifier: ViewModifier {
             }
             #else
             if let menu = attachedMenu {
-                content.contextMenu {
+                let presented = content.contextMenu {
                     LUINativeMenuActions(model: menu, backend: backend)
+                }
+                if dispatchesCallback {
+                    presented.simultaneousGesture(LongPressGesture().onEnded { _ in notifyLongPress() })
+                } else {
+                    presented
                 }
             } else {
                 content
                     .contentShape(Rectangle())
-                    .onLongPressGesture {
-                        guard model.isEnabled else { return }
-                        try? backend.performContextMenuPress(
-                            node: model.id,
-                            x: 0,
-                            y: 0,
-                            modifiers: 8,
-                            button: 2,
-                            targetClass: model.derived.styleClass ?? ""
-                        )
-                    }
+                    .onLongPressGesture { notifyLongPress() }
             }
             #endif
         } else {
             content
         }
     }
+
+    #if !os(macOS)
+    private func notifyLongPress() {
+        guard model.isEnabled, model.supportsContextMenu else { return }
+        try? backend.performContextMenuPress(
+            node: model.id,
+            x: 0,
+            y: 0,
+            modifiers: 8,
+            button: 2,
+            targetClass: model.derived.styleClass ?? ""
+        )
+    }
+    #endif
 }
 
 #if os(macOS)

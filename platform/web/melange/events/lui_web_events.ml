@@ -294,6 +294,18 @@ let pressable_keydown renderer node dom_node event =
   then begin
     W.KeyboardEvent.preventDefault event;
     W.Element.setAttribute "data-lui-open-method" "keyboard" dom_node;
+    (match Store.kind_of_store_node renderer.web_store node with
+     | Some (Row | Column | Box | Card) when Store.true_property renderer node PointerEnabled ->
+         let modifiers =
+           (if W.KeyboardEvent.ctrlKey event then 1 else 0)
+           lor (if W.KeyboardEvent.shiftKey event then 2 else 0)
+           lor (if W.KeyboardEvent.metaKey event then 4 else 0)
+           lor (if W.KeyboardEvent.altKey event then 16 else 0)
+         in
+         let target_class = Option.value ~default:"" (W.Element.getAttribute "class" dom_node) in
+         let detail = PressDetail (node, {x = 0.; y = 0.; modifiers; button = 0; target_class}) in
+         if Store.event_admitted renderer node detail then emit renderer detail
+     | _ -> ());
     emit renderer (Press node)
   end
 
@@ -888,7 +900,10 @@ let rec sync_pointer_events renderer node kind dom_node =
     enabled && (not pointer_disabled)
     && Store.true_property renderer node ContextMenuEnabled
   in
-  let binding = { pointer_enabled; pointer_captured; pointer_context_menu } in
+  (* A captured pointer already owns a contextmenu listener. Rebinding it
+     when only the callback changes would cancel the active drag. *)
+  let attach_context_menu = pointer_captured || pointer_context_menu in
+  let binding = { pointer_enabled; pointer_captured; pointer_context_menu = attach_context_menu } in
   let any_enabled = pointer_enabled || pointer_context_menu in
   match Hashtbl.find_opt renderer.web_pointer_cleanups node with
   | Some (previous, _) when any_enabled && previous = binding -> ()
@@ -1005,11 +1020,11 @@ let rec sync_pointer_events renderer node kind dom_node =
       let pointer_leave = emit_detail (fun _event -> PointerLeave node) in
       let context_menu =
         (fun event ->
-          if captured && (not pointer_context_menu || !active <> None) then begin
+          if captured && !active <> None then begin
             W.Event.preventDefault event;
             W.Event.stopPropagation event
           end
-          else if pointer_context_menu then begin
+          else begin
             let candidate = ContextMenuPress (node, Util.pointer_detail_of event) in
             if enabled_node renderer node
                && Store.true_property renderer node ContextMenuEnabled
@@ -1029,7 +1044,6 @@ let rec sync_pointer_events renderer node kind dom_node =
              emit_detail (fun event -> PressDetail (node, Util.pointer_detail_of event)) event)
       in
       let attach_click = pointer_enabled && not (press_detail_via_click kind) in
-      let attach_context_menu = captured || pointer_context_menu in
       if pointer_enabled then begin
         W.Element.addEventListener "pointerdown" pointer_down dom_node;
         W.Element.addEventListener "pointerup" pointer_up dom_node;

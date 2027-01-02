@@ -169,6 +169,14 @@ let control_key store st ~node ~key ~mods =
   | "radio", (Lui_input.Arrow_right | Lui_input.Arrow_down) ->
     radio_step store st node 1
   | "link", Lui_input.Space -> (st, [])
+  | ("row" | "column" | "box" | "card"), (Lui_input.Return | Lui_input.Space)
+    when Lui_query.bool_prop store node "press-enabled"
+         && Lui_query.pointer_enabled store node ->
+    let primary = Lui_query.primary_press ~mods store node in
+    let detail = PressDetail (node, Lui_query.detail_of store node 0. 0. mods 0) in
+    if primary <> [] && Lui_query.event_supported store node detail then
+      (st, `Dispatch detail :: primary)
+    else (st, primary)
   | _, (Lui_input.Return | Lui_input.Space) ->
     (st, Lui_query.primary_press ~mods store node)
   | _ -> (st, [])

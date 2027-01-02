@@ -7520,7 +7520,18 @@ pointer-down):
 - Press-enabled containers (`~on_press`) do not swallow clicks or
   `Enter`/`Space` keys targeting nested interactive controls (buttons,
   checkboxes, switches, inputs, links, or nested pressable containers),
-  while `PressDetail` continues to bubble for delegated inspection.
+  while Web click details continue to bubble for delegated inspection.
+- On Web and native desktop, Enter and Space on a focused pressable
+  container deliver `PressDetail` before `Press` when pointer events are
+  enabled. Keyboard activation uses zero coordinates. Bind the same action
+  to one callback to avoid running it twice.
+- Native pointer release goes to the node selected on pointer down.
+  The typed API marks an up-only listener with `pointer-down-enabled` so
+  hover-only descendants leave that sequence to its owner.
+- Declared menus and callbacks can coexist. A declared menu alone does
+  not request a callback. iOS long presses and Android accessibility
+  actions report zero coordinates. Use a host-provided menu for native
+  positioning on these platforms.
 
 ```ocaml
 Lui_elements.card

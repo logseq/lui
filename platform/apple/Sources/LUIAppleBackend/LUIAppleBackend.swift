@@ -433,6 +433,7 @@ final class LUINodeModel: Identifiable {
     var supportsPointer: Bool { properties[.pointerEnabled]?.boolValue ?? false }
     var supportsContextMenu: Bool {
         properties[.contextMenuEnabled]?.boolValue == true
+            && (kind != .panel || isTreeItem)
             && properties[.pointerEnabled]?.boolValue != false
     }
     var rowKey: String? { properties[.key]?.stringValue }

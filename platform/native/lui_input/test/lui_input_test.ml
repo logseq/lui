@@ -1661,6 +1661,7 @@ let test_container_context_menu_and_press () =
              CreateNode (12, Button);
              CreateNode (13, Button);
              CreateNode (14, ListItem);
+             CreateNode (15, Button);
              InsertChild (1, 2, 0);
              InsertChild (2, 3, 0);
              InsertChild (2, 4, 1);
@@ -1674,6 +1675,9 @@ let test_container_context_menu_and_press () =
              InsertChild (2, 12, 9);
              InsertChild (2, 13, 10);
              InsertChild (2, 14, 11);
+             InsertChild (2, 15, 12);
+             SetProp (15, PointerEnabled, BoolValue true);
+             SetProp (15, PointerDownEnabled, BoolValue true);
              SetProp (2, PressEnabled, BoolValue true);
              SetProp (2, PointerEnabled, BoolValue true);
              SetProp (3, TextValue, StringValue "Title");
@@ -1728,6 +1732,8 @@ let test_container_context_menu_and_press () =
          (Lui_query.press_target store [ 12; 2; 1 ]);
        Alcotest.(check (option int)) (k ^ " context-menu-only button keeps click off container") (Some 13)
          (Lui_query.press_target store [ 13; 2; 1 ]);
+       Alcotest.(check (option int)) (k ^ " pointer-down button owns its click") (Some 15)
+         (Lui_query.press_target store [ 15; 2; 1 ]);
        Alcotest.(check (option int)) (k ^ " disabled list-item without press-enabled swallows click") None
          (Lui_query.press_target store [ 14; 2; 1 ]))
     [ Row; Column; Box; Card ]
@@ -1752,6 +1758,7 @@ let test_container_keyboard_focus () =
              InsertChild (1, 7, 4);
              SetProp (3, PressEnabled, BoolValue true);
              SetProp (4, PressEnabled, BoolValue true);
+             SetProp (4, PointerEnabled, BoolValue true);
              SetProp (4, DataAttrs, StringValue (data_attrs_encode [ ("tabindex", "-1") ]));
              SetProp (5, Inert, BoolValue true);
              SetProp (6, PressEnabled, BoolValue true);
@@ -1776,6 +1783,12 @@ let test_container_keyboard_focus () =
          Lui_gesture.control_key store Lui_gesture.initial ~node:3
            ~key:Lui_input.Space ~mods:Lui_input.mods_none
        in
+       let _, detailed =
+         Lui_gesture.control_key store Lui_gesture.initial ~node:4
+           ~key:Lui_input.Return ~mods:Lui_input.mods_none
+       in
+       Alcotest.(check bool) (k ^ " keyboard reaches detail-only activation") true
+         (detailed = [ `Dispatch (PressDetail (4, Lui_query.dummy_detail)); `Dispatch (Press 4) ]);
        Alcotest.(check bool) (k ^ " Return activates focused container") true
          (on_return = [ `Dispatch (Press 3) ]);
        Alcotest.(check bool) (k ^ " Space activates focused container") true

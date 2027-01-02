@@ -4798,6 +4798,29 @@ struct LUISwiftUIBackendTests {
         }
     }
 
+    @Test("panel context callbacks follow the current tree item role")
+    func panelContextMenuRole() throws {
+        let backend = LUIAppleBackend()
+        try backend.apply(json: """
+        {"generation":1,"ops":[
+          {"op":"create-node","id":2,"kind":"tree"},
+          {"op":"set-prop","id":2,"property":"accessibility-label","value":"Items"},
+          {"op":"create-node","id":1,"kind":"panel"},
+          {"op":"insert-child","parent":2,"child":1,"index":0},
+          {"op":"set-prop","id":1,"property":"role","value":"treeitem"},
+          {"op":"set-prop","id":1,"property":"context-menu-enabled","value":true}
+        ]}
+        """)
+        #expect(backend.model(id: 1)?.supportsContextMenu == true)
+        try backend.apply(json: """
+        {"generation":2,"ops":[
+          {"op":"remove-child","parent":2,"child":1},
+          {"op":"remove-prop","id":1,"property":"role"}
+        ]}
+        """)
+        #expect(backend.model(id: 1)?.supportsContextMenu == false)
+    }
+
     #if os(macOS)
     @Test("declared ContextMenu child stays separate from callback-only context menu")
     func declaredContextMenuChildSeparateFromCallback() throws {

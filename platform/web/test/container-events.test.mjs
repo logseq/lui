@@ -269,6 +269,7 @@ test('Pressable containers activate on passive children without swallowing neste
     for (const target of [nestedBtn, btnLabel, checkboxInput, checkboxText, textInput, linkEl]) {
       dispatchBubbling(target, 'click')
       const fired = h.drain()
+      assert.deepEqual(fired.filter(e => e.kind === 'PressDetail' && e.node === 1), [{kind: 'PressDetail', node: 1}])
       assert.equal(fired.some(e => e.kind === 'Press' && e.node === 1), false,
         `outer ${containerKind} must not emit Press for nested ${target.tagName}.${target.className}`)
     }
@@ -288,6 +289,9 @@ test('Pressable containers activate on passive children without swallowing neste
 
     const onContainer = dispatchBubbling(outer, 'keydown', {key: 'Enter'})
     assert.equal(onContainer.defaultPrevented, true)
+    assert.deepEqual(h.drain(), [{kind: 'PressDetail', node: 1}, {kind: 'Press', node: 1}])
+    h.setBool(1, 'pointer-enabled', false)
+    dispatchBubbling(outer, 'keydown', {key: ' '})
     assert.deepEqual(h.drain(), [{kind: 'Press', node: 1}])
   }
 })

@@ -411,6 +411,7 @@ let interactive_control store id =
   || match kind_name store id with
      | "button" | "menu-item" | "bottom-tab" | "list-item" ->
        not (node_enabled store id)
+       || bool_prop store id "pointer-down-enabled"
        || bool_prop store id "context-menu-enabled"
      | "checkbox" | "switch" | "toggle-button" | "toggle" | "radio"
      | "slider" | "number-stepper" | "select" | "combobox"

@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
@@ -90,6 +92,22 @@ internal fun LuiNodeLike.propDouble(name: String, default: Double = 0.0): Double
 internal fun LuiNodeLike.text(): String = propString("text") ?: ""
 
 internal fun LuiNodeLike.isEnabled(): Boolean = propBool("enabled", true)
+
+internal fun LuiNodeLike.contextMenuCallbackEnabled(): Boolean =
+    isEnabled() && propBool("context-menu-enabled") && prop("pointer-enabled")?.boolValue != false &&
+        (LuiKindRules.isContextMenuHost(kind) || propString("role") == "treeitem")
+
+internal fun LuiBackend.notifyContextMenu(node: LuiNodeLike, id: Long, position: Offset) {
+    if (!node.contextMenuCallbackEnabled()) return
+    emit(LuiEvent.ContextMenuPress(id, LuiPointerDetail(
+        x = position.x.toDouble(),
+        y = position.y.toDouble(),
+        modifiers = 8,
+        button = 2,
+        targetClass = node.propString("style-class") ?: "",
+    )))
+}
+
 
 internal fun overlayAlignment(name: String?): Alignment = when (name) {
     "top-leading" -> Alignment.TopStart
@@ -259,8 +277,7 @@ internal fun Modifier.luiGestures(
     if (!enabled) return this
 
     val contextMenuId = node.children.firstOrNull { backend.nodeKind(it) == LuiNodeKind.contextMenu }
-    val contextMenuCallback = node.propBool("context-menu-enabled") &&
-        node.prop("pointer-enabled")?.boolValue != false
+    val contextMenuCallback = node.contextMenuCallbackEnabled()
     val handlesContextMenu = contextMenuId != null || contextMenuCallback
     val pressEnabled = node.propBool("press-enabled")
     val reportPointer = node.propBool("pointer-enabled") &&
@@ -278,9 +295,18 @@ internal fun Modifier.luiGestures(
     val pointerPosition = if (handlesContextMenu || pressDetailEnabled) {
         remember(id) { object { var value = Offset.Zero } }
     } else null
-    val targetClass = node.propString("style-class") ?: ""
+    val targetClass by rememberUpdatedState(node.propString("style-class") ?: "")
     var modifier: Modifier = this
-    if (pressable || longPressable || doublePressable || handlesContextMenu) {
+    val menuOnly = handlesContextMenu && !pressable && !doublePressable &&
+        node.kind in listOf(LuiNodeKind.row, LuiNodeKind.column, LuiNodeKind.box, LuiNodeKind.card)
+    val showMenu by rememberUpdatedState<(Offset) -> Unit> { position ->
+        if (contextMenuId != null) onContextMenu(position)
+        backend.notifyContextMenu(node, id, position)
+    }
+    if (menuOnly) {
+        // A long press alone must not consume a short tap meant for an ancestor.
+        modifier = modifier.semantics { onLongClick { showMenu(Offset.Zero); true } }
+    } else if (pressable || longPressable || doublePressable || handlesContextMenu) {
         modifier = modifier.combinedClickable(
             onClick = {
                 if (pressEnabled) {
@@ -307,22 +333,7 @@ internal fun Modifier.luiGestures(
                 }
             },
             onLongClick = if (handlesContextMenu) {
-                {
-                    val pos = pointerPosition?.value ?: Offset.Zero
-                    if (contextMenuId != null) onContextMenu(pos)
-                    backend.emit(
-                        LuiEvent.ContextMenuPress(
-                            id,
-                            LuiPointerDetail(
-                                x = pos.x.toDouble(),
-                                y = pos.y.toDouble(),
-                                modifiers = 8,
-                                button = 2,
-                                targetClass = targetClass,
-                            ),
-                        ),
-                    )
-                }
+                { showMenu(pointerPosition?.value ?: Offset.Zero) }
             } else if (longPressable) {
                 { backend.emit(LuiEvent.LongPress(id)) }
             } else {
@@ -338,8 +349,8 @@ internal fun Modifier.luiGestures(
     // Material buttons install an inner clickable that owns the Main pass.
     // Observe their long press in Initial, then consume the remaining gesture
     // so releasing a context menu cannot also activate the button.
-    if ((handlesContextMenu || longPressable) &&
-        (node.kind == LuiNodeKind.button || node.kind == LuiNodeKind.toggleButton)) {
+    if (menuOnly || ((handlesContextMenu || longPressable) &&
+        (node.kind == LuiNodeKind.button || node.kind == LuiNodeKind.toggleButton))) {
         modifier = modifier.pointerInput(id, contextMenuId, contextMenuCallback, longPressable) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -354,19 +365,7 @@ internal fun Modifier.luiGestures(
                 }
                 if (releasedOrMoved == null) {
                     if (handlesContextMenu) {
-                        if (contextMenuId != null) onContextMenu(down.position)
-                        backend.emit(
-                            LuiEvent.ContextMenuPress(
-                                id,
-                                LuiPointerDetail(
-                                    x = down.position.x.toDouble(),
-                                    y = down.position.y.toDouble(),
-                                    modifiers = 8,
-                                    button = 2,
-                                    targetClass = targetClass,
-                                ),
-                            ),
-                        )
+                        showMenu(down.position)
                     } else backend.emit(LuiEvent.LongPress(id))
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)

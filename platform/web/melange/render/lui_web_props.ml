@@ -686,10 +686,12 @@ let apply_data_attrs dom_node payload =
              if name = "style" then apply_user_style dom_node value
              else W.Element.setAttribute name value dom_node)
         pairs;
-      data_attrs_managed_set dom_node (String.concat "\x1f" next_names)
+      data_attrs_managed_set dom_node (String.concat "\x1f" next_names);
+      List.mem_assoc "tabindex" pairs
   | exception Invalid_argument _ ->
       clear_user_style dom_node;
-      data_attrs_managed_set dom_node ""
+      data_attrs_managed_set dom_node "";
+      false
 
 let remove_data_attrs dom_node =
   match Js.Undefined.toOption (data_attrs_managed_get dom_node) with
@@ -758,14 +760,14 @@ let authored_tabindex renderer node =
        | exception Invalid_argument _ -> None)
   | _ -> None
 
-let sync_container_press_tabindex renderer node kind dom_node =
+let sync_container_press_tabindex ?(attrs_applied = false) renderer node kind dom_node =
   if pressable_container_kind kind then begin
     let tree_managed =
       Store.treeitem renderer node
       && Option.is_some (Store.tree_ancestor renderer node)
     in
     if not tree_managed then
-      match authored_tabindex renderer node with
+      match (if attrs_applied then None else authored_tabindex renderer node) with
       | Some value -> W.Element.setAttribute "tabindex" value dom_node
       | None ->
           if Store.true_property renderer node PressEnabled then
@@ -1373,8 +1375,8 @@ and apply_secondary_property renderer queue_split node kind dom_node
   | AlignmentValue, StringValue alignment ->
       W.Element.setAttribute "data-alignment" alignment dom_node
   | DataAttrs, StringValue payload ->
-      apply_data_attrs dom_node payload;
-      sync_container_press_tabindex renderer node kind dom_node
+      if not (apply_data_attrs dom_node payload) then
+        sync_container_press_tabindex ~attrs_applied:true renderer node kind dom_node
   | KeyValue, StringValue key ->
       W.Element.setAttribute "data-key" key dom_node
   | StyleValue, StringValue style ->

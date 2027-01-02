@@ -2079,8 +2079,10 @@ let test_container_press_and_context_menu () =
                ~on_press:(fun () -> presses := "card" :: !presses)
                ~on_press_detail:(fun _ -> details := "card" :: !details)
                ~on_context_menu:(fun _ -> menus := "card" :: !menus) [];
-             Lui_elements.row ~accessibility_identifier:"c-hover-only"
-               ~on_pointer_enter:(fun () -> ()) [];
+             Lui_elements.row ~accessibility_identifier:"c-up-only"
+               ~on_pointer_up:(fun _ -> ())
+               [ Lui_elements.card ~accessibility_identifier:"c-hover-only"
+                   ~on_pointer_enter:(fun () -> ()) [] ];
            ])
       ()
   in
@@ -2108,11 +2110,19 @@ let test_container_press_and_context_menu () =
     drive_node s
       (Drive.Model.Prop ("accessibility-identifier", Lui_protocol.StringValue "c-hover-only"))
   in
-  Alcotest.(check bool) "hover-only row sets pointer-enabled" true
+  let release =
+    drive_node s
+      (Drive.Model.Prop ("accessibility-identifier", Lui_protocol.StringValue "c-up-only"))
+  in
+  Alcotest.(check bool) "release handler claims the down/up sequence" true
+    (drive_prop s release "pointer-down-enabled" = Some (Lui_protocol.BoolValue true));
+  Alcotest.(check bool) "hover-only card leaves the sequence to the parent" true
+    (drive_prop s hover "pointer-down-enabled" = None);
+  Alcotest.(check bool) "hover-only card sets pointer-enabled" true
     (drive_prop s hover "pointer-enabled" = Some (Lui_protocol.BoolValue true));
-  Alcotest.(check bool) "hover-only row omits context-menu-enabled" true
+  Alcotest.(check bool) "hover-only card omits context-menu-enabled" true
     (drive_prop s hover "context-menu-enabled" = None);
-  Alcotest.(check bool) "hover-only row omits press-enabled" true
+  Alcotest.(check bool) "hover-only card omits press-enabled" true
     (drive_prop s hover "press-enabled" = None);
   Alcotest.(check (list string)) "all containers received press"
     [ "card"; "box"; "col"; "row" ] !presses;

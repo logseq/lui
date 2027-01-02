@@ -968,6 +968,10 @@ let register_context_menu_press context node handler =
 let apply_pointer_events context node ?on_press_detail ?on_pointer_down
     ?on_pointer_up ?on_context_menu () =
   Option.iter (register_press_detail context node) on_press_detail;
+  (* Native release is routed to the owner selected on down. An up-only
+     listener must claim that sequence ahead of passive hover descendants. *)
+  if Option.is_some on_pointer_up && Option.is_none on_pointer_down then
+    enable context node PointerDownEnabled;
   Option.iter (register_pointer_down context node) on_pointer_down;
   Option.iter (register_pointer_up context node) on_pointer_up;
   Option.iter (register_context_menu_press context node) on_context_menu
