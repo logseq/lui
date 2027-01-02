@@ -136,15 +136,21 @@ let down store st ~path ~x ~y ~button ~clicks ~mods =
      | None -> ({ st with press_detail; pressed; capture }, down_acts @ double))
   | Lui_input.Right ->
     ( st,
-      (match
-         Lui_query.detail_target store path (fun id ->
-             ContextMenuPress (id, Lui_query.dummy_detail))
-       with
-       | Some id ->
-         [ `Dispatch
-             (ContextMenuPress
-                (id, Lui_query.detail_of store id x y mods 2)) ]
-       | None -> []) )
+      let event id = ContextMenuPress (id, Lui_query.dummy_detail) in
+      (* pointer-enabled is shared with hover, press and pointer-down; only
+         explicit context-menu hosts opt into ContextMenuPress so hover-only
+         or press-only descendants never swallow right-clicks meant for an
+         ancestor. *)
+      match
+        Lui_query.pick store path (fun s id ->
+            Lui_query.bool_prop s id "context-menu-enabled"
+            && Lui_query.event_supported s id (event id))
+      with
+      | Some id ->
+        [ `Dispatch
+            (ContextMenuPress
+               (id, Lui_query.detail_of store id x y mods 2)) ]
+      | None -> [] )
   | _ -> (st, [])
 
 (* A retained id may be reused after a drop, so validate the capture

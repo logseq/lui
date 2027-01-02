@@ -377,6 +377,7 @@ let interactive_context_menu_host current =
   || bool_property_true properties DoublePressEnabled
   || bool_property_true properties ToggleEnabled
   || bool_property_true properties LongPressEnabled
+  || bool_property_true properties ContextMenuEnabled
 
 let context_menu_child_has_nested nodes child kind =
   List.exists

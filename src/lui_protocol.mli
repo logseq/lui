@@ -347,6 +347,7 @@ type property =
   | FlexLayout
   | ContainerQuery
   | EnvironmentEnabled
+  | ContextMenuEnabled
 
 module Property_map : Map.S with type key = property
 

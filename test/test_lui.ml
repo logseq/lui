@@ -1864,8 +1864,9 @@ let test_pointer_events () =
          (Printf.sprintf "%s admits press detail"
             (Lui_wire_schema.node_kind_name kind))
          true (event_supported kind (PressDetail (0, detail))))
-    [ Button; Column; Radio; Select; Combobox; MenuItem; ListItem; Text;
-      TableCell; TimelineItem; FileImage; BottomTab; SwipeAction ];
+    [ Button; Column; Row; Box; Card; Radio; Select; Combobox; MenuItem;
+      ListItem; Text; TableCell; TimelineItem; FileImage; BottomTab;
+      SwipeAction ];
   Alcotest.(check bool) "input press-detail denied" false
     (event_supported Input (PressDetail (0, detail)));
   Alcotest.(check bool) "text pointer down/up" true
@@ -1889,12 +1890,38 @@ let test_pointer_events () =
        Alcotest.(check bool)
          (Printf.sprintf "%s admits context menu press"
             (Lui_wire_schema.node_kind_name kind))
-         true (event_supported kind (ContextMenuPress (0, detail))))
-    [ Button; ToggleButton; Toggle; Radio; Slider; NumberStepper; TextField;
-      SecureField; Input; SearchField; Textarea; Checkbox; SwitchControl;
-      Select; Combobox; MenuItem; ListItem; Accordion; Text; TableCell ];
-  Alcotest.(check bool) "column context menu denied" false
-    (event_supported Column (ContextMenuPress (0, detail)));
+         true (event_supported kind (ContextMenuPress (0, detail)));
+       Alcotest.(check bool)
+         (Printf.sprintf "%s admits context-menu-enabled"
+            (Lui_wire_schema.node_kind_name kind))
+         true (property_supported kind ContextMenuEnabled))
+    [ Row; Column; Box; Card; Button; ToggleButton; Toggle; Radio; Slider;
+      NumberStepper; TextField; SecureField; Input; SearchField; Textarea;
+      Checkbox; SwitchControl; Select; Combobox; MenuItem; ListItem;
+      Accordion; Text; TableCell ];
+  List.iter
+    (fun kind ->
+       Alcotest.(check bool)
+         (Printf.sprintf "%s admits press and pointer down/up"
+            (Lui_wire_schema.node_kind_name kind))
+         true
+         (event_supported kind (Press 0)
+          && event_supported kind (PressDetail (0, detail))
+          && event_supported kind (PointerDown (0, detail))
+          && event_supported kind (PointerUp (0, detail))
+          && property_supported kind PressEnabled
+          && property_supported kind PointerEnabled))
+    [ Row; Column; Box; Card ];
+  Alcotest.(check bool) "spacer context menu denied" false
+    (event_supported Spacer (ContextMenuPress (0, detail)));
+  Alcotest.(check bool) "spacer context-menu-enabled denied" false
+    (property_supported Spacer ContextMenuEnabled);
+  Alcotest.(check bool) "divider context menu denied" false
+    (event_supported Divider (ContextMenuPress (0, detail)));
+  Alcotest.(check bool) "context-menu-enabled bool value" true
+    (property_value_supported ContextMenuEnabled (BoolValue true));
+  Alcotest.(check bool) "context-menu-enabled rejects int" false
+    (property_value_supported ContextMenuEnabled (IntValue 1));
   (* standard nodes admit the family by kind — pointer-enabled only tells
      hosts to attach listeners (same role as press-enabled on Press) *)
   let props entries = List.to_seq entries |> Property_map.of_seq in
@@ -2004,6 +2031,75 @@ let test_pointer_dispatch () =
        ignore
          (Lui_app.dispatch_event (drive_app s)
             (Lui_protocol.ValueChanged (button, 0.5))));
+  drive_dispose s
+
+let test_container_press_and_context_menu () =
+  let presses = ref [] in
+  let details = ref [] in
+  let menus = ref [] in
+  let s =
+    drive_mount ~initial:()
+      ~reducer:(fun model _action -> model)
+      ~view:(fun _context _model_source _send ->
+         Lui_elements.column
+           [
+             Lui_elements.row ~accessibility_identifier:"c-row"
+               ~on_press:(fun () -> presses := "row" :: !presses)
+               ~on_press_detail:(fun _ -> details := "row" :: !details)
+               ~on_context_menu:(fun _ -> menus := "row" :: !menus) [];
+             Lui_elements.column ~accessibility_identifier:"c-col"
+               ~on_press:(fun () -> presses := "col" :: !presses)
+               ~on_press_detail:(fun _ -> details := "col" :: !details)
+               ~on_context_menu:(fun _ -> menus := "col" :: !menus) [];
+             Lui_elements.box ~accessibility_identifier:"c-box"
+               ~on_press:(fun () -> presses := "box" :: !presses)
+               ~on_press_detail:(fun _ -> details := "box" :: !details)
+               ~on_context_menu:(fun _ -> menus := "box" :: !menus) [];
+             Lui_elements.card ~accessibility_identifier:"c-card"
+               ~on_press:(fun () -> presses := "card" :: !presses)
+               ~on_press_detail:(fun _ -> details := "card" :: !details)
+               ~on_context_menu:(fun _ -> menus := "card" :: !menus) [];
+             Lui_elements.row ~accessibility_identifier:"c-hover-only"
+               ~on_pointer_enter:(fun () -> ()) [];
+           ])
+      ()
+  in
+  let detail =
+    { Lui_protocol.x = 12.0; y = 34.0; modifiers = 8; button = 2;
+      target_class = "" }
+  in
+  List.iter
+    (fun (ident, label) ->
+       let node =
+         drive_node s
+           (Drive.Model.Prop ("accessibility-identifier", Lui_protocol.StringValue ident))
+       in
+       Alcotest.(check bool) (label ^ " press-enabled") true
+         (drive_prop s node "press-enabled" = Some (Lui_protocol.BoolValue true));
+       Alcotest.(check bool) (label ^ " pointer-enabled") true
+         (drive_prop s node "pointer-enabled" = Some (Lui_protocol.BoolValue true));
+       Alcotest.(check bool) (label ^ " context-menu-enabled") true
+         (drive_prop s node "context-menu-enabled" = Some (Lui_protocol.BoolValue true));
+       drive_send s (Lui_protocol.Press node.Drive.Model.id);
+       drive_send s (Lui_protocol.PressDetail (node.Drive.Model.id, detail));
+       drive_send s (Lui_protocol.ContextMenuPress (node.Drive.Model.id, detail)))
+    [ ("c-row", "row"); ("c-col", "col"); ("c-box", "box"); ("c-card", "card") ];
+  let hover =
+    drive_node s
+      (Drive.Model.Prop ("accessibility-identifier", Lui_protocol.StringValue "c-hover-only"))
+  in
+  Alcotest.(check bool) "hover-only row sets pointer-enabled" true
+    (drive_prop s hover "pointer-enabled" = Some (Lui_protocol.BoolValue true));
+  Alcotest.(check bool) "hover-only row omits context-menu-enabled" true
+    (drive_prop s hover "context-menu-enabled" = None);
+  Alcotest.(check bool) "hover-only row omits press-enabled" true
+    (drive_prop s hover "press-enabled" = None);
+  Alcotest.(check (list string)) "all containers received press"
+    [ "card"; "box"; "col"; "row" ] !presses;
+  Alcotest.(check (list string)) "all containers received press detail"
+    [ "card"; "box"; "col"; "row" ] !details;
+  Alcotest.(check (list string)) "all containers received context menu"
+    [ "card"; "box"; "col"; "row" ] !menus;
   drive_dispose s
 
 let test_dispatch_drops_unset_default_echoes () =
@@ -7448,6 +7544,8 @@ let () =
           Alcotest.test_case "extension whole float events" `Quick
             test_extension_float_events_accept_whole_numbers;
           Alcotest.test_case "pointer dispatch" `Quick test_pointer_dispatch;
+          Alcotest.test_case "container press + context menu" `Quick
+            test_container_press_and_context_menu;
           Alcotest.test_case "adaptive grid" `Quick test_adaptive_grid;
           Alcotest.test_case "pixel split echoes" `Quick test_split_pixel_echoes;
           Alcotest.test_case "value echoes dropped" `Quick

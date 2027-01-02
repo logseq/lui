@@ -21,6 +21,12 @@ type web_image_resource = {
   web_image_height : float;
 }
 
+type pointer_binding = {
+  pointer_enabled : bool;
+  pointer_captured : bool;
+  pointer_context_menu : bool;
+}
+
 type web_split_state = {
   web_split_pixels : bool;
   web_split_source : float;
@@ -159,7 +165,7 @@ type web_renderer = {
   web_virtual_lists : (int, web_virtual_list) Hashtbl.t;
   web_lists : (int, bool -> unit) Hashtbl.t;
   web_mounted_roots : (int, web_node) Hashtbl.t;
-  web_pointer_cleanups : (int, bool * (unit -> unit)) Hashtbl.t;
+  web_pointer_cleanups : (int, pointer_binding * (unit -> unit)) Hashtbl.t;
   web_focus_within_observers : (int, (unit -> unit) * (unit -> unit)) Hashtbl.t;
   web_layers : Lui_web_layers.t;
   web_modal_return_focus : web_node option ref;

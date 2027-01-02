@@ -277,9 +277,71 @@ let attach_accordion_event renderer node dom_node =
        end)
     (Util.accordion_trigger_node dom_node)
 
+external event_target_element : Dom.event -> Dom.element option = "target"
+  [@@mel.get] [@@mel.return nullable]
+external element_tag_name : Dom.element -> string option = "tagName"
+  [@@mel.get] [@@mel.return nullable]
+external element_parent : Dom.element -> Dom.element option = "parentElement"
+  [@@mel.get] [@@mel.return nullable]
+external element_content_editable : Dom.element -> bool option = "isContentEditable"
+  [@@mel.get] [@@mel.return nullable]
+external element_has_attribute_fn : Dom.element -> (string -> bool) option = "hasAttribute"
+  [@@mel.get] [@@mel.return nullable]
+external element_get_attribute_fn : Dom.element -> (string -> string Js.nullable) option = "getAttribute"
+  [@@mel.get] [@@mel.return nullable]
+
+let is_interactive_role = function
+  | "button" | "link" | "checkbox" | "switch" | "radio" | "menuitem"
+  | "option" | "combobox" | "slider" | "spinbutton" | "tab" | "textbox" -> true
+  | _ -> false
+
+let has_class_token class_attr token =
+  List.exists (String.equal token) (String.split_on_char ' ' class_attr)
+
+let is_interactive_element el =
+  match element_tag_name el with
+  | None -> false
+  | Some raw_tag ->
+      let tag = String.uppercase_ascii raw_tag in
+      match tag with
+      | "BUTTON" | "A" | "INPUT" | "TEXTAREA" | "SELECT" | "SUMMARY" -> true
+      | _ ->
+          element_content_editable el = Some true
+          || (Option.is_some (element_has_attribute_fn el)
+              && (W.Element.hasAttribute "data-press-enabled" el
+                  || W.Element.hasAttribute "data-toggle-enabled" el
+                  || W.Element.hasAttribute "data-change-enabled" el
+                  || W.Element.hasAttribute "data-pointer-capture" el))
+          || (Option.is_some (element_get_attribute_fn el)
+              && ((match W.Element.getAttribute "role" el with
+                   | Some role -> is_interactive_role role
+                   | None -> false)
+                  || (tag = "LABEL"
+                      && match W.Element.getAttribute "class" el with
+                         | Some cls ->
+                             has_class_token cls "lui-checkbox"
+                             || has_class_token cls "lui-switch"
+                             || has_class_token cls "lui-radio"
+                             || has_class_token cls "lui-number-stepper"
+                         | None -> false)))
+
+(* Walk from the click target up to (excluding) [dom_node]: an inner
+   interactive control owns its own click, so an enclosing pressable
+   container must not also emit Press. *)
+let interactive_click_descendant dom_node event =
+  let rec walk = function
+    | None -> false
+    | Some el when el == dom_node -> false
+    | Some el ->
+        if is_interactive_element el then true
+        else walk (element_parent el)
+  in
+  walk (event_target_element event)
+
 let pressable_click renderer node dom_node event =
   if not (Store.true_property renderer node PointerCapture)
-     && Store.event_capability renderer node PressEnabled then begin
+     && Store.event_capability renderer node PressEnabled
+     && not (interactive_click_descendant dom_node event) then begin
     Util.record_click_open_method dom_node event;
     emit renderer (Press node)
   end
@@ -287,7 +349,8 @@ let pressable_click renderer node dom_node event =
 let pressable_keydown renderer node dom_node event =
   let key = W.KeyboardEvent.key event in
   if
-    Store.event_capability renderer node PressEnabled
+    W.KeyboardEvent.target event == W.KeyboardEvent.currentTarget event
+    && Store.event_capability renderer node PressEnabled
     && (key = "Enter" || key = " ")
   then begin
     W.KeyboardEvent.preventDefault event;
@@ -762,7 +825,7 @@ let sync_press_navigation_state renderer node dom_node state press navigation =
 
 let press_navigation_kind kind =
   match kind with
-  | Row | Box | Text | TableCell | TimelineItem | FileImage | Column -> true
+  | Row | Box | Card | Text | TableCell | TimelineItem | FileImage | Column -> true
   | _ -> false
 
 let sync_press_navigation_events renderer node kind dom_node =
@@ -867,20 +930,35 @@ let release_pointer_events renderer node =
       Hashtbl.remove renderer.web_pointer_cleanups node
   | None -> ()
 
-(* Pointer listeners follow the PointerEnabled prop, including updates after
-   the node was created. A second sync while already attached is a no-op so
-   hot reload does not stack listeners. *)
+(* Pointer listeners follow PointerEnabled, PointerCapture and
+   ContextMenuEnabled, including updates after the node was created. A second
+   sync while the binding is unchanged is a no-op so hot reload does not stack
+   listeners. *)
 let rec sync_pointer_events renderer node kind dom_node =
-  let enabled = Store.true_property renderer node PointerEnabled
-    && enabled_node renderer node in
-  let captured = Store.true_property renderer node PointerCapture in
+  let enabled = enabled_node renderer node in
+  let pointer_disabled =
+    Store.property renderer.web_store node PointerEnabled = Some (BoolValue false)
+  in
+  let pointer_enabled =
+    enabled && Store.true_property renderer node PointerEnabled
+  in
+  let pointer_captured =
+    pointer_enabled && Store.true_property renderer node PointerCapture
+  in
+  let pointer_context_menu =
+    enabled && (not pointer_disabled)
+    && Store.true_property renderer node ContextMenuEnabled
+  in
+  let binding = { pointer_enabled; pointer_captured; pointer_context_menu } in
+  let any_enabled = pointer_enabled || pointer_context_menu in
   match Hashtbl.find_opt renderer.web_pointer_cleanups node with
-  | Some (previous_capture, _) when enabled && captured = previous_capture -> ()
+  | Some (previous, _) when any_enabled && previous = binding -> ()
   | Some _ ->
       release_pointer_events renderer node;
       sync_pointer_events renderer node kind dom_node
-  | None when not enabled -> ()
+  | None when not any_enabled -> ()
   | None ->
+      let captured = pointer_captured in
       let active = ref None in
       let last_detail = ref None in
       let release_capture = ref (fun () -> ()) in
@@ -970,8 +1048,12 @@ let rec sync_pointer_events renderer node kind dom_node =
             end)
         end
       in
-      let window = W.HtmlDocument.defaultView
-          (W.Document.unsafeAsHtmlDocument renderer.web_document) in
+      let window =
+        if captured then
+          W.HtmlDocument.defaultView
+            (W.Document.unsafeAsHtmlDocument renderer.web_document)
+        else None
+      in
       let blur _event = cancel () in
       let escape event =
         if captured && !active <> None && event_key event = "Escape" then begin
@@ -984,12 +1066,20 @@ let rec sync_pointer_events renderer node kind dom_node =
       let pointer_leave = emit_detail (fun _event -> PointerLeave node) in
       let context_menu =
         (fun event ->
-          if captured then begin
+          if captured && (not pointer_context_menu || !active <> None) then begin
             W.Event.preventDefault event;
             W.Event.stopPropagation event
           end
-          else emit_detail
-            (fun event -> ContextMenuPress (node, Util.pointer_detail_of event)) event)
+          else if pointer_context_menu then begin
+            let candidate = ContextMenuPress (node, Util.pointer_detail_of event) in
+            if enabled_node renderer node
+               && Store.true_property renderer node ContextMenuEnabled
+               && Store.event_admitted renderer node candidate then begin
+              W.Event.preventDefault event;
+              W.Event.stopPropagation event;
+              emit renderer candidate
+            end
+          end)
       in
       let click =
         (fun event ->
@@ -999,35 +1089,42 @@ let rec sync_pointer_events renderer node kind dom_node =
            end else
              emit_detail (fun event -> PressDetail (node, Util.pointer_detail_of event)) event)
       in
-      let attach_click = not (press_detail_via_click kind) in
-      W.Element.addEventListener "pointerdown" pointer_down dom_node;
-      W.Element.addEventListener "pointerup" pointer_up dom_node;
-      if captured then begin
-        W.Element.addEventListener "pointermove" pointer_move dom_node;
-        W.Element.addEventListener "pointercancel" pointer_cancel dom_node;
-        W.Element.addEventListener "lostpointercapture" lost_pointer_capture dom_node;
-        Option.iter (W.Window.addEventListener "blur" blur) window
-        ; Option.iter (W.Window.addEventListener "keydown" escape) window
+      let attach_click = pointer_enabled && not (press_detail_via_click kind) in
+      let attach_context_menu = captured || pointer_context_menu in
+      if pointer_enabled then begin
+        W.Element.addEventListener "pointerdown" pointer_down dom_node;
+        W.Element.addEventListener "pointerup" pointer_up dom_node;
+        if captured then begin
+          W.Element.addEventListener "pointermove" pointer_move dom_node;
+          W.Element.addEventListener "pointercancel" pointer_cancel dom_node;
+          W.Element.addEventListener "lostpointercapture" lost_pointer_capture dom_node;
+          Option.iter (W.Window.addEventListener "blur" blur) window
+          ; Option.iter (W.Window.addEventListener "keydown" escape) window
+        end;
+        W.Element.addEventListener "pointerenter" pointer_enter dom_node;
+        W.Element.addEventListener "pointerleave" pointer_leave dom_node
       end;
-      W.Element.addEventListener "pointerenter" pointer_enter dom_node;
-      W.Element.addEventListener "pointerleave" pointer_leave dom_node;
-      W.Element.addEventListener "contextmenu" context_menu dom_node;
+      if attach_context_menu then
+        W.Element.addEventListener "contextmenu" context_menu dom_node;
       if attach_click then
         W.Element.addEventListener "click" click dom_node;
-      Hashtbl.replace renderer.web_pointer_cleanups node (captured, (fun () ->
+      Hashtbl.replace renderer.web_pointer_cleanups node (binding, (fun () ->
           cancel ();
-          W.Element.removeEventListener "pointerdown" pointer_down dom_node;
-          W.Element.removeEventListener "pointerup" pointer_up dom_node;
-          if captured then begin
-            W.Element.removeEventListener "pointermove" pointer_move dom_node;
-            W.Element.removeEventListener "pointercancel" pointer_cancel dom_node;
-            W.Element.removeEventListener "lostpointercapture" lost_pointer_capture dom_node;
-            Option.iter (W.Window.removeEventListener "blur" blur) window
-            ; Option.iter (W.Window.removeEventListener "keydown" escape) window
+          if pointer_enabled then begin
+            W.Element.removeEventListener "pointerdown" pointer_down dom_node;
+            W.Element.removeEventListener "pointerup" pointer_up dom_node;
+            if captured then begin
+              W.Element.removeEventListener "pointermove" pointer_move dom_node;
+              W.Element.removeEventListener "pointercancel" pointer_cancel dom_node;
+              W.Element.removeEventListener "lostpointercapture" lost_pointer_capture dom_node;
+              Option.iter (W.Window.removeEventListener "blur" blur) window
+              ; Option.iter (W.Window.removeEventListener "keydown" escape) window
+            end;
+            W.Element.removeEventListener "pointerenter" pointer_enter dom_node;
+            W.Element.removeEventListener "pointerleave" pointer_leave dom_node
           end;
-          W.Element.removeEventListener "pointerenter" pointer_enter dom_node;
-          W.Element.removeEventListener "pointerleave" pointer_leave dom_node;
-          W.Element.removeEventListener "contextmenu" context_menu dom_node;
+          if attach_context_menu then
+            W.Element.removeEventListener "contextmenu" context_menu dom_node;
           if attach_click then
             W.Element.removeEventListener "click" click dom_node))
 
@@ -1124,7 +1221,7 @@ let attach_events renderer node kind dom_node =
     ignore (Lui_web_focus.attach_toolbar_events renderer node dom_node);
   match kind with
   | Link -> attach_link_events renderer node dom_node
-  | Row | Box | Text | TableCell | TimelineItem | FileImage | Column ->
+  | Row | Box | Card | Text | TableCell | TimelineItem | FileImage | Column ->
       sync_press_navigation_events renderer node kind dom_node
   | Button | ToggleButton | Toggle ->
       attach_button_events renderer node kind dom_node

@@ -3365,6 +3365,11 @@
       "lg": "EnvironmentEnabled",
       "wire": "environment-enabled",
       "swift": "environmentEnabled"
+    },
+    {
+      "lg": "ContextMenuEnabled",
+      "wire": "context-menu-enabled",
+      "swift": "contextMenuEnabled"
     }
   ],
   "events": [
@@ -3602,6 +3607,7 @@
       "toggle-enabled",
       "height",
       "pointer-enabled",
+      "context-menu-enabled",
       "style-class"
     ],
     "stepper": [

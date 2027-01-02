@@ -394,6 +394,17 @@ let focus_target store path =
   | Some id when not (Lui_store.inert_in_chain store id) -> Some id
   | _ -> None
 
+let interactive_control store id =
+  event_supported store id (ev_text id)
+  || bool_prop store id "toggle-enabled"
+  || bool_prop store id "toggle-detail-enabled"
+  || bool_prop store id "change-enabled"
+  || match kind_name store id with
+     | "checkbox" | "switch" | "toggle-button" | "toggle" | "radio"
+     | "slider" | "number-stepper" | "select" | "combobox"
+     | "menu-trigger" | "link" | "accordion" -> true
+     | _ -> false
+
 let press_target store path =
   (* DOM click semantics: the activation lands on the deepest
      ancestor that opted into press handling ("press-enabled" is
@@ -407,12 +418,13 @@ let press_target store path =
     select_activation store path
       (fun s id -> Lui_store.bool_prop s id "press-enabled")
   with
-  | Some id when pressable_text store id ->
-    (* Keep an inner link or control as the pointer target even when its
-       activation is handled by the host instead of a typed Press handler. *)
+  | Some id ->
+    (* Keep an inner interactive control (button, checkbox, input,
+       link, etc.) as the pointer target even when its activation does
+       not set press-enabled itself, so pressable containers never
+       swallow clicks on nested controls. *)
     select_activation store path
-      (fun s candidate -> candidate = id || focus_candidate s candidate)
-  | Some id -> Some id
+      (fun s candidate -> candidate = id || interactive_control s candidate)
   | None ->
     select_activation store path
       (fun s id ->

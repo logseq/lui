@@ -89,6 +89,7 @@ internal object LuiKindRules {
         LuiNodeKind.column,
         LuiNodeKind.row,
         LuiNodeKind.box,
+        LuiNodeKind.card,
         LuiNodeKind.radio,
         LuiNodeKind.select,
         LuiNodeKind.combobox,
@@ -152,6 +153,35 @@ internal object LuiKindRules {
         LuiNodeKind.text,
         LuiNodeKind.tableCell,
     )
+
+    private val contextMenuHosts = setOf(
+        LuiNodeKind.row,
+        LuiNodeKind.column,
+        LuiNodeKind.box,
+        LuiNodeKind.card,
+        LuiNodeKind.button,
+        LuiNodeKind.toggleButton,
+        LuiNodeKind.toggle,
+        LuiNodeKind.radio,
+        LuiNodeKind.slider,
+        LuiNodeKind.numberStepper,
+        LuiNodeKind.textField,
+        LuiNodeKind.secureField,
+        LuiNodeKind.input,
+        LuiNodeKind.searchField,
+        LuiNodeKind.textarea,
+        LuiNodeKind.checkbox,
+        LuiNodeKind.switchControl,
+        LuiNodeKind.select,
+        LuiNodeKind.combobox,
+        LuiNodeKind.menuItem,
+        LuiNodeKind.listItem,
+        LuiNodeKind.accordion,
+        LuiNodeKind.text,
+        LuiNodeKind.tableCell,
+    )
+
+    fun isContextMenuHost(kind: LuiNodeKind): Boolean = kind in contextMenuHosts
 
     fun isContextMenuLeafHost(kind: LuiNodeKind): Boolean = kind in contextMenuLeafHosts
 
@@ -546,6 +576,9 @@ internal object LuiKindRules {
             "long-press-enabled" ->
                 value is LuiWireValue.Bool &&
                     (isButtonKind(kind) || kind == LuiNodeKind.listItem)
+            "context-menu-enabled" ->
+                value is LuiWireValue.Bool &&
+                    (isContextMenuHost(kind) || isTreeRowKind(kind))
             "autofocus" ->
                 value is LuiWireValue.Bool && (isButtonKind(kind) || isTextControl(kind))
             "submit-on-enter" -> value is LuiWireValue.Bool && kind == LuiNodeKind.textarea
@@ -568,6 +601,7 @@ internal object LuiKindRules {
                         kind == LuiNodeKind.row ||
                         kind == LuiNodeKind.column ||
                         kind == LuiNodeKind.box ||
+                        kind == LuiNodeKind.card ||
                         kind == LuiNodeKind.radio ||
                         kind == LuiNodeKind.select ||
                         kind == LuiNodeKind.combobox ||
@@ -1079,7 +1113,7 @@ internal object LuiKindRules {
             "data-attrs" -> value.stringValue?.let { dataAttrsValueOk(it) } == true
             "selected", "toggle-enabled", "enabled", "press-enabled",
             "connector", "multiple", "appear-enabled", "directory",
-            "pointer-enabled", "read-only", "pointer-capture", "indeterminate",
+            "pointer-enabled", "context-menu-enabled", "read-only", "pointer-capture", "indeterminate",
             "toggle-detail-enabled", "focus-within-enabled", "interactive-dismiss-disabled" -> value is LuiWireValue.Bool
             "height", "width", "min-width", "max-width", "min-height",
             "max-height", "active", "gap", "border-width", "corner-radius",

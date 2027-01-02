@@ -534,10 +534,13 @@ val row :
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?pointer_capture:bool ->
+  ?on_press:(unit -> unit) ->
+  ?on_press_detail:(pointer_detail -> unit) ->
   ?on_pointer_down:(pointer_detail -> unit) ->
   ?on_pointer_move:(pointer_detail -> unit) ->
   ?on_pointer_up:(pointer_detail -> unit) ->
   ?on_pointer_cancel:(pointer_detail -> unit) ->
+  ?on_context_menu:(pointer_detail -> unit) ->
   ?on_navigation_key:(navigation_key -> unit) ->
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->
@@ -598,9 +601,11 @@ val column :
   ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
+  ?on_press:(unit -> unit) ->
   ?on_press_detail:(pointer_detail -> unit) ->
   ?on_pointer_down:(pointer_detail -> unit) ->
   ?on_pointer_up:(pointer_detail -> unit) ->
+  ?on_context_menu:(pointer_detail -> unit) ->
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->
   ?display:display ->
@@ -960,6 +965,11 @@ val card :
   ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
+  ?on_press:(unit -> unit) ->
+  ?on_press_detail:(pointer_detail -> unit) ->
+  ?on_pointer_down:(pointer_detail -> unit) ->
+  ?on_pointer_up:(pointer_detail -> unit) ->
+  ?on_context_menu:(pointer_detail -> unit) ->
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->
   ?transition:string -> t list -> [< `general | `tree_item ] el
@@ -1097,10 +1107,13 @@ val box :
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?pointer_capture:bool ->
+  ?on_press:(unit -> unit) ->
+  ?on_press_detail:(pointer_detail -> unit) ->
   ?on_pointer_down:(pointer_detail -> unit) ->
   ?on_pointer_move:(pointer_detail -> unit) ->
   ?on_pointer_up:(pointer_detail -> unit) ->
   ?on_pointer_cancel:(pointer_detail -> unit) ->
+  ?on_context_menu:(pointer_detail -> unit) ->
   ?on_navigation_key:(navigation_key -> unit) ->
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->
@@ -5528,10 +5541,13 @@ val tree_row :
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?pointer_capture:bool ->
+  ?on_press:(unit -> unit) ->
+  ?on_press_detail:(pointer_detail -> unit) ->
   ?on_pointer_down:(pointer_detail -> unit) ->
   ?on_pointer_move:(pointer_detail -> unit) ->
   ?on_pointer_up:(pointer_detail -> unit) ->
   ?on_pointer_cancel:(pointer_detail -> unit) ->
+  ?on_context_menu:(pointer_detail -> unit) ->
   ?on_navigation_key:(navigation_key -> unit) ->
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->
@@ -5590,9 +5606,11 @@ val tree_column :
   ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
+  ?on_press:(unit -> unit) ->
   ?on_press_detail:(pointer_detail -> unit) ->
   ?on_pointer_down:(pointer_detail -> unit) ->
   ?on_pointer_up:(pointer_detail -> unit) ->
+  ?on_context_menu:(pointer_detail -> unit) ->
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->
   ?display:display ->
@@ -5682,6 +5700,11 @@ val tree_card :
   ?on_frame:(frame -> unit) ->
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
+  ?on_press:(unit -> unit) ->
+  ?on_press_detail:(pointer_detail -> unit) ->
+  ?on_pointer_down:(pointer_detail -> unit) ->
+  ?on_pointer_up:(pointer_detail -> unit) ->
+  ?on_context_menu:(pointer_detail -> unit) ->
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->
   ?transition:string -> t list -> tree_el
@@ -5730,10 +5753,13 @@ val tree_box :
   ?on_pointer_enter:(unit -> unit) ->
   ?on_pointer_leave:(unit -> unit) ->
   ?pointer_capture:bool ->
+  ?on_press:(unit -> unit) ->
+  ?on_press_detail:(pointer_detail -> unit) ->
   ?on_pointer_down:(pointer_detail -> unit) ->
   ?on_pointer_move:(pointer_detail -> unit) ->
   ?on_pointer_up:(pointer_detail -> unit) ->
   ?on_pointer_cancel:(pointer_detail -> unit) ->
+  ?on_context_menu:(pointer_detail -> unit) ->
   ?on_navigation_key:(navigation_key -> unit) ->
   ?opacity:float ->
   ?opacity_signal:float Signal.signal ->

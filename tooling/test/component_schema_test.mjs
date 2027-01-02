@@ -149,7 +149,7 @@ test('raw constructor callbacks and schema payload drift are rejected', () => {
   const raw = signature.replace('?on_press:(unit -> unit)', '?on_press:(Lui_protocol.event -> unit)');
   assert.notEqual(raw, signature);
   const admission = JSON.parse(readFileSync(join(repository, 'schema/apple-property-admission.json'), 'utf8'));
-  assert.throws(() => typedViewSchema(schema, raw, implementation, {admission}), /unknown event type: table-cell.on_press/);
+  assert.throws(() => typedViewSchema(schema, raw, implementation, {admission}), /unknown event type: row\.on_press/);
   const changed = structuredClone(schema);
   changed.events.find(event => event.lg === 'ValueChanged').fields[1] = ':int';
   assert.throws(() => renderEventPayloads(changed), /incompatible callback scalar on_resize/);
