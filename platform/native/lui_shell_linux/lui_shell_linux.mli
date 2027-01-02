@@ -332,8 +332,18 @@ val open_url : string -> bool
     [org.freedesktop.portal.OpenURI] over the session bus ([OpenURI] for
     non-file URIs and [OpenFile] with an fd for local [file://] URIs) so
     launches work without GTK/GIO, then falls back to GIO
-    [g_app_info_launch_default_for_uri] and detached [xdg-open]. Returns
-    [false] for empty, NUL-containing, or non-UTF-8 inputs, or when no
+    [g_app_info_launch_default_for_uri] and detached [xdg-open].
+
+    Before sending a portal call, subscribes to
+    [org.freedesktop.portal.Request.Response] and waits briefly for an
+    immediate outcome so portal rejections (response [2]) or portal
+    disappearance fall back synchronously while user cancellations
+    (response [1]) return [false] without launching a fallback. When an
+    interactive portal chooser stays open beyond the short wait window,
+    returns [true] (dispatched) and continues tracking the request so
+    subsequent {!pump} calls preserve cancellation and run the fallback
+    on late launch failures. Returns [false] for empty, NUL-containing,
+    or non-UTF-8 inputs, on synchronous portal cancellation, or when no
     launch path succeeds. *)
 
 val install_open_url_handler : scheme:string -> ?id:string ->

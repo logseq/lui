@@ -7503,6 +7503,15 @@ the existing `libdbus-1` session bus before falling back to GIO
   target regular file or directory with `O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY`
   and call `org.freedesktop.portal.OpenURI.OpenFile` with a Unix file
   descriptor when the bus supports `UNIX_FD`.
+- Portal requests pass a `handle_token` and subscribe to
+  `org.freedesktop.portal.Request.Response` (and portal `NameOwnerChanged`)
+  before submitting the call. Immediate `Response(2)` launch/validation
+  failures or portal disappearance fall back synchronously to GIO and
+  `xdg-open`; immediate `Response(1)` user cancellations return `false`
+  without falling back. If an interactive portal dialog stays open past the
+  short grace window, `open_url` returns `true` (dispatched) and tracks the
+  request so later `pump ()` calls preserve cancellation and trigger fallback
+  on delayed failures.
 - Empty strings, embedded NUL bytes, and invalid UTF-8 now return `false`
   immediately instead of invoking D-Bus, GIO, or `xdg-open`.
 

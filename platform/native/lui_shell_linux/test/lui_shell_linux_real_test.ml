@@ -312,7 +312,7 @@ let with_isolated_bus dir f =
       ~finally:(fun () -> stop_process pid)
 
 let mock_portal_py =
-  {|import ctypes, fcntl, os, signal, stat, sys
+  {|import ctypes, fcntl, os, signal, stat, sys, time
 
 addr, mode, ready_path, log_path = sys.argv[1:5]
 lib = ctypes.CDLL("libdbus-1.so.3")
@@ -346,6 +346,8 @@ lib.dbus_message_get_interface.argtypes = [c_vp]
 lib.dbus_message_get_interface.restype = c_cp
 lib.dbus_message_get_member.argtypes = [c_vp]
 lib.dbus_message_get_member.restype = c_cp
+lib.dbus_message_get_sender.argtypes = [c_vp]
+lib.dbus_message_get_sender.restype = c_cp
 lib.dbus_message_iter_init.argtypes = [c_vp, c_vp]
 lib.dbus_message_iter_init.restype = c_i
 lib.dbus_message_iter_get_arg_type.argtypes = [c_vp]
@@ -356,11 +358,17 @@ lib.dbus_message_iter_next.restype = c_i
 lib.dbus_message_iter_recurse.argtypes = [c_vp, c_vp]
 lib.dbus_message_new_method_return.argtypes = [c_vp]
 lib.dbus_message_new_method_return.restype = c_vp
+lib.dbus_message_new_signal.argtypes = [c_cp, c_cp, c_cp]
+lib.dbus_message_new_signal.restype = c_vp
 lib.dbus_message_new_error.argtypes = [c_vp, c_cp, c_cp]
 lib.dbus_message_new_error.restype = c_vp
 lib.dbus_message_iter_init_append.argtypes = [c_vp, c_vp]
 lib.dbus_message_iter_append_basic.argtypes = [c_vp, c_i, c_vp]
 lib.dbus_message_iter_append_basic.restype = c_i
+lib.dbus_message_iter_open_container.argtypes = [c_vp, c_i, c_cp, c_vp]
+lib.dbus_message_iter_open_container.restype = c_i
+lib.dbus_message_iter_close_container.argtypes = [c_vp, c_vp]
+lib.dbus_message_iter_close_container.restype = c_i
 lib.dbus_connection_send.argtypes = [c_vp, c_vp, c_vp]
 lib.dbus_connection_send.restype = c_i
 lib.dbus_connection_flush.argtypes = [c_vp]
@@ -368,9 +376,12 @@ lib.dbus_message_unref.argtypes = [c_vp]
 lib.dbus_connection_close.argtypes = [c_vp]
 lib.dbus_connection_unref.argtypes = [c_vp]
 
+TYPE_UINT32 = ord("u")
 TYPE_STRING = ord("s")
 TYPE_OBJECT_PATH = ord("o")
 TYPE_ARRAY = ord("a")
+TYPE_VARIANT = ord("v")
+TYPE_DICT_ENTRY = ord("e")
 TYPE_UNIX_FD = ord("h")
 MSG_METHOD_CALL = 1
 
@@ -403,6 +414,8 @@ with open(tmp_ready, "w", encoding="utf-8") as f:
 os.replace(tmp_ready, ready_path)
 
 req_seq = 0
+scheduled = []
+
 def read_str(it):
     if lib.dbus_message_iter_get_arg_type(it) != TYPE_STRING:
         raise ValueError("expected string")
@@ -410,17 +423,48 @@ def read_str(it):
     lib.dbus_message_iter_get_basic(it, ctypes.byref(v))
     return v.value.decode("utf-8")
 
-def read_empty_dict(it):
+def read_options(it):
     if lib.dbus_message_iter_get_arg_type(it) != TYPE_ARRAY:
         raise ValueError("expected array")
     sub = (ctypes.c_byte * 256)()
     lib.dbus_message_iter_recurse(it, sub)
-    count = 0
+    opts = {}
     while lib.dbus_message_iter_get_arg_type(sub) != 0:
-        count += 1
+        if lib.dbus_message_iter_get_arg_type(sub) != TYPE_DICT_ENTRY:
+            raise ValueError("expected dict entry")
+        ent = (ctypes.c_byte * 256)()
+        lib.dbus_message_iter_recurse(sub, ent)
+        key = read_str(ent)
+        if not lib.dbus_message_iter_next(ent):
+            raise ValueError("missing variant")
+        if lib.dbus_message_iter_get_arg_type(ent) != TYPE_VARIANT:
+            raise ValueError("expected variant")
+        var = (ctypes.c_byte * 256)()
+        lib.dbus_message_iter_recurse(ent, var)
+        opts[key] = read_str(var)
         if not lib.dbus_message_iter_next(sub):
             break
-    return count
+    return opts
+
+def sanitize_sender(sender):
+    s = sender[1:] if sender.startswith(":") else sender
+    return "".join(c if (c.isalnum() or c == "_") else "_" for c in s)
+
+def emit_response(handle_path, code):
+    sig = lib.dbus_message_new_signal(
+        handle_path.encode("utf-8"),
+        b"org.freedesktop.portal.Request",
+        b"Response")
+    sit = (ctypes.c_byte * 256)()
+    lib.dbus_message_iter_init_append(sig, sit)
+    cv = c_u32(code)
+    lib.dbus_message_iter_append_basic(sit, TYPE_UINT32, ctypes.byref(cv))
+    arr = (ctypes.c_byte * 256)()
+    lib.dbus_message_iter_open_container(sit, TYPE_ARRAY, b"{sv}", arr)
+    lib.dbus_message_iter_close_container(sit, arr)
+    lib.dbus_connection_send(conn, sig, None)
+    lib.dbus_connection_flush(conn)
+    lib.dbus_message_unref(sig)
 
 def log_line(line):
     with open(log_path, "a", encoding="utf-8") as f:
@@ -428,9 +472,21 @@ def log_line(line):
         f.flush()
 
 while running:
-    if not lib.dbus_connection_read_write(conn, 20):
+    now = time.monotonic()
+    due = [item for item in scheduled if item[0] <= now]
+    if due:
+        scheduled = [item for item in scheduled if item[0] > now]
+        for _, kind, arg in due:
+            if kind == "response":
+                emit_response(arg[0], arg[1])
+            elif kind == "crash":
+                running = False
+                break
+    if not running:
         break
-    while True:
+    if not lib.dbus_connection_read_write(conn, 15):
+        break
+    while running:
         msg = lib.dbus_connection_pop_message(conn)
         if not msg:
             break
@@ -444,6 +500,7 @@ while running:
                     or iface != b"org.freedesktop.portal.OpenURI"
                     or member not in (b"OpenURI", b"OpenFile")):
                 continue
+            caller = lib.dbus_message_get_sender(msg).decode("utf-8")
             it = (ctypes.c_byte * 256)()
             if not lib.dbus_message_iter_init(msg, it):
                 raise ValueError("no args")
@@ -454,10 +511,12 @@ while running:
                 uri = read_str(it)
                 if not lib.dbus_message_iter_next(it):
                     raise ValueError("missing options")
-                opts = read_empty_dict(it)
+                opts = read_options(it)
                 if lib.dbus_message_iter_next(it):
                     raise ValueError("unexpected extra arg")
-                log_line(f"OpenURI|{parent}|{uri}|{opts}")
+                token = opts.get("handle_token", "")
+                has_tok = 1 if token.startswith("lui_ou_") else 0
+                log_line(f"OpenURI|{parent}|{uri}|{has_tok}")
             else:
                 if lib.dbus_message_iter_get_arg_type(it) != TYPE_UNIX_FD:
                     raise ValueError("expected unix fd")
@@ -481,31 +540,59 @@ while running:
                     os.close(fd)
                 if not lib.dbus_message_iter_next(it):
                     raise ValueError("missing options")
-                opts = read_empty_dict(it)
+                opts = read_options(it)
                 if lib.dbus_message_iter_next(it):
                     raise ValueError("unexpected extra arg")
-                log_line(f"OpenFile|{parent}|{kind}|{st.st_ino}|{nonblock}|{opts}|{data}")
+                token = opts.get("handle_token", "")
+                has_tok = 1 if token.startswith("lui_ou_") else 0
+                log_line(f"OpenFile|{parent}|{kind}|{st.st_ino}|{nonblock}|{has_tok}|{data}")
             req_seq += 1
-            if mode == "ok":
-                rep = lib.dbus_message_new_method_return(msg)
-                rit = (ctypes.c_byte * 256)()
-                lib.dbus_message_iter_init_append(rep, rit)
-                hp = c_cp(f"/org/freedesktop/portal/desktop/request/1_1/lui_{req_seq}".encode("utf-8"))
-                lib.dbus_message_iter_append_basic(rit, TYPE_OBJECT_PATH, ctypes.byref(hp))
+            if mode == "v1-fail":
+                handle_path = f"/org/freedesktop/portal/desktop/request/v1/custom_{req_seq}"
+            else:
+                handle_path = f"/org/freedesktop/portal/desktop/request/{sanitize_sender(caller)}/{token}"
+            if mode == "error":
+                rep = lib.dbus_message_new_error(
+                    msg,
+                    b"org.freedesktop.portal.Error.Failed",
+                    b"simulated portal error")
+                lib.dbus_connection_send(conn, rep, None)
+                lib.dbus_connection_flush(conn)
+                lib.dbus_message_unref(rep)
             elif mode == "bad-reply":
                 rep = lib.dbus_message_new_method_return(msg)
                 rit = (ctypes.c_byte * 256)()
                 lib.dbus_message_iter_init_append(rep, rit)
                 sp = c_cp(b"not-a-request-handle")
                 lib.dbus_message_iter_append_basic(rit, TYPE_STRING, ctypes.byref(sp))
+                lib.dbus_connection_send(conn, rep, None)
+                lib.dbus_connection_flush(conn)
+                lib.dbus_message_unref(rep)
             else:
-                rep = lib.dbus_message_new_error(
-                    msg,
-                    b"org.freedesktop.portal.Error.Failed",
-                    b"simulated portal error")
-            lib.dbus_connection_send(conn, rep, None)
-            lib.dbus_connection_flush(conn)
-            lib.dbus_message_unref(rep)
+                if mode == "pre-reply-fail":
+                    emit_response(handle_path, 2)
+                rep = lib.dbus_message_new_method_return(msg)
+                rit = (ctypes.c_byte * 256)()
+                lib.dbus_message_iter_init_append(rep, rit)
+                hp = c_cp(handle_path.encode("utf-8"))
+                lib.dbus_message_iter_append_basic(rit, TYPE_OBJECT_PATH, ctypes.byref(hp))
+                lib.dbus_connection_send(conn, rep, None)
+                lib.dbus_connection_flush(conn)
+                lib.dbus_message_unref(rep)
+                if mode == "ok":
+                    emit_response(handle_path, 0)
+                elif mode in ("response-fail", "v1-fail"):
+                    emit_response(handle_path, 2)
+                elif mode == "response-cancel":
+                    emit_response(handle_path, 1)
+                elif mode == "delayed-fail":
+                    scheduled.append((time.monotonic() + 0.25, "response", (handle_path, 2)))
+                elif mode == "delayed-cancel":
+                    scheduled.append((time.monotonic() + 0.25, "response", (handle_path, 1)))
+                elif mode == "crash-after-handle":
+                    running = False
+                elif mode == "delayed-crash":
+                    scheduled.append((time.monotonic() + 0.25, "crash", None))
         finally:
             lib.dbus_message_unref(msg)
 
@@ -724,6 +811,63 @@ let run_openuri_child scenario =
     child_assert "session-bus" (transport () = Session_bus);
     child_assert "gio-fallback" (open_url "luitestgio://via-gio");
     exit 0
+  | "response-fail" ->
+    let file_uri = Sys.getenv "LUI_TEST_URI_FILE" in
+    child_assert "session-bus" (transport () = Session_bus);
+    child_assert "escaped-uri-fallback" (open_url "https://example.com/%FF");
+    child_assert "gio-uri-fallback" (open_url "luitestgio://escaped-%FF");
+    child_assert "file-fallback" (open_url file_uri);
+    exit 0
+  | "pre-reply-fail" ->
+    child_assert "session-bus" (transport () = Session_bus);
+    child_assert "pre-reply-fallback" (open_url "https://example.com/pre-reply");
+    exit 0
+  | "response-cancel" ->
+    let file_uri = Sys.getenv "LUI_TEST_URI_FILE" in
+    child_assert "session-bus" (transport () = Session_bus);
+    child_assert "uri-cancelled" (not (open_url "https://example.com/cancel"));
+    child_assert "gio-cancelled" (not (open_url "luitestgio://cancel"));
+    child_assert "file-cancelled" (not (open_url file_uri));
+    exit 0
+  | "delayed-fail" ->
+    let xdg_log = Sys.getenv "LUI_TEST_XDG_LOG" in
+    child_assert "session-bus" (transport () = Session_bus);
+    let t0 = Unix.gettimeofday () in
+    child_assert "dispatched" (open_url "https://example.com/delayed-fail");
+    let dt = Unix.gettimeofday () -. t0 in
+    child_assert "bounded-wait" (dt < 1.0);
+    child_assert "not-yet-fallen-back" (not (Sys.file_exists xdg_log));
+    let deadline = Unix.gettimeofday () +. 1.5 in
+    while Unix.gettimeofday () < deadline && read_lines xdg_log = [] do
+      ignore (pump ~timeout_ms:50 ())
+    done;
+    exit 0
+  | "delayed-cancel" ->
+    child_assert "session-bus" (transport () = Session_bus);
+    child_assert "dispatched" (open_url "https://example.com/delayed-cancel");
+    let deadline = Unix.gettimeofday () +. 0.6 in
+    while Unix.gettimeofday () < deadline do
+      ignore (pump ~timeout_ms:50 ())
+    done;
+    exit 0
+  | "v1-fail" ->
+    child_assert "session-bus" (transport () = Session_bus);
+    child_assert "v1-fallback" (open_url "https://example.com/v1-fail");
+    exit 0
+  | "crash-after-handle" ->
+    child_assert "session-bus" (transport () = Session_bus);
+    child_assert "crash-fallback" (open_url "https://example.com/crash");
+    exit 0
+  | "delayed-crash" ->
+    let xdg_log = Sys.getenv "LUI_TEST_XDG_LOG" in
+    child_assert "session-bus" (transport () = Session_bus);
+    child_assert "dispatched" (open_url "https://example.com/delayed-crash");
+    child_assert "not-yet-fallen-back" (not (Sys.file_exists xdg_log));
+    let deadline = Unix.gettimeofday () +. 1.5 in
+    while Unix.gettimeofday () < deadline && read_lines xdg_log = [] do
+      ignore (pump ~timeout_ms:50 ())
+    done;
+    exit 0
   | other ->
     Printf.printf "unknown child scenario: %s\n%!" other;
     exit 2
@@ -736,9 +880,9 @@ let test_portal_open_uri () =
   run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"portal-open-uri"
     ~extra_env:[];
   check_sl "portal calls"
-    [ "OpenURI||https://example.com/path?a=1#h|0";
-      "OpenURI||mailto:user@example.com|0";
-      "OpenURI||custom+app://open|0" ]
+    [ "OpenURI||https://example.com/path?a=1#h|1";
+      "OpenURI||mailto:user@example.com|1";
+      "OpenURI||custom+app://open|1" ]
     (read_lines portal_log);
   check_sl "xdg-open not invoked" [] (read_lines xdg_log)
 
@@ -764,9 +908,9 @@ let test_portal_open_file () =
         "LUI_TEST_URI_LINK=" ^ link_uri;
         "LUI_TEST_URI_DIR=" ^ dir_uri ];
   check_sl "portal OpenFile calls"
-    [ Printf.sprintf "OpenFile||file|%d|0|0|hello portal" file_ino;
-      Printf.sprintf "OpenFile||file|%d|0|0|hello portal" file_ino;
-      Printf.sprintf "OpenFile||dir|%d|0|0|" dir_ino ]
+    [ Printf.sprintf "OpenFile||file|%d|0|1|hello portal" file_ino;
+      Printf.sprintf "OpenFile||file|%d|0|1|hello portal" file_ino;
+      Printf.sprintf "OpenFile||dir|%d|0|1|" dir_ino ]
     (read_lines portal_log);
   check_sl "xdg-open not invoked" [] (read_lines xdg_log)
 
@@ -782,8 +926,8 @@ let test_portal_error_fallback () =
   run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"portal-error-fallback"
     ~extra_env:[ "LUI_TEST_URI_FILE=" ^ file_uri ];
   check_sl "portal attempted first"
-    [ "OpenURI||https://example.com/err|0";
-      Printf.sprintf "OpenFile||file|%d|0|0|doc" file_ino ]
+    [ "OpenURI||https://example.com/err|1";
+      Printf.sprintf "OpenFile||file|%d|0|1|doc" file_ino ]
     (read_lines portal_log);
   check_sl "xdg-open fallback"
     (List.sort String.compare [ "https://example.com/err"; file_uri ])
@@ -797,7 +941,7 @@ let test_portal_bad_reply_fallback () =
   run_child_scenario dir ~bus_addr ~bin_dir
     ~scenario:"portal-bad-reply-fallback" ~extra_env:[];
   check_sl "portal attempted"
-    [ "OpenURI||https://example.com/bad-reply|0" ]
+    [ "OpenURI||https://example.com/bad-reply|1" ]
     (read_lines portal_log);
   check_sl "xdg-open fallback"
     [ "https://example.com/bad-reply" ]
@@ -884,7 +1028,7 @@ let test_portal_preferred_over_gio () =
   run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"gio-priority-portal"
     ~extra_env:[];
   check_sl "portal handled uri"
-    [ "OpenURI||luitestgio://via-portal|0" ]
+    [ "OpenURI||luitestgio://via-portal|1" ]
     (read_lines portal_log);
   check_sl "gio not invoked" [] (read_lines gio_log);
   check_sl "xdg-open not invoked" [] (read_lines xdg_log)
@@ -898,12 +1042,137 @@ let test_gio_fallback_before_xdg_open () =
   run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"gio-priority-fallback"
     ~extra_env:[];
   check_sl "portal tried first"
-    [ "OpenURI||luitestgio://via-gio|0" ]
+    [ "OpenURI||luitestgio://via-gio|1" ]
     (read_lines portal_log);
   check_sl "gio handled fallback"
     [ "luitestgio://via-gio" ]
     (wait_for_lines gio_log 1);
   check_sl "xdg-open not invoked" [] (read_lines xdg_log)
+
+let test_response_fail_fallback () =
+  with_temp_dir @@ fun dir ->
+  with_isolated_bus dir @@ fun bus_addr ->
+  with_mock_portal dir ~bus_addr ~mode:"response-fail" @@ fun portal_log ->
+  let bin_dir, xdg_log = install_fake_xdg_open dir in
+  let gio_log = install_fake_gio_handler dir in
+  let file_path = Filename.concat dir "doc.txt" in
+  write_text file_path "doc";
+  let file_ino = (Unix.stat file_path).Unix.st_ino in
+  let file_uri = "file://" ^ file_path in
+  run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"response-fail"
+    ~extra_env:[ "LUI_TEST_URI_FILE=" ^ file_uri ];
+  check_sl "portal acknowledged all three"
+    [ "OpenURI||https://example.com/%FF|1";
+      "OpenURI||luitestgio://escaped-%FF|1";
+      Printf.sprintf "OpenFile||file|%d|0|1|doc" file_ino ]
+    (read_lines portal_log);
+  check_sl "gio handled custom scheme fallback"
+    [ "luitestgio://escaped-%FF" ]
+    (wait_for_lines gio_log 1);
+  check_sl "xdg-open handled remaining fallbacks"
+    (List.sort String.compare [ "https://example.com/%FF"; file_uri ])
+    (List.sort String.compare (wait_for_lines xdg_log 2))
+
+let test_pre_reply_fail_fallback () =
+  with_temp_dir @@ fun dir ->
+  with_isolated_bus dir @@ fun bus_addr ->
+  with_mock_portal dir ~bus_addr ~mode:"pre-reply-fail" @@ fun portal_log ->
+  let bin_dir, xdg_log = install_fake_xdg_open dir in
+  run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"pre-reply-fail"
+    ~extra_env:[];
+  check_sl "portal called"
+    [ "OpenURI||https://example.com/pre-reply|1" ]
+    (read_lines portal_log);
+  check_sl "xdg-open fallback"
+    [ "https://example.com/pre-reply" ]
+    (wait_for_lines xdg_log 1)
+
+let test_response_cancel_no_fallback () =
+  with_temp_dir @@ fun dir ->
+  with_isolated_bus dir @@ fun bus_addr ->
+  with_mock_portal dir ~bus_addr ~mode:"response-cancel" @@ fun portal_log ->
+  let bin_dir, xdg_log = install_fake_xdg_open dir in
+  let gio_log = install_fake_gio_handler dir in
+  let file_path = Filename.concat dir "doc.txt" in
+  write_text file_path "doc";
+  let file_ino = (Unix.stat file_path).Unix.st_ino in
+  let file_uri = "file://" ^ file_path in
+  run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"response-cancel"
+    ~extra_env:[ "LUI_TEST_URI_FILE=" ^ file_uri ];
+  check_sl "portal acknowledged all three"
+    [ "OpenURI||https://example.com/cancel|1";
+      "OpenURI||luitestgio://cancel|1";
+      Printf.sprintf "OpenFile||file|%d|0|1|doc" file_ino ]
+    (read_lines portal_log);
+  check_sl "gio not invoked on cancel" [] (read_lines gio_log);
+  check_sl "xdg-open not invoked on cancel" [] (read_lines xdg_log)
+
+let test_delayed_fail_fallback_via_pump () =
+  with_temp_dir @@ fun dir ->
+  with_isolated_bus dir @@ fun bus_addr ->
+  with_mock_portal dir ~bus_addr ~mode:"delayed-fail" @@ fun portal_log ->
+  let bin_dir, xdg_log = install_fake_xdg_open dir in
+  run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"delayed-fail"
+    ~extra_env:[ "LUI_TEST_XDG_LOG=" ^ xdg_log ];
+  check_sl "portal called"
+    [ "OpenURI||https://example.com/delayed-fail|1" ]
+    (read_lines portal_log);
+  check_sl "xdg-open fallback triggered via pump"
+    [ "https://example.com/delayed-fail" ]
+    (wait_for_lines xdg_log 1)
+
+let test_delayed_cancel_no_fallback_via_pump () =
+  with_temp_dir @@ fun dir ->
+  with_isolated_bus dir @@ fun bus_addr ->
+  with_mock_portal dir ~bus_addr ~mode:"delayed-cancel" @@ fun portal_log ->
+  let bin_dir, xdg_log = install_fake_xdg_open dir in
+  run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"delayed-cancel"
+    ~extra_env:[];
+  check_sl "portal called"
+    [ "OpenURI||https://example.com/delayed-cancel|1" ]
+    (read_lines portal_log);
+  check_sl "xdg-open not invoked on delayed cancel" [] (read_lines xdg_log)
+
+let test_v1_handle_fail_fallback () =
+  with_temp_dir @@ fun dir ->
+  with_isolated_bus dir @@ fun bus_addr ->
+  with_mock_portal dir ~bus_addr ~mode:"v1-fail" @@ fun portal_log ->
+  let bin_dir, xdg_log = install_fake_xdg_open dir in
+  run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"v1-fail" ~extra_env:[];
+  check_sl "portal called"
+    [ "OpenURI||https://example.com/v1-fail|1" ]
+    (read_lines portal_log);
+  check_sl "xdg-open fallback"
+    [ "https://example.com/v1-fail" ]
+    (wait_for_lines xdg_log 1)
+
+let test_crash_after_handle_fallback () =
+  with_temp_dir @@ fun dir ->
+  with_isolated_bus dir @@ fun bus_addr ->
+  with_mock_portal dir ~bus_addr ~mode:"crash-after-handle" @@ fun portal_log ->
+  let bin_dir, xdg_log = install_fake_xdg_open dir in
+  run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"crash-after-handle"
+    ~extra_env:[];
+  check_sl "portal called"
+    [ "OpenURI||https://example.com/crash|1" ]
+    (read_lines portal_log);
+  check_sl "xdg-open fallback on immediate portal crash"
+    [ "https://example.com/crash" ]
+    (wait_for_lines xdg_log 1)
+
+let test_delayed_crash_fallback_via_pump () =
+  with_temp_dir @@ fun dir ->
+  with_isolated_bus dir @@ fun bus_addr ->
+  with_mock_portal dir ~bus_addr ~mode:"delayed-crash" @@ fun portal_log ->
+  let bin_dir, xdg_log = install_fake_xdg_open dir in
+  run_child_scenario dir ~bus_addr ~bin_dir ~scenario:"delayed-crash"
+    ~extra_env:[ "LUI_TEST_XDG_LOG=" ^ xdg_log ];
+  check_sl "portal called"
+    [ "OpenURI||https://example.com/delayed-crash|1" ]
+    (read_lines portal_log);
+  check_sl "xdg-open fallback on delayed portal crash via pump"
+    [ "https://example.com/delayed-crash" ]
+    (wait_for_lines xdg_log 1)
 
 let () =
   match Sys.getenv_opt "LUI_TEST_OPENURI_CHILD" with
@@ -950,4 +1219,20 @@ let () =
           Alcotest.test_case "portal preferred over GIO handler" `Quick
             test_portal_preferred_over_gio;
           Alcotest.test_case "GIO fallback runs before xdg-open" `Quick
-            test_gio_fallback_before_xdg_open ] ]
+            test_gio_fallback_before_xdg_open;
+          Alcotest.test_case "acknowledged Response(2) falls back" `Quick
+            test_response_fail_fallback;
+          Alcotest.test_case "pre-reply Response(2) race falls back" `Quick
+            test_pre_reply_fail_fallback;
+          Alcotest.test_case "Response(1) cancel suppresses fallback" `Quick
+            test_response_cancel_no_fallback;
+          Alcotest.test_case "delayed Response(2) falls back via pump" `Quick
+            test_delayed_fail_fallback_via_pump;
+          Alcotest.test_case "delayed Response(1) cancel suppresses fallback"
+            `Quick test_delayed_cancel_no_fallback_via_pump;
+          Alcotest.test_case "v1 mismatched handle Response(2) falls back"
+            `Quick test_v1_handle_fail_fallback;
+          Alcotest.test_case "portal crash after handle falls back" `Quick
+            test_crash_after_handle_fallback;
+          Alcotest.test_case "delayed portal crash falls back via pump" `Quick
+            test_delayed_crash_fallback_via_pump ] ]
